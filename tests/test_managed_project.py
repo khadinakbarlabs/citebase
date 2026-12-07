@@ -214,6 +214,18 @@ class ManagedProjectTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Private fixture", status)
         self.assertNotIn("private-site", status)
 
+    async def test_unexpected_failure_logs_only_the_failing_step(self):
+        class Denied(Exception):
+            status_code = 403
+        with patch("runner.run_tool", new_callable=AsyncMock, side_effect=Denied("PRIVATE-FIXTURE store abc")):
+            await self.run_tool("save_results", {"project": "private-site"})
+        self.assertIn("project_store_id", self.records["result.run01"]["error"])
+        line = self.actor.log.warning.call_args.args[0]
+        self.assertIn("Denied status=403", line)
+        self.assertIn("dispatch", line)
+        self.assertNotIn("PRIVATE-FIXTURE", line)
+        self.assertNotIn("private-site", line)
+
     async def test_reports_run_through_the_private_route_and_stay_out_of_public_output(self):
         link = "https://api.apify.com/v2/key-value-stores/x/records/r?signature=PRIVATE-FIXTURE"
         with patch("runner.run_tool", new_callable=AsyncMock, return_value={"report_url": link}) as dispatch:

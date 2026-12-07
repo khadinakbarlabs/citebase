@@ -20,6 +20,11 @@ GRANT_SHAPE_HELP = ("source_dataset_ids takes 1 to 20 dataset ids from finished 
 GRANT_HELP = ("List the finished runs' dataset ids in source_dataset_ids next to private_request (not inside it), so "
               "this run may read them. Citebase reads only the datasets listed there. Do not start the runs again.")
 WORKING = "Citebase is working on your saved-project request."
+GRANT_STORES_HELP = (
+    "This run may not open one of this account's older Citebase stores (made by the dashboard, not by an Actor run). "
+    "Select them in the run input and send it again: project_store_id (citebase-projects), private_store_id "
+    "(citebase-private-answers...) and revisions_queue_id (citebase-work-revisions-v1...); when two of a kind exist, "
+    "pick the one ending in this Actor's id. Or use the signed-in dashboard.")
 REVIEW_HELP = "Check the saved project and private result before retrying. The previous attempt may have made a change."
 
 
@@ -115,7 +120,14 @@ async def dispatch(client, tool, args, data, receipt_store):
             return await runner.run_tool(tool, args)
 
 
-async def private_record(client, run, data):
+def failure_trace(error) -> str:
+    """Error class, HTTP status and code-step names only: no ids, inputs, messages or project details."""
+    import traceback
+    steps = [frame.name for frame in traceback.extract_tb(error.__traceback__)][-8:]
+    return f"{type(error).__name__} status={getattr(error, 'status_code', None)} at {' > '.join(steps)}"
+
+
+async def private_record(client, run, data, log=None):
     resource, info = await result_store(client, run)
     key = "result." + run.id
     pointer = {"private_result": {"store_id": info.id, "key": key}}
@@ -133,8 +145,9 @@ async def private_record(client, run, data):
     except ValueError as error:
         record = {"ok": False, "error": str(error)}
     except Exception as error:
-        reason = ("This run lacks the storage or account permissions for that operation. Use the signed-in dashboard."
-                  if getattr(error, "status_code", None) in (401, 403) else REVIEW_HELP)
+        if log is not None:
+            log.warning("Private request stopped: " + failure_trace(error))
+        reason = (GRANT_STORES_HELP if getattr(error, "status_code", None) in (401, 403) else REVIEW_HELP)
         record = {"ok": False, "error": reason}
     await resource.set_record(key, record)
     return pointer, record["ok"]
@@ -147,7 +160,7 @@ async def run_once(actor, data):
     try:
         await actor.set_status_message(WORKING)
         client, run = await verified_run(actor, data)
-        pointer, ok = await private_record(client, run, data)
+        pointer, ok = await private_record(client, run, data, getattr(actor, "log", None))
         if not ok:
             public_error = read_help(pointer, False)
     except ValueError as error:
