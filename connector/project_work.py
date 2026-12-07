@@ -18,6 +18,7 @@ Operation = Literal[
     "opportunities_list", "changes_list", "runs_list", "offers_list", "offer_dismiss", "offer_measure_record",
     "schedule_preview", "schedule_apply", "schedule_list", "schedule_pause", "schedule_resume",
     "prospects_list", "prospect_save", "draft_save", "draft_approve", "digest_get", "digest_save", "digest_handoff",
+    "alerts_list", "assistant_tasks",
 ]
 MODULES = {
     "work_onboarding": {"onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update"},
@@ -32,6 +33,7 @@ MODULES = {
     "work_insights": {"opportunities_list", "changes_list", "runs_list", "offers_list", "offer_dismiss", "offer_measure_record"},
     "work_schedules": {"schedule_preview", "schedule_apply", "schedule_list", "schedule_pause", "schedule_resume"},
     "work_outreach": {"prospects_list", "prospect_save", "draft_save", "draft_approve", "digest_get", "digest_save", "digest_handoff"},
+    "work_alerts": {"alerts_list", "assistant_tasks"},
 }
 
 
@@ -45,7 +47,8 @@ class WorkResult(BaseModel):
 # legacy to-do migration, enabled weekly archives and expiry of a previously approved schedule.
 READ_ONLY = {"onboarding_get", "research_get", "research_plan", "citation_contact", "outreach_prepare", "outreach_status",
              "project_focus", "seo_plan", "brief_get", "page_inspect", "opportunities_list", "changes_list", "runs_list",
-             "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "plays_plan"}
+             "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "plays_plan",
+             "alerts_list", "assistant_tasks"}
 
 
 async def execute(project, operation, data=None, *, read_only=False):

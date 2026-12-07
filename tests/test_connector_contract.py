@@ -183,11 +183,13 @@ class ComplianceTests(unittest.TestCase):
                     self.assertNotIn(banned, code, f"{name}: {banned}")
                 if name != "storage.py":
                     self.assertNotIn("ApifyClient", code, name)
-                if name != "scheduled_import.py":
+                if name not in ("scheduled_import.py", "scheduled_tracking.py"):
                     self.assertNotRegex(code, r"\.actor\([^\n]*\)\.start\(", name)
         from scheduled_import import CHILD_ACTOR_IDS
+        from scheduled_tracking import ACTOR_IDS
 
         self.assertTrue(all(name.startswith("khadinakbar/") for name in CHILD_ACTOR_IDS))
+        self.assertTrue(all(name.startswith("khadinakbar/") for name in ACTOR_IDS))
 
     def test_pricing_wording_names_the_payer(self):
         low = self.readme.lower()

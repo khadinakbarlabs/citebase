@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.3
+- Weekly tracking (Stage 2): a schedule can now also check Google positions for up to 10 search terms (`track_ranks`, optional `rank_terms`) and the site's backlinks (`track_backlinks`, `backlink_rows` 10 to 100 strongest linking sites). Each check starts from the confirmed schedule with its own spending limit, on the user's own Apify account.
+- Monthly spending limit: `monthly_budget_usd` sets the most a schedule may spend in a month; Citebase turns it into the number of runs it covers at the worst-case cost and stops there. The preview shows `max_month_usd`.
+- `alerts_list` reports what got worse or better since the last check: Google positions that fell 3 places or more or left the first page, lost and new strong linking sites, lost AI recommendations and scheduled checks that failed.
+- `assistant_tasks` returns a ready weekly task for Claude, Claude Code, ChatGPT, Cursor or Codex that works through the outreach queue: logs replies, sends approved pitches and follow-ups inside the limits, writes new drafts, checks links won and reports alerts. Citebase still never sends email.
+- `get_history` returns `backlinks` (latest counts, strongest linking sites and what changed).
+- `plays_plan` no longer lists a paid job that already ran with the same input in the last 30 days.
+
 ## 0.5.2
 - Off-page work (Stage 1): `sources_list` sorts Google-ranked and AI-cited pages by type with one action each; `outreach_queue` is one shared work list for every assistant.
 - Contact finding: a page check now also returns authors from bylines and page data, contact-form links and X or LinkedIn profiles. `plays_plan` and `plays_import` run capped jobs on the user's own Apify account for unlinked mentions, resource pages, guest posts, podcasts, competitor links, broken links, site emails, confirmed work emails and email checks. An address marked invalid cannot be sent to.

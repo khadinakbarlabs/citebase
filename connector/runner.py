@@ -7,6 +7,7 @@ the same way as the MCP tools.
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 from collections import Counter
 from contextlib import nullcontext
@@ -42,7 +43,7 @@ ALLOWED_ARGS = {
     "import_ai_results": {"project", "items", "dataset_ids", "snapshot", "save", "append", "replace", "panel", "brand",
                           "context"},
     "schedule_checks": {"project", "url", "frequency", "max_pages", "platforms", "repeats"},  # panel and brand come from the project
-    "scheduled_check": {"project", "url", "max_pages", "ai_import", "schedule_plan_id"},
+    "scheduled_check": {"project", "url", "max_pages", "ai_import", "tracking", "schedule_plan_id"},
 }
 MAX_DATASETS = scheduled_import.MAX_DATASETS
 TOOL_NAMES = sorted(set(tools.DISPATCH) | SAVED | ONE_SHOT_ONLY | SERVER_ONLY)
@@ -649,7 +650,8 @@ async def save_scheduled_round(project, config, snapshot, datasets, context, exp
             if complete and snaps and snaps[-1]["snapshot"] == snapshot else None}
 
 
-async def scheduled_check(project: str, url: str, max_pages: int = 15, ai_import: dict | None = None, *, occurrence=None) -> dict:
+async def scheduled_check(project: str, url: str, max_pages: int = 15, ai_import: dict | None = None, *, occurrence=None,
+                          tracking: dict | None = None) -> dict:
     result = await audit(url, max_pages, project)
     saved = result["saved"]
     if occurrence:
@@ -665,6 +667,15 @@ async def scheduled_check(project: str, url: str, max_pages: int = 15, ai_import
                 raise ValueError("The site check could not be saved and the AI results could not be imported. "
                                  + str(err)) from None
             imported["ai_import"] = {"status": "failed", "message": str(err)}
+    if tracking is not None:
+        import scheduled_tracking
+        try:
+            imported["tracking"] = await scheduled_tracking.run(stg.clean_slug(project), tracking)
+        except ValueError as err:
+            imported["tracking"] = {"status": "failed", "message": str(err)}
+        except Exception as err:  # keep the saved site check and AI import; the tracking part alone failed
+            logging.getLogger("citebase").warning("Scheduled tracking failed: %s", type(err).__name__)
+            imported["tracking"] = {"status": "failed", "message": "The tracking checks could not be saved."}
     if not saved:  # the site could not be read: say so and leave the saved trend alone
         return {"site": result["site"], "health_score": None, "trend": None, "changes": None,
                 "top_problems": [p["check"] for p in result["problems"][:5]], "report_url": None,
@@ -691,24 +702,31 @@ async def guarded_check(args: dict) -> dict:
             ai = await import_scheduled(project, approved["ai_import"], reconcile_only=True)
             result = {"project": project, "site": approved["url"], "health_score": event.get("site_health_score"),
                       "ai_import": ai, "note": "Reconciled previously started AI runs."}
+            if approved.get("tracking"):  # a restarted run never starts tracking twice and never calls it complete
+                result["tracking"] = ({"status": "completed"} if event.get("tracking") == "completed" else
+                                      {"status": "partial", "message": "This run restarted; its tracking checks were "
+                                       "not saved. The next scheduled check saves them again."})
         else:
             result = await scheduled_check(project, approved["url"], approved["max_pages"], approved.get("ai_import"),
-                                           occurrence=(be, key, event))
+                                           occurrence=(be, key, event), tracking=approved.get("tracking"))
     except Exception:
         if not readonly:
             await be.set(key, {**event, "status":"failed"})
         raise
     ai = result.get("ai_import") or {}
+    tracked = result.get("tracking") or {}
     site_saved = result.get("health_score") is not None
-    status = "completed" if site_saved and ai.get("status") not in ("partial", "failed") else (
-        "partial" if site_saved or ai.get("saved_answers") else "failed")
+    status = ("completed" if site_saved and ai.get("status") not in ("partial", "failed")
+              and tracked.get("status") in (None, "completed") else
+              "partial" if site_saved or ai.get("saved_answers") or tracked.get("status") in ("completed", "partial") else "failed")
     async with work_schedules.schedule_lock(be, project):
         previous = await be.get(key) or {}
         if previous.get("status") != "completed":
             await be.set(key, {**event, "status":status, "saved_answers":ai.get("saved_answers",0),
                                "matched_answers":ai.get("matched_answers"),
                                "expected_answers":ai.get("expected_answers"), "saved_datasets":ai.get("saved_datasets"),
-                               "expected_datasets":ai.get("expected_datasets"), "snapshot":ai.get("snapshot")})
+                               "expected_datasets":ai.get("expected_datasets"), "snapshot":ai.get("snapshot"),
+                               "tracking": tracked.get("status")})
     return result
 
 

@@ -36,6 +36,8 @@ OPPORTUNITY = {
     "expert_roundup": ("roundup", "email", "Offer a short expert answer for their next roundup."),
 }
 LIMITS = {"rows": 600, "contacts": 400, "checks": 600, "runs": 200}
+REPEAT_DAYS = 30  # a job already run and imported with the same input is not listed again for this long
+DONE_LIMIT = 100
 PLAN_LIMITS = {"terms": 3, "rivals": 3, "broken_pages": 3, "domains": 10, "people": 10, "emails": 50}
 BROKEN_LINKS_PER_PAGE = 100
 PERSON = re.compile(r"[^\W\d_][\w.'-]*(?:\s+[^\W\d_][\w.'-]*){1,3}")
@@ -253,7 +255,23 @@ async def verified_items(be, run_id, actors):
     return actor, (record or {}).get("value") or {}, items, run.finished_at.date().isoformat()
 
 
-def merged(current, rows, contacts, checks, run_id, day):
+def done_entry(actor, actual, day):
+    """The planned fields of an imported run's input, kept so plays_plan does not list the same job again."""
+    return {"actor": actor, "input": {k: actual[k] for k in sorted(PLAN_KEYS[actor]) if k in actual}, "day": day}
+
+
+def recent_done(plays, today=None):
+    cutoff = ((today or dt.date.today()) - dt.timedelta(days=REPEAT_DAYS)).isoformat()
+    return [d for d in plays.get("done", []) if isinstance(d, dict) and str(d.get("day", "")) >= cutoff]
+
+
+def already_run(job, done):
+    planned = job["input"]
+    return bool(planned) and any(d.get("actor") == job["actor"] and isinstance(d.get("input"), dict)
+               and all(k in d["input"] and d["input"][k] == v for k, v in planned.items()) for d in done)
+
+
+def merged(current, rows, contacts, checks, run_id, day, done=None):
     out = {k: list(current.get(k, [])) for k in ("rows", "contacts", "runs")}
     out["checks"] = dict(current.get("checks", {}))
     seen = {(r["url"], r["play"]) for r in out["rows"]}
@@ -265,6 +283,7 @@ def merged(current, rows, contacts, checks, run_id, day):
     out["contacts"].extend({**c, "run_id": run_id, "observed_at": day} for c in contacts if (c["email"], c["domain"]) not in have)
     out["checks"].update({e: {**v, "run_id": run_id, "date": day} for e, v in checks.items()})
     out["runs"] = [*out["runs"], run_id][-LIMITS["runs"]:]  # only recent run ids are kept for the repeat check
+    out["done"] = [*recent_done(current), *([done] if done else [])][-DONE_LIMIT:]
     for k, cap in LIMITS.items():
         if len(out[k]) > cap:
             raise ValueError("This project's link-play storage is full. Act on the current list first.")
@@ -294,10 +313,16 @@ async def execute(project, operation, data):
         jobs = []
         link_jobs(view, sources, jobs)
         contact_jobs(sources, prospects, plays, data.get("people"), jobs)
-        return {"jobs": jobs, "next": (
+        done = recent_done(plays)
+        fresh = [job for job in jobs if not already_run(job, done)]
+        skipped, jobs = len(jobs) - len(fresh), fresh
+        return {"jobs": jobs, "skipped_recent": skipped, "next": (
             "Tell the user these are paid checks on their own Apify account and wait for a yes. Run each job once with "
             "call-actor using its input and maxTotalChargeUsd, then send each finished run to plays_import with run_id."
-            if jobs else "Nothing to run yet. Run research first, or name authors in people to find their emails.")}
+            if jobs else
+            f"Nothing new to run: these checks already ran with the same input in the last {REPEAT_DAYS} days. "
+            "Work through sources_list and outreach_queue instead." if skipped else
+            "Nothing to run yet. Run research first, or name authors in people to find their emails.")}
     if operation != "plays_import":
         raise ValueError("Select a supported link-play operation.")
     work_actions.valid_keys(data, ("run_id", "expected_revision"))
@@ -313,7 +338,7 @@ async def execute(project, operation, data):
         current = await load(store, base)
         if data["run_id"] in current.get("runs", []):
             return {"imported": 0, "already": True, "next": "This run was already imported."}
-        updated = merged(current, rows, contacts, checks, data["run_id"], day)
+        updated = merged(current, rows, contacts, checks, data["run_id"], day, done_entry(actor, actual, day))
         await store.write(base + ".plays", {"expected_revision": current.get("revision", 0)}, current or None, updated)
     return {"imported": len(rows) + len(contacts) + len(checks), "rows": len(rows), "contacts": len(contacts),
             "checks": len(checks), "next": "Read sources_list and outreach_queue for the new targets and contacts."}

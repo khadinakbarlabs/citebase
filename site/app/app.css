@@ -465,6 +465,20 @@ dialog.dlg[open]{animation:pop .25s cubic-bezier(.16,1,.3,1)}
 
 .form[hidden],.work-card[hidden]{display:none}
 
+/* Project alerts: worst first, colour follows severity. */
+.badge-s.warn{background:var(--warn-soft);color:var(--warn)}
+.project-alerts{display:grid;gap:.6rem;margin:0 0 1rem}
+.project-alerts:empty{display:none}
+.project-alerts .snapshot-alert{margin:0}
+.alert-row{padding:.7rem .95rem;border:1px solid var(--line);border-inline-start:3px solid var(--warn);border-radius:10px;background:var(--card);overflow-wrap:anywhere}
+.alert-row.alert-bad{border-inline-start-color:var(--bad)}
+.alert-row.alert-good{border-inline-start-color:var(--good)}
+.alert-row h4{margin:.35rem 0 .2rem;font-size:1rem}
+.alert-row ul{margin:.35rem 0;padding-inline-start:1.2rem}
+.alert-row .record-meta{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;font-size:.85rem;color:var(--muted)}
+.alerts-quiet{margin:0;font-size:.9rem}
+.task-text{width:100%;min-height:12rem;font:.86rem/1.45 var(--mono,ui-monospace,monospace);white-space:pre-wrap}
+
 /* Project workspace */
 .skip-link { position: fixed; z-index: 8; top: .4rem; left: .5rem; padding: .55rem .8rem; border-radius: 8px; background: var(--ink); color: var(--paper); font-weight: 600; }
 .skip-link:not(:focus) { width: 0; height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

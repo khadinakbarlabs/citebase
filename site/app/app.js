@@ -601,10 +601,11 @@
     body.appendChild(CB.journey.bar(slug, d, journeyActions(slug, d)));
     var trend = h('div', { class: 'overview-trend', id: 'overview-trend' });
     body.appendChild(visibilitySnapshot(d, slug, function (key) { CB.clear(trend).appendChild(trendChart(d, key)); }));
-    if (d.scheduled_alert && d.scheduled_alert.message) {
-      body.appendChild(h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),
-        h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes →' })));
-    }
+    var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),
+      h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes →' })) : null;
+    // The alerts list includes the AI loss, so it replaces this notice once it loads.
+    if (CB.hasProjectWork) body.appendChild(CB.workUI.alerts(slug, aiAlert));
+    else if (aiAlert) body.appendChild(aiAlert);
     if (CB.hasProjectWork) CB.focusUI.mount(body, d, slug);
     else CB.historyUI.focus(body, d, slug);
     var snaps = d.snapshots || [];

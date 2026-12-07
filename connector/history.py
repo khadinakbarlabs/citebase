@@ -475,7 +475,7 @@ async def save_audit(project: str, audit: dict) -> dict:
 
 
 MAX_QUESTION_VIEW = 80
-SIGNAL_KINDS = ("bots", "traffic", "ranks", "search")
+SIGNAL_KINDS = ("bots", "traffic", "ranks", "search", "backlinks")
 MAX_SIGNALS = 24  # per kind: two years of monthly pastes
 
 
@@ -561,6 +561,20 @@ def signal_lines(signals: dict[str, list[dict]]) -> list[str]:
                   f"{(m['before'] if m['before'] is not None else 'not found') if m['checked_before'] else 'new'} |"
                   for m in moves[:20]]
     return lines
+
+
+def backlinks_view(records: list[dict]) -> dict | None:
+    """The newest scheduled backlink check with what changed since the one before, or None when none are saved."""
+    import scheduled_tracking
+    records = [r for r in records if "sites" in r]
+    if not records:
+        return None
+    now = records[-1]
+    return {"saved_on": now["date"], "previous_date": records[-2]["date"] if len(records) > 1 else None,
+            "referring_domains": now.get("referring_domains"), "backlinks": now.get("backlinks"),
+            "domain_rank": now.get("domain_rank"), "tracked_sites": len(now["sites"]),
+            "strongest_sites": [s["domain"] for s in now["sites"] if not s.get("lost_on")][:10],
+            "changes": scheduled_tracking.backlink_alerts(records)}
 
 
 def ranks_view(records: list[dict]) -> dict | None:
@@ -716,7 +730,7 @@ async def overview() -> dict:
         nxt = ("No projects yet. Start with audit_site and pass a project name (for example the site's name) so the "
                "check is saved.")
     return {"project": None, "brand": {}, "panel_prompts": 0, "snapshots": [], "audits": [], "experiments": [],
-            "ai_bot_visits": None, "ai_traffic": None, "search_demand": None, "ranks": None, "questions": [], "rivals": None, "citation_gap": None,
+            "ai_bot_visits": None, "ai_traffic": None, "search_demand": None, "ranks": None, "backlinks": None, "questions": [], "rivals": None, "citation_gap": None,
             "projects": projects, "markdown": "\n".join(lines), "next": nxt}
 
 
@@ -795,6 +809,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "ai_traffic": signals["traffic"][-1] if signals["traffic"] else None,
             "search_demand": signals["search"][-1] if signals["search"] else None,
             "ranks": ranks_view(signals["ranks"]),
+            "backlinks": backlinks_view(signals["backlinks"]),
             "questions": question_view(data, snaps),
             "scheduled_alert": alert,
             "answer_review": review,

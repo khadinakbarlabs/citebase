@@ -38,6 +38,7 @@ ROUTES = (
     ("POST", "do-not-contact", "dnc_save", None), ("POST", "plays/plan", "plays_plan", None),
     ("POST", "plays/imports", "plays_import", None),
     ("POST", "outreach-drafts/{item}/finish", "outreach_finish", "prospectId"),
+    ("GET", "alerts", "alerts_list", None), ("POST", "assistant-tasks", "assistant_tasks", None),
 )
 
 

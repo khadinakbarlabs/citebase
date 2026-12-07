@@ -97,6 +97,18 @@ def protect_run_summary(result: dict, tool: str = "scheduled_check") -> dict:
         if isinstance(imported.get("alert"), dict):
             safe["alert"] = only_fields(imported["alert"], alert_fields)
         protected["ai_import"] = safe
+    if isinstance(result.get("tracking"), dict):
+        tracked = result["tracking"]
+        safe = {"status": tracked.get("status")}
+        if isinstance(tracked.get("ranks"), dict):
+            alert = tracked["ranks"].get("alert") or {}
+            safe["ranks"] = {**only_fields(tracked["ranks"], ("keywords", "top_3", "top_10", "not_found")),
+                             "drops": len(alert.get("drops") or []), "gains": len(alert.get("gains") or [])}
+        if isinstance(tracked.get("backlinks"), dict):
+            alert = tracked["backlinks"].get("alert") or {}
+            safe["backlinks"] = {**only_fields(tracked["backlinks"], ("referring_domains", "tracked_sites")),
+                                 "lost": len(alert.get("lost") or []), "new": len(alert.get("new") or [])}
+        protected["tracking"] = safe
     return protected
 
 
@@ -117,7 +129,8 @@ async def run_once() -> None:
         with storage.project_store_grant(data.get("project_store_id")), runner.work_schedules.queue_grants(data):
             result = await runner.run_tool(tool, args)
         if tool == "scheduled_check":
-            if result.get("health_score") is None and not (result.get("ai_import") or {}).get("saved_answers"):
+            if (result.get("health_score") is None and not (result.get("ai_import") or {}).get("saved_answers")
+                    and (result.get("tracking") or {}).get("status") not in ("completed", "partial")):
                 raise ValueError("The scheduled check could not save a site score or any AI answers. Review Activity.")
         if at_home and tool in ("scheduled_check", "schedule_checks", "get_history"):
             result = protect_run_summary(result, tool)
