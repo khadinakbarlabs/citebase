@@ -1,5 +1,6 @@
 """Evidence-bound editorial contacts and single-use mail handoffs."""
 import asyncio
+import json
 import re
 import uuid
 from html.parser import HTMLParser
@@ -11,7 +12,34 @@ import history
 import storage
 import tools
 import work_actions
+import work_offpage as offpage
 import work_outreach as outreach
+
+
+TEXT_LIMIT = 200_000
+BYLINE_CLASS = re.compile(r"(?:^|[\s_-])(?:author|byline)(?:[\s_-]|$|name)", re.I)
+NAME_SHAPE = re.compile(r"[^\W\d_][\w.'-]*(?:\s+[^\W\d_][\w.'-]*){1,3}")
+
+
+def ld_authors(raw):
+    """Author names from schema.org JSON-LD (Article, NewsArticle, BlogPosting)."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    found, stack = [], [data]
+    while stack and len(found) < 6:
+        item = stack.pop()
+        if isinstance(item, list):
+            stack.extend(item[:20])
+        elif isinstance(item, dict):
+            author = item.get("author")
+            for person in author if isinstance(author, list) else [author]:
+                name = person.get("name") if isinstance(person, dict) else person
+                if isinstance(name, str) and NAME_SHAPE.fullmatch(name.strip()):
+                    found.append(name.strip()[:160])
+            stack.extend(v for k, v in item.items() if k in ("@graph", "mainEntity") and isinstance(v, (list, dict)))
+    return found
 
 
 class Article(HTMLParser):
@@ -21,21 +49,36 @@ class Article(HTMLParser):
         self.names = []
         self.anchor = None
         self.hidden = False
+        self.json_ld = None
+        self.byline = None
+        self.text = []
+        self.size = 0
 
     def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "script" and (a.get("type") or "").lower() == "application/ld+json":
+            self.json_ld = []
         if tag in ("script", "style", "template"):
             self.hidden = True
         if self.hidden:
             return
-        a = dict(attrs)
         if tag == "meta" and (a.get("name") or "").lower() == "author" and a.get("content"):
             self.names.append(a["content"][:160])
         if tag == "a":
             self.anchor = (a.get("href") or "", (a.get("rel") or "").lower().split(), [])
+        if self.byline is None and tag in ("span", "div", "p", "a", "address") and BYLINE_CLASS.search(a.get("class") or ""):
+            self.byline = (tag, [])
 
     def handle_data(self, data):
+        if self.json_ld is not None:
+            self.json_ld.append(data)
         if self.hidden:
             return
+        if self.size < TEXT_LIMIT:
+            self.text.append(data)
+            self.size += len(data)
+        if self.byline:
+            self.byline[1].append(data)
         if self.anchor:
             self.anchor[2].append(data)
         elif len(data) <= 320 and "@" in data:
@@ -46,12 +89,23 @@ class Article(HTMLParser):
                     self.links.append(("mailto:" + addresses[0], [], data.strip()))
 
     def handle_endtag(self, tag):
+        if tag == "script" and self.json_ld is not None:
+            self.names.extend(ld_authors("".join(self.json_ld)[:100_000]))
+            self.json_ld = None
         if tag in ("script", "style", "template"):
             self.hidden = False
         if tag == "a" and self.anchor:
             href, rel, chunks = self.anchor
             self.links.append((href, rel, " ".join("".join(chunks).split())[:160]))
             self.anchor = None
+        if self.byline and tag == self.byline[0]:
+            name = re.sub(r"^\s*(?:by|written by|author:?)\s+", "", " ".join("".join(self.byline[1]).split()), flags=re.I)
+            if NAME_SHAPE.fullmatch(name):
+                self.names.append(name[:160])
+            self.byline = None
+
+    def page_text(self):
+        return " ".join(" ".join(self.text).split())
 
 
 def verify_citation(project, term, url, imported=()):
@@ -63,9 +117,15 @@ def verify_citation(project, term, url, imported=()):
         raise ValueError("Select a saved question and its exact cited article.")
 
 
-def inspect_article(url):
+CONTACT_WORDS = re.compile(r"\b(?:contact|write for us|contribute|submit (?:a )?(?:tip|story|guest)|pitch us|get in touch|tips)\b", re.I)
+SOCIAL = {"x": re.compile(r"^https?://(?:www\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/?$"),
+          "linkedin": re.compile(r"^https?://(?:[a-z]{2,3}\.)?linkedin\.com/in/[A-Za-z0-9_%-]{2,100}/?$")}
+SOCIAL_SKIP = {"share", "intent", "home", "login", "search", "hashtag", "i"}
+
+
+def page_reader(url):
+    """Return a robots-aware page reader for one publisher, or raise when permissions are unknown."""
     sa = tools.sa
-    origin = urlsplit(url).netloc
     robots = sa.fetch(urljoin(url, '/robots.txt'))
     policy = RobotFileParser()
     if robots['status'] == 200 and not robots.get('truncated'):
@@ -74,6 +134,7 @@ def inspect_article(url):
         policy.parse([])
     else:
         raise ValueError("The publisher's crawl permissions could not be verified.")
+
     def page(address):
         if not policy.can_fetch(sa.UA, address):
             return None
@@ -83,7 +144,63 @@ def inspect_article(url):
         parser = Article()
         parser.feed(sa.decode(reply['body'], reply['headers']))
         return parser
+    return page
 
+
+def other_routes(url, parsed):
+    """Contact-form pages on the publisher's own site, and public X / LinkedIn profiles linked from the page."""
+    host = (urlsplit(url).hostname or '').lower().removeprefix('www.')
+    forms, social = [], {"x": [], "linkedin": []}
+    for href, _, label in parsed.links:
+        target = urljoin(url, href)
+        target_host = (urlsplit(target).hostname or '').lower().removeprefix('www.')
+        if target_host == host and (CONTACT_WORDS.search(label) or CONTACT_WORDS.search(urlsplit(target).path.replace('-', ' '))):
+            try:
+                clean = fact_checks.clean_source(target)
+            except ValueError:
+                continue
+            if clean and clean not in forms:
+                forms.append(clean)
+        for kind, shape in SOCIAL.items():
+            match = shape.match(target.split('?', 1)[0])
+            if match and target not in social[kind] and (kind != "x" or match.group(1).lower() not in SOCIAL_SKIP):
+                social[kind].append(target.split('?', 1)[0])
+    return {'contact_forms': forms[:5], 'social': {k: v[:5] for k, v in social.items()}}
+
+
+def link_status(url, brand_domain, brand_names):
+    """Re-read a target page: does it now link to the brand's site, or only name the brand?"""
+    page = page_reader(url)(url)
+    if not page:
+        return {'readable': False, 'link': None, 'rel': [], 'mention': False}
+    domain = (brand_domain or '').lower().removeprefix('www.')
+    for href, rel, _ in page.links:
+        host = (urlsplit(urljoin(url, href)).hostname or '').lower().removeprefix('www.')
+        if domain and (host == domain or host.endswith('.' + domain)):
+            return {'readable': True, 'link': urljoin(url, href)[:1500], 'rel': rel[:5], 'mention': True}
+    text = page.page_text().casefold()
+    mention = any(len(n) >= 3 and re.search(r'(?<!\w)' + re.escape(n.casefold()) + r'(?!\w)', text)
+                  for n in brand_names if isinstance(n, str))
+    return {'readable': True, 'link': None, 'rel': [], 'mention': bool(mention)}
+
+
+def on_site(domain, host):
+    return bool(domain) and (host == domain or host.endswith("." + domain) or domain.endswith("." + host))
+
+
+def play_contact(plays, url, address):
+    """A contact a link-play job found for this page's site (published on the site, or a confirmed work email)."""
+    host = (urlsplit(url).hostname or '').lower().removeprefix('www.')
+    for c in plays.get('contacts', []):
+        if isinstance(address, str) and c['email'] == address.strip().lower() and on_site(c['domain'], host):
+            label = c.get('name') or ('Published on ' + c['domain'] if c['kind'] == 'site' else c['domain'])
+            return {'email': c['email'], 'sourceUrl': c['sourceUrl'], 'kind': c['kind'], 'name': label}
+    return None
+
+
+def inspect_article(url):
+    origin = urlsplit(url).netloc
+    page = page_reader(url)
     article = page(url)
     if not article:
         raise ValueError("The cited article could not be inspected.")
@@ -124,7 +241,7 @@ def inspect_article(url):
         parsed = page(target)
         if parsed:
             collect(parsed, target, names)
-    return {'authors': authors, 'contacts': list(contacts.values())[:20]}
+    return {'authors': authors, 'contacts': list(contacts.values())[:20], **other_routes(url, article)}
 
 
 async def execute(project, operation, data):
@@ -138,15 +255,23 @@ async def execute(project, operation, data):
         url = fact_checks.clean_source(data.get('url'))
         term = outreach.text(data, 'term', 1500)
         project_data = await history.load_project(project)
+        plays = await store.read(base + ".plays") or {}
         try:
             verify_citation(project_data, term, url)
         except ValueError:
             research = await store.read(base + ".research") or {}
-            verify_citation(project_data, term, url, research.get("citations", []))
-        found = await asyncio.to_thread(inspect_article, url)
+            # A page Google ranks for a saved search term is a source too (Stage 1 source hunt), and so is a
+            # page found by an imported link-play run.
+            verify_citation(project_data, term, url, [*research.get("citations", []), *research.get("pages", []),
+                                                      *({"term": term, "url": r["url"]} for r in plays.get("rows", []))])
+        credited = play_contact(plays, url, data.get('email')) if operation == 'citation_prospect_save' else None
+        found = None if credited else await asyncio.to_thread(inspect_article, url)
         if operation == 'citation_contact':
-            return {**found, 'url': url, 'term': term}
-        contact = next((c for c in found['contacts'] if c['email'] == data.get('email')), None)
+            host = (urlsplit(url).hostname or '').lower().removeprefix('www.')
+            saved = [{k: c.get(k) for k in ('email', 'name', 'kind', 'quality', 'sourceUrl')}
+                     for c in plays.get('contacts', []) if on_site(c['domain'], host)][:10]
+            return {**found, 'found_by_jobs': saved, 'url': url, 'term': term}
+        contact = credited or next((c for c in found['contacts'] if c['email'] == data.get('email')), None)
         if not contact:
             raise ValueError("Select an address explicitly credited by the publisher.")
         async with history.lock_for(project):
@@ -193,7 +318,12 @@ async def execute(project, operation, data):
                     raise ValueError("This handoff already has a different receipt.")
                 await store.write(slot, {'expected_revision': current['revision']}, current,
                                   {**current, 'messageId': receipt, 'status': 'provider_accepted'})
-            return {'status': 'provider_accepted', 'messageId': receipt}
+            row = await outreach.require_prospect(store, base, pid)
+            if row.get('closedDraftVersion') != version:  # also completes a retry after an interrupted finish
+                await offpage.record_sent(store, base, pid, version, current.get('followUp', 0))
+                row = await outreach.require_prospect(store, base, pid)
+            return {'status': 'provider_accepted', 'messageId': receipt,
+                    'followUps': row.get('followUps') or 0, 'nextFollowUp': row.get('nextFollowUp')}
         if operation not in ('outreach_prepare', 'outreach_claim'):
             raise ValueError("Unknown citation outreach operation.")
         if current:
@@ -203,12 +333,17 @@ async def execute(project, operation, data):
         evidence = await store.private.get(key + '.citation')
         if not evidence or evidence['email'] != row['email'] or draft.get('version') != version or not draft.get('approved'):
             raise ValueError("Review and approve the current draft for a verified citation contact.")
+        check = ((await store.read(base + ".plays") or {}).get('checks') or {}).get(row['email'])
+        if check and check.get('status') == 'invalid':
+            raise ValueError("The email check marked this address invalid. Find another contact.")
         payload = {k: draft[k] for k in ('to', 'subject', 'body', 'version')}
         if operation == 'outreach_prepare':
             return {**payload, 'source': evidence}
         if data.get('confirm') is not True or any(data.get(k) != v for k, v in payload.items()):
             raise ValueError("Confirm the exact recipient, subject, body and version.")
-        await store.write(slot, {}, None, {'claimId': attempt, 'status': 'claimed'})
+        # Daily limit, first-week ramp, same-site guard and follow-up timing; counts this send.
+        follow_up = await offpage.reserve_send(store, base, await outreach.require_prospect(store, base, pid))
+        await store.write(slot, {}, None, {'claimId': attempt, 'status': 'claimed', 'followUp': follow_up})
         # Repeat suppression and approval checks after election, before releasing the send payload.
         final = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
         if not final['draft'] or not final['draft']['approved'] or final['draft']['version'] != version:

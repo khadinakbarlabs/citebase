@@ -22,7 +22,12 @@ GUIDANCE = {
     "directory": "Check the listing criteria and provide verifiable business information.",
 }
 SUPPRESS = {"opted_out", "hard_bounce", "complaint"}
-OUTCOMES = ("new", "contacted", "declined", "replied", "opted_out", "hard_bounce", "complaint", "placement_verified")
+# later = asked to come back later (no automatic follow-ups); paid_offer = they asked for money.
+# The agent never pays or agrees: the user decides.
+OUTCOMES = ("new", "contacted", "declined", "replied", "later", "paid_offer", "opted_out", "hard_bounce",
+            "complaint", "placement_verified")
+# Written only by Citebase (sends, follow-ups and link checks), never by a prospect_save caller.
+SYSTEM_FIELDS = ("followUps", "nextFollowUp", "linkCheck")
 DEFAULT_DIGEST = {"revision": 0, "enabled": False, "recipients": [], "muteUnchanged": True}
 HANDOFF = ("Read your weekly issue here. To share it, review the exact client copy and recipients, "
            "then prepare separate messages for your own mail app. Email delivery requires your approval there.")
@@ -53,6 +58,10 @@ def date(value):
 
 def prospect_id(address):
     return hashlib.sha256(address.encode()).hexdigest()
+
+
+def domain_block_key(domain):
+    return "suppressed.domain." + hashlib.sha256(domain.lower().encode()).hexdigest()
 
 
 def prospect_key(slug, pid):
@@ -106,8 +115,12 @@ async def require_prospect(store, slug, pid):
 
 async def view(store, slug, row):
     key = prospect_key(slug, row["id"])
-    blocked, draft, citation = await asyncio.gather(store.private.get("suppressed." + row["id"]),
-                                                  store.read(key + ".draft"), store.private.get(key + ".citation"))
+    host = row["email"].rsplit("@", 1)[1].lower().split(".")
+    parents = [".".join(host[i:]) for i in range(len(host) - 1)]  # a block on example.com covers mail.example.com
+    blocked, draft, citation, *domain_blocked = await asyncio.gather(
+        store.private.get("suppressed." + row["id"]), store.read(key + ".draft"), store.private.get(key + ".citation"),
+        *(store.private.get(domain_block_key(d)) for d in parents))
+    blocked = blocked or next((b for b in domain_blocked if b), None)
     if draft:
         approval = draft.get("approval") if "approval" in draft else await store.private.get(key + ".approval")
         usable = bool(approval and approval["version"] == draft["version"]
@@ -129,7 +142,7 @@ async def rows_for(store, slug):
     return results
 
 
-async def save_prospect(store, slug, data):
+async def save_prospect(store, slug, data, system=None):
     pid = data.get("id")
     if pid is None:
         pid = prospect_id(email(data.get("email")))
@@ -146,12 +159,21 @@ async def save_prospect(store, slug, data):
     proof = fact_checks.clean_source(fact_checks.field(fields, "proofUrl", 1500))
     if outcome == "placement_verified" and not proof:
         raise ValueError("Open the published placement and save its URL to record your verification.")
+    if old and old["outcome"] != "new" and outcome == "new":
+        raise ValueError("A contacted prospect cannot go back to new. Record what happened instead.")
     today = today_utc().isoformat()
-    last = fields.get("lastContact", "")
+    # Once saved, lastContact only moves when Citebase records a send, so it cannot be backdated to dodge limits.
+    last = (old or {}).get("lastContact", "") if old else fields.get("lastContact", "")
+    if system is not None and "lastContact" in data:
+        last = data["lastContact"]
     row = {"id": pid, "email": address, "recipientType": kind, "outcome": outcome,
            "sourceUrl": fact_checks.clean_source(text(fields, "sourceUrl", 1500)), "proofUrl": proof,
            "lastContact": date(last) if last else "", "outcomeDate": today, "updated": today,
-           **{name: text(fields, name) for name in ("readerFit", "asset", "contactProvenance")}}
+           **{name: text(fields, name) for name in ("readerFit", "asset", "contactProvenance")},
+           "replyNote": fact_checks.field(fields, "replyNote", 500)}
+    for name in SYSTEM_FIELDS:
+        if (old or {}).get(name) is not None:
+            row[name] = old[name]
     events = list((old or {}).get("outcomeHistory", []))
     if not old or old["outcome"] != outcome or old.get("proofUrl") != proof:
         events.append({"outcome": outcome, "date": today, "proofUrl": proof})
@@ -161,6 +183,9 @@ async def save_prospect(store, slug, data):
         draft = await store.read(prospect_key(slug, pid) + ".draft")
         if draft:
             row["closedDraftVersion"] = draft["version"]
+    row.update(system or {})
+    if outcome != "contacted":
+        row["nextFollowUp"] = None  # a reply, a "later" or a stop ends automatic follow-ups
     if old and old["outcome"] == outcome:
         row["outcomeDate"] = old["outcomeDate"]
     if not old:
@@ -209,7 +234,9 @@ async def edit_draft(store, slug, operation, data):
         raise ValueError("Review the latest saved draft before approving.")
     if row.get("closedDraftVersion") == draft["version"]:
         raise ValueError("This draft is closed. Write and review a new draft to follow up.")
-    checked = tools.check_outreach_draft(draft["to"], draft["subject"], draft["body"])
+    # Every pitch must differ: compare with the drafts saved for the other people in this project.
+    others = [r["draft"]["body"] for r in await rows_for(store, slug) if r["id"] != pid and r.get("draft")]
+    checked = tools.check_outreach_draft(draft["to"], draft["subject"], draft["body"], others=others)
     if not checked["ready"]:
         raise ValueError(" ".join(checked["problems"]))
     expires = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=48)

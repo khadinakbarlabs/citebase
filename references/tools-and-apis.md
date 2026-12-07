@@ -55,6 +55,7 @@ Never ask for an API key or token in chat.
 | Google AI Mode | `khadinakbar/google-ai-mode-scraper` | — |
 | Website contacts (emails, socials) | `khadinakbar/bulk-website-contact-extractor` | `khadinakbar/contact-details-scraper` |
 | Email verification | `khadinakbar/email-address-validator` | — |
+| Work email of a named author (confirmed only) | `khadinakbar/linkedin-email-finder` | — |
 | Journalists / news coverage | `khadinakbar/google-news-scraper` | — |
 | Reddit threads (GEO, prospects, voice of customer) | `khadinakbar/reddit-posts-comments-scraper` | — |
 | YouTube (mentions, creators) | `khadinakbar/youtube-search-scraper` | — |

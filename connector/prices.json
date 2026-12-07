@@ -4,6 +4,35 @@
   "start_fee_usd": 5e-05,
   "usage_note": "usage_allowance_per_unit and usage_allowance_per_run are Apify compute billed to the caller on Actors where isPPEPlatformUsagePaidByUser is true, rounded up from sampled runs.",
   "jobs": {
+    "broken_links": {
+      "actor": "khadinakbar/broken-link-checker",
+      "unit": "link checked",
+      "per_unit": 0.001,
+      "per_request": 0.0,
+      "unit_event": "link-checked",
+      "start_events": 1,
+      "usage_paid_by_caller": false
+    },
+    "site_contacts": {
+      "actor": "khadinakbar/contact-details-scraper",
+      "unit": "domain",
+      "per_unit": 0.003,
+      "per_request": 0.0,
+      "unit_event": "domain-result",
+      "start_events": 1,
+      "usage_paid_by_caller": false
+    },
+    "work_email": {
+      "actor": "khadinakbar/linkedin-email-finder",
+      "unit": "person looked up",
+      "per_unit": 0.03,
+      "per_request": 0.0,
+      "unit_event": "email-found",
+      "start_events": 1,
+      "usage_paid_by_caller": false,
+      "usage_note": "Worst case per person: profile found plus email found. The quote uses both so the spending limit never runs short.",
+      "scheduled_update": {"from": "2026-12-19", "rates": {"per_unit": 0.10, "usage_paid_by_caller": false}}
+    },
     "site_audit": {
       "actor": "khadinakbar/complete-seo-audit",
       "unit": "audit",
