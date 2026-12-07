@@ -489,7 +489,9 @@ async def execute(project, operation, data):
     async with history.lock_for(slug):
         content = await history.load_project(slug)
         write = operation == "research_import"
-        private = await be.private_store() if write else await be.existing_private_store()
+        # A save operation (for example plays_import or link_check) may read research on its writable connection.
+        writable = write or getattr(be, "read_only", True) is False
+        private = await be.private_store() if writable else await be.existing_private_store()
         content["runs"] = [dict(row) for row in content["runs"]]
         await historical_ranks(content, private)
         mutation = work.tag(json.dumps([operation, data], sort_keys=True))
