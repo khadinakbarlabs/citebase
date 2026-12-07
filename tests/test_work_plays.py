@@ -70,6 +70,10 @@ class PlanTests(unittest.TestCase):
             self.assertFalse(plays.in_scope(plays.SERP, {**stored, "queries": ['"Acme" -site:acme.io'], **extra},
                                             VIEW, sources(), {}, []), extra)
         self.assertFalse(work_research.same_input(planned, {**stored, "maxResultsPages": 5}))
+        tools_defaults = {"userAgent": "LinkChecker/2.0 (+https://apify.com)", "proxyConfiguration": {"useApifyProxy": False}}
+        self.assertTrue(work_research.same_input(planned, {**stored, **tools_defaults}))
+        for bad in ({"proxyConfiguration": {"proxyUrls": ["http://p.example:8000"]}}, {"note": "see https://x.com"}):
+            self.assertFalse(work_research.same_input(planned, {**stored, **bad}), bad)
 
 
 class RowTests(unittest.TestCase):

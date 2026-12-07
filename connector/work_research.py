@@ -260,13 +260,19 @@ def match_job(view, actual):
     return next((j for j in plan(scope)["jobs"] if same_input(j["input"], actual)), None)
 
 
-def harmless(value):
-    """A setting that cannot widen what a run collects: switches, numbers and short option words."""
+NAME_ONLY = {"userAgent"}  # identifies the crawler; it never adds pages to collect
+
+
+def harmless(value, key=""):
+    """A setting that cannot widen what a run collects: switches, numbers, short option words, a crawler name, or
+    an object made only of those (for example {"useApifyProxy": false}). Lists must be empty."""
     if value is None or isinstance(value, (bool, int, float)):
         return True
     if isinstance(value, str):
-        return len(value) <= 40 and not re.search(r"[/.:@\s]", value)
-    return value in ([], {})
+        return (key in NAME_ONLY and len(value) <= 200) or (len(value) <= 40 and not re.search(r"[/.:@\s]", value))
+    if isinstance(value, dict):
+        return all(isinstance(k, str) and harmless(v, k) for k, v in value.items())
+    return value == []
 
 
 def same_input(planned, actual):
@@ -274,7 +280,7 @@ def same_input(planned, actual):
     input can show extra fields. The planned fields must match exactly; extras may only be harmless defaults, never
     added search terms, web addresses or lists."""
     return (isinstance(actual, dict) and all(k in actual and actual[k] == v for k, v in planned.items())
-            and all(harmless(v) for k, v in actual.items() if k not in planned))
+            and all(harmless(v, k) for k, v in actual.items() if k not in planned))
 
 
 async def run_rows(be, run_id, view):

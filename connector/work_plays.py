@@ -128,7 +128,7 @@ def in_scope(actor, actual, view, sources, plays, prospects):
     """True when a run's input stays inside this project's scope. Fields Citebase did not plan may only be
     harmless defaults that Apify stored with the input (switches and option words, no lists or addresses)."""
     if not isinstance(actual, dict) or not all(
-            work_research.harmless(v) for k, v in actual.items() if k not in PLAN_KEYS[actor]):
+            work_research.harmless(v, k) for k, v in actual.items() if k not in PLAN_KEYS[actor]):
         return False
     domain, name = offpage.brand_site(view), (view.get("brand") or {}).get("name")
     hosts = {s["domain"] for s in sources}
