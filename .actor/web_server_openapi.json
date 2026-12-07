@@ -815,7 +815,7 @@
                   },
                   "monthly_budget_usd": {
                     "type": "number",
-                    "exclusiveMinimum": 0,
+                    "minimum": 0.01,
                     "maximum": 10000
                   }
                 }
