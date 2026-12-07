@@ -10,6 +10,19 @@ Use `research_get` for keyword demand, competitor domains, ranked pages, AI answ
 
 For outreach, call `citation_contact` with the saved question and exact cited URL in `term` and `url`. Use `citation_prospect_save` to save an explicitly published email with the relevant asset. Read the approved draft with `outreach_prepare` and show its exact recipient, subject and message. A person can confirm one send in the dashboard with connected Gmail. If using the assistant's own connected Gmail, obtain their confirmation, call `outreach_claim` once with the unmodified fields and `confirm: true`, then send the returned message once. After interruption use `outreach_status` with the prospect ID and version and check the sender's Sent folder. A handoff alone is not a delivery receipt.
 
+### Off-page work: sources, pitches, follow-ups and links won
+
+Citebase never writes or sends email. The user's own assistant writes each pitch and sends it from the mail app connected to it. Citebase picks the targets, keeps the limits and records what happened.
+
+1. `sources_list` joins the pages Google ranks for the saved terms with the pages AI answers cite, labels each by type (list, comparison, article, news, video, review site, directory, forum, competitor) and gives one action. `email` sources get a pitch; `hand` sources (review sites, directories, forums) are done by the user on that site; competitor pages are only studied.
+2. `plays_plan` lists paid jobs on the user's own Apify account, each with its input and `maxTotalChargeUsd`: pages naming the brand without a link, resource pages, guest posts, lists, directories, podcasts and roundups, pages linking to competitors, broken links on the best source pages, published site emails, confirmed work emails of authors you name in `people` (`[{"name":"Jane Doe","domain":"site.com"}]`), and checks of saved addresses. Ask before running. Run each job once, then `plays_import` with its `run_id`. A run outside this project's plan is refused.
+3. `citation_contact` with a source `url` and a `term` (one of its questions or search terms) reads the page: authors, published emails, contact-form links and X or LinkedIn profiles, plus `found_by_jobs`. `citation_prospect_save` saves one address that the page or a job credited. Contact forms, LinkedIn and X are sent by hand only.
+4. Pitch rules: pitch a page that already ranks or is cited, ask before offering anything, make every email different (`draft_approve` refuses a near-copy of another pitch), and use only facts the user confirmed. Never pay for a link; mark any paid offer as `paid_offer`.
+5. `outreach_queue` is the shared work list for every assistant: follow-ups due, replies to log, drafts to send or approve, pages needing a contact, hand actions and links to check, with today's limits.
+6. `outreach_settings` (with `expected_revision`) sets `mode` (`approval` by default; `autopilot` needs the user's yes and `confirmed: true`), `dailyCap` (25 by default, 50 at most), `followUps` (0 to 2) and the first-week `ramp` (5 a day, plus 3 each day). `outreach_claim` enforces the limits, the do-not-contact list, one pitch per site per 30 days and the follow-up timing (day 4, then 5 days later). After sending, call `outreach_finish` with the claim and the mail app's message id.
+7. Log replies with `prospect_save` (`outcome`: `replied`, `placement_verified`, `declined`, `later`, `paid_offer`, `unsubscribed`; optional `replyNote`). `dnc_save` blocks an email or a whole `@domain`.
+8. `link_check` reads pitched pages weekly and marks a link as won (`placement_verified` with the page as proof) or reports a mention without a link.
+
 ### Through the Apify connector (mcp.apify.com)
 
 `project_work`, `get_history`, `save_results`, `import_ai_results` and `make_report` are saved-project tools. Each takes two calls. Their arguments never go in `arguments`.

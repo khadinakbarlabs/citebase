@@ -12,7 +12,8 @@ import work_auth
 Operation = Literal[
     "project_focus",
     "onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update", "seo_plan", "research_get", "research_plan", "research_import",
-    "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim", "outreach_status",
+    "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim", "outreach_finish", "outreach_status",
+    "sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save", "plays_plan", "plays_import",
     "brief_get", "brief_save", "page_inspect", "actions_list", "action_save", "action_recheck",
     "opportunities_list", "changes_list", "runs_list", "offers_list", "offer_dismiss", "offer_measure_record",
     "schedule_preview", "schedule_apply", "schedule_list", "schedule_pause", "schedule_resume",
@@ -22,7 +23,10 @@ MODULES = {
     "work_onboarding": {"onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update"},
     "work_plan": {"seo_plan"},
     "work_research": {"research_get", "research_plan", "research_import"},
-    "work_citation_outreach": {"citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim", "outreach_status"},
+    "work_citation_outreach": {"citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim",
+                               "outreach_finish", "outreach_status"},
+    "work_offpage": {"sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save"},
+    "work_plays": {"plays_plan", "plays_import"},
     "work_focus": {"project_focus"},
     "work_actions": {"brief_get", "brief_save", "page_inspect", "actions_list", "action_save", "action_recheck"},
     "work_insights": {"opportunities_list", "changes_list", "runs_list", "offers_list", "offer_dismiss", "offer_measure_record"},
@@ -41,7 +45,7 @@ class WorkResult(BaseModel):
 # legacy to-do migration, enabled weekly archives and expiry of a previously approved schedule.
 READ_ONLY = {"onboarding_get", "research_get", "research_plan", "citation_contact", "outreach_prepare", "outreach_status",
              "project_focus", "seo_plan", "brief_get", "page_inspect", "opportunities_list", "changes_list", "runs_list",
-             "prospects_list", "offers_list", "digest_handoff"}
+             "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "plays_plan"}
 
 
 async def execute(project, operation, data=None, *, read_only=False):

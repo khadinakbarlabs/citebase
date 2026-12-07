@@ -184,6 +184,9 @@ For one-off checks, your assistant gets a spending cap, asks for your approval a
 | `ai_overview` | [Google AI Overviews Scraper](https://apify.com/khadinakbar/google-ai-overviews-scraper) | Google AI Overviews for a search, and whether your domain is among the sources |
 | `ai_mode` | [Google AI Mode Scraper](https://apify.com/khadinakbar/google-ai-mode-scraper) | Google AI Mode answers and their citations |
 | `website_contact` | [Bulk Website Contact Extractor](https://apify.com/khadinakbar/bulk-website-contact-extractor) | Public emails and social links from a website (for outreach) |
+| `site_contacts` | [Contact Details Scraper](https://apify.com/khadinakbar/contact-details-scraper) | Emails a site publishes, for the pages you want to pitch |
+| `work_email` | [LinkedIn Email Finder](https://apify.com/khadinakbar/linkedin-email-finder) | A confirmed work email for an author you name |
+| `broken_links` | [Broken Link Checker](https://apify.com/khadinakbar/broken-link-checker) | Broken links on a page you could offer to replace |
 | `email_verify` | [Email Address Validator](https://apify.com/khadinakbar/email-address-validator) | Checks that an email address is real before you send |
 | `news_article` | [Google News Scraper](https://apify.com/khadinakbar/google-news-scraper) | News coverage and the journalists who wrote it (for PR) |
 | `reddit_result` | [Reddit Posts and Comments Scraper](https://apify.com/khadinakbar/reddit-posts-comments-scraper) | Reddit posts and comments on a topic |

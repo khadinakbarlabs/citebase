@@ -34,7 +34,7 @@ import work_auth
 import runner  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -59,6 +59,8 @@ INSTRUCTIONS = (
     "reliable public evidence, and use save_results fact_checks with the user's agreement. Use unverified for "
     "ambiguous, conflicting or missing evidence. Report which answers were shortened. "
     "When a customer asks what to work on in a saved project, call project_work with operation project_focus. "
+    "For off-page work (links and mentions) read project_work sources_list, then outreach_queue each session; "
+    "the user's own assistant writes every pitch and sends it from their mail app inside Citebase's limits. "
     + tools.CALL_ROUTES + " If an older bridge insists on actor:tool, reconnect to https://mcp.apify.com "
     "with call-actor and get-key-value-store-record, or use the signed-in dashboard. Keep credentials out of all arguments. "
     "Show the first item's reason, evidence and next step. Read the project-work playbook for fields and follow-up actions. "
@@ -75,7 +77,7 @@ TOOL_TEXT = {
         "Read the signed-in account's monthly Apify usage, included plan allowance and remaining room under its spending limit. Use this before planning paid checks or when a run is declined. Not a total wallet balance or a change to billing. Returns amounts and the current limit status, with unavailable values left empty. No Citebase fee."),
     "project_work": (
         "Manage project work",
-        "Guide a saved project through website setup, competitors, tracked searches and research. Use onboarding_get to resume and research_get for evidence. Use outreach_prepare to review an approved draft and outreach_status for its handoff receipt. Not a paid data collection tool. Confirm changes before writing. Apify managed MCP accepts private_request. Returns the project, operation and result. No Citebase fee."),
+        "Guide a saved project through website setup, competitors, tracked searches and research. Use onboarding_get to resume and research_get for evidence. Use sources_list and outreach_queue for off-page work, outreach_prepare to review an approved draft and outreach_status for its handoff receipt. Not a paid data collection tool. Confirm changes before writing. Apify managed MCP accepts private_request. Returns the project, operation and result. No Citebase fee."),
     "get_playbook": (
         "Read guidelines",
         "Read Citebase's step-by-step guidelines for getting a brand recommended by AI assistants: workflows (start, "
@@ -147,7 +149,7 @@ TOOL_TEXT = {
     "check_outreach_draft": (
         "Check an outreach email",
         "Check one outreach email before sending: valid recipients, do-not-contact list, daily limit, leftover "
-        "[brackets], length, spammy wording, opt-out line. Use for every cold email after drafting and before asking "
+        "[brackets], length, spammy wording, opt-out line, near-copies of other pitches. Use for every cold email after drafting and before asking "
         "the user to approve. Not a sender: it never sends. Returns ready (true/false), problems to fix, warnings and "
         "a fingerprint of the exact text. No Citebase fee."),
     "check_ai_content": (
@@ -502,8 +504,12 @@ def build_server() -> MCPServer:
             sent_today: Annotated[int, Field(ge=0, le=100000, description=(
                 "How many emails were already sent today, for example 4. Defaults to 0."))] = 0,
             daily_cap: Annotated[int, Field(ge=1, le=100000, description=(
-                "Most emails allowed per day, for example 20. Defaults to 20."))] = 20) -> m.OutreachResult:
-        return m.OutreachResult(**tools.check_outreach_draft(to, subject, body, suppressed, sent_today, daily_cap))
+                "Most emails allowed per day, for example 20. Defaults to 20."))] = 20,
+            others: Annotated[Optional[list[str]], Field(max_length=300, description=(
+                "Bodies of the other pitches in this batch, so near-copies are caught (85% the same or more). "
+                "Defaults to none. NOT earlier emails to this same person."))] = None) -> m.OutreachResult:
+        return m.OutreachResult(**tools.check_outreach_draft(to, subject, body, suppressed, sent_today, daily_cap,
+                                                             others))
 
     @tool("check_ai_content", READ_ONLY)
     @friendly

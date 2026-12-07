@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import difflib
 import json
 import math
 import os
@@ -915,8 +916,26 @@ def has_sender_identity(body: str) -> bool:
     return len(signature) >= 2 and all(len(ln) <= 70 for ln in signature)
 
 
+SAME_PITCH = 0.85  # share of the same wording that counts as a copy of another pitch
+
+
+def pitch_core(body: str) -> list[str]:
+    """The words a reader judges: drop the signature paragraph and the opt-out line every email shares."""
+    blocks = re.split(r"\n\s*\n", (body or "").strip().replace("\u2019", "'"))
+    sentences = re.split(r"(?<=[.!?])\s+", " ".join(blocks[:-1] if len(blocks) > 1 else blocks))
+    return re.findall(r"\w+", " ".join(s for s in sentences if not OPT_OUT.search(s)).lower())
+
+
+def closest_pitch(body: str, others: list[str] | None) -> float:
+    words = pitch_core(body)
+    if not words:
+        return 0.0
+    return max((difflib.SequenceMatcher(None, words, pitch_core(o), autojunk=False).ratio()
+                for o in (others or [])[:300] if isinstance(o, str) and o.strip()), default=0.0)
+
+
 def check_outreach_draft(to: list[str] | str, subject: str, body: str, suppressed: list[str] | None = None,
-                         sent_today: int = 0, daily_cap: int = 20) -> dict:
+                         sent_today: int = 0, daily_cap: int = 20, others: list[str] | None = None) -> dict:
     problems: list[str] = []
     warnings: list[str] = []
     probe = {"to": to, "subject": subject, "body": body}
@@ -943,6 +962,10 @@ def check_outreach_draft(to: list[str] | str, subject: str, body: str, suppresse
     hits = [w for w in SPAM_WORDS if w in f"{subject} {body}".lower()]
     if hits:
         warnings.append(f"Spammy phrases found: {', '.join(hits)}.")
+    same = closest_pitch(body, others)
+    if same >= SAME_PITCH:
+        problems.append(f"This email is {round(same * 100)}% the same as another pitch. Write each one for its own "
+                        "page and reader: open with something from their page.")
     if (body or "").strip():  # an empty body already has its own problem
         if not OPT_OUT.search((body or "").replace("\u2019", "'")):
             problems.append("Add a simple way to say no (for example: 'If this isn't relevant, just tell me and I won't "
@@ -966,14 +989,14 @@ DISPATCH = {
     "next_steps": lambda a: next_steps(a.get("audit"), a.get("report"), a.get("max_steps", 5)),
     "check_outreach_draft": lambda a: check_outreach_draft(a.get("to", []), a.get("subject", ""), a.get("body", ""),
                                                            a.get("suppressed"), a.get("sent_today", 0),
-                                                           a.get("daily_cap", 20)),
+                                                           a.get("daily_cap", 20), a.get("others")),
     "check_ai_content": lambda a: check_ai_content(a.get("text", ""), a.get("threshold", DEFAULT_AI_THRESHOLD)),
 }
 ALLOWED_ARGS = {
     "get_playbook": {"name"}, "audit_site": {"url", "max_pages"}, "quote_cost": {"items", "pack"},
     "measure_recommendation_share": {"panel", "runs", "baseline", "current", "experiments", "brand"},
     "next_steps": {"audit", "report", "max_steps"},
-    "check_outreach_draft": {"to", "subject", "body", "suppressed", "sent_today", "daily_cap"},
+    "check_outreach_draft": {"to", "subject", "body", "suppressed", "sent_today", "daily_cap", "others"},
     "check_ai_content": {"text", "threshold"},
 }
 

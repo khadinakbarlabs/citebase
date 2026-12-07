@@ -1,7 +1,7 @@
 # Outreach, PR and email playbook
 
 ## Hard rules (non-negotiable)
-1. **Nothing is sent without the user's explicit approval of the exact final text, recipient list and sending account.** Draft → show → approve → send. Approval for one batch does not carry over to the next.
+1. **Nothing is sent without the user's explicit approval of the exact final text, recipient list and sending account.** Draft → show → approve → send. Approval for one batch does not carry over to the next. The one exception: a saved project where the user turned on autopilot (`outreach_settings`, after a clear yes). Then the assistant may approve and send pitches that pass every rule here, only inside Citebase's daily limit, and the user can switch back at any time.
 2. **Paid actions** the user chooses on their own (a distribution service, an order, a paid placement) need a separate confirmation stating item, price and total. Citebase does not sell, resell or recommend any of them.
 3. **Personalise every email** from facts about the recipient (their article, page, image, list). No mass blasts; batches of ≤50, segmented.
 4. **Truthful content only.** No invented stats, awards, events, testimonials or AI personas. Disclose paid placements where required.
@@ -83,6 +83,9 @@
 
 ## Sending (Claude as the sender's assistant)
 Use whichever email connector the user already has connected: drafts first for one-offs, and for sequences the connector's own prepare/approve flow if it has one. Do not recommend, rank or sell any email tool. Never send from a domain the user doesn't own; never add recipients the user didn't approve. Log each email to `seo-workspace/outreach-log.csv`: `date,recipient,target_url,template,status` (ISO dates, e.g. `2026-11-06`).
+
+## Saved projects (any assistant)
+For a saved project, use `project_work`: `outreach_queue` says what to do next, `outreach_claim` checks the daily cap, first-week ramp, do-not-contact list, one pitch per site per 30 days and follow-up timing before each send, and `outreach_finish` records the mail app's message id. Follow-ups: at most 2, on day 4 and then 5 days later, each adding one new piece of value. See the off-page section of the project-work playbook.
 
 ## How the plugin enforces this (Claude Code, only inside a project with `seo-workspace/`)
 Without that folder the send guard is off: no suppression list, daily cap, pause switch or exact-text approval. Create `seo-workspace/<domain>/` before drafting.

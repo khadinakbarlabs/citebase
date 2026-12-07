@@ -257,7 +257,30 @@ def match_job(view, actual):
         if not isinstance(domain, str) or domain not in view["rival_domains"]:
             return None
         scope["rival_domains"] = {domain: view["rival_domains"][domain]}
-    return next((j for j in plan(scope)["jobs"] if j["input"] == actual), None)
+    return next((j for j in plan(scope)["jobs"] if same_input(j["input"], actual)), None)
+
+
+NAME_ONLY = {"userAgent"}  # identifies the crawler; it never adds pages to collect
+
+
+def harmless(value, key=""):
+    """A setting that cannot widen what a run collects: switches, numbers, short option words, a crawler name, or
+    an object made only of those (for example {"useApifyProxy": false}). Lists must be empty."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return True
+    if isinstance(value, str):
+        return (key in NAME_ONLY and len(value) <= 200) or (len(value) <= 40 and not re.search(r"[/.:@\s]", value))
+    if isinstance(value, dict):
+        return all(isinstance(k, str) and harmless(v, k) for k, v in value.items())
+    return value == []
+
+
+def same_input(planned, actual):
+    """Apify stores an Actor's schema defaults in the run's INPUT record, so a run started with exactly the planned
+    input can show extra fields. The planned fields must match exactly; extras may only be harmless defaults, never
+    added search terms, web addresses or lists."""
+    return (isinstance(actual, dict) and all(k in actual and actual[k] == v for k, v in planned.items())
+            and all(harmless(v, k) for k, v in actual.items() if k not in planned))
 
 
 async def run_rows(be, run_id, view):
@@ -472,7 +495,9 @@ async def execute(project, operation, data):
     async with history.lock_for(slug):
         content = await history.load_project(slug)
         write = operation == "research_import"
-        private = await be.private_store() if write else await be.existing_private_store()
+        # A save operation (for example plays_import or link_check) may read research on its writable connection.
+        writable = write or getattr(be, "read_only", True) is False
+        private = await be.private_store() if writable else await be.existing_private_store()
         content["runs"] = [dict(row) for row in content["runs"]]
         await historical_ranks(content, private)
         mutation = work.tag(json.dumps([operation, data], sort_keys=True))

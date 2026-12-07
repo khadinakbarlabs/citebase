@@ -33,6 +33,11 @@ ROUTES = (
     ("POST", "digest/handoff", "digest_handoff", None),
     ("GET", "offers", "offers_list", None), ("POST", "offers/{item}/dismiss", "offer_dismiss", "id"),
     ("POST", "offer-measurements", "offer_measure_record", None),
+    ("GET", "sources", "sources_list", None), ("GET", "outreach-queue", "outreach_queue", None),
+    ("PATCH", "outreach-settings", "outreach_settings", None), ("POST", "link-checks", "link_check", None),
+    ("POST", "do-not-contact", "dnc_save", None), ("POST", "plays/plan", "plays_plan", None),
+    ("POST", "plays/imports", "plays_import", None),
+    ("POST", "outreach-drafts/{item}/finish", "outreach_finish", "prospectId"),
 )
 
 

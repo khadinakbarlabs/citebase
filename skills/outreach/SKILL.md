@@ -12,6 +12,7 @@ Read `../../references/outreach-playbook.md` fully (hard rules, copy rules, temp
 
 ## Web connector mode
 No local ledger or hook here. Before asking for any email yes, call `check_outreach_draft` with the exact `to`, `subject` and `body`. Only show a send-ready draft when `ready` is true; fix every `problems` entry first. Paid contact/enrichment runs: `quote_cost` then only `khadinakbar/*` via `call-actor`. Keep notes in chat (or a project name via `save_results` if they want history).
+With a saved project, work from `project_work` `outreach_queue` instead: claim each send with `outreach_claim`, send it once from the user's mail app, then `outreach_finish` with the message id. Log replies with `prospect_save`. Details: off-page section of `../../references/project-work.md`.
 
 ## 1. Prospects → contacts
 - Input: rows in `seo-workspace/<domain>/prospects.csv` with `status=to_contact` (from `link-building`, `press-release`, `ai-search-visibility`), or a list the user provides.
