@@ -124,24 +124,33 @@
   }
 
   const address = F.setupAddress;
+  const apifyDocs = 'https://docs.apify.com/platform/integrations/mcp';
+  // Same steps and order as the "Set it up" table in README.md and the Store page.
   const guides = {
-    ChatGPT:{steps:['Open Settings → Apps → Advanced settings. Enable developer mode if your workspace offers it.',
-      'Create an app named Citebase. Paste the connector address and choose OAuth.','Connect with the Apify account that owns your project, then select the app in a chat.'],
+    ChatGPT:{steps:['Open Settings → Apps (Connectors in some versions) → Advanced settings and turn on Developer mode.',
+      'Create an app named Citebase. Paste the connector address and choose OAuth.','Sign in with the Apify account that owns your project, then pick the app in a chat.'],
       docs:'https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-connectors-in-chatgpt'},
-    Claude:{steps:['Open Customize → Connectors and add a custom web connector named Citebase.',
-      'Paste the connector address and continue with sign-in.','Choose your Apify account, then enable Citebase in a conversation.'],
+    Claude:{steps:['Open Settings → Connectors (Customize → Connectors in newer apps) and add a custom connector named Citebase.',
+      'Paste the connector address, press Connect and sign in with Apify.','Turn Citebase on in a chat.'],
       docs:'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp'},
-    Codex:{steps:['Run the setup command in your terminal.','If Codex asks for authentication, follow the Apify sign-in link. You can also run codex mcp login citebase.',
+    'Claude Code':{steps:['Recommended: install the plugin with claude plugin marketplace add khadinakbarlabs/citebase, then claude plugin install citebase@citebase. Connector only: run the command below.',
+      'Enter /mcp in Claude Code, choose plugin:citebase:apify (or citebase), press Authenticate and sign in with Apify.','Ask Claude Code to read your saved audit.'],
+      command:'claude mcp add --transport http citebase "'+address+'"',docs:'https://code.claude.com/docs/en/mcp'},
+    Cursor:{steps:['Open Cursor settings and find Tools & MCP.','Add the server configuration below.','Connect with Apify, then pick the tools in Agent.'],
+      command:JSON.stringify({mcpServers:{citebase:{url:address}}},null,2),config:true,docs:'https://cursor.com/docs/context/mcp'},
+    Codex:{steps:['Run the setup command in your terminal.','Run codex mcp login citebase and sign in with Apify.',
       'Open a new Codex chat and use the question below.'],command:'codex mcp add citebase --url "'+address+'"',docs:'https://developers.openai.com/codex/mcp/'},
-    Hermes:{steps:['Run the setup command where Hermes is installed.','Use hermes mcp login citebase to authorize your Apify account if prompted.',
+    'Gemini CLI':{steps:['Open your Gemini CLI settings.json.','Add the server configuration below.','Start Gemini CLI and sign in with Apify if it asks.'],
+      command:JSON.stringify({mcpServers:{citebase:{httpUrl:address}}},null,2),config:true,docs:apifyDocs},
+    'VS Code':{steps:['Open .vscode/mcp.json in your project (Copilot agent mode).','Add the server configuration below.','Start the server when VS Code asks and sign in with Apify.'],
+      command:JSON.stringify({servers:{citebase:{type:'http',url:address}}},null,2),config:true,docs:apifyDocs},
+    Windsurf:{steps:['Open mcp_config.json.','Add the server configuration below.','Sign in with Apify if Windsurf asks.'],
+      command:JSON.stringify({mcpServers:{citebase:{serverUrl:address}}},null,2),config:true,docs:apifyDocs},
+    Hermes:{steps:['Run the setup command where Hermes is installed.','Use hermes mcp login citebase to sign in with Apify if asked.',
       'Start a new Hermes session or use /reload-mcp, then ask about a saved project.'],command:'hermes mcp add citebase --url "'+address+'" --auth oauth',
       docs:'https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp'},
-    'Claude Code':{steps:['Run the command in your terminal.','Enter /mcp in Claude Code, choose citebase and authenticate with Apify.','Ask Claude Code to read your saved audit.'],
-      command:'claude mcp add --transport http citebase "'+address+'"',docs:'https://code.claude.com/docs/en/mcp'},
-    Cursor:{steps:['Open Cursor settings and find Tools & MCP.','Add the remote server configuration below.','Connect with Apify, then select the tools in Agent.'],
-      command:JSON.stringify({mcpServers:{citebase:{url:address}}},null,2),docs:'https://cursor.com/docs/context/mcp'},
-    Other:{steps:['Choose a client that supports remote MCP over HTTP and OAuth.','Add Citebase as a server using the connector address.',
-      'Sign in with the same Apify account, then ask the assistant to read your saved results.'],docs:'https://docs.apify.com/platform/integrations/mcp'}
+    Other:{steps:['Choose an app that supports remote MCP over HTTP with OAuth.','Add Citebase as a server using the connector address.',
+      'Sign in with the same Apify account, then ask the assistant to read your saved results.'],docs:apifyDocs}
   };
   function assistantPage(container, slug) {
     const select=h('select',{'aria-label':'Your assistant'},Object.keys(guides).map(name=>h('option',{value:name,text:name})));
@@ -151,9 +160,9 @@
     function show() {
       const name=select.value, client=guides[name];
       CB.clear(instructions).append(h('h2',{text:'Set up '+name}),h('ol',{class:'connection-steps'},client.steps.map(s=>h('li',{text:s}))),
-        h('div',{class:'guide-code-label',text:client.command ? name==='Cursor'?'Server configuration':'Terminal command':'Connector address'}),
+        h('div',{class:'guide-code-label',text:client.config ? 'Server configuration' : client.command ? 'Terminal command' : 'Connector address'}),
         F.copyBox(client.command || address,'Copy setup'),
-        h('a',{class:'ext',href:client.docs,target:'_blank',rel:'noopener noreferrer',text:name==='Other'?'Apify MCP guide ↗':name+' setup guide ↗'}));
+        h('a',{class:'ext',href:client.docs,target:'_blank',rel:'noopener noreferrer',text:client.docs===apifyDocs?'Apify MCP guide ↗':name+' setup guide ↗'}));
     }
     select.addEventListener('change',show);show();
     container.append(h('a',{class:'ext',href:'#/',text:'Back to projects'}),

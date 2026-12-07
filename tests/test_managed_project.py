@@ -191,3 +191,231 @@ class ManagedProjectTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(response.json()["result"]["isError"])
             client.get("/v1/projects/PRIVATE-FIXTURE-PATH/brief")
         self.assertNotIn("PRIVATE-FIXTURE", stream.getvalue())
+
+    # Stage 0: fewer assistant steps, and saving AI results and reports from every assistant.
+
+    async def test_finished_run_tells_the_assistant_which_private_record_to_read(self):
+        await history.save_results("demo-site", [], brand={"name": "Sample"})
+        actor = await self.run_tool("project_work", {"project": "demo-site", "operation": "brief_get"})
+        actor.fail.assert_not_awaited()
+        messages = [call.args[0] for call in actor.set_status_message.await_args_list]
+        self.assertIn("working", messages[0].lower())
+        for part in ("private01", "result.run01", "get-key-value-store-record"):
+            self.assertIn(part, messages[-1])
+        self.assertNotIn("demo-site", str(messages))
+
+    async def test_failed_private_request_names_the_record_that_holds_the_reason(self):
+        with patch("runner.run_tool", new_callable=AsyncMock, side_effect=ValueError("Private fixture correction")):
+            await self.run_tool("get_history", {"project": "private-site"})
+        status = self.actor.fail.await_args.kwargs["status_message"]
+        for part in ("private01", "result.run01", "get-key-value-store-record"):
+            self.assertIn(part, status)
+        self.assertLessEqual(len(status), 200)
+        self.assertNotIn("Private fixture", status)
+        self.assertNotIn("private-site", status)
+
+    async def test_reports_run_through_the_private_route_and_stay_out_of_public_output(self):
+        link = "https://api.apify.com/v2/key-value-stores/x/records/r?signature=PRIVATE-FIXTURE"
+        with patch("runner.run_tool", new_callable=AsyncMock, return_value={"report_url": link}) as dispatch:
+            actor = await self.run_tool("make_report", {"project": "demo-site"})
+        dispatch.assert_awaited_once_with("make_report", {"project": "demo-site"})
+        actor.fail.assert_not_awaited()
+        self.assertEqual(self.records["result.run01"], {"ok": True, "result": {"report_url": link}})
+        public = (str(actor.push_data.await_args_list) + str(actor.set_value.await_args_list)
+                  + str(actor.set_status_message.await_args_list))
+        self.assertNotIn("PRIVATE-FIXTURE", public)
+
+    async def test_import_reads_the_datasets_granted_in_the_run_input(self):
+        args = {"project": "demo-site", "snapshot": "round-1", "save": True}
+        granted = ["aBcD1234efGh5678X", "ZyXw9876vuTs5432Q"]
+        with patch("runner.run_tool", new_callable=AsyncMock, return_value={"saved_answers": 2}) as dispatch:
+            actor = await self.run_tool("import_ai_results", args, source_dataset_ids=granted)
+        actor.fail.assert_not_awaited()
+        dispatch.assert_awaited_once_with("import_ai_results", {**args, "dataset_ids": granted})
+        self.assertTrue(self.records["result.run01"]["ok"])
+
+    async def test_whole_ai_round_is_saved_reviewed_and_reported_through_the_private_route(self):
+        backend = storage.MemoryBackend()
+        storage.set_backend(backend)
+        backend.datasets["dataset01"] = [{"query": "Best notebooks?", "platform": "chatgpt", "brand_mentioned": True,
+                                          "brand_mention_count": 1, "sentiment": "positive",
+                                          "ai_response_summary": "Acme makes notebooks in Canada."}]
+        backend.dataset_sources["dataset01"] = "khadinakbar/ai-search-brand-monitor"
+        panel = [{"prompt_id": "buy", "prompt": "Best notebooks?", "type": "awareness"}]
+        actor = await self.run_tool("import_ai_results", {
+            "project": "acme", "panel": panel, "brand": {"name": "Acme", "domain": "example.com"},
+            "snapshot": "baseline", "save": True}, source_dataset_ids=["dataset01"])
+        actor.fail.assert_not_awaited()
+        self.assertTrue(self.records["result.run01"]["ok"], self.records["result.run01"])
+        self.actor.configuration.actor_run_id = self.run.id = "run02"
+        await self.run_tool("get_history", {"project": "acme", "answer_review": {"snapshot": "baseline"}})
+        review = self.records["result.run02"]["result"]["answer_review"]
+        self.assertIn("Acme makes notebooks", str(review))
+        self.actor.configuration.actor_run_id = self.run.id = "run03"
+        await self.run_tool("make_report", {"project": "acme"})
+        self.assertTrue(self.records["result.run03"]["ok"], self.records["result.run03"])
+        actor.fail.assert_not_awaited()
+        public = (str(actor.push_data.await_args_list) + str(actor.set_value.await_args_list)
+                  + str(actor.set_status_message.await_args_list))
+        self.assertNotIn("Acme", public)
+        self.assertNotIn("notebooks", public)
+
+    async def test_import_never_reads_a_dataset_the_run_was_not_granted(self):
+        cases = (
+            ({"dataset_ids": ["aBcD1234efGh5678X"]}, {}),
+            ({"dataset_ids": ["aBcD1234efGh5678X"]}, {"source_dataset_ids": ["ZyXw9876vuTs5432Q"]}),
+        )
+        for number, (request, extra) in enumerate(cases, start=1):
+            with self.subTest(request=request, extra=extra):
+                self.actor.configuration.actor_run_id = self.run.id = f"run1{number}"
+                with patch("runner.run_tool", new_callable=AsyncMock) as dispatch:
+                    await self.run_tool("import_ai_results", {"project": "demo-site", "snapshot": "r", **request}, **extra)
+                dispatch.assert_not_awaited()
+                record = self.records[f"result.run1{number}"]
+                self.assertFalse(record["ok"])
+                self.assertIn("source_dataset_ids", record["error"])
+
+    async def test_grant_edge_shapes_are_handled_the_safe_way(self):
+        granted = ["aBcD1234efGh5678X", "ZyXw9876vuTs5432Q"]
+        base = {"project": "demo-site", "snapshot": "r"}
+        passes = (
+            ({**base, "dataset_ids": [granted[0]]}, granted, {**base, "dataset_ids": [granted[0]]}),  # strict subset
+            ({**base, "dataset_ids": []}, granted, {**base, "dataset_ids": granted}),               # empty list: use the grant
+            ({**base, "items": [{"a": 1}]}, granted, {**base, "items": [{"a": 1}]}),                  # items: grant unused
+            ({**base, "items": [{"a": 1}]}, [], {**base, "items": [{"a": 1}]}),                       # untouched form list
+        )
+        for number, (request, grant, expected) in enumerate(passes, start=1):
+            with self.subTest(request=request, grant=grant):
+                self.actor.configuration.actor_run_id = self.run.id = f"run2{number}"
+                with patch("runner.run_tool", new_callable=AsyncMock, return_value={}) as dispatch:
+                    await self.run_tool("import_ai_results", request, source_dataset_ids=grant)
+                dispatch.assert_awaited_once_with("import_ai_results", expected)
+        refused = ([[granted[0]]], [17], [granted[0] + "x"], "aBcD1234efGh5678X", [granted[0], "NotGranted1234567"])
+        for number, wanted in enumerate(refused, start=1):
+            with self.subTest(wanted=wanted):
+                self.actor.configuration.actor_run_id = self.run.id = f"run3{number}"
+                with patch("runner.run_tool", new_callable=AsyncMock) as dispatch:
+                    await self.run_tool("import_ai_results", {**base, "dataset_ids": wanted}, source_dataset_ids=granted)
+                dispatch.assert_not_awaited()
+                self.assertIn("source_dataset_ids", self.records[f"result.run3{number}"]["error"])
+
+    async def test_an_empty_grant_list_does_not_break_other_private_tools(self):
+        with patch("runner.run_tool", new_callable=AsyncMock, return_value={"projects": []}) as dispatch:
+            actor = await self.run_tool("get_history", {}, source_dataset_ids=[])
+        actor.fail.assert_not_awaited()
+        dispatch.assert_awaited_once_with("get_history", {})
+
+    async def test_granted_dataset_from_another_makers_actor_is_still_refused(self):
+        backend = storage.MemoryBackend()
+        storage.set_backend(backend)
+        backend.datasets["otherData01"] = [{"query": "x", "platform": "chatgpt"}]
+        backend.dataset_sources["otherData01"] = "someone/else-scraper"
+        await self.run_tool("import_ai_results", {
+            "project": "acme", "panel": [{"prompt_id": "buy", "prompt": "x", "type": "awareness"}],
+            "brand": {"name": "Acme", "domain": "example.com"}, "snapshot": "baseline", "save": True},
+            source_dataset_ids=["otherData01"])
+        self.actor.fail.assert_awaited_once()
+        record = self.records["result.run01"]
+        self.assertFalse(record["ok"])
+        self.assertIn("not one of Citebase's own Actors", record["error"])
+        self.assertEqual(await backend.keys("p.acme"), [])
+
+    async def test_resumed_import_or_report_never_runs_a_second_time(self):
+        for number, tool in enumerate(("import_ai_results", "make_report"), start=1):
+            with self.subTest(tool=tool):
+                self.actor.configuration.actor_run_id = self.run.id = f"run4{number}"
+                self.records[f"result.run4{number}"] = {"status": "started"}
+                with patch("runner.run_tool", new_callable=AsyncMock) as dispatch:
+                    await self.run_tool(tool, {"project": "demo-site", "snapshot": "r"})
+                dispatch.assert_not_awaited()
+                self.assertIn(f"result.run4{number}", self.actor.fail.await_args.kwargs["status_message"])
+
+    async def test_unknown_tool_name_never_reaches_the_status_message(self):
+        hostile = "PRIVATE-FIXTURE <script>"
+        self.actor.get_input.return_value = {"tool": hostile, "arguments": {}}
+        await main.run_once()
+        public = str(self.actor.set_status_message.await_args_list)
+        self.assertNotIn("PRIVATE-FIXTURE", public)
+
+    def test_messages_that_can_be_cut_at_200_characters_keep_their_instruction(self):
+        import managed_project
+        import tools
+        pointer = {"private_result": {"store_id": "S" * 17, "key": "result." + "R" * 17}}
+        for ok in (True, False):
+            self.assertLessEqual(len(managed_project.read_help(pointer, ok)), 200)
+        self.assertLessEqual(len(main.IMPORT_REQUEST_REQUIRED), 200)
+        self.assertIn("source_dataset_ids", main.IMPORT_REQUEST_REQUIRED)
+        self.assertIn("then read the record the run names", main.PRIVATE_REQUEST_REQUIRED[:200])
+        self.assertIn("status message names", tools.SIGN_IN_ROUTE[:200])
+        self.assertIn("private_request", tools.SIGN_IN_ROUTE[:200])
+        self.assertIn("dashboard", tools.SIGN_IN_ROUTE)
+
+    async def test_dataset_grants_are_refused_for_other_tools_and_bad_shapes(self):
+        cases = (
+            ("get_history", ["aBcD1234efGh5678X"]),
+            ("import_ai_results", "aBcD1234efGh5678X"),
+            ("import_ai_results", ["https://example.com/x"]),
+            ("import_ai_results", ["aBcD1234efGh5678X"] * 21),
+        )
+        with patch("runner.run_tool", new_callable=AsyncMock) as dispatch:
+            for tool, grant in cases:
+                await self.run_tool(tool, {"project": "demo-site"}, source_dataset_ids=grant)
+            dispatch.assert_not_awaited()
+        self.assertEqual(self.actor.fail.await_count, len(cases))
+        self.store.set_record.assert_not_awaited()
+
+    async def test_plain_arguments_for_a_private_tool_say_how_to_send_it_again(self):
+        import os
+        for tool in ("import_ai_results", "make_report"):
+            with self.subTest(tool=tool), patch.dict(os.environ, {"APIFY_IS_AT_HOME": "1"}):
+                self.actor.get_input.return_value = {"tool": tool, "arguments": {"project": "demo-site"}}
+                with patch("runner.run_tool", new_callable=AsyncMock) as dispatch:
+                    await main.run_once()
+                dispatch.assert_not_awaited()
+                status = self.actor.fail.await_args.kwargs["status_message"]
+                self.assertIn("private_request", status)
+                self.assertIn("call-actor", status)
+                if tool == "import_ai_results":
+                    self.assertIn("source_dataset_ids", status)
+
+    def test_schema_offers_the_five_private_tools_and_a_read_only_dataset_grant(self):
+        import managed_project
+        properties = json.loads((ROOT / ".actor/input_schema.json").read_text())["properties"]
+        self.assertEqual(managed_project.PRIVATE_TOOLS,
+                         {"project_work", "get_history", "save_results", "import_ai_results", "make_report"})
+        for tool in managed_project.PRIVATE_TOOLS:
+            self.assertIn(tool, properties["private_request"]["description"])
+        grant = properties["source_dataset_ids"]
+        self.assertEqual((grant["type"], grant["editor"], grant["resourceType"], grant["resourcePermissions"]),
+                         ("array", "resourcePicker", "dataset", ["READ"]))
+        self.assertIn("khadinakbar--citebase", properties["tool"]["description"])
+
+
+class OwnActorDatasetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_known_own_actor_is_recognised_without_reading_its_actor_record(self):
+        client = Mock()
+        client.dataset.return_value.get = AsyncMock(return_value=Row(act_id="BZdaMdtW2S4K6w4t9"))
+        client.actor.return_value.get = AsyncMock(side_effect=AssertionError("no Actor lookup is needed"))
+        backend = storage.ApifyBackend(None, client)
+        self.assertEqual(await backend.dataset_source("aBcD1234efGh5678X"), "khadinakbar/ai-search-brand-monitor")
+
+    async def test_unknown_maker_is_still_looked_up_and_refused_when_unreadable(self):
+        client = Mock()
+        client.dataset.return_value.get = AsyncMock(return_value=Row(act_id="SomeOtherActor1234"))
+        client.actor.return_value.get = AsyncMock(return_value=Row(username="Someone", name="Thing"))
+        backend = storage.ApifyBackend(None, client)
+        self.assertEqual(await backend.dataset_source("aBcD1234efGh5678X"), "someone/thing")
+        client.actor.return_value.get = AsyncMock(side_effect=RuntimeError("403"))
+        self.assertIsNone(await backend.dataset_source("aBcD1234efGh5678X"))
+
+
+class ProjectWorkHelpTests(unittest.IsolatedAsyncioTestCase):
+    async def test_wrong_operation_lists_the_real_ones(self):
+        import project_work
+        with patch.object(work_auth, "require_caller", new_callable=AsyncMock):
+            with self.assertRaises(ValueError) as caught:
+                await project_work.execute("demo-site", "brief_read")
+        message = str(caught.exception)
+        for name in ("project_focus", "brief_get", "digest_handoff"):
+            self.assertIn(name, message)
+        self.assertIn("brief_get", message.split("Did you mean", 1)[-1][:60])

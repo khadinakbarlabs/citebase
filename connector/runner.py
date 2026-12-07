@@ -117,7 +117,8 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
     where = (f"round name '{round_name}' and append=true (it adds to the saved first look)" if round_name else
              "one new round name (use append=true only when adding to a round that already exists)")
     priced["after_the_runs"] = (f"When every run has finished, call import_ai_results with project='{data['slug']}', "
-                                f"the runs' dataset ids as dataset_ids, save=true, and {where}.")
+                                f"the runs' dataset ids as dataset_ids, save=true, and {where}. "
+                                + tools.IMPORT_ROUTE)
     priced["warnings"] = [*priced["warnings"], *plan["notes"]]
     return priced
 

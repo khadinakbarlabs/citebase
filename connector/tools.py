@@ -53,9 +53,33 @@ OWN_ACTORS = ("Run only the Actors Citebase names (they are all khadinakbar/*): 
 RECHECK_OFFER = "Offer a monthly re-check (schedule_checks); the user can switch it off any time."
 CAP_PER_RUN = ("Each Actor run gets its own spending cap: use that run's max_cost_per_run_usd from quote_cost as "
                "callOptions.maxTotalChargeUsd. Never put the whole total on one run.")
+# One wording for every assistant that reaches Citebase through the Apify connector. Fewer steps per answer:
+# one call for open tools, two for saved-project tools.
+PRIVATE_ROUTE_TOOLS = ("project_work", "get_history", "save_results", "import_ai_results", "make_report")
+CALL_ROUTES = (
+    "HOW TO CALL through the Apify connector. (1) No project name involved (get_playbook, audit_site, quote_cost, "
+    "measure_recommendation_share, next_steps, check_outreach_draft, check_ai_content): ONE call to the "
+    "khadinakbar--citebase tool with method POST, path /run and body {\"tool\": \"<name>\", \"arguments\": {...}}. "
+    "(2) Saved-project tools (" + ", ".join(PRIVATE_ROUTE_TOOLS) + "): TWO calls. call-actor on khadinakbar/citebase "
+    "with input {\"tool\": \"<name>\", \"private_request\": {...the tool's arguments...}} and waitSecs 45, then "
+    "read the record that the run's status message names with get-key-value-store-record. Leave \"arguments\" "
+    "empty for these. For import_ai_results also list the finished runs' dataset ids in \"source_dataset_ids\". "
+    "(3) Any other tool given a project name (audit_site, next_steps, measure_recommendation_share, quote_cost, "
+    "schedule_checks): call-actor with input {\"tool\": \"<name>\", \"arguments\": {...}}, then get-dataset-items. "
+    "If a run is still going after the wait, check the same run with get-actor-run; never start it twice."
+)
+IMPORT_ROUTE = ("Through the Apify connector instead, send import_ai_results with call-actor: put the dataset ids in "
+                "source_dataset_ids (not inside private_request) and every other argument in private_request.")
+SIGN_IN_ROUTE = (  # the first 200 characters must hold the whole instruction: run status messages are cut there
+    "Saved-project tool. Use call-actor on khadinakbar/citebase with {\"tool\": \"<this tool>\", "
+    "\"private_request\": {<its arguments>}}, then read the record the run's status message names. "
+    "Or sign in to the Citebase dashboard."
+)
 WEB_NOTE = (
-    "WEB MODE. No local scripts or files. Returning user or new chat: get_history with no project lists their "
-    "saved projects. For a new website, use audit_site with its project name. Read project_work onboarding_get. "
+    "WEB MODE. No local scripts or files. " + CALL_ROUTES + " New user: run audit_site on their website first "
+    "(no project, no sign-in) and show the result before asking anything. Returning user (has a project or asks about earlier work): get_history "
+    "with no project lists their saved projects. To keep a website's results, use audit_site with its project "
+    "name. Read project_work onboarding_get. "
     "Use onboarding_suggest, confirm competitors, offer the selected or recommended search terms and save each step with onboarding_save. "
     "Resume a saved step or read research_get and next_steps after setup. "
     "For AI rounds: quote_cost (pack ai_check_pilot for a first look, ai_check for the full baseline; pass the "
@@ -596,7 +620,7 @@ def _ai_check_plan(panel: list[dict], brand: dict, engines: list[str], notes: li
         "after_it_runs": "When the runs have finished, call import_ai_results with their dataset ids as dataset_ids "
                          "(each finished run shows a defaultDatasetId) and save=true. Citebase reads the results "
                          "itself. Put the results of all the runs of one round together in one import, under one "
-                         "round name, so every answer is counted."}
+                         "round name, so every answer is counted. " + IMPORT_ROUTE}
 
 
 def schedule_plan(project: str, url: str | None, frequency: str | None = "weekly", max_pages: int = 15,

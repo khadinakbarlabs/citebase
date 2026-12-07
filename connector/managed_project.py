@@ -5,14 +5,21 @@ import runner
 import storage
 import work_auth
 
-PRIVATE_TOOLS = {"project_work", "get_history", "save_results"}
+PRIVATE_TOOLS = {"project_work", "get_history", "save_results", "import_ai_results", "make_report"}
+DATASET_GRANT = "source_dataset_ids"  # read-only grant: Apify widens this run's token to exactly these datasets
 SCHEDULE_WRITES = {"schedule_apply", "schedule_pause", "schedule_resume"}
 INTERACTIVE_ORIGINS = {"MCP", "API", "WEB", "CLI"}
 GRANTS = {"private_store_id": storage.PRIVATE_STORE, "revisions_queue_id": "citebase-work-revisions-v1"}
-INPUT_HELP = "Use call-actor with the tool and its argument object in the encrypted private_request field. Leave arguments empty."
+INPUT_HELP = ("Use call-actor with the tool and its argument object in the encrypted private_request field. Leave "
+              "arguments empty. private_request works with project_work, get_history, save_results, "
+              "import_ai_results and make_report.")
 ACCOUNT_HELP = "Start this private request from your signed-in Apify account."
 STORAGE_HELP = "Citebase could not verify private result storage. Check access and set the dedicated result store to Restricted in Apify."
-RESULT_HELP = "Read the private_result record with the signed-in get-key-value-store-record tool."
+GRANT_SHAPE_HELP = ("source_dataset_ids takes 1 to 20 dataset ids from finished runs (their defaultDatasetId), "
+                    "and only with import_ai_results.")
+GRANT_HELP = ("List the finished runs' dataset ids in source_dataset_ids next to private_request (not inside it), so "
+              "this run may read them. Citebase reads only the datasets listed there. Do not start the runs again.")
+WORKING = "Citebase is working on your saved-project request."
 REVIEW_HELP = "Check the saved project and private result before retrying. The previous attempt may have made a change."
 
 
@@ -20,8 +27,11 @@ async def verified_run(actor, data):
     config = actor.configuration
     tool = data.get("tool")
     if (not isinstance(tool, str) or tool not in PRIVATE_TOOLS or not isinstance(data.get("private_request"), dict)
-            or data.get("arguments") not in (None, {}) or set(data) - {"tool", "private_request", "arguments", "project_store_id", *GRANTS}):
+            or data.get("arguments") not in (None, {})
+            or set(data) - {"tool", "private_request", "arguments", "project_store_id", DATASET_GRANT, *GRANTS}):
         raise ValueError(INPUT_HELP)
+    if DATASET_GRANT in data:
+        granted_datasets(tool, data)
     for field in GRANTS:
         if field in data and (not isinstance(data[field], str) or not re.fullmatch(r"[a-zA-Z0-9]{5,80}", data[field])):
             raise ValueError(INPUT_HELP)
@@ -37,6 +47,39 @@ async def verified_run(actor, data):
             or run.default_key_value_store_id != config.default_key_value_store_id or run.meta.origin not in INTERACTIVE_ORIGINS):
         raise ValueError(ACCOUNT_HELP)
     return client, run
+
+
+def granted_datasets(tool, data) -> list[str]:
+    """The dataset ids the account holder handed to this run. Anything else stays unreadable under the run's token."""
+    grant = data.get(DATASET_GRANT)
+    if grant is None or grant == []:  # a form or gateway may send an untouched list as []
+        return []
+    if tool != "import_ai_results" or not isinstance(grant, list) or not 1 <= len(grant) <= runner.MAX_DATASETS:
+        raise ValueError(GRANT_SHAPE_HELP)
+    try:
+        return list(dict.fromkeys(storage.clean_dataset_id(item) for item in grant))
+    except ValueError:
+        raise ValueError(GRANT_SHAPE_HELP) from None
+
+
+def with_granted_datasets(tool, args, data) -> dict:
+    if tool != "import_ai_results":
+        return args
+    granted = granted_datasets(tool, data)
+    wanted = args.get("dataset_ids")
+    if wanted:
+        if not isinstance(wanted, list) or not {str(item).strip() for item in wanted} <= set(granted):
+            raise ValueError(GRANT_HELP)
+        return args
+    return {**args, "dataset_ids": granted} if granted and not args.get("items") else args
+
+
+def read_help(pointer, ok: bool) -> str:
+    """Only the locator of the restricted record: it conveys no access and no project detail."""
+    place = pointer["private_result"]
+    lead, tail = ("Done.", "") if ok else ("Not finished.", " It holds the reason and the next step.")
+    return (f"{lead} Read record {place['key']} in key-value store {place['store_id']} "
+            f"with get-key-value-store-record.{tail}")
 
 
 async def result_store(client, run):
@@ -62,6 +105,7 @@ async def result_store(client, run):
 async def dispatch(client, tool, args, data, receipt_store):
     if tool == "project_work" and args.get("operation") in SCHEDULE_WRITES:
         raise ValueError("Use the signed-in dashboard to apply, pause or resume this schedule with your schedule permissions.")
+    args = with_granted_datasets(tool, args, data)
     grants = {name: data[field] for field, name in GRANTS.items() if data.get(field)}
     with work_auth.batch_caller(client, owner=receipt_store.user_id, grants=grants), storage.project_store_grant(data.get("project_store_id")):
         async with work_auth.legacy_scope(tool, args):
@@ -101,12 +145,13 @@ async def run_once(actor, data):
     public_error = None
     pointer = None
     try:
+        await actor.set_status_message(WORKING)
         client, run = await verified_run(actor, data)
         pointer, ok = await private_record(client, run, data)
         if not ok:
-            public_error = RESULT_HELP + " " + REVIEW_HELP
+            public_error = read_help(pointer, False)
     except ValueError as error:
-        public_error = str(error) if str(error) in (INPUT_HELP, ACCOUNT_HELP, STORAGE_HELP) else REVIEW_HELP
+        public_error = str(error) if str(error) in (INPUT_HELP, ACCOUNT_HELP, STORAGE_HELP, GRANT_SHAPE_HELP) else REVIEW_HELP
     except Exception:
         public_error = STORAGE_HELP + " " + REVIEW_HELP
     # Unknown tool names and private validation messages must never enter the public run log.
@@ -118,4 +163,4 @@ async def run_once(actor, data):
     if public_error:
         await actor.fail(status_message=public_error[:200])
         return
-    await actor.set_status_message(RESULT_HELP)
+    await actor.set_status_message(read_help(pointer, True))

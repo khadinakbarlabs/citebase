@@ -10,15 +10,17 @@ Use `research_get` for keyword demand, competitor domains, ranked pages, AI answ
 
 For outreach, call `citation_contact` with the saved question and exact cited URL in `term` and `url`. Use `citation_prospect_save` to save an explicitly published email with the relevant asset. Read the approved draft with `outreach_prepare` and show its exact recipient, subject and message. A person can confirm one send in the dashboard with connected Gmail. If using the assistant's own connected Gmail, obtain their confirmation, call `outreach_claim` once with the unmodified fields and `confirm: true`, then send the returned message once. After interruption use `outreach_status` with the prospect ID and version and check the sender's Sent folder. A handoff alone is not a delivery receipt.
 
-### Through Apify's managed MCP
+### Through the Apify connector (mcp.apify.com)
 
-1. Call the normal Citebase Actor with `call-actor`. Put its private arguments in the encrypted `private_request` field. For a new project use `save_results` with `create_only: true`, the project and its brand. To find an existing project use `get_history` with an empty private request. To read priorities, use this input:
+`project_work`, `get_history`, `save_results`, `import_ai_results` and `make_report` are saved-project tools. Each takes two calls. Their arguments never go in `arguments`.
+
+1. `call-actor` on `khadinakbar/citebase` with `waitSecs: 45` and input `{"tool": "<name>", "private_request": {...the tool's arguments...}}`. For a new project use `save_results` with `create_only: true`, the project and its brand. To find an existing project use `get_history` with an empty private request. For `import_ai_results`, put the finished runs' dataset ids in top-level `"source_dataset_ids": [...]`, not inside `private_request`. To read priorities, use this input:
 
    ```json
    {"tool":"project_work","private_request":{"project":"acme-site","operation":"project_focus"}}
    ```
 
-2. Read the finished run's `OUTPUT` with `get-key-value-store-record`. Read the named record it identifies using the returned `private_result.store_id` and `private_result.key` with the same signed-in tool. The private record's `result` contains the normal tool response. Any detailed correction is in its `error` field.
+2. Read the record that the run's status message names (key-value store id and key) with `get-key-value-store-record`. The record's `result` holds the normal tool response. Any detailed correction is in its `error` field; a wrong operation lists the valid ones.
 3. Before a write, get the current revision and confirm the change with the user. Use the same encrypted field for the write. After an interrupted write, inspect the existing receipt and project before starting another run. Apify bills ordinary Actor compute for this route. Use the signed-in dashboard to apply, pause or resume schedules.
 
 An older connector that insists on an `actor:tool` name cannot start the encrypted input interface. Connect to the current hosted `https://mcp.apify.com` with `call-actor` and `get-key-value-store-record` available, or open the signed-in dashboard.
@@ -37,7 +39,7 @@ For older project storage, the Actor input includes optional Apify resource pick
 | Keep me or my client informed | digest_get | digest_save with enabled, recipients and muteUnchanged. Read the dated issue before using digest_handoff with week, version, selected recipients and confirmed=true. Sending a client email requires the customer's own approved delivery channel. |
 | Should I run a paid follow-up? | offers_list | Explain the evidence, the smallest relevant check and the manual alternative. Use offer_dismiss with the offer id if declined. A dismissal does not change the project plan or start a run. |
 
-Use the anonymous sample dashboard to explore workflows. For private work, sign in to the Apify account that owns the project. A direct HTTPS client supplies the platform bearer in `X-Apify-Authorization` and the project bearer in `X-Citebase-Authorization` using its private header settings. The managed MCP route above uses the existing Apify sign-in. Never ask the customer to paste a token in chat.
+Use the anonymous sample dashboard to explore workflows. For private work, sign in to the Apify account that owns the project. A direct HTTPS client supplies the platform bearer in `X-Apify-Authorization` and the project bearer in `X-Citebase-Authorization` using its private header settings. The Apify connector route above uses the existing Apify sign-in. Never ask the customer to paste a token in chat.
 
 ### Reading project priorities
 

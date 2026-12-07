@@ -1,4 +1,5 @@
 """Signed-in operations shared by the dashboard, HTTP clients and AI assistants."""
+from difflib import get_close_matches
 from importlib import import_module
 from typing import Any, Literal, get_args
 
@@ -46,7 +47,10 @@ READ_ONLY = {"onboarding_get", "research_get", "research_plan", "citation_contac
 async def execute(project, operation, data=None, *, read_only=False):
     client = await work_auth.require_caller()
     if not isinstance(operation, str) or operation not in get_args(Operation):
-        raise ValueError("Choose an available project work operation.")
+        names = get_args(Operation)
+        close = get_close_matches(operation, names, n=1) if isinstance(operation, str) else []
+        hint = f" Did you mean '{close[0]}'?" if close else ""
+        raise ValueError(f"Set 'operation' to one of: {', '.join(names)}.{hint}")
     if not isinstance(project, str) or storage.clean_slug(project) != project:
         raise ValueError("Select the exact saved project name, for example 'acme-site'.")
     if data is None:

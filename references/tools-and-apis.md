@@ -12,6 +12,11 @@ Prices change, so they are never copied into this file: `quote_cost` reads the s
 3. **claude.ai / Claude Desktop / ChatGPT** → add a custom connector with the setup address from `README.md` (it adds Citebase and the tools that run the paid jobs) and sign in with Apify. If there is still no `call-actor` tool, ask the user to add the connector again using the setup address. Hooks do not run there: the spending cap and send approvals then rely on you following this protocol and on each product's own confirmation prompts.
 Never ask for an API key or token in chat.
 
+## Calling Citebase itself (no price, no cap needed)
+- **Open tools: one call.** `get_playbook`, `audit_site` without a project, `quote_cost`, `measure_recommendation_share`, `next_steps`, `check_outreach_draft`, `check_ai_content`: tool `khadinakbar--citebase` with method `"POST"`, path `"/run"`, body `{"tool": "<name>", "arguments": {...}}`. If that tool is not listed, `call-actor` on `khadinakbar/citebase` with input `{"tool": "<name>", "arguments": {...}}`, then read the run's dataset.
+- **Saved-project tools: two calls.** `project_work`, `get_history`, `save_results`, `import_ai_results`, `make_report`: `call-actor` on `khadinakbar/citebase` with input `{"tool": "<name>", "private_request": {...the tool's arguments...}}` and `waitSecs: 45` (for `import_ai_results` also top-level `"source_dataset_ids": [...]`, not inside `private_request`). Then read the record the run's status message names (key-value store id and key) with `get-key-value-store-record`. Never put their arguments in `arguments`.
+- **Start:** new user → `get_playbook` `{"name": "start"}`, then `audit_site` on their website (no project, no sign-in) before any question. `get_history` first only when the user already has a project.
+
 ## Run protocol (every paid call)
 1. `fetch-actor-details` for the Actor → read the input schema and the current event prices.
 2. Build the smallest input that answers the question (`maxResults`, keyword count, platforms, repeats).

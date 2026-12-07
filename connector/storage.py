@@ -256,6 +256,11 @@ class ApifyBackend:
             act_id = getattr(info, "act_id", None)
             if not act_id:
                 return ""
+            from scheduled_import import CHILD_ACTOR_IDS  # Citebase's own AI-check Actors, by their fixed Apify ids
+
+            known = {ident: name for name, ident in CHILD_ACTOR_IDS.items()}
+            if str(act_id) in known:
+                return known[str(act_id)]
             actor = await self.client.actor(str(act_id)).get()
             owner, name = getattr(actor, "username", None), getattr(actor, "name", None)
             return f"{owner}/{name}".lower() if owner and name else None
