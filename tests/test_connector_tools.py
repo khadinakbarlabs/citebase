@@ -1,4 +1,5 @@
 """Tests for the connector's tool logic (connector/tools.py). Needs no MCP library."""
+import datetime as dt
 import json
 import os
 import sys
@@ -83,10 +84,15 @@ class PlaybookTests(unittest.TestCase):
 
 class QuoteTests(unittest.TestCase):
     def test_serp_quote_and_cap(self):
-        q = tools.quote_cost([{"job": "serp_page", "units": 15}])
+        q = tools.quote_cost([{"job": "serp_page", "units": 15}], today=dt.date(2026, 12, 7))
+        self.assertAlmostEqual(q["total_usd"], 0.045, places=4)  # 15 pages x $0.003 (owner pays compute since 29 Nov) + start fee
+        self.assertEqual(q["suggested_cap_usd"], 0.06)
+        self.assertIn("maxTotalChargeUsd = 0.06", q["how_to_run"])
+
+    def test_serp_quote_before_the_price_change(self):
+        q = tools.quote_cost([{"job": "serp_page", "units": 15}], today=dt.date(2026, 11, 20))
         self.assertAlmostEqual(q["total_usd"], 0.0721, places=4)  # 15 pages x ($0.0018 + about $0.003 of Apify compute) + start fee
         self.assertEqual(q["suggested_cap_usd"], 0.1)
-        self.assertIn("maxTotalChargeUsd = 0.1", q["how_to_run"])
 
     def test_request_fee_is_counted_once_per_request(self):
         q = tools.quote_cost([{"job": "keyword_ideas", "units": 100, "requests": 1}])

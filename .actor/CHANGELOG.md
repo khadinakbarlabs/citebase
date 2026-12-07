@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+- Saved-project tools (`project_work`, `get_history`, `save_results`, `import_ai_results`, `make_report`) take two calls through the Apify connector: `call-actor` with the arguments in `private_request`, then read the record that the run's status message names. Other tools still take one call.
+- `import_ai_results` and `make_report` now work from every assistant through `private_request`. For `import_ai_results`, list the finished runs' dataset ids in top-level `source_dataset_ids`.
+- Clearer errors: a wrong `project_work` operation lists the valid operations, and a call sent the wrong way says how to send it again.
+- A new user gets a site check first, with no project and no sign-in, before any question. `get_history` comes first only when the user already has a project.
+- Claude Code plugin: Citebase's own calls (`khadinakbar/citebase`) are never held back by the approval hook, and block messages say what was blocked and how to fix it.
+
 ## 0.5
 - Set up each website with a shared competitor shortlist, reviewable search terms, and questions that the dashboard and assistant can resume.
 - Compare sourced keyword demand, competitor traffic estimates, ranking pages and observed AI recommendations. Open a question's cited article to review its published contact and approve a draft.

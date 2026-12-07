@@ -22,15 +22,16 @@ The extra tools in this address let your assistant run the paid data jobs you ap
 
 | Assistant | How to add Citebase |
 |---|---|
-| **Claude Code (plugin, recommended)** | `claude plugin marketplace add khadinakbarlabs/citebase` then `claude plugin install citebase@citebase`. Run `/mcp`, pick `plugin:citebase:apify`, press Authenticate and sign in with Apify. Includes the playbooks, agents and spending guardrails. |
-| **Claude (claude.ai, Desktop)** | Settings → Connectors → Add custom connector. Name it `Citebase`, paste the setup address, press Connect, sign in with Apify. |
-| **ChatGPT** | Settings → Connectors → turn on Developer mode → create a connector, paste the setup address, choose OAuth, sign in with Apify. |
-| **Claude Code (connector only)** | Run the command below, then `/mcp`, pick `citebase` and sign in. |
-| **Cursor** | Add the JSON block below to your MCP settings (`mcpServers`). |
+| **ChatGPT** | Settings → Apps (Connectors in some versions) → Advanced settings → turn on Developer mode. Create an app named `Citebase`, paste the setup address, choose OAuth and sign in with Apify. Then pick it in a chat. |
+| **Claude (claude.ai, Desktop)** | Settings → Connectors (Customize → Connectors in newer apps) → Add custom connector. Name it `Citebase`, paste the setup address, press Connect and sign in with Apify. Then turn it on in a chat. |
+| **Claude Code** | Plugin (recommended): `claude plugin marketplace add khadinakbarlabs/citebase` then `claude plugin install citebase@citebase`. It adds the playbooks, agents and spending guardrails. Connector only: run the command below. Then type `/mcp`, pick `plugin:citebase:apify` (or `citebase`), press Authenticate and sign in with Apify. |
+| **Cursor** | Settings → Tools & MCP. Add the JSON block below, connect with Apify, then pick the tools in Agent. |
+| **Codex** | Run `codex mcp add citebase --url "<setup address>"`, then `codex mcp login citebase` to sign in with Apify. With a token instead: in `~/.codex/config.toml` under `[mcp_servers.citebase]` set `url = "<setup address>"` and `bearer_token_env_var = "APIFY_TOKEN"`. |
+| **Gemini CLI** | Add to `settings.json`: `{"mcpServers": {"citebase": {"httpUrl": "<setup address>"}}}`. Start Gemini CLI and sign in with Apify if it asks. |
 | **VS Code (Copilot agent mode)** | Add to `.vscode/mcp.json`: `{"servers": {"citebase": {"type": "http", "url": "<setup address>"}}}` and start the server when asked. |
 | **Windsurf** | Add to `mcp_config.json`: `{"mcpServers": {"citebase": {"serverUrl": "<setup address>"}}}`. |
-| **Codex CLI** | Add to `~/.codex/config.toml`: `[mcp_servers.citebase]`, `url = "<setup address>"`, `bearer_token_env_var = "APIFY_TOKEN"`. |
-| **Gemini CLI** | Add to `settings.json`: `{"mcpServers": {"citebase": {"httpUrl": "<setup address>"}}}`. |
+| **Hermes** | Run `hermes mcp add citebase --url "<setup address>" --auth oauth`, then `hermes mcp login citebase` if asked. Start a new session or use `/reload-mcp`. |
+| **Other apps** | Any app that supports remote MCP over HTTP with OAuth: add the setup address and sign in with Apify. |
 | **Web dashboard** | No assistant needed: open the Citebase dashboard and sign in with Apify (see [Dashboard](#dashboard)). |
 
 ```bash
@@ -50,6 +51,13 @@ claude mcp add --transport http citebase "https://mcp.apify.com/?actors=khadinak
 Menu names and file names can differ a little by app version. Apps that cannot sign in with OAuth can send the header `Authorization: Bearer YOUR_APIFY_TOKEN` instead (Apify Console → Settings → API and integrations). Prefer the sign-in: a token opens your whole Apify account. Never paste a token into a chat; if one leaks, delete it in Apify Console.
 
 **Check that it works.** Paste your website address and ask for a quick health check. You should get a score in words and a short list of fixes. Citebase adds no fee for this; Apify's small run cost applies.
+
+## How to update
+
+- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.1.
+- **ChatGPT, Claude app, Cursor, Codex, Gemini and other apps (and Claude Code connector only):** remove the Citebase connector, then add it again with the setup address above and sign in. Your assistant then sees the newest tool text.
+
+Your saved projects stay in your Apify account when you update.
 
 ## What it does
 
@@ -98,7 +106,7 @@ An assistant can prepare a schedule with the time, time zone, site pages, AI que
 
 API clients can use the versioned project routes in the [HTTP contract](.actor/web_server_openapi.json) or call `project_work` on the server. Send platform authentication in `X-Apify-Authorization` and project authentication in `X-Citebase-Authorization`, each with the Bearer scheme over HTTPS. Configure headers privately in the client. Citebase verifies the project credential against the signed-in account.
 
-In Apify's managed MCP, call the normal Citebase Actor using `tool: "project_work"` and put the arguments in the encrypted `private_request` field. The dashboard and the assistant read the same saved project. Read the run's `OUTPUT`, then open its `private_result.store_id` and `private_result.key` with the signed-in `get-key-value-store-record` tool. This also works for `get_history` and `save_results`. Regular Actor compute applies. [Project work guide](references/project-work.md)
+Through the Apify connector, `project_work` is a saved-project tool: it takes two calls (see [How an assistant calls Citebase](#how-an-assistant-calls-citebase)). The dashboard and the assistant read the same saved project. Regular Actor compute applies. [Project work guide](references/project-work.md)
 
 ## What it costs
 
@@ -112,10 +120,15 @@ Citebase reuses the original project store when Apify grants access. Under Limit
 its own store for new saves. If an older store is unavailable to the Actor, select the existing store in the
 Actor input to grant read and write access for that run. Existing data stays in its original store.
 
-Use the signed-in dashboard or MCP server to import answers, review private evidence and create report links.
-Keep raw answers and project details out of the regular `arguments` field. Apify saves this field before Citebase starts. For supported private operations use `private_request`. Only a locator for the restricted result is written to the run's default storage.
+### How an assistant calls Citebase
 
-The MCP server in `connector/` is published as the Apify Actor `khadinakbar/citebase`. All twelve tools add no fee of their own, have typed inputs and outputs, and save nothing unless you give a project name (then it goes into Citebase storage in your own Apify account).
+- **Open tools: one call.** `get_playbook`, `audit_site` without a project, `quote_cost`, `measure_recommendation_share`, `next_steps`, `check_outreach_draft`, `check_ai_content`. Call the tool `khadinakbar--citebase` with method `"POST"`, path `"/run"` and body `{"tool": "<name>", "arguments": {...}}`. If that tool is not listed, use `call-actor` on `khadinakbar/citebase` with input `{"tool": "<name>", "arguments": {...}}` and read the run's dataset.
+- **Saved-project tools: two calls.** `project_work`, `get_history`, `save_results`, `import_ai_results`, `make_report`. First `call-actor` on `khadinakbar/citebase` with input `{"tool": "<name>", "private_request": {...the tool's arguments...}}` and `waitSecs: 45`. For `import_ai_results`, put the finished runs' dataset ids in top-level `"source_dataset_ids": [...]`, not inside `private_request`. Then read the record that the run's status message names (key-value store id and key) with `get-key-value-store-record`. These five never put their arguments in `arguments`: Apify keeps that field in the plain run input.
+- **Where to start.** A new user gets `get_playbook` with `{"name": "start"}`, then a site check with no Citebase fee (`audit_site` on their website, no project, no sign-in) before any question. `get_history` comes first only when the user already has a project.
+
+The signed-in dashboard can also import answers, review private evidence and create report links.
+
+The MCP server in `connector/` is published as the Apify Actor `khadinakbar/citebase`. All fourteen tools add no fee of their own, have typed inputs and outputs, and save nothing unless you give a project name (then it goes into Citebase storage in your own Apify account). A fifteenth name, `scheduled_check`, is only for Apify Schedules.
 
 | Tool | Returns |
 |---|---|
@@ -131,6 +144,8 @@ The MCP server in `connector/` is published as the Apify Actor `khadinakbar/cite
 | `make_report` | A one-page shareable report with a trend chart |
 | `import_ai_results` | Turns finished AI-check runs (by dataset id) into a saved round |
 | `schedule_checks` | The plan for automatic re-checks in Apify Schedules |
+| `project_work` | One of 38 saved-project operations: setup, research, priorities, page fixes, outreach drafts, schedules, digests |
+| `get_account_usage` | This month's Apify usage, credits left and spending limit (signed-in server and dashboard only) |
 
 ## Claude Code settings
 

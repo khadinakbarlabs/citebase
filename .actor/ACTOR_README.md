@@ -21,16 +21,16 @@ The extra tools in this address let your assistant run the paid data jobs you ap
 
 **Steps for each assistant** (menu names can differ a little by plan and app version)
 
-- **Claude (claude.ai and Claude Desktop):** open Settings, then Connectors, then Add custom connector. Name it `Citebase`, paste the setup address, press Connect and sign in to Apify.
-- **ChatGPT:** open Settings, then Connectors, turn on Developer mode, create a new connector, paste the setup address, choose OAuth, then sign in to Apify.
-- **Claude Code:** run this in your terminal, then type `/mcp` inside Claude Code, pick `citebase` and sign in.
+- **ChatGPT:** Settings → Apps (Connectors in some versions) → Advanced settings → turn on Developer mode. Create an app named `Citebase`, paste the setup address, choose OAuth and sign in with Apify. Then pick it in a chat.
+- **Claude (claude.ai and Claude Desktop):** Settings → Connectors (Customize → Connectors in newer apps) → Add custom connector. Name it `Citebase`, paste the setup address, press Connect and sign in with Apify. Then turn it on in a chat.
+- **Claude Code:** run this in your terminal, then type `/mcp` inside Claude Code, pick `citebase`, press Authenticate and sign in with Apify.
 
   ```bash
   claude mcp add --transport http citebase "https://mcp.apify.com/?actors=khadinakbar/citebase&tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run"
   ```
 
   To use a token instead, add `--header "Authorization: Bearer YOUR_APIFY_TOKEN"` to that command.
-- **Cursor and other apps that use a JSON settings file:** add this block. Leave out `headers` to sign in with OAuth when the app supports it. Field names can differ slightly by app.
+- **Cursor:** Settings → Tools & MCP. Add this block, connect with Apify, then pick the tools in Agent. Leave out `headers` to sign in with OAuth. Other apps with a JSON settings file take the same block; field names can differ slightly by app.
 
   ```json
   {
@@ -42,10 +42,12 @@ The extra tools in this address let your assistant run the paid data jobs you ap
     }
   }
   ```
+- **Codex:** run `codex mcp add citebase --url "<setup address>"`, then `codex mcp login citebase` to sign in with Apify. With a token instead: in `~/.codex/config.toml` under `[mcp_servers.citebase]` set `url = "<setup address>"` and `bearer_token_env_var = "APIFY_TOKEN"`.
+- **Gemini CLI:** add to `settings.json`: `{"mcpServers": {"citebase": {"httpUrl": "<setup address>"}}}`. Start Gemini CLI and sign in with Apify if it asks.
 - **VS Code (Copilot agent mode):** add to `.vscode/mcp.json`: `{"servers": {"citebase": {"type": "http", "url": "<setup address>"}}}`, then start the server when VS Code asks.
 - **Windsurf:** add to `mcp_config.json`: `{"mcpServers": {"citebase": {"serverUrl": "<setup address>"}}}`.
-- **Codex CLI:** add to `~/.codex/config.toml`: a `[mcp_servers.citebase]` table with `url = "<setup address>"` and `bearer_token_env_var = "APIFY_TOKEN"`.
-- **Gemini CLI:** add to `settings.json`: `{"mcpServers": {"citebase": {"httpUrl": "<setup address>"}}}`.
+- **Hermes:** run `hermes mcp add citebase --url "<setup address>" --auth oauth`, then `hermes mcp login citebase` if asked. Start a new session or use `/reload-mcp`.
+- **Other apps:** any app that supports remote MCP over HTTP with OAuth: add the setup address and sign in with Apify.
 - **Direct connection (advanced):** use this Actor's own Standby address (the one ending in `/mcp`, shown on this Actor's API tab in Apify Console). It needs the token header and does not offer a sign-in button.
 
 **Check that it works.** Paste your website address and ask for a quick health check. Your assistant should come back with a score in words and a short list of fixes. Citebase adds no fee for this; Apify's small run cost applies.
@@ -54,6 +56,8 @@ The extra tools in this address let your assistant run the paid data jobs you ap
 - Prefer the sign-in route. A token gives access to your whole Apify account.
 - Never type a token into a chat or into a tool field. Citebase never asks for passwords or keys.
 - If a token leaks, delete it in Apify Console and make a new one.
+
+**Update.** To get the newest tool text, remove the Citebase connector and add it again with the setup address. Saved projects stay in your Apify account.
 
 If sign-in fails, see the troubleshooting table near the end of this page.
 
@@ -93,7 +97,7 @@ Built for founders, marketers and small agencies who want to show up when people
 
 | Tool | What it returns | Price |
 |---|---|---|
-| `get_playbook` | Citebase's guidelines: the list of names, or one playbook's text (22 workflows and 12 guides and checklists) | No Citebase fee |
+| `get_playbook` | Citebase's guidelines: the list of names, or one playbook's text (22 workflows and 13 guides and checklists) | No Citebase fee |
 | `audit_site` | 0-100 health score, scores per area, the top problems with example pages. With a project name it is saved and shows what was fixed since the last check | No Citebase fee |
 | `quote_cost` | Cost of each paid job, the total and the spending cap to use | No Citebase fee |
 | `get_account_usage` | Your signed-in account’s monthly Apify usage, included credits remaining and spending limit where available. Open Apify Billing for your full balance. | No Citebase fee |
@@ -106,6 +110,7 @@ Built for founders, marketers and small agencies who want to show up when people
 | `make_report` | A one-page report with a trend chart and a link you can share | No Citebase fee |
 | `import_ai_results` | Converts results of AI Brand Monitor, Google AI Overviews, Google AI Mode and the tracker Actors into saved rows; a first round goes in with one call (send the questions and brand with it); flags close calls and rounds that were asked under different conditions | No Citebase fee |
 | `schedule_checks` | Cron text, the Actor runs to add (assistants repeated 1 to 5 times, Google answers once) and the worst-case monthly cost; the website comes from the saved project | No Citebase fee |
+| `project_work` | One of 38 saved-project operations: setup, research, priorities, page fixes, outreach drafts, schedules and digests | No Citebase fee |
 
 ## What one result contains
 
@@ -145,17 +150,21 @@ Every tool has a typed output schema, so an assistant can read the exact shape b
 1. Connect your assistant using the steps at the top of this page.
 2. Paste your website address and ask for a quick health check.
 
-Plain JSON call, `POST /run` (what an assistant sends through `mcp.apify.com`):
+**How an assistant calls Citebase through `mcp.apify.com`**
 
-```json
-{"tool": "audit_site", "arguments": {"url": "https://example.com", "max_pages": 10}}
-```
+- **Open tools: one call.** `get_playbook`, `audit_site` without a project, `quote_cost`, `measure_recommendation_share`, `next_steps`, `check_outreach_draft`, `check_ai_content`. Call the tool `khadinakbar--citebase` with method `"POST"`, path `"/run"` and a body like this:
 
-You can also run this Actor normally with the same two fields as input: `tool` (one of the twelve names, or `scheduled_check`: the site check plus report refresh, meant for an Apify Schedule) and `arguments` (a JSON object). A bad input ends the run as failed and the dataset item says what to fix.
+  ```json
+  {"tool": "audit_site", "arguments": {"url": "https://example.com", "max_pages": 10}}
+  ```
 
-Use the signed-in dashboard or MCP server to import answers, review private evidence and create report links.
-For a direct project API request, configure the platform bearer in `X-Apify-Authorization` and the project bearer in `X-Citebase-Authorization` in your HTTPS client's private settings.
-For private project work through Apify's managed MCP, use `call-actor` with an encrypted request such as `{"tool":"project_work","private_request":{"project":"acme-site","operation":"project_focus"}}`. Use the same field for `save_results` and `get_history`. Keep project details out of regular `arguments`. Read `OUTPUT` with the signed-in `get-key-value-store-record` tool, then read the record identified by `private_result.store_id` and `private_result.key`. This normal Actor run incurs Apify compute. The dashboard handles schedule changes with the customer's schedule permissions.
+  If that tool is not listed, use `call-actor` on `khadinakbar/citebase` with the same `{"tool": ..., "arguments": {...}}` input and read the run's dataset.
+- **Saved-project tools: two calls.** `project_work`, `get_history`, `save_results`, `import_ai_results`, `make_report`. First `call-actor` on `khadinakbar/citebase` with `waitSecs: 45` and input such as `{"tool": "project_work", "private_request": {"project": "acme-site", "operation": "project_focus"}}`. For `import_ai_results`, put the finished runs' dataset ids in top-level `"source_dataset_ids": [...]`, not inside `private_request`. Then read the record that the run's status message names (key-value store id and key) with `get-key-value-store-record`. These five never put their arguments in `arguments`: Apify keeps that field in the plain run input. This normal Actor run incurs Apify compute.
+- **Where to start.** A new user gets `get_playbook` with `{"name": "start"}`, then a site check with no Citebase fee (`audit_site` on their website, no project, no sign-in) before any question. `get_history` comes first only when the user already has a project.
+
+You can also run this Actor normally with the same two fields as input: `tool` (one of the fourteen names above, or `scheduled_check`: the site check plus report refresh, meant for an Apify Schedule) and `arguments` (a JSON object). `get_account_usage` works only on the signed-in server and dashboard. A bad input ends the run as failed, and the error says what to fix (for `project_work` it lists the valid operations).
+
+For a direct project API request, configure the platform bearer in `X-Apify-Authorization` and the project bearer in `X-Citebase-Authorization` in your HTTPS client's private settings. The signed-in dashboard can also import answers, review private evidence, create report links and change schedules with the customer's schedule permissions.
 
 ## Actors Citebase uses for paid data
 
@@ -222,7 +231,7 @@ Each job is priced before it runs: ask your assistant what a job costs and it wi
 
 ## Pricing and cost example
 
-- **Citebase itself:** the twelve tools add no fee of their own. The connector has no start fee and no minimum. Everything that runs costs what Apify charges for compute plus the data jobs below.
+- **Citebase itself:** the fourteen tools add no fee of their own. The connector has no start fee and no minimum. Everything that runs costs what Apify charges for compute plus the data jobs below.
 - **Platform usage:** running this Actor uses a small amount of Apify platform compute. It is paid by the account that starts the run, which is yours when you connect with your own sign-in. A 15-page site check takes under a minute.
 - **Paid data Actors:** each is priced per result on your account; each Actor's Store page lists its price. `quote_cost` totals them before anything runs.
 

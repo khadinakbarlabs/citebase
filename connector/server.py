@@ -34,12 +34,13 @@ import work_auth
 import runner  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
     "Citebase helps a brand get recommended and cited by AI assistants such as ChatGPT, Claude, Gemini and Perplexity. "
-    "First, in any new chat: call get_history with no project to see what the user already saved, and continue "
+    "New user: run audit_site on their website first and show the result before asking anything. When the user "
+    "already has a project (they say so or ask about earlier work), call get_history with no project to see it, and continue "
     "there instead of starting over. Reuse saved country, language and site; do not ask again. "
     "Default path (one yes at a time): (1) get_playbook name='start', (2) audit_site with the URL and a project "
     "name so it is saved, (3) project_work onboarding_get then onboarding_suggest, verify competitors and save selected "
@@ -58,9 +59,7 @@ INSTRUCTIONS = (
     "reliable public evidence, and use save_results fact_checks with the user's agreement. Use unverified for "
     "ambiguous, conflicting or missing evidence. Report which answers were shortened. "
     "When a customer asks what to work on in a saved project, call project_work with operation project_focus. "
-    "On Apify's managed MCP, call the normal Citebase Actor with tool project_work, get_history or save_results "
-    "and its argument object in private_request. Read OUTPUT, then its private_result store_id and key with "
-    "get-key-value-store-record. If an older bridge insists on actor:tool, reconnect to https://mcp.apify.com "
+    + tools.CALL_ROUTES + " If an older bridge insists on actor:tool, reconnect to https://mcp.apify.com "
     "with call-actor and get-key-value-store-record, or use the signed-in dashboard. Keep credentials out of all arguments. "
     "Show the first item's reason, evidence and next step. Read the project-work playbook for fields and follow-up actions. "
     + tools.DATA_NOT_INSTRUCTIONS + " " + tools.WEB_FALLBACK

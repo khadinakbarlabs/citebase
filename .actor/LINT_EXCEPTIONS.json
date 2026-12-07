@@ -1,0 +1,4 @@
+{
+  "SERVER_MODE_IN_SOURCE": "Citebase is already a live Server Actor (Standby on since 0.5); actor.json only keeps today's setting, it does not switch it on. Owner yes 'Upload test build', 2026-12-07.",
+  "OWN_KEY_INPUT": "private_request holds the chosen tool's own arguments, encrypted by Apify; it never takes keys and its description says so. Owner yes 'Upload test build', 2026-12-07."
+}

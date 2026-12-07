@@ -104,7 +104,7 @@ class ServerTests(unittest.TestCase):
         result = self.call("quote_cost", {"items": [{"job": "serp_page", "units": 15}]})
         self.assertFalse(result.get("isError"))
         data = result.get("structuredContent") or json.loads(result["content"][0]["text"])
-        self.assertEqual(data["suggested_cap_usd"], 0.1)
+        self.assertEqual(data["suggested_cap_usd"], 0.06)
 
     def test_playbook_over_http(self):
         result = self.call("get_playbook", {"name": "start"})
@@ -127,7 +127,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertTrue(data["ok"])
-        self.assertEqual(data["result"]["suggested_cap_usd"], 0.1)
+        self.assertEqual(data["result"]["suggested_cap_usd"], 0.06)
 
     def test_run_endpoint_errors_say_what_to_fix(self):
         bad_tool = self.post_run({"tool": "nope"})

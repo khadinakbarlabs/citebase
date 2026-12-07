@@ -20,6 +20,19 @@ PRIVATE_STORAGE_REQUIRED = (
     "Use the signed-in Citebase dashboard or MCP server for imported answers, private reviews and report links. "
     "Apify one-shot runs can expose inputs and outputs to anyone with a storage ID."
 )
+PRIVATE_REQUEST_REQUIRED = (
+    "Send this again with call-actor: put the tool's arguments in the encrypted private_request field and leave "
+    "arguments empty, then read the record the run names. Or use the signed-in Citebase dashboard. Plain run "
+    "inputs and outputs can be seen with a storage ID."
+)
+IMPORT_REQUEST_REQUIRED = (
+    "Send again with call-actor: arguments in private_request, the finished runs' dataset ids in "
+    "source_dataset_ids, then read the record the run names. Or use the signed-in dashboard."
+)
+PROJECT_REQUEST_FAILED = (
+    "Citebase could not finish this project request. Send it again with its arguments in private_request to get "
+    "the exact reason privately, or check the signed-in dashboard for its history and Activity."
+)
 
 
 def uses_private_run_data(tool: str, args: dict) -> bool:
@@ -98,7 +111,9 @@ async def run_once() -> None:
     try:
         at_home = bool(os.environ.get("APIFY_IS_AT_HOME"))
         if at_home and uses_private_run_data(tool, args):
-            raise ValueError(PRIVATE_STORAGE_REQUIRED)
+            raise ValueError(IMPORT_REQUEST_REQUIRED if tool == "import_ai_results" else
+                             PRIVATE_REQUEST_REQUIRED if tool in managed_project.PRIVATE_TOOLS else PRIVATE_STORAGE_REQUIRED)
+        await Actor.set_status_message(f"{tool}: working" if tool in runner.TOOL_NAMES else "Citebase is working")
         with storage.project_store_grant(data.get("project_store_id")), runner.work_schedules.queue_grants(data):
             result = await runner.run_tool(tool, args)
         if tool == "scheduled_check":
@@ -108,8 +123,10 @@ async def run_once() -> None:
             result = protect_run_summary(result, tool)
     except ValueError as err:  # bad input: say what to fix, and end the run honestly as failed
         message = str(err)
-        if at_home and tool in {"get_history", "schedule_checks", "scheduled_check"} and message != PRIVATE_STORAGE_REQUIRED:
-            message = "Citebase could not finish this project request. Check the signed-in dashboard for its history and Activity."
+        if (at_home and tool in {"get_history", "schedule_checks", "scheduled_check"}
+                and message not in (PRIVATE_STORAGE_REQUIRED, PRIVATE_REQUEST_REQUIRED, IMPORT_REQUEST_REQUIRED)):
+            message = (PROJECT_REQUEST_FAILED if tool == "get_history" else
+                       "Citebase could not finish this project request. Check the signed-in dashboard for its history and Activity.")
         await Actor.push_data({"tool": tool, "ok": False, "result": None, "error": message})
         await Actor.fail(status_message=message[:200])
         return

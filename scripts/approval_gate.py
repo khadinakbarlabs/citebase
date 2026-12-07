@@ -8,13 +8,20 @@ pre  : decides before outreach sends, paid vendor actions and Apify runs.
          none -> normal permissions apply
 post : records recipients sent and the spend cap of Apify runs that actually ran.
 
+Citebase's own Actor (khadinakbar/citebase) is free to call through this plugin's Apify server: those calls need
+no cap, are never asked about by the gate and record no spend. Extra paid run options (memory, timeout) on such a
+call send it through the normal checks.
+
+No "allow". An earlier draft let later runs of an approved check pass without a window. It was dropped: the state
+file is writable by the assistant's own shell, so a forged record could have waved paid runs through unseen.
+
 Scope. The plugin's own Apify tools (mcp__plugin_citebase_apify__*) are always gated: a valid spending cap, an
 allowlisted Actor and the daily ceiling are required in any folder, with state in ~/.citebase (CITEBASE_HOME).
 The generic name heuristics for sends, campaigns, purchases and other servers' Apify tools only run inside a
 project that has a seo-workspace/ folder, so unrelated projects never see a prompt.
 
 Guardrails, not a security boundary: it only runs where the host supports hooks (Claude Code). It never
-returns "allow", so a human prompt always remains the final gate for sends and purchases.
+returns "allow", so a human prompt or the normal permissions always remain the final gate.
 Fails closed: an unreadable payload or state file blocks the call instead of waving it through.
 Known limit: two gated calls issued in the same turn can both pass the pre check before either
 post hook records its effect. Standard library only.
@@ -42,6 +49,8 @@ ACTOR_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
 IPV4 = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
 MAX_ACTOR_CHARS = 140  # Apify owner (30) + name (63) are far shorter
 OWNER_ALLOWLIST = ("khadinakbar/",)
+# Citebase's own Actor has no price: calling it is how every guide, saved project and quote is read.
+FREE_OWN_ACTORS = frozenset({"khadinakbar/citebase"})
 # Claude Code registers a plugin's MCP server as mcp__plugin_<plugin name>_<server name>__<tool>.
 # Plugin "citebase" + server "apify" (.mcp.json) gives this prefix; tests/test_gate_scope.py ties it to the manifests.
 OWN_APIFY_PREFIX = "mcp__plugin_citebase_apify__"
@@ -110,53 +119,90 @@ def actor_allowed(actor: str) -> bool:
     return False
 
 
+def actor_name(tool_input: dict) -> str:
+    return str(tool_input.get("actor") or "").strip().lower().replace("~", "/")
+
+
+def dedicated_actor(tool: str) -> str:
+    owner, _, name = tool.rsplit("__", 1)[-1].lower().partition("--")
+    return f"{owner}/{name}"
+
+
+FREE_CALL_OPTIONS = frozenset({"maxTotalChargeUsd"})  # memory or timeout can cost platform usage: checked as usual
+
+
+def is_free_own_call(kind: str | None, tool: str, tool_input: dict) -> bool:
+    """Only this plugin's own Apify server, only exact ASCII spellings of the free Actor, no extra paid options."""
+    if not tool.startswith(OWN_APIFY_PREFIX) or not tool.isascii():
+        return False
+    if kind == "apify":
+        raw = tool_input.get("actor")
+        options = tool_input.get("callOptions")
+        if not isinstance(raw, str) or not raw.isascii():
+            return False
+        if options is not None and (not isinstance(options, dict) or set(options) - FREE_CALL_OPTIONS):
+            return False
+        return actor_name(tool_input) in FREE_OWN_ACTORS
+    return kind == "dedicated" and dedicated_actor(tool) in FREE_OWN_ACTORS
+
+
 def run_cap(tool_input: dict) -> float:
     """The only cap the Apify platform enforces is callOptions.maxTotalChargeUsd."""
     options = tool_input.get("callOptions")
     value = options.get("maxTotalChargeUsd") if isinstance(options, dict) else None
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        raise Decision("deny", "Apify run has no valid spending cap. Call call-actor again with "
-                               "callOptions.maxTotalChargeUsd set to the quoted estimate x 1.3 "
-                               "(a cap placed inside the Actor input is not enforced by Apify).")
+        raise Decision("deny", "Blocked: this Apify run has no valid spending cap, so its cost has no upper limit. "
+                               "To fix: call call-actor again with callOptions.maxTotalChargeUsd set to the price "
+                               "from quote_cost x 1.3 (a cap placed inside the Actor input is not enforced by Apify).")
     return float(value)
 
 
 def spent_today(state: dict) -> float:
     spent = float(st.day_record(state)["spend_usd"])
     if not math.isfinite(spent) or spent < 0:
-        raise Decision("deny", f"The spend record in {st.state_path()} looks damaged. Fix or delete that file, "
-                               "then try again.")
+        raise Decision("deny", f"Blocked: the spend record in {st.state_path()} looks damaged, so today's spending "
+                               "cannot be checked. To fix: correct or delete that file, then try again.")
     return spent
 
 
+def daily_ceiling() -> float:
+    return st.option_float("DAILY_SPEND_USD", DEFAULT_DAILY_SPEND_USD, 0.01)
+
+
 def decide_apify(tool_input: dict, state: dict) -> None:
-    actor = str(tool_input.get("actor") or "").strip().lower().replace("~", "/")
+    actor = actor_name(tool_input)
     if len(actor) > MAX_ACTOR_CHARS or not ACTOR_NAME.match(actor):
-        raise Decision("deny", f"Actor '{actor[:80] or 'missing'}' is not a readable owner/name. "
-                               "Use the Actor's public owner/name so its owner and price can be checked.")
+        raise Decision("deny", f"Blocked: the Actor name '{actor[:80] or 'missing'}' is not a readable owner/name, so "
+                               "its owner and price cannot be checked. To fix: use the Actor's public owner/name, "
+                               "for example khadinakbar/scrape-google-serp.")
     if not actor_allowed(actor):
-        raise Decision("deny", f"Actor {actor} is not on the Citebase allowlist (khadinakbar/*). "
-                               "Add it to the allowed_actors plugin setting if you trust it and have checked its pricing. "
-                               "This check covers the plugin's own Apify server in every folder.")
+        raise Decision("deny", f"Blocked: {actor} is not on the Citebase allowlist (khadinakbar/*). Citebase only "
+                               "runs its own Actors. To fix: use the khadinakbar/* Actor that quote_cost names. If "
+                               "you trust this Actor and have checked its pricing, add it to the allowed_actors "
+                               "plugin setting. This check covers the plugin's own Apify server in every folder.")
     cap = run_cap(tool_input)
-    ceiling = st.option_float("DAILY_SPEND_USD", DEFAULT_DAILY_SPEND_USD, 0.01)
+    ceiling = daily_ceiling()
     spent = spent_today(state)
     if spent + cap > ceiling:
-        raise Decision("deny", f"Daily spend ceiling: ${spent:.2f} already committed today + ${cap:.2f} cap "
-                               f"exceeds ${ceiling:.2f}. Raise daily_spend_usd in the plugin settings or continue tomorrow.")
+        raise Decision("deny", f"Blocked: daily spend ceiling. ${spent:.2f} is already committed today and this "
+                               f"run's ${cap:.2f} cap would pass ${ceiling:.2f}. To fix: raise daily_spend_usd in "
+                               "the plugin settings, or continue tomorrow.")
     limit = st.option_float("MAX_RUN_USD", DEFAULT_MAX_RUN_USD, 0.01)
     if cap > limit:
-        raise Decision("ask", f"Apify run of {actor} capped at ${cap:.2f}, above your ${limit:.2f} per-run limit.")
+        raise Decision("ask", f"Needs your OK: one Apify run of {actor} with a spending cap of ${cap:.2f}, above "
+                              f"your ${limit:.2f} per-run limit. Approve only if you accept a cost of up to "
+                              f"${cap:.2f} for this single run.")
 
 
 def decide_dedicated(tool: str) -> None:
     last = tool.rsplit("__", 1)[-1].lower()
-    owner, _, name = last.partition("--")
-    if not actor_allowed(f"{owner}/{name}"):
-        raise Decision("deny", f"Actor tool {last} is not on the Citebase allowlist (khadinakbar/*). "
-                               "Add the owner to the allowed_actors plugin setting if you trust it.")
-    raise Decision("ask", "A dedicated Actor tool cannot carry a spending cap. Prefer call-actor with "
-                          "callOptions.maxTotalChargeUsd; approve only if you accept the estimated cost.")
+    if not actor_allowed(dedicated_actor(tool)):
+        raise Decision("deny", f"Blocked: the Actor tool {last} is not on the Citebase allowlist (khadinakbar/*). "
+                               "To fix: use call-actor with a khadinakbar/* Actor, or add the owner to the "
+                               "allowed_actors plugin setting if you trust it.")
+    raise Decision("ask", f"Needs your OK: {last} runs an Actor directly, and this kind of tool cannot carry a "
+                          "spending cap. Approve only if you accept the estimated cost. Safer: use call-actor with "
+                          "callOptions.maxTotalChargeUsd instead.")
 
 
 def summarize(tool_input: dict) -> str:
@@ -230,11 +276,12 @@ def draft_unseen_message(tool_input: dict, sent: int, count: int, cap: int) -> s
 
 def decide_send(tool_input: dict, state: dict, workspace: str | None) -> None:
     if state.get("paused"):
-        raise Decision("deny", f"Outreach is paused ({state.get('pause_reason') or 'no reason given'}). "
-                               f"Fix the cause, then run: python3 \"{LEDGER}\" resume")
+        raise Decision("deny", f"Blocked: outreach is paused ({state.get('pause_reason') or 'no reason given'}), "
+                               f"so nothing is sent. To fix: sort out the cause, then run: python3 \"{LEDGER}\" resume")
     if st.unparsed_recipients(tool_input):
-        raise Decision("deny", "Could not read every recipient address (unusual format). Use plain "
-                               "name@domain addresses so suppression, caps and approval can be checked.")
+        raise Decision("deny", "Blocked: not every recipient address could be read (unusual format), so the "
+                               "do-not-contact list, daily cap and approval cannot be checked. To fix: use plain "
+                               "name@domain addresses.")
     to = st.recipients(tool_input)
     draft = None if to else st.draft_approval(state, tool_input)  # a send by draft id is judged by its registration
     if draft:
@@ -242,12 +289,13 @@ def decide_send(tool_input: dict, state: dict, workspace: str | None) -> None:
     rules = st.suppression_rules(workspace)
     hit = [a for a in to if st.is_suppressed(a, rules)]
     if hit:
-        raise Decision("deny", f"Recipient on the suppression list: {', '.join(hit)}. Do not contact them.")
+        raise Decision("deny", f"Blocked: recipient on the suppression (do-not-contact) list: {', '.join(hit)}. "
+                               "To fix: remove them from this message. Do not contact them.")
     count = max(1, len(to))
     sent, cap = int(st.day_record(state)["sent"]), int(st.option_float("DAILY_SEND_CAP", DEFAULT_SEND_CAP, 1))
     if sent + count > cap:
-        raise Decision("deny", f"Daily send cap: {sent} sent today + {count} now exceeds {cap}. "
-                               "Raise daily_send_cap in the plugin settings or continue tomorrow.")
+        raise Decision("deny", f"Blocked: daily send cap. {sent} sent today + {count} now exceeds {cap}. "
+                               "To fix: raise daily_send_cap in the plugin settings, or continue tomorrow.")
     if draft:
         brand = st.brand_domains(workspace) | set(draft.get("senders") or [])
         details = send_details(len(to), str(draft.get("excerpt") or ""), bool(draft.get("excerpt_more")),
@@ -261,8 +309,8 @@ def decide_send(tool_input: dict, state: dict, workspace: str | None) -> None:
     if not (to and st.body_text(tool_input)):
         raise Decision("ask", draft_unseen_message(tool_input, sent, count, cap))
     if not st.approval_ok(state, st.draft_hash(tool_input)):
-        raise Decision("deny", "This exact message was not approved (or the approval expired or was already used). "
-                               "Show the user the final draft, and after they say yes run: "
+        raise Decision("deny", "Blocked: this exact message was not approved (or the approval expired or was "
+                               "already used). To fix: show the user the final draft, and after they say yes run: "
                                f"python3 \"{LEDGER}\" approve --args '<the exact tool arguments as JSON>'. "
                                "Any edit after approval needs approval again.")
     excerpt, more = st.body_preview(tool_input)
@@ -274,6 +322,8 @@ def decide_send(tool_input: dict, state: dict, workspace: str | None) -> None:
 
 
 def pre(kind: str, tool: str, tool_input: dict, workspace: str | None) -> None:
+    if is_free_own_call(kind, tool, tool_input):
+        return  # no price, so no cap, no spend record and nothing to approve
     state = st.load_state()
     if kind == "apify":
         decide_apify(tool_input, state)
@@ -305,8 +355,8 @@ def record_send(state: dict, tool_input: dict) -> None:
         st.drop_draft_approvals(state, st.draft_id(tool_input))
 
 
-def post(kind: str, tool_input: dict) -> None:
-    if kind not in ("send", "apify"):
+def post(kind: str, tool: str, tool_input: dict) -> None:
+    if kind not in ("send", "apify") or is_free_own_call(kind, tool, tool_input):
         return
     with st.locked():
         state = st.load_state()
@@ -315,9 +365,10 @@ def post(kind: str, tool_input: dict) -> None:
             record_send(state, tool_input)
         else:
             try:
-                rec["spend_usd"] = round(float(rec["spend_usd"]) + run_cap(tool_input), 4)
+                cap = run_cap(tool_input)
             except Decision:
                 return
+            rec["spend_usd"] = round(float(rec["spend_usd"]) + cap, 4)
         st.save_state(state)
 
 
@@ -346,7 +397,7 @@ def main() -> int:
         if workspace is None and os.environ.get("CITEBASE_GATE") != "always" and not is_own_actor_tool(tool, kind):
             return 0
         if mode == "post":
-            post(kind, tool_input)
+            post(kind, tool, tool_input)
         else:
             pre(kind, tool, tool_input, workspace)
     except Decision as d:
@@ -355,7 +406,9 @@ def main() -> int:
         if mode == "post":
             print(f"Citebase gate: could not record the action ({type(err).__name__}).", file=sys.stderr)
         else:
-            emit("deny", f"Citebase gate error ({type(err).__name__}). Blocked rather than guessing.")
+            emit("deny", f"Blocked: the Citebase safety check could not run ({type(err).__name__}), so the action "
+                         f"was stopped rather than guessed at. To fix: make sure {st.state_path()} is readable JSON "
+                         "(or delete it to start a clean record), then try again.")
     return 0
 
 

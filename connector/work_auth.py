@@ -54,7 +54,9 @@ async def require_caller():
     if context and "client" in context:
         return context["client"]
     if not context or not context.get("token"):
-        raise CallerError("Sign in to the Citebase dashboard. In Apify's managed MCP use call-actor with private_request.")
+        import tools
+
+        raise CallerError(tools.SIGN_IN_ROUTE)
     owner = tenant_id()
     if not owner:
         raise CallerError("Citebase could not confirm the account for this server.")
