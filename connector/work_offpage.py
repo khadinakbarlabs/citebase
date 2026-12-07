@@ -28,8 +28,10 @@ ACTIONS = {
     "review": ("hand", "Claim or complete your profile on this site, then ask real customers for honest reviews."),
     "directory": ("hand", "Submit or complete your listing with checkable business details."),
     "forum": ("hand", "Answer the question helpfully as yourself and say you work there; no link drops."),
+    "social": ("hand", "A social profile or post. Comment or message by hand as yourself; never automate messages."),
     "rival": ("none", "A competitor's own page. Study why it wins; do not pitch it."),
 }
+SOCIAL_SITES = ("linkedin.com", "x.com", "twitter.com", "facebook.com", "instagram.com", "threads.net", "bsky.app")
 VIDEO = ("youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "dailymotion.com")
 FORUM = ("reddit.com", "quora.com", "stackexchange.com", "stackoverflow.com", "news.ycombinator.com", "discord.com")
 REVIEW = ("g2.com", "capterra.com", "trustpilot.com", "getapp.com", "softwareadvice.com", "trustradius.com",
@@ -75,6 +77,8 @@ def page_type(url):
     host = host_of(url)
     if on_domain(host, VIDEO):
         return "video"
+    if on_domain(host, SOCIAL_SITES):
+        return "social"
     if on_domain(host, FORUM) or host.startswith(("forum.", "forums.", "community.")):
         return "forum"
     if on_domain(host, REVIEW):

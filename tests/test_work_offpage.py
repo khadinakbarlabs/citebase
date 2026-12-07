@@ -29,6 +29,7 @@ class PageTypeTests(unittest.TestCase):
             "https://example.com/hubspot-vs-salesforce": "comparison", "https://example.com/crm-alternatives/": "comparison",
             "https://techcrunch.com/2026/01/01/story/": "news", "https://example.com/news/launch/": "news",
             "https://example.com/how-to-pick-a-crm": "article", "https://example.com/acme-review": "review",
+            "https://uk.linkedin.com/in/someone": "social", "https://x.com/someone": "social",
         }
         for url, kind in cases.items():
             self.assertEqual(offpage.page_type(url), kind, url)
@@ -140,6 +141,23 @@ class ArticleTests(unittest.TestCase):
         self.assertIn("Jane Doe", got["authors"])
         self.assertEqual(got["contact_forms"], ["https://example.org/contact-us", "https://example.org/write-for-us"])
         self.assertEqual(got["social"], {"x": ["https://x.com/janedoe"], "linkedin": ["https://www.linkedin.com/in/jane-doe/"]})
+
+    def test_same_site_redirects_are_followed_and_others_are_not(self):
+        html = '<a href="mailto:tips@example.org">Tips</a>'
+        seen = []
+
+        def fetch(link):
+            seen.append(link)
+            if link.startswith("https://example.org"):
+                return {"status": 308, "headers": {"location": link.replace("https://", "https://www.")}, "body": b""}
+            if link == "https://www.example.org/away":
+                return {"status": 301, "headers": {"location": "https://elsewhere.net/"}, "body": b""}
+            return {"status": 200, "headers": {}, "body": ("" if link.endswith("robots.txt") else html).encode()}
+        with patch.object(citation.tools.sa, "fetch", fetch):
+            got = citation.inspect_article("https://example.org/")
+            self.assertEqual(got["contacts"][0]["email"], "tips@example.org")
+            self.assertEqual(citation.same_site_fetch("https://www.example.org/away")["status"], 301)
+        self.assertNotIn("https://elsewhere.net/", seen)
 
     def test_bad_json_ld_and_long_bylines_are_ignored(self):
         html = ('<script type="application/ld+json">{not json</script>'

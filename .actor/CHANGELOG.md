@@ -5,6 +5,7 @@
 - Contact finding: a page check now also returns authors from bylines and page data, contact-form links and X or LinkedIn profiles. `plays_plan` and `plays_import` run capped jobs on the user's own Apify account for unlinked mentions, resource pages, guest posts, podcasts, competitor links, broken links, site emails, confirmed work emails and email checks. An address marked invalid cannot be sent to.
 - Safer sending: approval mode by default, optional autopilot after the user's yes, a daily cap of 25, a first-week ramp, one pitch per site per 30 days, a do-not-contact list for emails and whole domains, and near-copies of another pitch are refused.
 - Fix: finished Google and AI check runs can be imported again. Apify now stores an Actor's default settings with each run's input; Citebase accepts those harmless defaults but still refuses any added search terms, web addresses or lists.
+- Page checks follow redirects that stay on the same site (example.com to www.example.com), never to another site. Social profiles (LinkedIn, X and others) are marked as hand-only.
 - Up to 2 follow-ups on a fixed timetable, new reply outcomes (`later`, `paid_offer`) and a weekly link-won check that marks a link as won.
 
 ## 0.5.1

@@ -123,10 +123,31 @@ SOCIAL = {"x": re.compile(r"^https?://(?:www\.)?(?:x|twitter)\.com/([A-Za-z0-9_]
 SOCIAL_SKIP = {"share", "intent", "home", "login", "search", "hashtag", "i"}
 
 
+def site_of(url):
+    return (urlsplit(url).hostname or '').lower().removeprefix('www.')
+
+
+def same_site_fetch(address):
+    """Fetch a page, following up to 3 redirects that stay on the same site (for example example.com to
+    www.example.com or http to https). Each hop goes through the safe fetcher; a redirect elsewhere stops."""
+    reply = tools.sa.fetch(address)
+    for _ in range(3):
+        if reply.get('status') not in (301, 302, 303, 307, 308):
+            break
+        try:
+            target = urljoin(address, reply['headers'].get('location', ''))
+        except ValueError:
+            break
+        if site_of(target) != site_of(address) or urlsplit(target).scheme not in ('http', 'https'):
+            break  # never follow a redirect to another site
+        address, reply = target, tools.sa.fetch(target)
+    return reply
+
+
 def page_reader(url):
     """Return a robots-aware page reader for one publisher, or raise when permissions are unknown."""
     sa = tools.sa
-    robots = sa.fetch(urljoin(url, '/robots.txt'))
+    robots = same_site_fetch(urljoin(url, '/robots.txt'))
     policy = RobotFileParser()
     if robots['status'] == 200 and not robots.get('truncated'):
         policy.parse(sa.decode(robots['body'], robots['headers']).splitlines())
@@ -138,7 +159,7 @@ def page_reader(url):
     def page(address):
         if not policy.can_fetch(sa.UA, address):
             return None
-        reply = sa.fetch(address)
+        reply = same_site_fetch(address)
         if reply['status'] != 200 or 'html' not in reply['headers'].get('content-type', 'text/html').lower():
             return None
         parser = Article()
