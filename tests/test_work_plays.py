@@ -59,6 +59,18 @@ class PlanTests(unittest.TestCase):
         for actor, actual in cases:
             self.assertFalse(plays.in_scope(actor, actual, VIEW, found, {}, []), actor)
 
+    def test_stored_defaults_are_allowed_but_never_added_scope(self):
+        import work_research
+        planned = {"queries": ["best crm"], "maxResultsPages": 1, "countryCode": "US", "languageCode": "en"}
+        stored = {**planned, "startUrls": [], "device": "desktop", "includeAds": True, "maxConcurrency": 10}
+        self.assertTrue(work_research.same_input(planned, stored))
+        self.assertTrue(plays.in_scope(plays.SERP, {**stored, "queries": ['"Acme" -site:acme.io']}, VIEW, sources(), {}, []))
+        for extra in ({"startUrls": ["https://x.com"]}, {"targetDomains": ["x.com"]}, {"site": "x.com"}):
+            self.assertFalse(work_research.same_input(planned, {**stored, **extra}), extra)
+            self.assertFalse(plays.in_scope(plays.SERP, {**stored, "queries": ['"Acme" -site:acme.io'], **extra},
+                                            VIEW, sources(), {}, []), extra)
+        self.assertFalse(work_research.same_input(planned, {**stored, "maxResultsPages": 5}))
+
 
 class RowTests(unittest.TestCase):
     def test_page_rows(self):

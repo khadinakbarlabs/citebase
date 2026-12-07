@@ -257,7 +257,24 @@ def match_job(view, actual):
         if not isinstance(domain, str) or domain not in view["rival_domains"]:
             return None
         scope["rival_domains"] = {domain: view["rival_domains"][domain]}
-    return next((j for j in plan(scope)["jobs"] if j["input"] == actual), None)
+    return next((j for j in plan(scope)["jobs"] if same_input(j["input"], actual)), None)
+
+
+def harmless(value):
+    """A setting that cannot widen what a run collects: switches, numbers and short option words."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return True
+    if isinstance(value, str):
+        return len(value) <= 40 and not re.search(r"[/.:@\s]", value)
+    return value in ([], {})
+
+
+def same_input(planned, actual):
+    """Apify stores an Actor's schema defaults in the run's INPUT record, so a run started with exactly the planned
+    input can show extra fields. The planned fields must match exactly; extras may only be harmless defaults, never
+    added search terms, web addresses or lists."""
+    return (isinstance(actual, dict) and all(k in actual and actual[k] == v for k, v in planned.items())
+            and all(harmless(v) for k, v in actual.items() if k not in planned))
 
 
 async def run_rows(be, run_id, view):
