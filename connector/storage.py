@@ -193,9 +193,26 @@ class MemoryBackend:
         return None
 
 
+SAFE_METHODS = frozenset({"GET", "HEAD"})
+READ_RETRIES = 2  # each retry doubles the wait: a 5 s read gets 5 + 10 + 20 s before it fails
+
+
 def account_client(token, **options):
+    """Apify client for an account. Reads retry a slow or failed reply, as the API client is designed to.
+    Writes and Actor starts are sent once, so a paid start or a schedule is never created twice."""
     from apify_client import ApifyClientAsync
-    return ApifyClientAsync(token=token, max_retries=0, **options)
+    client = ApifyClientAsync(token=token, max_retries=READ_RETRIES, **options)
+    http = client.http_client
+    send = http.call
+
+    async def call(*, method, **kwargs):
+        if str(method).upper() not in SAFE_METHODS:
+            kwargs["retry_transport_errors"] = False
+            kwargs["retry_status_codes"] = ()
+        return await send(method=method, **kwargs)
+
+    http.call = call
+    return client
 
 
 class ApifyBackend:
