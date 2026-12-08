@@ -6,6 +6,8 @@ import secrets
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 import json
+import math
+from decimal import ROUND_DOWN, ROUND_UP, Decimal
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -28,6 +30,11 @@ PREVIEW = {
     "local_time",
     "weekday",
     "month_day",
+    "track_ranks",
+    "track_backlinks",
+    "rank_terms",
+    "backlink_rows",
+    "monthly_budget_usd",
 }
 PLATFORM_COST = "Apify bills platform usage separately, including scheduler starts, stopped checks and retries."
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -380,13 +387,18 @@ async def preview(be, project, owner, actor, data):
             inp.pop("project_store_id")
         else:
             await require_private_project_store(be)
-    checks = 1 + (ai["checks_per_round"] if include else 0)
-    allowance = data.get("monthly_allowance", checks)
+    tracking = await tracking_plan(project, data)
+    if tracking:
+        inp["arguments"]["tracking"] = tracking
+    checks = 1 + (ai["checks_per_round"] if include else 0) + len((tracking or {}).get("jobs", []))
+    caps = inp["arguments"].get("ai_import", {}).get("managed_checks", {}).get("caps", [])
+    import scheduled_tracking
+    per_run = round(sum(caps) + scheduled_tracking.cost(tracking), 6)
+    budget, allowance = budget_allowance(data, checks, per_run)
     if type(allowance) is not int or not checks <= allowance <= 100000:
         raise ValueError(f"Set a monthly allowance from {checks} to 100000 checks. One site check counts as one.")
     if ids is not None:
         inp["arguments"]["ai_import"]["managed_checks"]["prompt_ids"] = [p["prompt_id"] for p in panel]
-    caps = inp["arguments"].get("ai_import", {}).get("managed_checks", {}).get("caps", [])
     summary = {
         "project": project,
         "scope": "site_and_ai" if include else "site_only",
@@ -403,10 +415,20 @@ async def preview(be, project, owner, actor, data):
         "checks_per_occurrence": checks,
         "monthly_allowance": allowance,
         "allowance_timezone": "UTC",
-        "cap_per_occurrence_usd": round(sum(caps), 6),
+        "cap_per_occurrence_usd": per_run,
         "platform_usage": PLATFORM_COST,
         **custom_clock,
     }
+    # New fields only when used, so an unchanged older schedule keeps its exact plan fingerprint.
+    if budget is not None or tracking:
+        summary["max_month_usd"] = round((allowance // checks) * per_run, 2)
+    if budget is not None:
+        summary["monthly_budget_usd"] = budget
+    if tracking:
+        jobs = {job["kind"]: job for job in tracking["jobs"]}
+        summary["tracking"] = {"search_terms": jobs["ranks"]["input"]["queries"] if "ranks" in jobs else [],
+                               "linking_sites": jobs["referring_domains"]["max_items"] if "referring_domains" in jobs else 0,
+                               "site": tracking["domain"], "country": tracking["country"]}
     body = {"summary": summary, "owner": owner, "actor": actor, "input": inp, "cron": cron}
     bound = await be.get(storage.key(project, "schedule")) or {}
     body["replaces"] = bound.get("plan_id")
@@ -416,6 +438,56 @@ async def preview(be, project, owner, actor, data):
             body["create_attempt"] = attempt
     pid = si.fingerprint(body)
     return pid, {**body, "options": data}
+
+
+async def tracking_plan(project, data):
+    """Google position and backlink checks frozen into the plan: exact terms, site, market and caps."""
+    import scheduled_tracking as st
+    import work_offpage
+    import work_research
+
+    ranks, links = data.get("track_ranks", False), data.get("track_backlinks", False)
+    if type(ranks) is not bool or type(links) is not bool:
+        raise ValueError("Choose whether to track Google positions and backlinks.")
+    if "rank_terms" in data and not ranks:
+        raise ValueError("Turn on track_ranks to choose search terms to track.")
+    if "backlink_rows" in data and not links:
+        raise ValueError("Turn on track_backlinks to choose how many linking sites to track.")
+    if not ranks and not links:
+        return None
+    view = await work_research.execute(project, "research_get", {})
+    terms = data.get("rank_terms")
+    if terms is not None:
+        if (not isinstance(terms, list) or not 1 <= len(terms) <= st.MAX_TERMS
+                or any(not isinstance(term, str) or not term.strip() for term in terms)):
+            raise ValueError(f"Give 1 to {st.MAX_TERMS} search terms in rank_terms.")
+    else:
+        terms = list(view.get("terms") or [])
+        if not terms:
+            saved = await st.signal_records(project, "ranks", limit=1)
+            terms = [row["keyword"] for row in (saved[-1].get("rows") or [])] if saved else []
+    return st.plan_jobs(terms, work_offpage.brand_site(view), view.get("market") or {}, ranks=ranks, backlinks=links,
+                        backlink_rows=data.get("backlink_rows", st.DEFAULT_BACKLINK_ROWS))
+
+
+def budget_allowance(data, checks, cost):
+    """A monthly spending limit becomes the number of checks it covers at the worst-case cost per run."""
+    budget = data.get("monthly_budget_usd")
+    if budget is None:
+        return None, data.get("monthly_allowance", checks)
+    if "monthly_allowance" in data:
+        raise ValueError("Set either a monthly spending limit or a monthly check allowance, not both.")
+    if type(budget) not in (int, float) or not math.isfinite(budget) or not 0 < budget <= 10000:
+        raise ValueError("Set a monthly spending limit from $0.01 to $10,000.")
+    if cost <= 0:
+        raise ValueError("This schedule has no paid checks, so it needs no spending limit.")
+    # Whole cents first, then whole runs at the worst-case cost: the runs allowed never cost more than the limit.
+    limit = Decimal(str(budget)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+    runs = int(limit // Decimal(str(cost)).quantize(Decimal("0.000001"), rounding=ROUND_UP)) if limit > 0 else 0
+    if runs < 1:
+        raise ValueError(f"A spending limit of ${budget:.2f} a month is below one run's limit of ${cost:.2f}. "
+                         "Raise it or track less.")
+    return float(limit), runs * checks
 
 
 def action(plan, pid):

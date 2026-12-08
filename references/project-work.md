@@ -23,6 +23,13 @@ Citebase never writes or sends email. The user's own assistant writes each pitch
 7. Log replies with `prospect_save` (`outcome`: `replied`, `placement_verified`, `declined`, `later`, `paid_offer`, `unsubscribed`; optional `replyNote`). `dnc_save` blocks an email or a whole `@domain`.
 8. `link_check` reads pitched pages weekly and marks a link as won (`placement_verified` with the page as proof) or reports a mention without a link.
 
+### Weekly tracking, alerts and timed assistant tasks
+
+1. `schedule_preview` plans a recurring check. Besides the site check and optional AI checks, `track_ranks: true` checks Google positions for up to 10 search terms (the saved research terms, or `rank_terms`) and `track_backlinks: true` checks the site's backlinks (`backlink_rows`, 10 to 100 strongest linking sites, 25 by default). Each tracking job has its own spending limit. `monthly_budget_usd` sets the most the schedule may spend in a month (or use `monthly_allowance`, not both); the preview shows `max_month_usd`. The user confirms the schedule in the signed-in dashboard; an assistant cannot apply it.
+2. `alerts_list` (free) lists what changed since the last check: Google positions that fell 3 places or more or left the first page, new first-page results, lost and new strong linking sites, lost AI recommendations, and a scheduled check that failed. Read it at the start of each session and tell the user the high alerts first.
+3. `assistant_tasks` (free, optional `assistant`: claude, claude_code, chatgpt, cursor or codex; `weekday` 0 to 6; `time` HH:MM) returns a ready weekly task that works through `outreach_queue`: logs replies, sends approved pitches and follow-ups inside the limits, writes new drafts, runs `link_check` and reports alerts. The user creates the timed task in their assistant and checks once that it can reach their mail app.
+4. `plays_plan` skips paid jobs that already ran with the same input in the last 30 days (`skipped_recent`).
+
 ### Through the Apify connector (mcp.apify.com)
 
 `project_work`, `get_history`, `save_results`, `import_ai_results` and `make_report` are saved-project tools. Each takes two calls. Their arguments never go in `arguments`.

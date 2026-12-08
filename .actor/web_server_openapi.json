@@ -3,7 +3,7 @@
   "info": {
     "title": "Citebase: get cited by AI",
     "description": "Plain-language SEO and get-recommended-by-AI helper. Start with POST /run using tool get_playbook and name start, then follow it. Saves nothing unless you give a project name; then it saves in your own Apify account.",
-    "version": "0.5.2"
+    "version": "0.5.3"
   },
   "paths": {
     "/run": {
@@ -794,6 +794,29 @@
                   "max_pages": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "track_ranks": {
+                    "type": "boolean"
+                  },
+                  "track_backlinks": {
+                    "type": "boolean"
+                  },
+                  "rank_terms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 10
+                  },
+                  "backlink_rows": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 100
+                  },
+                  "monthly_budget_usd": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 10000
                   }
                 }
               }
@@ -2644,6 +2667,103 @@
                   },
                   "version": {
                     "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/alerts": {
+      "get": {
+        "operationId": "getProjectAlerts",
+        "summary": "Read drop alerts: Google positions, backlinks, AI recommendations and failed scheduled checks",
+        "security": [
+          {
+            "projectBearer": [],
+            "apifyRoutingBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project, operation and result"
+          },
+          "400": {
+            "description": "Invalid selection or revision. Read the project again."
+          },
+          "401": {
+            "description": "Sign in with the account that owns this project."
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/assistant-tasks": {
+      "post": {
+        "operationId": "getProjectAssistantTasks",
+        "summary": "Get a ready weekly task for an AI assistant to work the outreach queue",
+        "security": [
+          {
+            "projectBearer": [],
+            "apifyRoutingBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project, operation and result"
+          },
+          "400": {
+            "description": "Invalid selection or revision. Read the project again."
+          },
+          "401": {
+            "description": "Sign in with the account that owns this project."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "assistant": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "claude_code",
+                      "chatgpt",
+                      "cursor",
+                      "codex"
+                    ]
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[0-2][0-9]:[0-5][0-9]$"
                   }
                 }
               }

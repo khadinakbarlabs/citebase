@@ -34,7 +34,7 @@ import work_auth
 import runner  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -61,6 +61,9 @@ INSTRUCTIONS = (
     "When a customer asks what to work on in a saved project, call project_work with operation project_focus. "
     "For off-page work (links and mentions) read project_work sources_list, then outreach_queue each session; "
     "the user's own assistant writes every pitch and sends it from their mail app inside Citebase's limits. "
+    "Start each session with project_work alerts_list and tell the user any high alert. To keep work moving weekly, "
+    "offer schedule_preview with track_ranks, track_backlinks and a monthly_budget_usd (the user confirms the schedule "
+    "in the signed-in dashboard), and assistant_tasks for a ready weekly task in their own assistant. "
     + tools.CALL_ROUTES + " If an older bridge insists on actor:tool, reconnect to https://mcp.apify.com "
     "with call-actor and get-key-value-store-record, or use the signed-in dashboard. Keep credentials out of all arguments. "
     "Show the first item's reason, evidence and next step. Read the project-work playbook for fields and follow-up actions. "

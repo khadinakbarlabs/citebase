@@ -401,7 +401,8 @@
     'check_ai_content', 'check_outreach_draft', 'dashboard_storage_review', 'dashboard_balance_read']);
   // Some list/get operations also create records or pause an expired schedule. Only replay known reads.
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
-    'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status']);
+    'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
+    'outreach_queue']);
   var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'research_import', 'citation_prospect_save', 'outreach_claim',
     'brief_save', 'action_save', 'action_recheck', 'schedule_apply', 'schedule_pause',
     'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record']);

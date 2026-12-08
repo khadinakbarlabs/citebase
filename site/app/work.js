@@ -368,28 +368,37 @@
       plan.frequency === 'monthly' ? 'Day '+(plan.month_day || 1)+' of every month' : 'Every day';
     return day+' at '+(plan.local_time || '08:00');
   }
+  const usd = n => '$'+Number(n).toFixed(2);
   function planFacts(plan, questions) {
     const paid = plan.scope === 'site_and_ai', count = plan.checks_per_occurrence;
+    const tracked = plan.tracking || {}, terms = tracked.search_terms || [];
+    const extra = [terms.length ? 'Google positions' : null, tracked.linking_sites ? 'backlinks' : null].filter(Boolean);
     const qNames = new Map((questions || []).map(q=>[q.prompt_id, q.question || q.prompt || q.prompt_id]));
     const ids = plan.prompt_ids || [];
     const allowance = plan.monthly_allowance || count;
     const rounds = count > 0 ? Math.floor(allowance / count) : null;
     return h('div',{}, details([
-      ['Checks',paid ? 'Website and paid AI questions' : 'Website only'], ['Starting page',source(plan.site)],
+      ['Checks',paid ? ['Website and paid AI questions',...extra].join(' · ') : extra.length ? ['Website',...extra].join(' · ') : 'Website only'],
+      ['Starting page',source(plan.site)],
       ['Website coverage','Up to '+plan.max_pages+' '+(plan.max_pages === 1 ? 'page' : 'pages')],
       ['AI coverage',paid ? amountLabel(plan.question_count,'question')+' · '+(plan.engines || []).map(CB.engine).join(', ') : null],
       ['Assistant repeats',paid ? plan.repeats : null],
+      ['Google positions',terms.length ? terms.join(', ') : null],
+      ['Backlinks',tracked.linking_sites ? 'The strongest '+tracked.linking_sites+' linking sites' : null],
       ['Schedule',calendarRule(plan)+' · '+plan.timezone],
       ['Next planned check',plan.planned_next_check && timestamp(plan.planned_next_check,plan.timezone)+' · '+plan.timezone],
       ['Same-day changes','One round per local calendar day. If the schedule already ran today, the new time applies on the next eligible date.'],
       ['Checks per round', count], ['Monthly allowance',amountLabel(allowance,'check')+' · '+rounds+' full '+(rounds === 1 ? 'round' : 'rounds')+' · UTC'],
+      ['Monthly spending limit',plan.monthly_budget_usd != null ? usd(plan.monthly_budget_usd) : null],
+      ['Most this can spend in a month',plan.max_month_usd != null ? usd(plan.max_month_usd)+' in data charges. Apify platform usage is separate.' : null],
       ['End date',plan.stop_date ? CB.day(plan.stop_date)+' (inclusive)' : 'Until paused'],
       ['Platform usage',plan.platform_usage], ['After the allowance is used','Citebase skips checks until the next UTC month. An enabled Apify schedule can still incur a start charge.'],
       ['End-date handling',plan.stop_policy]
     ]), paid && ids.length ? group('Selected questions',h('ul',{},ids.map(id=>h('li',{text:qNames.get(id) || id})))) : null);
   }
   function confirmSchedule(title, label, plan, submit, done, questions) {
-    const usage = plan.scope === 'site_and_ai' && !CB.demo ? CB.usage.guard(plan.cap_per_occurrence_usd,{
+    const paid = plan.scope === 'site_and_ai' || plan.cap_per_occurrence_usd > 0;
+    const usage = paid && !CB.demo ? CB.usage.guard(plan.cap_per_occurrence_usd,{
       monthlyAllowance:plan.monthly_allowance, checksPerOccurrence:plan.checks_per_occurrence
     }) : null;
     const dialog = formDialog(title, [planFacts(plan,questions),usage && usage.node],label,async () => {
@@ -418,6 +427,48 @@
       return ids;
     }};
   }
+  // Comma or line separated, blank entries dropped.
+  const termList = value => String(value || '').split(/[\n,]/).map(item => item.trim()).filter(Boolean);
+  function trackingForm(initial) {
+    const was = initial.tracking || {};
+    const track = fields([
+      ['track_ranks','Track Google positions','checkbox'],
+      ['rank_terms','Search terms to track (optional, up to 10, comma or one per line)','textarea'],
+      ['track_backlinks','Track backlinks','checkbox'],
+      ['backlink_rows','Number of linking sites to track (10–100)','number'],
+      ['monthly_budget_usd','Monthly spending limit in $ (optional)','number']
+    ], {track_ranks:(was.search_terms || []).length > 0, track_backlinks:!!was.linking_sites,
+      backlink_rows:was.linking_sites || 25, monthly_budget_usd:initial.monthly_budget_usd == null ? '' : initial.monthly_budget_usd});
+    const c = track.controls;
+    c.rank_terms.placeholder = 'Leave blank to use the project’s saved search terms';
+    c.backlink_rows.min = 10; c.backlink_rows.max = 100; c.backlink_rows.step = 1;
+    c.monthly_budget_usd.min = 0.01; c.monthly_budget_usd.step = 0.01;
+    const terms = h('div',{class:'form'},track.nodes[1]), rows = h('div',{class:'form'},track.nodes[3]);
+    function toggle() { terms.hidden = !c.track_ranks.checked; rows.hidden = !c.track_backlinks.checked; }
+    c.track_ranks.onchange = toggle; c.track_backlinks.onchange = toggle; toggle();
+    return {controls:c, track:[track.nodes[0],terms,track.nodes[2],rows], budget:track.nodes[4], data() {
+      // Only send what the user turned on or filled in.
+      const out = {};
+      if (c.track_ranks.checked) {
+        out.track_ranks = true;
+        const list = termList(c.rank_terms.value);
+        if (list.length > 10) throw new Error('Use up to 10 search terms.');
+        if (list.length) out.rank_terms = list;
+      }
+      if (c.track_backlinks.checked) {
+        const count = Number(c.backlink_rows.value || 25);
+        if (!Number.isInteger(count) || count < 10 || count > 100) throw new Error('Choose 10 to 100 linking sites.');
+        out.track_backlinks = true; out.backlink_rows = count;
+      }
+      const limit = String(c.monthly_budget_usd.value || '').trim();
+      if (limit) {
+        const amount = Number(limit);
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a monthly spending limit greater than zero.');
+        out.monthly_budget_usd = amount;
+      }
+      return out;
+    }};
+  }
   function scheduleEditor(project, done, current, questions, targetPage) {
     const initial = current || {};
     const form = fields([
@@ -429,8 +480,9 @@
       ['monthly_allowance','Monthly allowance in checks','number'], ['stop_date','Last date for site and AI checks (optional)','date']
     ], {frequency:'monthly',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',month_day:1,local_time:'08:00',
       ...initial,url:targetPage || initial.site || '',weekday:String(initial.weekday || 0),
-      max_pages:targetPage ? 1 : initial.max_pages || 15,include_ai:!targetPage && initial.scope === 'site_and_ai'});
-    const controls = form.controls;
+      max_pages:targetPage ? 1 : initial.max_pages || 15,include_ai:!targetPage && initial.scope === 'site_and_ai',
+      monthly_allowance:initial.monthly_budget_usd != null ? '' : initial.monthly_allowance});
+    const controls = form.controls, tracking = trackingForm(initial);
     controls.month_day.min = 1; controls.month_day.max = 28; controls.month_day.required = true;
     controls.local_time.required = true; controls.timezone.required = true;
     controls.max_pages.min = 1; controls.max_pages.max = 30; controls.max_pages.required = true;
@@ -453,14 +505,22 @@
       }
     }
     controls.frequency.onchange = toggle; controls.include_ai.onchange = toggle; toggle();
+    // A spending limit sets the number of checks, so the allowance is not used with it.
+    const limit = tracking.controls.monthly_budget_usd;
+    const allowanceUse = () => { controls.monthly_allowance.disabled = !!String(limit.value || '').trim(); };
+    limit.oninput = allowanceUse; allowanceUse();
     const stopHelp = note('Leave the allowance blank for one full round per UTC month. Each round includes one site check and any selected AI checks.');
     const parts = [current && targetPage ? note('This project already has a schedule. Confirming the revision changes its starting page and coverage.') : null,
       heading('When to run'),form.nodes[0],dayFields.weekday,dayFields.month_day,
       h('div',{class:'record-form-pair'},form.nodes[3],form.nodes[4]),heading('What to check'),...form.nodes.slice(5,8),
-      aiFields,heading('Limits'),form.nodes[8],stopHelp,form.nodes[9]];
+      aiFields,heading('Track over time'),...tracking.track,note('Each tracked check is a small paid check. You see the most it can cost before you confirm.'),
+      heading('Limits'),tracking.budget,note('With a spending limit, Citebase works out how many checks fit in it each month.'),
+      form.nodes[8],stopHelp,form.nodes[9]];
     formDialog(current ? 'Revise schedule' : 'Plan a check', parts, 'Preview schedule', async () => {
       const data = form.data();
       for (const name of ['stop_date','url','monthly_allowance']) if (!controls[name].value.trim()) delete data[name];
+      Object.assign(data, tracking.data());
+      if (data.monthly_budget_usd != null) delete data.monthly_allowance;
       if (data.frequency === 'weekly') data.weekday = Number(data.weekday); else delete data.weekday;
       if (data.frequency !== 'monthly') delete data.month_day;
       if (data.include_ai) {
@@ -544,6 +604,42 @@
       (alert.examples || []).length ? h('ul',{},alert.examples.map(example=>h('li',{text:example}))) : null,
       actions(proof,sectionLink(project,'questions','Open saved questions')));
   }
+  const severities = {high:['Needs attention','bad',0], medium:['Worth a look','warn',1], good:['Good news','good',2]};
+  const severity = alert => severities[alert.severity] || severities.medium;
+  function alertLinks(project, alert) {
+    if (alert.kind === 'ai_lost') return actions(h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=changes',text:'Review changes'}));
+    if (/^schedule_/.test(alert.kind || '')) return actions(h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text:'Open schedule'}));
+    return null;
+  }
+  function alertRow(project, alert) {
+    const [label, tone] = severity(alert), items = alert.items || [];
+    return h('article',{class:'alert-row alert-'+tone,'data-severity':alert.severity || 'medium'},
+      h('div',{class:'record-meta'},h('span',{class:'badge-s '+tone,text:label}),
+        alert.checked_on ? h('span',{text:'Checked '+CB.day(alert.checked_on)}) : null),
+      heading(alert.title || 'Something changed'), alert.detail ? note(alert.detail) : null,
+      items.length ? h('ul',{},items.slice(0,5).map(item=>h('li',{text:String(item)}))) : null,
+      items.length > 5 ? note('And '+(items.length-5)+' more.') : null,
+      alert.next ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}),alert.next) : null,
+      alertLinks(project,alert));
+  }
+  // Replaces the single AI-loss notice once the full list loads; keeps it if the list cannot load.
+  UI.alerts = function (project, fallback) {
+    const box = h('section',{class:'project-alerts','aria-label':'Alerts'});
+    if (fallback) box.appendChild(fallback);
+    const session = CB.sessionId();
+    get(project,'alerts_list').then(result => {
+      if (session !== CB.sessionId()) return;
+      const list = ((result && result.alerts) || []).slice().sort((a,b)=>severity(a)[2]-severity(b)[2]);
+      CB.clear(box);
+      if (list.length) { list.forEach(alert=>box.appendChild(alertRow(project,alert))); return; }
+      const t = (result && result.tracked) || {};
+      const tracked = t.ranks_saved_on || t.backlinks_saved_on || t.ai_rounds;
+      box.appendChild(h('p',{class:'muted alerts-quiet'},tracked ? 'No alerts. Nothing changed for the worse since the last checks. ' :
+        'No alerts yet. Turn on Google position or backlink tracking in a schedule to get them. ',
+        tracked ? null : h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text:'Set up tracking'})));
+    }, () => {});
+    return box;
+  };
   function schedulesBox(project, questions, done, listLegacy, alert) {
     const box = card('Next check');
     const change = changeAlert(project,alert); if (change) box.appendChild(change);
@@ -770,6 +866,31 @@
     formDialog('Edit outreach draft',[details([['Recipient',p.email]]),...f.nodes],
       'Save draft',() => write(project,'draft_save',{prospectId:p.id,expected_revision:p.draft ? p.draft.revision : 0,...f.data()}),refresh);
   }
+  function approveDialog(project,p,refresh) {
+    const draft = p.draft;
+    return formDialog('Approve this exact draft?',[
+      details([['To',draft.to],['Subject',draft.subject]]), h('p',{class:'work-preview',text:draft.body}),
+      note('Approval records this version. Delivery is a separate step in your email account.')
+    ],'Approve draft',()=>write(project,'draft_approve',{prospectId:p.id,version:draft.version,expected_revision:draft.revision}),refresh);
+  }
+  const shortText = (text, size) => { const t = String(text || '').replace(/\s+/g,' ').trim(); return t.length > size ? t.slice(0,size-1)+'…' : t; };
+  function approvalQueue(project,queue,prospects,refresh) {
+    const byId = new Map((prospects || []).map(p=>[p.id,p]));
+    const waiting = queue.to_approve || [];
+    const box = card('Waiting for your approval');
+    if (!waiting.length) { box.appendChild(note('No drafts are waiting for your approval.')); return box; }
+    box.appendChild(note(waiting.length+(waiting.length === 1 ? ' draft is' : ' drafts are')+' ready for you to read. Nothing is sent until you approve it and send it from your email.'));
+    waiting.forEach(item => {
+      const p = byId.get(item.prospectId), draft = p && p.draft;
+      const site = item.sourceUrl ? CB.host(item.sourceUrl) : '';
+      box.appendChild(row(h('div',{class:'record-meta'},h('span',{class:'record-state',text:'Waiting for approval'}),
+        site ? h('span',{text:site}) : null), heading(item.email),
+        draft ? details([['Subject',draft.subject]]) : null,
+        draft ? h('p',{class:'work-preview',text:shortText(draft.body,160)}) : note('Find this prospect in the list below to read the draft.'),
+        draft ? actions(button('Read and approve',()=>approveDialog(project,p,refresh),true)) : null));
+    });
+    return box;
+  }
   function prospectRow(project,p,options,refresh) {
     const draft = p.draft, consumed = draft && p.closedDraftVersion === draft.version, stopped = p.suppressed || p.outcome === 'declined';
     const buttons = actions(button('Update prospect',()=>prospectEditor(project,p,options,refresh)));
@@ -778,10 +899,7 @@
     }
     if (!stopped) buttons.appendChild(button(draft ? 'Edit draft' : 'Write draft',()=>draftEditor(project,p,refresh)));
     const preview = draft ? group('Saved draft',details([['To',draft.to],['Subject',draft.subject]]),h('p',{class:'work-preview',text:draft.body})) : null;
-    if (!stopped && draft && !draft.approved && !consumed) buttons.appendChild(button('Review for approval',()=>formDialog('Approve this exact draft?',[
-      details([['To',draft.to],['Subject',draft.subject]]), h('p',{class:'work-preview',text:draft.body}),
-      note('Approval records this version. Delivery is a separate step in your email account.')
-    ],'Approve draft',()=>write(project,'draft_approve',{prospectId:p.id,version:draft.version,expected_revision:draft.revision}),refresh)));
+    if (!stopped && draft && !draft.approved && !consumed) buttons.appendChild(button('Review for approval',()=>approveDialog(project,p,refresh)));
     return row(heading(p.email),details([['Recipient type',words(p.recipientType)],['Outcome',words(p.outcome)],
       ['Contact status',p.suppressed ? 'Suppressed' : null],['Source',source(p.sourceUrl)],['Reader fit',p.readerFit],
       ['Asset',p.asset],['Contact source',p.contactProvenance],['Last contact',p.lastContact],
@@ -822,9 +940,35 @@
     });
     return box;
   }
+  const assistants = [['claude','Claude'],['claude_code','Claude Code'],['chatgpt','ChatGPT'],['cursor','Cursor'],['codex','Codex']];
+  UI.weeklyTask = function (project) {
+    const box = card('Weekly task for your assistant');
+    const who = select(assistants,'claude'), day = select(weekdays.map((name,i)=>[String(i),name]),'0');
+    const time = h('input',{type:'time','aria-label':'Time'}); time.value = '09:00';
+    who.setAttribute('aria-label','Assistant'); day.setAttribute('aria-label','Day');
+    box.append(note('Your assistant can do the outreach for this project once a week: log replies, send the emails you approved from your mail app and tell you about alerts. Citebase never sends email itself.'),
+      h('div',{class:'record-toolbar'},field('Assistant',who),field('Day',day),field('Time',time)));
+    const refresh = reader(box,() => {
+      if (!/^\d{2}:\d{2}$/.test(time.value)) throw new Error('Choose a time, such as 09:00.');
+      return get(project,'assistant_tasks',{assistant:who.value,weekday:Number(day.value),time:time.value});
+    },(el,result) => {
+      const list = result.assistants || [], chosen = list.find(a=>a.id === who.value) || list[0];
+      const task = result.task || '';
+      const text = h('textarea',{class:'task-text',rows:12,readonly:true,'aria-label':'Weekly task text'}); text.value = task;
+      el.appendChild(h('div',{},chosen ? heading('Set it up in '+chosen.name) : null, chosen ? h('p',{text:chosen.how}) : null,
+        chosen && chosen.mail_app ? note(chosen.mail_app) : null, heading('Task to paste'), text,
+        actions(button('Copy task',e=>F.copy(task,e.currentTarget),true))));
+    });
+    who.onchange = refresh; day.onchange = refresh; time.onchange = refresh;
+    return box;
+  };
   UI.outreach = function (body,d,project) {
-    const box = card('Prospects and drafts'); body.append(box,digestBox(project));
-    reader(box,()=>get(project,'prospects_list'),(el,data,refresh) => {
+    const approvals = h('div',{}), box = card('Prospects and drafts');
+    body.append(approvals,box,digestBox(project),UI.weeklyTask(project));
+    // The approval list is extra: if the queue cannot load, the prospect list still works.
+    reader(box,()=>Promise.all([get(project,'prospects_list'),get(project,'outreach_queue').catch(()=>null)]),(el,[data,queue],refresh) => {
+      CB.clear(approvals);
+      if (queue) approvals.appendChild(approvalQueue(project,queue,data.prospects,refresh));
       el.appendChild(button('Add a prospect',()=>prospectEditor(project,{},data,refresh),true));
       if (!data.prospects.length) el.appendChild(note('Save a specific source page and its reader fit before drafting a pitch.'));
       data.prospects.forEach(p=>el.appendChild(prospectRow(project,p,data,refresh)));

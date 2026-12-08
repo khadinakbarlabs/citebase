@@ -1,0 +1,263 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {runInNewContext} = require('node:vm');
+const {join} = require('node:path');
+
+// A small DOM: enough for work.js forms, lists and dialogs.
+class El {
+  constructor(tag) {
+    this.tag = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.dataset = {};
+    this.parentNode = null; this.hidden = false; this.disabled = false; this.checked = false; this._value = '';
+  }
+  get firstChild() { return this.children[0] || null; }
+  get lastElementChild() { return this.children[this.children.length - 1] || null; }
+  get childElementCount() { return this.children.length; }
+  get textContent() { return (this._text || '') + this.children.map(c => c.textContent).join(''); }
+  set textContent(v) { this.children = []; this._text = String(v); }
+  get value() {
+    if (this.tag !== 'select' || this._valueSet) return this._value;
+    const options = this.children.filter(c => c.tag === 'option');
+    const picked = options.find(o => o.selected) || options[0];
+    return picked ? picked.attrs.value : '';
+  }
+  set value(v) { this._value = String(v); this._valueSet = true; }
+  appendChild(node) { if (node.parentNode) node.parentNode.removeChild(node); node.parentNode = this; this.children.push(node); return node; }
+  append(...nodes) { nodes.forEach(n => this.appendChild(typeof n === 'string' ? text(n) : n)); }
+  removeChild(node) { this.children = this.children.filter(c => c !== node); node.parentNode = null; return node; }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  replaceChildren(...nodes) { this.children.slice().forEach(c => this.removeChild(c)); this.append(...nodes); }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+    if (k === 'checked') this.checked = true;
+    if (k === 'selected') this.selected = true;
+    if (k === 'readonly') this.readOnly = true;
+    if (k === 'value') this._value = String(v);
+  }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+  async fire(type) {
+    const event = {currentTarget: this, target: this, preventDefault() {}};
+    for (const fn of [...(this.listeners[type] || []), ...(this['on' + type] ? [this['on' + type]] : [])]) await fn(event);
+  }
+  reportValidity() { return true; }
+  closest() { return null; }
+  focus() {}
+}
+function text(value) { const node = new El('#text'); node._text = String(value); return node; }
+const all = root => [root, ...root.children.flatMap(all)];
+// Prefer the innermost match: a wrapper holding only one button has the same text.
+const byText = (root, value) => all(root).filter(n => n.tag !== '#text' && n.textContent === value).pop();
+const byLabel = (root, label) => all(root).find(n => n.attrs['aria-label'] === label);
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+function load(work) {
+  const document = {body: new El('body'), createElement: tag => new El(tag), createTextNode: text};
+  function setAttrs(el, attrs) {
+    Object.keys(attrs || {}).forEach(k => {
+      const v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+  }
+  function add(el, kid) {
+    if (kid == null || kid === false) return;
+    if (Array.isArray(kid)) { kid.forEach(k => add(el, k)); return; }
+    el.appendChild(typeof kid === 'string' || typeof kid === 'number' ? text(kid) : kid);
+  }
+  const dialogs = [], copied = [], calls = [];
+  const CB = {
+    h(tag, attrs, ...kids) { const el = new El(tag); setAttrs(el, attrs); kids.forEach(k => add(el, k)); return el; },
+    clear(el) { el.children.slice().forEach(c => el.removeChild(c)); el._text = ''; return el; },
+    sessionId: () => 1, demo: false, cfg: {}, ENGINES: [['chatgpt', 'ChatGPT', 'e1']],
+    num: n => String(n), day: d => String(d), engine: e => e, safeUrl: u => u,
+    host: u => new URL(u).host, toast() {}, summaryBar: () => null,
+    usage: {guard: () => ({node: new El('div'), bind() {}, async verify() {}}), errorDetails: () => null},
+    work: async (project, operation, data) => { calls.push([operation, JSON.parse(JSON.stringify(data || {}))]); return work(operation, data); },
+    history: async () => ({questions: []}),
+    flows: {
+      dialog(title, body, buttons) {
+        const dialog = {title, body, buttons: buttons || [], el: {open: true}, foot: new El('div'), close() { this.el.open = false; }};
+        dialogs.push(dialog); return dialog;
+      },
+      copy(value) { copied.push(value); }
+    }
+  };
+  const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
+  runInNewContext(readFileSync(join(__dirname, '../site/app/work.js'), 'utf8'), context);
+  return {UI: CB.workUI, CB, dialogs, copied, calls, document};
+}
+async function save(dialog) {
+  const button = new El('button');
+  await dialog.buttons[dialog.buttons.length - 1].onclick(() => dialog.close(), button);
+}
+
+test('alerts render worst first with up to five items, next step and severity labels', async () => {
+  const items = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const {UI} = load(op => {
+    assert.equal(op, 'alerts_list');
+    return {alerts: [
+      {kind: 'backlinks_new', severity: 'good', title: 'Two new linking sites', detail: 'Backlink index.', items: ['new: a.example'], next: 'Thank them.'},
+      {kind: 'rank_drop', severity: 'high', title: '7 Google positions dropped', detail: 'Search positions.', items, next: 'Refresh the page.'},
+      {kind: 'schedule_partial', severity: 'medium', title: 'The last scheduled check finished only in part.', items: [], next: 'Open Schedules.'}
+    ], tracked: {ranks_saved_on: '2027-02-08'}};
+  });
+  const old = new El('aside'); old.textContent = 'Old AI notice';
+  const box = UI.alerts('acme', old);
+  assert.equal(box.textContent, 'Old AI notice');
+  await settle();
+  const rows = box.children.filter(n => n.tag === 'article');
+  assert.deepEqual(rows.map(r => r.attrs['data-severity']), ['high', 'medium', 'good']);
+  assert(!box.textContent.includes('Old AI notice'));
+  const first = rows[0];
+  assert.deepEqual(all(first).filter(n => n.tag === 'li').map(n => n.textContent), items.slice(0, 5));
+  assert(first.textContent.includes('And 2 more.'));
+  assert(first.textContent.includes('Needs attention'));
+  assert(first.textContent.includes('Refresh the page.'));
+  assert(rows[1].textContent.includes('Worth a look') && rows[1].textContent.includes('Open schedule'));
+  assert(rows[2].textContent.includes('Good news'));
+});
+
+test('alerts show one quiet line when empty and keep the old notice when the list fails', async () => {
+  let fail = false;
+  const {UI} = load(() => { if (fail) throw new Error('offline'); return {alerts: [], tracked: {ranks_saved_on: null, backlinks_saved_on: null, ai_rounds: 0}}; });
+  const quiet = UI.alerts('acme', null);
+  await settle();
+  assert.equal(quiet.children.length, 1);
+  assert.match(quiet.textContent, /No alerts yet/);
+  fail = true;
+  const old = new El('aside'); old.textContent = 'AI notice';
+  const kept = UI.alerts('acme', old);
+  await settle();
+  assert.equal(kept.textContent, 'AI notice');
+});
+
+const draft = {version: 'v1', revision: 3, approved: false, to: 'editor@site.example', subject: 'Menu for your guide', body: 'Hello, would our menu help your readers?'};
+function outreachWork(toApprove) {
+  return op => ({
+    prospects_list: {prospects: [{id: 'p1', email: 'editor@site.example', outcome: 'new', revision: 1, draft}], recipientTypes: [], outcomes: [], guidance: {}},
+    outreach_queue: {to_approve: toApprove, limits: {}},
+    digest_get: {preview: {}},
+    assistant_tasks: {task: 'Every Monday…', assistants: [{id: 'claude', name: 'Claude', how: 'Open a chat.', mail_app: 'Run it once.'}]}
+  })[op];
+}
+
+test('approval queue lists waiting drafts and approves the exact version through the existing fields', async () => {
+  const {UI, dialogs, calls} = load(outreachWork([{prospectId: 'p1', email: 'editor@site.example', sourceUrl: 'https://site.example/guide', outcome: 'new'}]));
+  const body = new El('div');
+  UI.outreach(body, {}, 'cafe');
+  await settle();
+  const queue = body.children[0].children[0];
+  assert.equal(byText(queue, 'Waiting for your approval').tag, 'h3');
+  assert(queue.textContent.includes('site.example'));
+  assert(queue.textContent.includes('Menu for your guide'));
+  assert(queue.textContent.includes('Hello, would our menu help your readers?'));
+  await byText(queue, 'Read and approve').fire('click');
+  const review = dialogs[dialogs.length - 1];
+  assert.equal(review.title, 'Approve this exact draft?');
+  assert(review.body.textContent.includes(draft.body));
+  await save(review);
+  assert.deepEqual(calls.find(([op]) => op === 'draft_approve'), ['draft_approve', {prospectId: 'p1', version: 'v1', expected_revision: 3}]);
+});
+
+test('approval queue shows one short line when nothing waits', async () => {
+  const {UI} = load(outreachWork([]));
+  const body = new El('div');
+  UI.outreach(body, {}, 'cafe');
+  await settle();
+  const queue = body.children[0].children[0];
+  assert(queue.textContent.includes('No drafts are waiting for your approval.'));
+  assert(!byText(queue, 'Read and approve'));
+});
+
+async function planCheck(fill) {
+  const loaded = load(op => op === 'schedule_list' ? {schedules: []} :
+    {project: 'acme', plan_id: 'p', scope: 'site_only', checks_per_occurrence: 2, monthly_allowance: 20, cap_per_occurrence_usd: 0.05,
+      max_month_usd: 0.5, monthly_budget_usd: 1, tracking: {search_terms: ['payroll'], linking_sites: 25}, frequency: 'monthly', timezone: 'UTC', max_pages: 15});
+  loaded.UI.schedule('acme');
+  await settle();
+  await byText(loaded.dialogs[0].body, 'Plan a check').fire('click');
+  const form = loaded.dialogs[1];
+  fill(form.body);
+  await save(form);
+  await settle();
+  return {...loaded, sent: loaded.calls.find(([op]) => op === 'schedule_preview')[1]};
+}
+const trackingKeys = ['track_ranks', 'rank_terms', 'track_backlinks', 'backlink_rows', 'monthly_budget_usd'];
+
+test('schedule form leaves tracking and spending fields out when unused', async () => {
+  const {sent} = await planCheck(() => {});
+  trackingKeys.forEach(key => assert(!(key in sent), key));
+});
+
+test('schedule form sends tracking choices and never both a spending limit and an allowance', async () => {
+  const {sent, dialogs} = await planCheck(body => {
+    byLabel(body, 'Track Google positions').checked = true;
+    byLabel(body, 'Search terms to track (optional, up to 10, comma or one per line)').value = 'payroll, hr software\nleave tracker';
+    byLabel(body, 'Track backlinks').checked = true;
+    byLabel(body, 'Number of linking sites to track (10–100)').value = '40';
+    byLabel(body, 'Monthly allowance in checks').value = '12';
+    byLabel(body, 'Monthly spending limit in $ (optional)').value = '5';
+  });
+  assert.equal(sent.track_ranks, true);
+  assert.deepEqual(sent.rank_terms, ['payroll', 'hr software', 'leave tracker']);
+  assert.equal(sent.track_backlinks, true);
+  assert.equal(sent.backlink_rows, 40);
+  assert.equal(sent.monthly_budget_usd, 5);
+  assert(!('monthly_allowance' in sent));
+  const confirm = dialogs[dialogs.length - 1].body.textContent;
+  assert(confirm.includes('payroll') && confirm.includes('The strongest 25 linking sites'));
+  assert(confirm.includes('Most this can spend in a month') && confirm.includes('$0.50'));
+  assert(confirm.includes('Monthly spending limit') && confirm.includes('$1.00'));
+});
+
+test('schedule form keeps the allowance and omits blank search terms when no spending limit is set', async () => {
+  const {sent} = await planCheck(body => {
+    byLabel(body, 'Track Google positions').checked = true;
+    byLabel(body, 'Monthly allowance in checks').value = '12';
+  });
+  assert.equal(sent.track_ranks, true);
+  assert(!('rank_terms' in sent) && !('track_backlinks' in sent) && !('backlink_rows' in sent) && !('monthly_budget_usd' in sent));
+  assert.equal(sent.monthly_allowance, 12);
+});
+
+test('weekly assistant task shows the steps and the task text to copy', async () => {
+  const task = 'Every Wednesday at 10:30, work through my Citebase project.\n1. Call outreach_queue.';
+  const {UI, calls, copied} = load(op => ({task, assistants: [{id: 'chatgpt', name: 'ChatGPT', how: 'Ask ChatGPT to create a task.', mail_app: 'Run the task once while you watch.'}]}));
+  const box = UI.weeklyTask('acme');
+  byLabel(box, 'Assistant').value = 'chatgpt';
+  byLabel(box, 'Day').value = '2';
+  byLabel(box, 'Time').value = '10:30';
+  await byLabel(box, 'Time').fire('change');
+  await settle();
+  assert.deepEqual(calls[calls.length - 1], ['assistant_tasks', {assistant: 'chatgpt', weekday: 2, time: '10:30'}]);
+  const area = byLabel(box, 'Weekly task text');
+  assert.equal(area.value, task);
+  assert.equal(area.readOnly, true);
+  assert(box.textContent.includes('Ask ChatGPT to create a task.') && box.textContent.includes('Run the task once while you watch.'));
+  await byText(box, 'Copy task').fire('click');
+  assert.deepEqual(copied, [task]);
+});
+
+test('sample project answers the new screens', () => {
+  const CB = {num: n => String(n)};
+  const context = {window: {CB}};
+  context.window.window = context.window;
+  for (const file of ['demo.js', 'sample-work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), {...context, window: context.window});
+  const alerts = CB.demoWork('acme-payroll', 'alerts_list', {});
+  assert.deepEqual([...alerts.alerts.map(a => a.severity)], ['high', 'good']);
+  const task = CB.demoWork('acme-payroll', 'assistant_tasks', {assistant: 'codex', weekday: 4, time: '07:15'});
+  assert(task.task.startsWith('Every Friday at 07:15'));
+  assert.deepEqual([...task.assistants.map(a => a.id)], ['codex']);
+  assert.equal(CB.demoWork('acme-payroll', 'outreach_queue', {}).to_approve[0].prospectId, 'sample-editor');
+  const plan = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly', track_ranks: true, rank_terms: ['payroll'], track_backlinks: true, monthly_budget_usd: 2});
+  assert.deepEqual([...plan.tracking.search_terms], ['payroll']);
+  assert.equal(plan.tracking.linking_sites, 25);
+  assert.equal(plan.monthly_budget_usd, 2);
+  assert(plan.max_month_usd <= 2 && plan.cap_per_occurrence_usd > 0);
+  const plain = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly'});
+  assert(!('tracking' in plain) && !('max_month_usd' in plain));
+});
