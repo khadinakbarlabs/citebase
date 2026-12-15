@@ -26,8 +26,8 @@ SUPPRESS = {"opted_out", "hard_bounce", "complaint"}
 # The agent never pays or agrees: the user decides.
 OUTCOMES = ("new", "contacted", "declined", "replied", "later", "paid_offer", "opted_out", "hard_bounce",
             "complaint", "placement_verified")
-# Written only by Citebase (sends, follow-ups and link checks), never by a prospect_save caller.
-SYSTEM_FIELDS = ("followUps", "nextFollowUp", "linkCheck")
+# Written only by Citebase (sends, follow-ups, link checks and imported replies), never by a prospect_save caller.
+SYSTEM_FIELDS = ("followUps", "nextFollowUp", "linkCheck", "lastReply")
 DEFAULT_DIGEST = {"revision": 0, "enabled": False, "recipients": [], "muteUnchanged": True}
 HANDOFF = ("Read your weekly issue here. To share it, review the exact client copy and recipients, "
            "then prepare separate messages for your own mail app. Email delivery requires your approval there.")

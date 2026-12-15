@@ -122,6 +122,17 @@
     var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
     traffic.set(savedStatus('traffic', d && d.ai_traffic));
 
+    // Email replies: the user's own assistant reads their mail; Citebase never does (site/app/replies.js).
+    var replies = card({ key: 'replies', name: 'Email replies', icon: 'outreach',
+      text: 'Your AI assistant checks your Gmail or Outlook for replies to your outreach emails and saves them here.' });
+    if (!CB.replies) replies.set({ tone: 'off', label: 'Not used yet', detail: 'Ask your AI assistant to check replies to your outreach emails.' });
+    else if (!CB.hasProjectWork || CB.demo || !CB.work) replies.set(CB.replies.status([]));
+    else {
+      replies.set(CB.replies.status(null));
+      CB.work(slug, 'prospects_list', {}, true).then(function (r) { replies.set(CB.replies.status((r && r.prospects) || [])); },
+        function () { replies.set(CB.replies.status([])); });
+    }
+
     var soon = SOON.map(function (s) {
       var c = card({ key: s.key, name: s.name, icon: s.icon, text: s.text });
       c.node.classList.add('is-soon'); c.node.setAttribute('aria-disabled', 'true');
@@ -133,6 +144,7 @@
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
         h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
       group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, gmail]),
+      group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
       group('Coming soon', null, soon)));
     refreshSummary();

@@ -918,7 +918,7 @@
     return row(heading(p.email),details([['Recipient type',words(p.recipientType)],['Outcome',words(p.outcome)],
       ['Contact status',p.suppressed ? 'Suppressed' : null],['Source',source(p.sourceUrl)],['Reader fit',p.readerFit],
       ['Asset',p.asset],['Contact source',p.contactProvenance],['Last contact',p.lastContact],
-      ['Verified placement',source(p.proofUrl)],['Draft',draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]),preview,buttons);
+      ['Reply',CB.replies ? CB.replies.label(p) : null],['Verified placement',source(p.proofUrl)],['Draft',draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]),preview,buttons);
   }
   function clientPreview(v) {
     return details([['What changed',v.whatChanged], ['Needs a decision',v.needsDecision], ['Next check',v.nextCheck]]);
@@ -984,6 +984,7 @@
     reader(box,()=>Promise.all([get(project,'prospects_list'),get(project,'outreach_queue').catch(()=>null)]),(el,[data,queue],refresh) => {
       CB.clear(approvals);
       if (queue) approvals.appendChild(approvalQueue(project,queue,data.prospects,refresh));
+      if (CB.replies) el.appendChild(CB.replies.summary(data.prospects));
       el.appendChild(button('Add a prospect',()=>prospectEditor(project,{},data,refresh),true));
       if (!data.prospects.length) el.appendChild(note('Save a specific source page and its reader fit before drafting a pitch.'));
       data.prospects.forEach(p=>el.appendChild(prospectRow(project,p,data,refresh)));

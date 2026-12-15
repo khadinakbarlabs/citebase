@@ -175,8 +175,9 @@ def task_prompt(project, weekday, time):
     return "\n".join([
         f"Every {weekday} at {time}, work through my Citebase project '{project}' with the Citebase connector:",
         f"1. Call project_work outreach_queue for '{project}'. Follow its limits; stop when today's limit is reached.",
-        "2. Replies: for each item in to_reply, read the reply in my mail app and log it with prospect_save "
-        "(outcome replied, placement_verified, declined, later, paid_offer or unsubscribed). Never agree to pay for a link.",
+        "2. Replies: call project_work replies_to_check, search my mail with my Gmail or Outlook connector for "
+        "replies to those emails, then save them with replies_import. Tell me who replied and any price request. "
+        "Never agree to pay for a link.",
         "3. Approved messages: for each item in to_send only, call outreach_claim, send that exact approved message "
         "once from my mail app, then call outreach_finish with the claim and the mail app's message id. "
         "If you cannot reach my mail app, stop and list what is ready to send.",
