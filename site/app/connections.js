@@ -6,16 +6,18 @@
   /* ---------- status logic (pure; covered by tests/browser/connections.test.cjs) ---------- */
   var RECONNECT = ' If it keeps happening, choose Reconnect.';
   var CHECKING = { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
-  function googleStatus(state) {
+  function googleStatus(state, noun) {
+    noun = noun || 'property';
     if (!state) return CHECKING;
     if (state.configured === false) return { tone: 'off', label: 'Not available',
-      detail: 'Google connections are not switched on for this Citebase website yet.' };
+      detail: noun === 'location' ? 'Google Business Profile is not switched on for this Citebase website yet.'
+        : 'Google connections are not switched on for this Citebase website yet.' };
     if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect to import a read-only report of the last 28 days.' };
     if (!state.property) return { tone: 'action', label: 'Needs action',
-      detail: 'Signed in to Google. Choose property to pick the one that matches this website.' };
+      detail: 'Signed in to Google. Choose ' + noun + ' to pick the one that matches this website.' };
     var last = state.last_import;
-    return { tone: 'good', label: 'Connected', account: state.property,
+    return { tone: 'good', label: 'Connected', account: (last && last.summary && last.summary.name) || state.property,
       sync: last ? 'Last import ' + CB.day(last.observed_at || last.end_date) + ' · covers ' + CB.day(last.start_date) + ' to ' + CB.day(last.end_date) +
           (typeof last.count === 'number' ? ' · ' + last.count + (last.count === 1 ? ' row' : ' rows') : '')
         : 'No import yet. Choose Import 28 days.' };
@@ -103,15 +105,17 @@
 
     // Google reporting: each card hosts the existing Google panel actions for one service.
     function googleCard(service, name, logo, text) {
-      var c = card({ key: service, name: name, icon: logo, logo: true, text: text, manage: live, accountLabel: 'Property' });
+      var local = service === 'gbp';
+      var c = card({ key: service, name: name, icon: logo, logo: true, text: text, manage: live, accountLabel: local ? 'Business' : 'Property' });
       if (!live) { offline(c, 'Google account'); return c; }
       c.set(googleStatus(null));
       c.slot.appendChild(CB.googleUI.panel(slug, { only: service, returnTo: 'connections',
-        onState: function (state) { c.set(googleStatus(state)); } }));
+        onState: function (state) { c.set(googleStatus(state, local ? 'location' : 'property')); } }));
       return c;
     }
     var gsc = googleCard('gsc', 'Google Search Console', 'logo-gsc', 'The Google searches that show your site, with views, clicks and position.');
     var ga4 = googleCard('ga4', 'Google Analytics 4', 'logo-ga', 'Visits to your site, including people who click through from ChatGPT, Perplexity and other AI assistants.');
+    var gbp = googleCard('gbp', 'Google Business Profile', 'logo-google', 'For local businesses: your Google profile, calls, direction requests, website clicks and reviews.');
 
     var gmail = card({ key: 'gmail', name: 'Gmail sending', icon: 'logo-google', logo: true, manage: live,
       text: 'Sends the outreach emails you approve in Outreach, from your own Gmail address.' });
@@ -155,7 +159,7 @@
     body.appendChild(h('div', { class: 'cn-page' },
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
         h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
-      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, gmail, sheets, docs, indexnow]),
+      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, gbp, gmail, sheets, docs, indexnow]),
       group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
       group('Coming soon', null, soon)));

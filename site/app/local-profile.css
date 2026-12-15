@@ -1,0 +1,8 @@
+/* Traffic tab Local card (local-profile.js): four 28-day numbers, reviews and the profile check. */
+.local-profile .local-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem;margin:.8rem 0}
+.local-profile .local-facts>div{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem}
+.local-profile .local-facts dt{font-size:.8rem;color:var(--muted)}
+.local-profile .local-facts dd{margin:.15rem 0 0;font-size:1.35rem;font-weight:650;font-variant-numeric:tabular-nums}
+.local-profile h4{margin:1rem 0 .4rem}
+.local-profile ul{margin:0;padding-left:1.2rem}
+.local-profile li{margin:.2rem 0}

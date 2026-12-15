@@ -1024,6 +1024,7 @@
     if (CB.hasProjectWork && !CB.demo) {
       var googleReports = h('div', {class:'setup-work'}), googleSlot = h('div', { class: 'google-slot', id: 'google-connect' });
       body.appendChild(googleSlot); body.appendChild(googleReports);
+      if (CB.localProfile) body.appendChild(CB.localProfile.card(slug, projectUrl(slug, 'connections')));
       CB.work(slug, 'research_get', {}).then(function (research) {
         if (!googleReports.isConnected) return;
         var fp = research.first_party || {}, synced = function (r) { return r && r.provenance === 'google_sync' ? r : null; };

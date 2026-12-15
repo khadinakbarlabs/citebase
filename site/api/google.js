@@ -3,8 +3,13 @@ const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
 const {projectStorage,apifyStorage}=require('./actor');
 const {dispatch}=require('./_lib/google-mail');
-const {scopes,scan,report,pageFilter}=require('./_lib/google-reporting');
+const reporting=require('./_lib/google-reporting');
+const {pageFilter}=reporting;
 const {saveMonths,savedKeys}=require('./_lib/google-months');
+const business=require('./_lib/google-business');
+// Each service has its own Google consent. Business Profile stays off until Google approves API access for the Cloud project.
+const scopes={...reporting.scopes,gbp:business.scope};
+const gbpEnabled=()=>process.env.CITEBASE_GOOGLE_GBP_ENABLED==='1';
 const {indexReport}=require('./_lib/google-indexing');
 const sheets=require('./_lib/google-sheets');
 const {docsAction}=require('./_lib/google-docs');
@@ -62,6 +67,7 @@ module.exports=async function(req,res){
   }
   const {project,service}=flow||body;
   if(!Object.hasOwn(scopes,service)||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))return json(400,{error:'Choose a saved project and service.'});
+  if(service==='gbp'&&!gbpEnabled())return json(body.action==='status'?200:503,{configured:false,error:'Google Business Profile is not switched on for this Citebase website yet.'});
   const api=(path,opts)=>apifyStorage(access,path,opts);
   const store=await projectStorage('dashboard_storage_review',{project},api);
   if(store.access!=='RESTRICTED')return json(409,{error:'Set this project store to Restricted in Apify before connecting Google.'});
@@ -170,7 +176,7 @@ module.exports=async function(req,res){
    }catch{return json(409,{error:'Could not confirm an unused handoff for this exact approved draft. Review project activity and your Sent folder.'});}
    return json(outcome.status==='outcome_unknown'?409:200,outcome);
   }
-  const found=await scan(service,google,site),choices=found.choices;
+  const found=service==='gbp'?await business.scan(google,site):await reporting.scan(service,google,site),choices=found.choices;
   await requireActive();
   if(body.action==='properties')return json(200,{choices:choices.map(({id,label})=>({id,label})),
    website:found.website,checked:found.checked,unverified:found.unverified,others:found.others});
@@ -188,16 +194,17 @@ module.exports=async function(req,res){
    return json(200,{...summary,observed_at,not_indexed:rows.filter(r=>!r.indexed&&r.verdict!=='UNKNOWN').slice(0,15)});
   }
   if(body.action!=='sync')return json(400,{error:'Unknown action.'});
-  const {observations,extra,...summary}=await report(service,property,google,site,selected.streams);
+  const {observations,extra,summary:profileSummary,...summary}=service==='gbp'?await business.report(property,google,site)
+   :await reporting.report(service,property,google,site,selected.streams);
   await requireActive();
   if(await selectedProperty()!==property)return json(409,{error:'Selected property changed. Review the connection.'});
-  const source=service==='gsc'?'Google Search Console':'Google Analytics 4';
+  const source={gsc:'Google Search Console',ga4:'Google Analytics 4',gbp:'Google Business Profile'}[service];
   const evidence={service,source,website:site,property,start_date:summary.startDate,end_date:summary.endDate,
    observed_at:new Date().toISOString().slice(0,10),count:summary.count};
   const snapshotKey=base+'p.'+project+'.google.'+service+'.'+summary.endDate;
   // A self-contained dated record also records a legitimate empty report for this exact site.
   await api(snapshotKey,{method:'PUT',body:{...evidence,...(extra||{}),rows:observations}});
-  await api(lastImportKey,{method:'PUT',body:evidence});
+  await api(lastImportKey,{method:'PUT',body:profileSummary?{...evidence,summary:profileSummary}:evidence});
   // Whole months are kept in the project, so history outlives the 16 months Google keeps. Never blocks the sync.
   let months=null;
   if(service==='gsc'){

@@ -32,6 +32,9 @@ The goal is to move the app to **In production** and pass Google's check for its
 > Citebase copies the user's own project report (searches, AI visits, rankings, AI answers, link prospects and action plan) into one Google Sheet it creates in their Drive, and updates that same sheet on later exports. It can only open files it created, never anything else in the user's Drive.
 > When the user clicks Open in Google Docs on one of their drafts, Citebase creates a Google Doc with that draft, and later reads that same doc back when they click Bring back edits; it cannot see or open any other file in their Drive.
 
+**`https://www.googleapis.com/auth/business.manage`** (Google Business Profile, for local businesses)
+> Citebase helps local businesses see how people find them on Google Search and Maps. After the user picks the Business Profile location whose website matches their project, Citebase reads the profile details (name, category, address, phone, website, hours, description), the last 28 days of views, calls, website clicks and direction requests, the top search words, and recent reviews with their ratings. It shows these on the dashboard with a plain checklist of missing profile details and the number of reviews still waiting for a reply. business.manage is the only scope the Business Profile APIs accept. Citebase only reads: it never edits the profile, posts, or replies to reviews.
+
 **Data handling (for the form):** tokens are encrypted with AES-256-GCM and stored in a restricted key-value store in the user's own Apify account. Google data is never sold, never used for ads and never used to train AI models. Disconnecting deletes the stored token. We follow the Google API Services User Data Policy, including Limited Use.
 
 ## Demo video script (2–3 minutes, English, unlisted on YouTube)
@@ -52,3 +55,14 @@ The goal is to move the app to **In production** and pass Google's check for its
 5. Record the video and fill in the permission reasons above.
 6. Click **Publish app**, then **Prepare for verification**, and submit.
 7. Keep `citebase-iota.vercel.app` redirecting to the new domain. Apify sign-in uses `oauth-client.json` on the site address, so check sign-in after the move.
+
+## Google Business Profile: extra approval (separate from the steps above)
+
+Business Profile ships switched **off**. The Connections page shows it as "Not available" until both steps below are done.
+
+1. **Ask Google for API access.** The Business Profile APIs start with a quota of **0 requests per minute** on every Cloud project, so nothing works until Google approves the project. Requirements: a Business Profile that has been verified and active for 60+ days, and a website for that business. In Google Cloud Console, copy the **project number** of `citebase-515306`. Then fill in the GBP API contact form at https://support.google.com/business/contact/api_default, choose **Application for Basic API Access**, and use an email that is an owner or manager of that profile. Approval shows as a quota of **300 requests per minute**.
+2. **Turn on the APIs** in the same Cloud project: My Business Account Management API, My Business Business Information API, Business Profile Performance API, and Google My Business API (reviews use its v4 endpoint).
+3. **Add the permission** `https://www.googleapis.com/auth/business.manage` to the OAuth consent screen, with the reason above. It is a sensitive permission, so it joins the same verification. Add a step to the demo video: connect Business Profile in Connections, pick the location, Import 28 days, then show the **Local** card on the Traffic tab.
+4. **Switch it on:** set the Vercel environment variable `CITEBASE_GOOGLE_GBP_ENABLED=1` and redeploy. Leave it unset until steps 1 to 3 are done; otherwise users would see Google errors.
+
+Users connect Business Profile with its own Google consent, separate from Search Console, Analytics and Gmail. Each import is saved as `p.<project>.google.gbp.<end date>` with source "Google Business Profile". Review replies: the user's assistant can draft replies to reviews waiting for one, and the owner posts each approved reply in Google Business Profile. Citebase does not post replies.
