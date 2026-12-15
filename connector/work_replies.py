@@ -103,11 +103,25 @@ def parse_reply(item, today):
     }
 
 
+FREE_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com",
+             "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.com",
+             "gmx.net", "mail.com", "zoho.com", "yandex.com", "yandex.ru", "qq.com", "163.com"}
+
+
+def mailbox(address):
+    """user+tag@domain -> (user, domain): replies come from the main address, not the +tag alias."""
+    user, domain = address.lower().rsplit("@", 1)
+    return user.split("+", 1)[0], domain
+
+
 def same_sender(reply, row):
-    """From the prospect or a colleague at the same site. Bounces and auto-replies come from mail systems."""
+    """From the prospect or a colleague at the same site. Bounces and auto-replies come from mail systems.
+    On free mail domains (gmail.com and the like) everyone shares the domain, so only the same mailbox counts."""
     if reply["classification"] in {"bounced", "auto_reply"}:
         return True
-    sender, address = reply["from"].rsplit("@", 1)[1], row["email"].rsplit("@", 1)[1]
+    (s_user, sender), (a_user, address) = mailbox(reply["from"]), mailbox(row["email"])
+    if address in FREE_MAIL:
+        return sender == address and s_user.replace(".", "") == a_user.replace(".", "")
     return sender == address or sender.endswith("." + address)
 
 

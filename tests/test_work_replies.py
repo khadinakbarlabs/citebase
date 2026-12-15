@@ -212,3 +212,20 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameSenderTest(unittest.TestCase):
+    def check(self, sender, prospect, kind="interested"):
+        return replies.same_sender({"from": sender, "classification": kind}, {"email": prospect})
+
+    def test_company_domain_allows_colleagues(self):
+        self.assertTrue(self.check("editor@blog.acme.io", "jo@acme.io"))
+        self.assertFalse(self.check("jo@other.io", "jo@acme.io"))
+
+    def test_free_mail_needs_the_same_mailbox(self):
+        self.assertFalse(self.check("stranger@gmail.com", "jo@gmail.com"))
+        self.assertTrue(self.check("Jo.Smith@gmail.com", "josmith+news@gmail.com"))
+        self.assertFalse(self.check("jo@outlook.com", "jo@gmail.com"))
+
+    def test_bounces_come_from_mail_systems(self):
+        self.assertTrue(self.check("mailer-daemon@googlemail.com", "jo@gmail.com", "bounced"))
