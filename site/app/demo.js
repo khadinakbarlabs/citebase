@@ -170,6 +170,30 @@
   acme.backlinks = { saved_on: '2027-02-08', previous_date: '2027-02-01', referring_domains: 1240, backlinks: 18600, domain_rank: 54, tracked_sites: 25,
     strongest_sites: ['smallbizguide.example', 'teamfinance.example', 'hrweekly.example', 'payrollreview.example', 'startupstack.example'],
     changes: { since: '2027-02-01', checked_on: '2027-02-08', lost: [], 'new': ['smallbizguide.example', 'teamfinance.example'], referring_domains_change: 9, tracked_rows: 25 } };
+  // Fictional sample: four weekly checks on Google and Bing, and two monthly rival snapshots.
+  acme.ranks.engines = ['bing', 'google'];
+  acme.ranks.history = { dates: ['2027-01-22', '2027-01-29', '2027-02-05', '2027-02-12'], lines: [
+    { keyword: 'payroll for small teams', engine: 'google', positions: [9, 7, 5, 3], checked: [true, true, true, true] },
+    { keyword: 'payroll for small teams', engine: 'bing', positions: [6, 6, 4, 4], checked: [true, true, true, true] },
+    { keyword: 'payroll software uk', engine: 'google', positions: [12, 11, 11, 8], checked: [true, true, true, true] },
+    { keyword: 'payroll software uk', engine: 'bing', positions: [null, 18, 15, 12], checked: [true, true, true, true] },
+    { keyword: 'best payroll software', engine: 'google', positions: [15, 13, 13, 14], checked: [true, true, true, true] }] };
+  acme.rival_snapshot = { saved_on: '2027-02-01', previous_date: '2027-01-02', market: 'gb',
+    site: { domain: 'acmepayroll.example', traffic: 4200, referring_domains: 1240, backlinks: 18600, domain_rank: 54 },
+    rivals: [
+      { domain: 'teamfinance.example', traffic: 18500, referring_domains: 3100, backlinks: 52000, domain_rank: 68, measured_searches: true,
+        top_searches: [{ keyword: 'payroll software uk', position: 2, url: 'https://teamfinance.example/payroll', traffic: 2400 },
+          { keyword: 'payroll for small business', position: 3, url: 'https://teamfinance.example/small-business', traffic: 1700 },
+          { keyword: 'payroll calculator', position: 1, url: 'https://teamfinance.example/calculator', traffic: 1500 }],
+        top_pages: [{ url: 'https://teamfinance.example/payroll', traffic: 2400 }] },
+      { domain: 'payrollhub.example', traffic: 6100, referring_domains: 870, backlinks: 9400, domain_rank: 47, measured_searches: true,
+        top_searches: [{ keyword: 'cheap payroll service', position: 4, url: 'https://payrollhub.example/pricing', traffic: 900 },
+          { keyword: 'payroll for 10 employees cost', position: 2, url: 'https://payrollhub.example/pricing', traffic: 650 }],
+        top_pages: [{ url: 'https://payrollhub.example/pricing', traffic: 1550 }] }],
+    trend: [
+      { domain: 'acmepayroll.example', points: [{ month: '2026-12', traffic: 3500 }, { month: '2027-01', traffic: 3900 }, { month: '2027-02', traffic: 4200 }] },
+      { domain: 'teamfinance.example', points: [{ month: '2026-12', traffic: 17900 }, { month: '2027-01', traffic: 18200 }, { month: '2027-02', traffic: 18500 }] },
+      { domain: 'payrollhub.example', points: [{ month: '2026-12', traffic: 6800 }, { month: '2027-01', traffic: 6400 }, { month: '2027-02', traffic: 6100 }] }] };
   acme.latest_audit = Object.assign({}, acme.audits[acme.audits.length - 1], {
     status: 'ok', pages_checked: 8, counts: {fail: 1, warn: 1, pass: 3},
     problems: [

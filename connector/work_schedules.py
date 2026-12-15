@@ -35,6 +35,10 @@ PREVIEW = {
     "rank_terms",
     "backlink_rows",
     "monthly_budget_usd",
+    "track_bing",
+    "track_rivals",
+    "rival_domains",
+    "rival_rows",
 }
 PLATFORM_COST = "Apify bills platform usage separately, including scheduler starts, stopped checks and retries."
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -426,9 +430,21 @@ async def preview(be, project, owner, actor, data):
         summary["monthly_budget_usd"] = budget
     if tracking:
         jobs = {job["kind"]: job for job in tracking["jobs"]}
-        summary["tracking"] = {"search_terms": jobs["ranks"]["input"]["queries"] if "ranks" in jobs else [],
+        summary["tracking"] = {"search_terms": jobs["ranks"]["input"]["queries"] if "ranks" in jobs else
+                               jobs["bing_ranks"]["input"]["keywords"] if "bing_ranks" in jobs else [],
                                "linking_sites": jobs["referring_domains"]["max_items"] if "referring_domains" in jobs else 0,
                                "site": tracking["domain"], "country": tracking["country"]}
+        # New fields only when used, so an unchanged older schedule keeps its exact plan fingerprint.
+        if "bing_ranks" in jobs:
+            summary["tracking"]["search_engines"] = [e for e, k in (("google", "ranks"), ("bing", "bing_ranks")) if k in jobs]
+        if tracking.get("rivals"):
+            summary["tracking"]["rivals"] = tracking["rivals"]
+            summary["tracking"]["rival_searches"] = next(j["max_items"] for j in tracking["jobs"] if j["kind"] == "rival_pages")
+            summary["tracking"]["rivals_cost_usd"] = round(sum(j["cap"] for j in tracking["jobs"]
+                                                               if j["kind"] in scheduled_tracking.RIVAL_KINDS), 6)
+            summary["tracking"]["rivals_note"] = ("The rival snapshot runs on the first check of each month only; "
+                                                  "later checks that month skip it and spend nothing on it. If part of "
+                                                  "it fails, the missing part shows as not measured until next month.")
     body = {"summary": summary, "owner": owner, "actor": actor, "input": inp, "cron": cron}
     bound = await be.get(storage.key(project, "schedule")) or {}
     body["replaces"] = bound.get("plan_id")
@@ -441,19 +457,23 @@ async def preview(be, project, owner, actor, data):
 
 
 async def tracking_plan(project, data):
-    """Google position and backlink checks frozen into the plan: exact terms, site, market and caps."""
+    """Google and Bing positions, backlinks and the monthly rival snapshot frozen into the plan: exact terms, site,
+    rivals, market and caps. Every part is off unless the user turns it on."""
     import scheduled_tracking as st
     import work_offpage
     import work_research
 
     ranks, links = data.get("track_ranks", False), data.get("track_backlinks", False)
-    if type(ranks) is not bool or type(links) is not bool:
-        raise ValueError("Choose whether to track Google positions and backlinks.")
-    if "rank_terms" in data and not ranks:
-        raise ValueError("Turn on track_ranks to choose search terms to track.")
+    bing, rivals = data.get("track_bing", False), data.get("track_rivals", False)
+    if any(type(flag) is not bool for flag in (ranks, links, bing, rivals)):
+        raise ValueError("Choose whether to track Google positions, Bing positions, backlinks and rivals.")
+    if "rank_terms" in data and not (ranks or bing):
+        raise ValueError("Turn on track_ranks or track_bing to choose search terms to track.")
     if "backlink_rows" in data and not links:
         raise ValueError("Turn on track_backlinks to choose how many linking sites to track.")
-    if not ranks and not links:
+    if ("rival_domains" in data or "rival_rows" in data) and not rivals:
+        raise ValueError("Turn on track_rivals to choose rivals for the monthly snapshot.")
+    if not (ranks or links or bing or rivals):
         return None
     view = await work_research.execute(project, "research_get", {})
     terms = data.get("rank_terms")
@@ -465,9 +485,21 @@ async def tracking_plan(project, data):
         terms = list(view.get("terms") or [])
         if not terms:
             saved = await st.signal_records(project, "ranks", limit=1)
-            terms = [row["keyword"] for row in (saved[-1].get("rows") or [])] if saved else []
+            terms = list(dict.fromkeys(row["keyword"] for row in (saved[-1].get("rows") or []))) if saved else []
+    rival_list, location = None, None
+    if rivals:
+        rival_list = data.get("rival_domains")
+        if rival_list is not None:
+            if (not isinstance(rival_list, list) or not 1 <= len(rival_list) <= st.MAX_RIVALS
+                    or any(not isinstance(d, str) or not d.strip() for d in rival_list)):
+                raise ValueError(f"Give 1 to {st.MAX_RIVALS} rival websites in rival_domains.")
+        else:
+            rival_list = list(view.get("rival_domains") or {})
+        geo = work_research.MARKETS.get(str((view.get("market") or {}).get("country") or "us").lower())
+        location = geo[1] if geo else None
     return st.plan_jobs(terms, work_offpage.brand_site(view), view.get("market") or {}, ranks=ranks, backlinks=links,
-                        backlink_rows=data.get("backlink_rows", st.DEFAULT_BACKLINK_ROWS))
+                        backlink_rows=data.get("backlink_rows", st.DEFAULT_BACKLINK_ROWS), bing=bing,
+                        rivals=rival_list, rival_rows=data.get("rival_rows", st.DEFAULT_RIVAL_ROWS), location=location)
 
 
 def budget_allowance(data, checks, cost):

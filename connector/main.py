@@ -108,6 +108,8 @@ def protect_run_summary(result: dict, tool: str = "scheduled_check") -> dict:
             alert = tracked["backlinks"].get("alert") or {}
             safe["backlinks"] = {**only_fields(tracked["backlinks"], ("referring_domains", "tracked_sites")),
                                  "lost": len(alert.get("lost") or []), "new": len(alert.get("new") or [])}
+        if isinstance(tracked.get("rivals"), dict):  # status and count only: rival names stay in the private store
+            safe["rivals"] = only_fields(tracked["rivals"], ("status", "rivals"))
         protected["tracking"] = safe
     return protected
 

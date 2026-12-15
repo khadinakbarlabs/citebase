@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.7
+- Scheduled tracking adds three paid parts, all off until the user turns them on, each with its own cap shown before the schedule is confirmed: Bing positions (`track_bing`, through `khadinakbar/bing-rank-tracker`), up to 30 tracked search terms (was 10), and a monthly rival snapshot (`track_rivals`, up to 3 rivals): estimated search visits and linking sites for the site and each rival, and each rival's top searches and pages. The snapshot runs on the first check of each month only; later checks that month skip it and spend nothing on it.
+- `get_history` returns `ranks.history` (position per search and engine over the last 8 checks) and `rival_snapshot` (latest snapshot and up to 13 months of trend). Missing values stay unmeasured, never zero.
+- Dashboard: schedule form switches for Bing and the rival snapshot, a Position history card and a Rivals card on the Traffic page.
+
 ## 0.5.6
 - Search history that outlives Google's 16 months: each Search Console sync from the dashboard saves every whole month Google still keeps (totals, top 25 pages, top 250 searches) into the project, once. `research_get` returns `first_party.gsc.history`: clicks, impressions and position by month, how many months are older than Google keeps, the top searches and pages of the last 13 months and, when the project has a brand name, brand and not-brand clicks by month.
 - `first_party.gsc.hidden_searches`: the share of clicks that come from searches Google counts but does not name, for the site and for the pages where it is highest. Measured from the user's own data, never estimated; when Citebase's read limit is reached it is marked as an upper bound.
