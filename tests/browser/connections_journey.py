@@ -15,6 +15,7 @@ from public_ui_journey import fits_viewport
 
 LAST_IMPORT = {"property": "sc-domain:example.com", "start_date": "2026-10-21", "end_date": "2026-11-17",
                "observed_at": "2026-11-18", "count": 12}
+SHEET_URL = "https://docs.google.com/spreadsheets/d/" + "a" * 44 + "/edit"
 REFUSED = ("Could not confirm this Google operation. Check project history before retrying an import, "
            "or reconnect Google.")
 
@@ -25,6 +26,7 @@ def check_connections(page, base, slug, errors):
         "gsc": {"configured": True, "connected": True, "property": "sc-domain:example.com", "last_import": LAST_IMPORT},
         "ga4": {"configured": True, "connected": True, "property": None, "last_import": None},
         "gmail": {"configured": True, "connected": False, "property": None, "last_import": None},
+        "sheets": {"configured": True, "connected": True, "sheet": None},
     }
 
     def google(route):
@@ -32,6 +34,9 @@ def check_connections(page, base, slug, errors):
         calls.append(body)
         if body["action"] == "status":
             route.fulfill(json=replies[body["service"]])
+        elif body["action"] == "export":
+            replies["sheets"] = {**replies["sheets"], "sheet": {"url": SHEET_URL, "exported_at": "2026-11-19T09:00:00Z"}}
+            route.fulfill(json={"url": SHEET_URL, "created": True, "exported_at": "2026-11-19T09:00:00Z"})
         elif body["action"] == "sync" and sync_fails:
             route.fulfill(status=400, json={"error": REFUSED})
         elif body["action"] == "sync":
@@ -66,8 +71,14 @@ def check_connections(page, base, slug, errors):
         expect(card(key).locator(".cn-badge")).to_have_text("Coming soon")
         expect(card(key).get_by_role("button")).to_have_count(0)
         expect(card(key)).to_have_attribute("aria-disabled", "true")
-    expect(page.locator(".cn-summary")).to_have_text("1 ready · 1 needs action · 3 not set up")
-    assert {c["service"] for c in calls} == {"gsc", "ga4", "gmail"}
+    sheets = card("sheets")
+    expect(sheets.locator(".cn-badge")).to_have_text("Connected")
+    expect(sheets).to_contain_text("No export yet")
+    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 3 not set up")
+    assert {c["service"] for c in calls} == {"gsc", "ga4", "gmail", "sheets"}
+    sheets.get_by_role("button", name="Export to Google Sheets").click()
+    expect(sheets.get_by_role("link", name="Open your Google Sheet")).to_have_attribute("href", SHEET_URL)
+    expect(sheets).to_contain_text("Last export Nov 19, 2026")
     assert all(c["project"] == slug for c in calls), calls
 
     # A fresh import updates the card's date; Google refusing the saved sign-in flips it to Needs action.
@@ -80,7 +91,7 @@ def check_connections(page, base, slug, errors):
     expect(gsc.locator(".cn-badge")).to_have_text("Needs action")
     expect(gsc).to_contain_text("If it keeps happening, choose Reconnect.")
     expect(gsc.get_by_role("button", name="Reconnect")).to_be_visible()
-    expect(page.locator(".cn-summary")).to_have_text("2 need action · 3 not set up")
+    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 3 not set up")
     # The refused import above is the only expected failure: one HTTP 400 and Chrome's matching console line.
     refused = [e for e in errors if "/api/google/" in e and ("HTTP 400 " in e or "status of 400" in e)]
     assert len(refused) == 2, errors

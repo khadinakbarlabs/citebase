@@ -6,6 +6,7 @@ const {dispatch}=require('./_lib/google-mail');
 const {scopes,scan,report,pageFilter}=require('./_lib/google-reporting');
 const {saveMonths,savedKeys}=require('./_lib/google-months');
 const {indexReport}=require('./_lib/google-indexing');
+const sheets=require('./_lib/google-sheets');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 const cookie='__Host-cbgoogle';
 const tokenUrl='https://oauth2.googleapis.com/token';
@@ -19,8 +20,9 @@ function crypt(key,binding,value,open=false){
  return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64url');
 }
 async function request(url,options){
- const res=await fetch(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
- if(!res.ok){await res.body?.cancel();throw Error('Upstream unavailable');}
+ const {timeout,...init}=options||{};
+ const res=await fetch(url,{...init,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeout||20000)});
+ if(!res.ok){await res.body?.cancel();const error=Error('Upstream unavailable');error.status=res.status;throw error;}
  const chunks=[];let size=0;
  for await(const chunk of res.body){
   size+=chunk.byteLength;
@@ -74,12 +76,12 @@ module.exports=async function(req,res){
    const reply=await grant({grant_type:'authorization_code',code:new URL(req.url,redirect.origin).searchParams.get('code'),redirect_uri,code_verifier:flow.verifier});
    if(!reply.refresh_token||!reply.scope?.split(' ').includes(scopes[service]))throw Error('Missing grant');
    await save({refresh:reply.refresh_token,property:null});
-   const back=['connections','search'].includes(flow.back)?'/'+flow.back:service==='gmail'?'/outreach':'/setup';
+   const back=['connections','search','overview'].includes(flow.back)?'/'+flow.back:service==='gmail'?'/outreach':'/setup';
    res.statusCode=303;res.setHeader('Location',redirect.origin+'/app/#/p/'+project+back);return res.end();
   }
   if(body.action==='connect'){
    const state=nonce(),verifier=nonce();
-   const back=['connections','search'].includes(body.return_to)?body.return_to:null;
+   const back=['connections','search','overview'].includes(body.return_to)?body.return_to:null;
    setFlow(crypt(key,'oauth-flow',{binding,service,project,state,verifier,back,expires:Date.now()+600000}),600);
    const params=new URLSearchParams({client_id,redirect_uri,response_type:'code',scope:scopes[service],state,code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',access_type:'offline',prompt:'consent'});
    return json(200,{url:'https://accounts.google.com/o/oauth2/v2/auth?'+params});
@@ -96,6 +98,11 @@ module.exports=async function(req,res){
    }
   };
   const lastImportKey=selectionRecord+'.last-import';
+  const sheetRecord=base+'p.'+project+'.sheets-export';
+  if(body.action==='status'&&service==='sheets'){
+   const saved=conn?.refresh?await api(sheetRecord):null;
+   return json(200,{configured:true,connected:!!conn?.refresh,sheet:sheets.ID.test(saved?.spreadsheetId||'')?{url:sheets.urlOf(saved.spreadsheetId),exported_at:saved.exported_at}:null});
+  }
   if(body.action==='status'){
    const property=await selectedProperty();
    const last=property && service!=='gmail'?await api(lastImportKey):null;
@@ -106,6 +113,36 @@ module.exports=async function(req,res){
   const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh});
   if(!token.access_token)throw Error('Grant expired');
   const google=(url,payload)=>request(url,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined});
+  if(service==='sheets'){
+   if(body.action!=='export'||!token.scope?.split(' ').includes(scopes.sheets))return json(403,{error:'Reconnect Google Sheets and allow Citebase to create its spreadsheet.'});
+   const credential='Bearer '+access;
+   const citebase=async(tool,args)=>{
+    const reply=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',timeout:120000,headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool,arguments:args})});
+    if(reply.ok!==true||!reply.result)throw Error('Project data unavailable');
+    return reply.result;
+   };
+   const latest=async kind=>{
+    const prefix='p.'+project+'.google.'+kind+'.';let start='',last=null;
+    for(let page=0;page<5;page++){
+     const listed=await api('key-value-stores/'+store.id+'/keys?'+new URLSearchParams({prefix,limit:'1000',...(start?{exclusiveStartKey:start}:{})}));
+     const items=(listed?.items||[]).map(i=>i.key).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k.slice(prefix.length)));
+     if(items.length)last=items[items.length-1];
+     if(!listed?.isTruncated||!listed.nextExclusiveStartKey)break;
+     start=listed.nextExclusiveStartKey;
+    }
+    return last?api(base+last):null;
+   };
+   const settle=promise=>promise.catch(error=>error instanceof Error?error:Error('Unavailable'));
+   const [history,gsc,ga4,plan,prospects]=await Promise.all([settle(citebase('get_history',{project})),settle(latest('gsc')),settle(latest('ga4')),
+    settle(citebase('project_work',{project,operation:'seo_plan',data:{}}).then(r=>r.result)),
+    settle(citebase('project_work',{project,operation:'prospects_list',data:{}}).then(r=>r.result))]);
+   await requireActive();
+   const before=await api(sheetRecord);
+   const done=await sheets.exportSheet(google,{title:sheets.sheetTitle(site),tabs:sheets.buildTabs({history,gsc,ga4,plan,prospects}),savedId:before?.spreadsheetId});
+   const exported_at=new Date().toISOString();
+   await api(sheetRecord,{method:'PUT',body:{spreadsheetId:done.spreadsheetId,exported_at}});
+   return json(200,{url:done.url,created:done.created,tabs:done.tabs,exported_at});
+  }
   if(service==='gmail'){
    if(body.action!=='send'||!token.scope?.split(' ').includes(scopes.gmail))return json(403,{error:'Reconnect Gmail and approve sending this saved draft.'});
    const credential='Bearer '+access;

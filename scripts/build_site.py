@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -78,6 +79,10 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     copy("favicon.svg")
     copy("appearance.css")
     copy("appearance.js")
+    # IndexNow key files (32 hex characters + .txt) must open at the site root to prove the site is ours.
+    for key_file in sorted(SRC.glob("*.txt")):
+        if re.fullmatch(r"[0-9a-f]{32}\.txt", key_file.name):
+            copy(key_file.name)
     (out / "assets").mkdir(exist_ok=True)
     for name in ("geist-latin.woff2", "manrope-latin.woff2", "icons.svg",
                  "geist-license.txt", "manrope-license.txt", "lucide-license.txt"):
@@ -103,12 +108,12 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     if not local_static and not history_only:
         (out / "api" / "_lib").mkdir(parents=True, exist_ok=True)
         for name in ("api/_lib/balance.js", "api/_lib/google-reporting.js", "api/_lib/google-indexing.js", "api/_lib/google-mail.js",
-                     "api/_lib/google-months.js", "api/actor.js", "api/google.js"):
+                     "api/_lib/google-months.js", "api/_lib/google-sheets.js", "api/actor.js", "api/google.js"):
             copy(name)
         hosting["functions"] = {name: {"maxDuration": 300} for name in ("api/actor.js", "api/google.js")}
     else:
         for name in ("api/actor.js", "api/google.js", "api/_lib/balance.js", "api/_lib/google-reporting.js",
-                     "api/_lib/google-indexing.js", "api/_lib/google-mail.js", "api/_lib/google-months.js"):
+                     "api/_lib/google-indexing.js", "api/_lib/google-mail.js", "api/_lib/google-months.js", "api/_lib/google-sheets.js"):
             (out / name).unlink(missing_ok=True)
     write("oauth-client.json", json.dumps(client, indent=1) + "\n")
     write("vercel.json", json.dumps(hosting, indent=1) + "\n")

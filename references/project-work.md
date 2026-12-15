@@ -36,6 +36,17 @@ Citebase never writes or sends email. The user's own assistant writes each pitch
 5. `plays_plan` skips paid jobs that already ran with the same input in the last 30 days (`skipped_recent`).
 6. `speed_plan` (optional `strategies`: `["mobile"]` by default, or `["desktop"]`, or both) lists one paid run of `khadinakbar/google-pagespeed-insights` for the home page and the pricing and comparison pages of the latest saved site check, with its `maxTotalChargeUsd` (one audit per page and device). Ask before running. Run it once, then `speed_import` with its `run_id`; a run that tests other pages, reads a sitemap or crawls is refused. `speed_get` (free) lists the tested pages worst first with their score, Core Web Vitals verdict and the three fixes to do first.
 
+### Telling search engines about new or changed pages (IndexNow)
+
+IndexNow tells Bing, Yandex, Seznam, Naver and the other IndexNow search engines that a page is new or changed, so they read it sooner. It is free and needs no sign-in. Google does not use IndexNow.
+
+1. `indexnow_setup` (no fields) makes this site's key once and returns `file` (`path`, `content`, `url`) and plain `steps`. The key is Citebase's own random code, not a password: it is public on purpose. Ask the user to upload a text file named `path` holding only `content` to the top folder of their site.
+2. `indexnow_verify` (no fields) opens `file.url` and saves whether the file is live. It reads only public addresses on the project's own site, with a short timeout and a size limit.
+3. `indexnow_submit` sends pages. Use `source`: `urls` with a `urls` list, `fixed_pages` (pages of actions marked done), `key_pages` (the latest site check's key pages) or `sitemap` (pages whose sitemap date is newer than the last send; all pages the first time). Only addresses on the project's own site are sent, without repeats, at most 10,000 at a time and 10 sends a day. Each send is logged with its date and IndexNow's answer code (200 or 202 means sent).
+4. `indexnow_status` (free, read-only) shows the key, the file check and the last sends.
+
+After a page is published, or an action that changed a page is marked done, offer once: "Want me to tell Bing and other search engines about this page?" On a yes, call `indexnow_submit` with that page in `urls`. If `verified` is false, walk the user through the key file first. Never send pages from another website, and do not resend the same page the same day.
+
 ### Through the Apify connector (mcp.apify.com)
 
 `project_work`, `get_history`, `save_results`, `import_ai_results` and `make_report` are saved-project tools. Each takes two calls. Their arguments never go in `arguments`.
