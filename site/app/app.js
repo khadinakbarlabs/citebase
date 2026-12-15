@@ -483,6 +483,12 @@
     var snaps = d.snapshots || [], audits = d.audits || [], last = snaps[snaps.length - 1], audit = audits[audits.length - 1];
     var name = (d.brand || {}).name || 'the brand', brandDomain = (d.brand || {}).domain || CB.host((d.brand || {}).site);
     var current = last && last.prompts !== 0 ? last : {}, countMethod = !current.older_metric;
+    var prior = snaps.length > 1 && snaps[snaps.length - 2].prompts !== 0 && !snaps[snaps.length - 2].older_metric ? snaps[snaps.length - 2] : null;
+    var priorAudit = audits.length > 1 ? audits[audits.length - 2] : null;
+    // Change since the round before, in percentage points; null when either side is missing.
+    // Only rounds that asked the same AI engines are compared, so a new engine never shows up as a gain or loss.
+    var sameEngines = prior && (prior.engines || []).slice().sort().join() === (current.engines || []).slice().sort().join();
+    function since(key) { return sameEngines && countMethod && rate(current[key]) && rate(prior[key]) ? (current[key] - prior[key]) * 100 : null; }
     var byEngine = current.by_engine || {};
     var engines = Object.keys(byEngine).filter(function (k) { return rate(byEngine[k].recommendation_share) && byEngine[k].prompts !== 0; })
       .sort(function (a, b) { return byEngine[b].recommendation_share - byEngine[a].recommendation_share; });
@@ -516,16 +522,17 @@
     var siteHeadline = area ? area + ' scored ' + num(areas[weakest]) + ' out of 100 in the latest site check.'
       : 'Site health comes from the latest saved website check.';
     return [
-      { key: 'recommendation_share', label: 'Recommended', value: hasRec ? pct(current.recommendation_share) : '–',
+      { key: 'recommendation_share', label: 'Recommended', value: hasRec ? pct(current.recommendation_share) : '–', change: since('recommendation_share'),
         headline: hasRec ? recHeadline : current.older_metric ? 'This round used an earlier recommendation measure.' : 'No recommendation rate is available yet.',
         detail: hasRec ? recDetail : current.older_metric ? 'Run a new AI check to establish a baseline with the current counting method.' : missing },
-      { key: 'mentioned_rate', label: 'Brand mentioned', value: rate(current.mentioned_rate) ? pct(current.mentioned_rate) : '–',
+      { key: 'mentioned_rate', label: 'Brand mentioned', value: rate(current.mentioned_rate) ? pct(current.mentioned_rate) : '–', change: since('mentioned_rate'),
         headline: rate(current.mentioned_rate) ? named : 'No mention rate is available yet.',
         detail: rate(current.mentioned_rate) ? 'Each buying answer counts once. A brand can be mentioned alongside a competitor without receiving a recommendation.' : missing },
-      { key: 'cited_rate', label: 'Website cited', value: rate(current.cited_rate) ? pct(current.cited_rate) : '–',
+      { key: 'cited_rate', label: 'Website cited', value: rate(current.cited_rate) ? pct(current.cited_rate) : '–', change: since('cited_rate'),
         headline: rate(current.cited_rate) ? cited : 'No citation rate is available yet.',
         detail: rate(current.cited_rate) ? 'Each buying answer counts once if it links to the project website. A mention without a link contributes only to the mention rate.' : missing },
       { key: 'site_health', label: 'Site health', value: audit && measured(audit.health_score) ? num(audit.health_score) : '–',
+        change: audit && priorAudit && measured(audit.health_score) && measured(priorAudit.health_score) ? audit.health_score - priorAudit.health_score : null,
         unit: audit && measured(audit.health_score) ? '/100' : '', headline: audit && measured(audit.health_score) ? siteHeadline : 'No site score is available yet.',
         detail: audit && measured(audit.health_score) ? 'The site check scores the website out of 100 using its technical, on-page and AI-search checks. Open Site to inspect the individual areas.' : 'Use Check site under Project tools to save the first website check.' }
     ];
@@ -557,7 +564,10 @@
       var button = h('button', { type: 'button', class: 'snapshot-metric', 'aria-controls': 'metric-reading overview-trend',
         onclick: function () { select(reading); } }, interfaceIcon(metricIcons[reading.key]), h('span', { class: 'metric-label', text: reading.label }),
         h('strong', { class: 'metric-value' }, reading.value === '–' ? h('span', { class: 'not-yet', text: reading.key === 'site_health' ? 'Not checked yet' : 'Needs an AI check' }) : reading.value,
-          reading.unit ? h('small', { text: reading.unit }) : null));
+          reading.unit ? h('small', { text: reading.unit }) : null),
+        reading.change == null || reading.value === '–' ? null : h('span', { class: 'metric-change' },
+          arrow(reading.change, reading.key === 'site_health' ? '' : ' pts'),
+          h('span', { class: 'metric-since', text: reading.key === 'site_health' ? ' since last check' : ' since last round' })));
       if (reading.value === '–') button.classList.add('is-empty');
       buttons.push(button); metrics.appendChild(button);
     });
@@ -1100,11 +1110,52 @@
     var rk = d.ranks;
     if (rk && rk.positions && rk.positions.length) {
       body.appendChild(card('Search positions', rk.top_10 + ' of ' + rk.keywords + ' keywords in the top 10 · ' + day(rk.saved_on) + (rk.previous_date ? ' vs ' + day(rk.previous_date) : ''),
-        CB.table([{ key: 'keyword', label: 'Keyword' }, { key: 'engine', label: 'Where' },
+        h('div', {}, rankBuckets(rk), CB.table([{ key: 'keyword', label: 'Keyword' }, { key: 'engine', label: 'Where' },
           { key: 'now', label: 'Now', num: true, render: function (m) { return m.now == null ? 'not found' : String(m.now); } },
           { key: 'before', label: 'Before', num: true, render: function (m) { return m.checked_before ? (m.before == null ? 'not found' : String(m.before)) : 'new'; } },
-          { key: 'moved_up_by', label: 'Move', num: true, render: function (m) { return m.moved_up_by ? arrow(m.moved_up_by) : '–'; } }], rk.positions, { sort: 'moved_up_by' })));
+          { key: 'moved_up_by', label: 'Move', num: true, render: function (m) { return m.moved_up_by ? arrow(m.moved_up_by) : '–'; } }], rk.positions, { sort: 'moved_up_by' }))));
     }
+    if (d.backlinks) body.appendChild(backlinksCard(d.backlinks));
+    if (!(rk && rk.positions && rk.positions.length) || !d.backlinks) {
+      body.appendChild(h('p', { class: 'note tracking-hint' }, (rk && rk.positions && rk.positions.length ? 'Backlinks' : d.backlinks ? 'Google positions' : 'Google positions and backlinks') +
+        ' appear here after a scheduled tracking check. ', h('a', { href: '#/schedules?project=' + encodeURIComponent(slug), text: 'Set up tracking' })));
+    }
+  }
+
+  // Keywords in the top 3, 10, 20 and 100, with how many entered or left each group since the check before.
+  function rankBuckets(rk) {
+    var compare = !!rk.previous_date;
+    function inTop(pos, n) { return pos != null && pos <= n; }
+    return h('div', { class: 'rank-buckets', role: 'list', 'aria-label': 'Keywords by Google position' }, [3, 10, 20, 100].map(function (n) {
+      var count = 0, entered = 0, left = 0;
+      rk.positions.forEach(function (m) {
+        var was = m.checked_before && inTop(m.before, n), is = inTop(m.now, n);
+        if (is) count++;
+        if (is && !was) entered++;
+        if (was && !is) left++;
+      });
+      return h('div', { class: 'rank-bucket', role: 'listitem' }, h('span', { class: 'rank-bucket-k', text: 'Top ' + n }), h('strong', { text: num(count) }),
+        compare ? h('span', { class: 'rank-bucket-moves' }, h('span', { class: entered ? 'delta up' : 'flat', text: '+' + entered + ' new' }), ' · ',
+          h('span', { class: left ? 'delta down' : 'flat', text: left + ' lost' })) : null);
+    }));
+  }
+
+  function backlinksCard(bl) {
+    var ch = bl.changes || {}, fresh = ch['new'] || [], gone = ch.lost || [];
+    var rows = h('div', { class: 'rank-buckets' },
+      h('div', { class: 'rank-bucket' }, h('span', { class: 'rank-bucket-k', text: 'Linking sites' }), h('strong', { text: measured(bl.referring_domains) ? num(bl.referring_domains) : '–' }),
+        measured(ch.referring_domains_change) ? h('span', { class: 'rank-bucket-moves' }, arrow(ch.referring_domains_change), ' since last check') : null),
+      h('div', { class: 'rank-bucket' }, h('span', { class: 'rank-bucket-k', text: 'Links' }), h('strong', { text: measured(bl.backlinks) ? num(bl.backlinks) : '–' })),
+      measured(bl.domain_rank) ? h('div', { class: 'rank-bucket' }, h('span', { class: 'rank-bucket-k', text: 'Site strength' }), h('strong', {}, num(bl.domain_rank), h('small', { text: '/100' }))) : null);
+    function list(label, items, cls) {
+      return items.length ? h('div', { class: 'link-moves' }, h('b', { class: cls, text: label + ' (' + items.length + ')' }),
+        h('div', { class: 'chipline' }, items.slice(0, 12).map(function (x) { return h('span', { class: 'chip', text: x }); }))) : null;
+    }
+    var moved = fresh.length || gone.length;
+    return card('Backlinks', 'Sites that link to you · ' + day(bl.saved_on) + (bl.previous_date ? ' vs ' + day(bl.previous_date) : ''),
+      h('div', {}, rows, list('New linking sites', fresh, 'delta up'), list('Lost linking sites', gone, 'delta down'),
+        h('p', { class: 'note', text: moved ? 'New and lost cover the strongest ' + num(bl.tracked_sites || ch.tracked_rows || 0) + ' sites tracked, not every link.'
+          : bl.previous_date ? 'No strong linking site was won or lost since the last check.' : 'New and lost sites show from the second check.' })));
   }
 
   /* ---------- tab: to-do (managed here, saved to the project in the user's account) ---------- */

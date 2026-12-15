@@ -101,17 +101,75 @@
       { keyword: 'best payroll software', engine: 'google', now: 14, before: 13, checked_before: true, moved_up_by: -1 },
       { keyword: 'payroll app', engine: 'bing', now: 6, before: null, checked_before: false, moved_up_by: null },
       { keyword: 'contractor payroll', engine: 'google', now: null, before: 38, checked_before: true, moved_up_by: null }] } };
+  // A two-engine round for the café sample (ChatGPT and Google AI Overviews).
+  function cafeRound(label, date, share, ment, cited, chatgpt, aio) {
+    function engine(v) { return { prompts: 20, recommendation_share: v, rs_low: r2(Math.max(0, v - .06)), rs_high: r2(Math.min(1, v + .11)),
+      mentioned_rate: r2(Math.min(1, v * 2 + .06)), cited_rate: r2(v * .8) }; }
+    return { snapshot: label, saved_on: date, prompts: 20, recommendation_share: share, rs_low: r2(Math.max(0, share - .04)), rs_high: r2(share + .11),
+      mentioned_rate: ment, cited_rate: cited, engines: ['chatgpt', 'google-aio'], context: { chatgpt: { answers: 40 }, 'google-aio': { answers: 20 } },
+      by_engine: { chatgpt: engine(chatgpt), 'google-aio': engine(aio) } };
+  }
+  var CAFE_QUESTIONS = [
+    ['best brunch near the station', 'brunch', [2, 1], [0, 0]], ['quiet cafe with wifi to work from', 'work', [1, 0], [0, 0]],
+    ['where to get good coffee early in the morning', 'coffee', [2, 1], [1, 0]], ['vegan breakfast in northwind', 'diet', [0, 0], [0, 0]],
+    ['dog friendly cafe with outdoor seating', 'outdoor', [1, 0], [0, 0]], ['best place for a birthday brunch for 8 people', 'groups', [1, 1], [0, 0]],
+    ['cafe open on sunday morning near me', 'hours', [0, 0], [0, 0]], ['best flat white in town', 'coffee', [2, 0], [1, 0]]];
+  function cafeQuestions() {
+    return CAFE_QUESTIONS.map(function (q, i) {
+      var engines = {}, rec = 0, before = 0;
+      ['chatgpt', 'google-aio'].forEach(function (e, j) {
+        var n = e === 'google-aio' ? 1 : 3;
+        engines[e] = { answers: n, recommended: Math.min(n, q[2][j]), named: Math.min(n, q[2][j] + 1), linked: Math.min(n, Math.max(0, q[2][j] - 1)) };
+        rec += engines[e].recommended; before += Math.min(n, q[3][j]);
+      });
+      return { prompt_id: 'c' + (i + 1), question: q[0], type: 'consideration', topic: q[1], answers: 4, recommended: rec, engines: engines,
+        before: { answers: 4, recommended: before } };
+    });
+  }
   var cafe = {
-    project: 'northwind-cafe', brand: { name: 'Northwind Café', site: 'https://northwindcafe.example' }, panel_prompts: 22,
-    snapshots: [{ snapshot: 'baseline', saved_on: '2026-12-02', prompts: 20, recommendation_share: .05, rs_low: .01, rs_high: .16, mentioned_rate: .15, cited_rate: .05,
-      engines: ['chatgpt', 'google-aio'], context: { chatgpt: { answers: 40 }, 'google-aio': { answers: 20 } },
-      by_engine: { chatgpt: { prompts: 20, recommendation_share: .07, rs_low: .01, rs_high: .2, mentioned_rate: .2, cited_rate: .05 },
-        'google-aio': { prompts: 20, recommendation_share: .02, rs_low: 0, rs_high: .12, mentioned_rate: .1, cited_rate: .05 } } }],
-    audits: [{ date: '2026-12-01', health_score: 64, subscores: { 'ai-search': 58, 'on-page': 71, technical: 62 } }], experiments: [],
-    todo: [{ step: 'Add opening hours and menu as text, not images', status: 'open' }, { step: 'Unblock GPTBot in robots.txt', status: 'open' },
-      { step: 'Write a "best brunch near the station" page', status: 'open' }, { step: 'Claim the Google Business Profile', status: 'open' }],
-    due: ['AI recommendation re-check is due (last round 2026-12-02).', 'Site check is due (last one 2026-12-01).'], questions: [],
-    citation_gap: { round: 'baseline', answers_with_sources: 12, sites: [], note: 'No site was cited at least twice for rivals while leaving you out in this round.' } };
+    project: 'northwind-cafe', brand: { name: 'Northwind Café', site: 'https://northwindcafe.example', domain: 'northwindcafe.example' }, panel_prompts: 22,
+    snapshots: [cafeRound('baseline', '2026-12-02', .05, .15, .05, .07, .02), cafeRound('2027-01', '2027-01-02', .09, .22, .07, .12, .05),
+      cafeRound('2027-02', '2027-02-02', .14, .31, .1, .18, .09)],
+    audits: [{ date: '2026-12-01', health_score: 64, subscores: { 'ai-search': 58, 'on-page': 71, technical: 62 } },
+      { date: '2027-02-01', health_score: 74, subscores: { 'ai-search': 72, 'on-page': 78, technical: 70 } }],
+    site_changes: { since: '2026-12-01', fixed: ['AI bots blocked in robots.txt', 'Menu shown only as an image'], 'new': [], still_open: ['Opening hours missing from business markup'] },
+    experiments: [{ date: '2026-12-10', action: 'Unblocked GPTBot in robots.txt', mechanism: 'Lets ChatGPT read the menu and hours' },
+      { date: '2027-01-12', action: 'Published the menu and opening hours as text', mechanism: 'AI answers can quote prices and times' }],
+    settings: { country: 'gb', language: 'en', frequency: 'monthly' },
+    todo: [{ step: 'Unblock GPTBot in robots.txt', status: 'done', updated: '2026-12-10' },
+      { step: 'Add opening hours and menu as text, not images', status: 'done', updated: '2027-01-12' },
+      { step: 'Pitch timeout.com for its brunch round-up', status: 'open', updated: '2027-02-02', finding_id: 'sample/publisher/timeout.com',
+        evidence: 'Four saved answers cited Time Out and named Harbour Roasters without naming Northwind Café.' },
+      { step: 'Write a "best brunch near the station" page', status: 'open', updated: '2027-02-02', finding_id: 'sample/search/best brunch near the station',
+        evidence: 'Google shows the site at position 12 for this search; AI named two rivals for the same question.' },
+      { step: 'Claim the Google Business Profile', status: 'open', updated: '2027-02-02',
+        evidence: 'Google AI Overviews cited Google Maps listings in most local answers.' }],
+    due: ['AI recommendation re-check is due (last round 2027-02-02).'], questions: cafeQuestions(),
+    rivals: { round: '2027-02', answers: 60, previous_round: '2027-01', avg_position: 2.6, sentiment: { positive: 70, neutral: 24, mixed: 4, negative: 2 },
+      note: 'Harbour Roasters is named in more buying answers than you.', brands: [
+        { name: 'Harbour Roasters', answers: 25, share: .417, you: false, before: .45 },
+        { name: 'Northwind Café', answers: 19, share: .317, you: true, before: .22 },
+        { name: 'The Daily Grind', answers: 16, share: .267, you: false, before: .28 },
+        { name: 'Sunrise Bakery', answers: 11, share: .183, you: false, before: .15 }] },
+    citation_gap: { round: '2027-02', answers_with_sources: 38,
+      note: 'These sites were cited in answers that named a rival and not you. Getting a fair mention there is the most direct way into those answers.', sites: [
+        { site: 'timeout.com', answers_citing_it: 9, answers_for_rivals_without_you: 4, answers_that_recommend_you: 1, engines: ['chatgpt', 'google-aio'], rivals_named: ['Harbour Roasters'], example_questions: ['best brunch near the station'] },
+        { site: 'tripadvisor.com', answers_citing_it: 8, answers_for_rivals_without_you: 3, answers_that_recommend_you: 2, engines: ['google-aio'], rivals_named: ['The Daily Grind', 'Sunrise Bakery'], example_questions: ['best place for a birthday brunch for 8 people'] },
+        { site: 'reddit.com', answers_citing_it: 5, answers_for_rivals_without_you: 2, answers_that_recommend_you: 1, engines: ['chatgpt'], rivals_named: ['Harbour Roasters'], example_questions: ['quiet cafe with wifi to work from'] }] },
+    ranks: { saved_on: '2027-02-08', previous_date: '2027-02-01', keywords: 6, top_3: 1, top_10: 3, not_found: 1, positions: [
+      { keyword: 'cafe near northwind station', engine: 'google', now: 2, before: 5, checked_before: true, moved_up_by: 3 },
+      { keyword: 'best flat white northwind', engine: 'google', now: 6, before: 9, checked_before: true, moved_up_by: 3 },
+      { keyword: 'brunch northwind', engine: 'google', now: 9, before: 14, checked_before: true, moved_up_by: 5 },
+      { keyword: 'best brunch near the station', engine: 'google', now: 12, before: 11, checked_before: true, moved_up_by: -1 },
+      { keyword: 'cafe with wifi northwind', engine: 'google', now: 18, before: null, checked_before: false, moved_up_by: null },
+      { keyword: 'vegan breakfast northwind', engine: 'google', now: null, before: 27, checked_before: true, moved_up_by: null }] },
+    backlinks: { saved_on: '2027-02-08', previous_date: '2027-02-01', referring_domains: 48, backlinks: 312, domain_rank: 21, tracked_sites: 25,
+      strongest_sites: ['localeats.example', 'northwindnews.example', 'citywalks.example', 'brunchguide.example', 'coffeemap.example'],
+      changes: { since: '2027-02-01', checked_on: '2027-02-08', lost: ['oldfoodblog.example'], 'new': ['citywalks.example', 'localeats.example'],
+        referring_domains_change: 3, tracked_rows: 25 } } };
+  acme.backlinks = { saved_on: '2027-02-08', previous_date: '2027-02-01', referring_domains: 1240, backlinks: 18600, domain_rank: 54, tracked_sites: 25,
+    strongest_sites: ['smallbizguide.example', 'teamfinance.example', 'hrweekly.example', 'payrollreview.example', 'startupstack.example'],
+    changes: { since: '2027-02-01', checked_on: '2027-02-08', lost: [], 'new': ['smallbizguide.example', 'teamfinance.example'], referring_domains_change: 9, tracked_rows: 25 } };
   acme.latest_audit = Object.assign({}, acme.audits[acme.audits.length - 1], {
     status: 'ok', pages_checked: 8, counts: {fail: 1, warn: 1, pass: 3},
     problems: [
@@ -122,13 +180,13 @@
     ], passed: ['HTTPS', 'Canonical links', 'Sitemap']
   });
   cafe.latest_audit = Object.assign({}, cafe.audits[cafe.audits.length - 1], {
-    status: 'ok', pages_checked: 4, counts: {fail: 1, warn: 1, pass: 2},
+    status: 'ok', pages_checked: 6, counts: {fail: 0, warn: 2, pass: 4},
     problems: [
-      {check: 'Readable menu', area: 'on-page', level: 'fail', detail: 'The menu and hours are images. Buyers and search tools need these details as text.',
-        example_urls: ['https://northwindcafe.example/menu']},
       {check: 'Business details', area: 'technical', level: 'warn', detail: 'The contact page is missing opening hours in its business markup.',
-        example_urls: ['https://northwindcafe.example/contact']}
-    ], passed: ['HTTPS', 'Mobile viewport']
+        example_urls: ['https://northwindcafe.example/contact']},
+      {check: 'Page titles', area: 'on-page', level: 'warn', detail: 'The brunch and breakfast pages share one title.',
+        example_urls: ['https://northwindcafe.example/brunch', 'https://northwindcafe.example/breakfast']}
+    ], passed: ['HTTPS', 'Mobile viewport', 'Readable menu', 'AI bots allowed']
   });
   var projects = { 'acme-payroll': acme, 'northwind-cafe': cafe };
   function overview() {
