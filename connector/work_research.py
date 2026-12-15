@@ -10,6 +10,7 @@ import history
 import insights
 import keyword_map
 import search_demand
+import search_history
 import importer
 import signals
 import storage
@@ -528,13 +529,17 @@ async def execute(project, operation, data):
         signals = await asyncio.gather(*(first_party_signal(be, slug, site, service) for service in services))
         content["first_party"] = dict(zip(services, signals))
         gsc = content["first_party"].get("gsc")
-        if isinstance(gsc, dict) and "page_queries" in gsc:
+        pairs = gsc.pop("page_queries", None) if isinstance(gsc, dict) else None
+        if pairs is not None:
             # The pairs are long; the answer carries the short to-do list built from them.
-            pairs = gsc.pop("page_queries")
             brand_terms = keyword_map.brand_terms(brand.get("name"), site)
             gsc["opportunities"] = search_demand.search_opportunities(pairs, brand_terms)
         if isinstance(gsc, dict):
             gsc["indexing"] = await work_alerts.index_record(be, slug, site)
+            if (hidden := search_history.hidden_searches(gsc, pairs)) is not None:
+                gsc["hidden_searches"] = hidden
+            if months := await search_history.saved_months(be, slug, site, gsc.get("property")):
+                gsc["history"] = search_history.history_view(months, search_history.brand_words(brand))
         view = report(content, current or {})
         if not write:
             work.valid_keys(data, ())

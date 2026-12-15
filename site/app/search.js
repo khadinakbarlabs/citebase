@@ -248,8 +248,10 @@
     body.append(h('header', { class: 'sr-head' }, h('div', {}, h('h2', { text: 'Google Search' }), h('p', { class: 'sub', text: meta }))));
     if (synced && !model.daily.length) body.append(h('p', { class: 'sr-resync' }, h('b', { text: 'More is ready. ' }),
       'Sync Search Console again to add the daily trend, pages, countries, devices and a comparison with the previous 28 days.'));
-    [insightList(model), overviewCard(model), model.rows.length ? h('div', { class: 'grid2 even' }, positionCard(model), brandCard(model)) : null,
-      pagesCard(model), placesCard(model), winsCard(model), model.rows.length ? queriesCard(model, slug) : null, connection(slug)]
+    var long = CB.searchHistory || {};
+    [insightList(model), overviewCard(model), long.historyCard ? long.historyCard(report) : null,
+      model.rows.length ? h('div', { class: 'grid2 even' }, positionCard(model), brandCard(model)) : null,
+      long.hiddenCard ? long.hiddenCard(report) : null, pagesCard(model), placesCard(model), winsCard(model), model.rows.length ? queriesCard(model, slug) : null, connection(slug)]
       .forEach(function (node) { if (node) body.append(node); });
   }
   function empty(body, slug) {
@@ -304,7 +306,7 @@
       var out = [];
       for (var i = 0; i < 28; i++) {
         var t = from + i * DAY, weekend = [0, 6].indexOf(new Date(t).getUTCDay()) >= 0 ? 0.72 : 1;
-        var impressions = Math.round(shown * 1.15 / 28 * scale * weekend * (0.85 + rnd() * 0.3) * (0.92 + i / 180));
+        var impressions = Math.round(shown * 1.4 / 28 * scale * weekend * (0.85 + rnd() * 0.3) * (0.92 + i / 180));
         out.push({ date: iso(t), impressions: impressions, clicks: Math.round(impressions * clickRate * (0.85 + rnd() * 0.3)), position: Math.round((8.6 - i / 40 + rnd()) * 100) / 100 });
       }
       return out;
@@ -317,12 +319,13 @@
     });
     var pagesBefore = pages.map(function (p, i) { return { page: p.page, impressions: Math.round(p.impressions * 0.9), clicks: Math.round(p.clicks * (i === 2 ? 0.45 : 0.95)), position: p.position + 1 }; });
     function split(list) { return list.map(function (c) { return { key: c[0], clicks: Math.round(clicks * c[1]), impressions: Math.round(seen * c[1]), position: Math.round((5 + rnd() * 8) * 10) / 10 }; }); }
-    return { service: 'gsc', source: 'Fictional Search Console sample', provenance: 'sample', property: 'sc-domain:' + host, website: host,
+    var out = { service: 'gsc', source: 'Fictional Search Console sample', provenance: 'sample', property: 'sc-domain:' + host, website: host,
       start_date: iso(start), end_date: iso(end), observed_at: iso(end + 3 * DAY), rows: rows, daily: daily, pages: pages,
       countries: split([['usa', 0.46], ['gbr', 0.18], ['can', 0.11], ['ind', 0.09], ['aus', 0.07], ['deu', 0.04]]).map(function (c) {
         return { country: c.key, clicks: c.clicks, impressions: c.impressions, position: c.position }; }),
       devices: split([['MOBILE', 0.58], ['DESKTOP', 0.38], ['TABLET', 0.04]]).map(function (c) {
         return { device: c.key, clicks: c.clicks, impressions: c.impressions, position: c.position }; }),
       previous: { start_date: iso(start - 28 * DAY), end_date: iso(start - DAY), daily: series(start - 28 * DAY, 0.86), rows: before, pages: pagesBefore } };
+    return CB.searchHistory ? CB.searchHistory.withSample(out) : out;
   };
 })();

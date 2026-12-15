@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6
+- Search history that outlives Google's 16 months: each Search Console sync from the dashboard saves every whole month Google still keeps (totals, top 25 pages, top 250 searches) into the project, once. `research_get` returns `first_party.gsc.history`: clicks, impressions and position by month, how many months are older than Google keeps, the top searches and pages of the last 13 months and, when the project has a brand name, brand and not-brand clicks by month.
+- `first_party.gsc.hidden_searches`: the share of clicks that come from searches Google counts but does not name, for the site and for the pages where it is highest. Measured from the user's own data, never estimated; when Citebase's read limit is reached it is marked as an upper bound.
+- Dashboard Search page: a Search history card (monthly trend, same month a year before, brand and not-brand lines, top searches and pages by month) and a Hidden searches card.
+
 ## 0.5.5
 - Site check goes deeper, with no paid data: noindex sent in a server header, mixed index signals, redirect loops, temporary (302/307) redirects, canonical chains, indexable parameter addresses, paginated pages pointed at page 1, internal links to broken pages (with the page that links), nofollow on internal links, mixed http content, a sample of broken outbound links, buyer pages nothing links to, shared H1 headings, near-duplicate pages, hreflang codes, return links, x-default and broken targets, required fields for Product, software app, Organization, Article, FAQ, Review and Breadcrumb data, time to first byte, a sample of images over 300 KB, pricing one click from home and comparison pages that link to pricing.
 - Pricing and comparison pages are read first on large sites, and their problems are listed first. A site check returns up to 40 problems and the home and key buyer pages it read (`key_pages`).

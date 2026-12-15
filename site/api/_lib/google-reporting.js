@@ -111,6 +111,11 @@ async function pagePairs(id,api,filter,startDate,endDate){
  return (reply.rows||[]).slice(0,PAIR_LIMIT).map(r=>({page:r.keys[0],term:r.keys[1],clicks:r.clicks,
   impressions:r.impressions,position:round(r.position,2)}));
 }
+// Only pages on the project's website (and under its path, when it has one).
+function pageFilter(site){
+ const url=siteUrl(site);
+ return {filters:[{dimension:'page',operator:'includingRegex',expression:'^'+escapeRegex(url.origin)+escapeRegex(pathOf(url))+'(/|[?]|$)'}]};
+}
 async function searchReport(id,api,url,path,day){
  const filter={filters:[{dimension:'page',operator:'includingRegex',expression:'^'+escapeRegex(url.origin)+path+'(/|[?]|$)'}]};
  const startDate=day(30),endDate=day(3),previousStart=day(58),previousEnd=day(31);
@@ -140,4 +145,4 @@ async function report(service,id,api,site,streams){
  const observations=rows.map(r=>({source:r.dimensionValues[0].value,sessions:Number(r.metricValues[0].value)}));
  return {startDate,endDate,count:rows.length,observations,measure:'Sessions by source on '+host};
 }
-module.exports={scopes,covers,scan,properties,report};
+module.exports={scopes,covers,scan,properties,report,pageFilter};

@@ -3,7 +3,8 @@ const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
 const {projectStorage,apifyStorage}=require('./actor');
 const {dispatch}=require('./_lib/google-mail');
-const {scopes,scan,report}=require('./_lib/google-reporting');
+const {scopes,scan,report,pageFilter}=require('./_lib/google-reporting');
+const {saveMonths,savedKeys}=require('./_lib/google-months');
 const {indexReport}=require('./_lib/google-indexing');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 const cookie='__Host-cbgoogle';
@@ -149,6 +150,15 @@ module.exports=async function(req,res){
   // A self-contained dated record also records a legitimate empty report for this exact site.
   await api(snapshotKey,{method:'PUT',body:{...evidence,...(extra||{}),rows:observations}});
   await api(lastImportKey,{method:'PUT',body:evidence});
-  return json(200,{...summary,property,saved:summary.count>0});
+  // Whole months are kept in the project, so history outlives the 16 months Google keeps. Never blocks the sync.
+  let months=null;
+  if(service==='gsc'){
+   try{
+    await requireActive();
+    months=await saveMonths({id:property,google,filter:pageFilter(site),site,property,project,
+     list:prefix=>savedKeys(api,store.id,prefix),put:(k,v)=>api(base+k,{method:'PUT',body:v})});
+   }catch(error){if(error?.code==='GRANT_CHANGED')throw error;months=null;}
+  }
+  return json(200,{...summary,property,saved:summary.count>0,...(months?{months_kept:months.kept,months_saved:months.saved}:{})});
  }catch(error){if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});return json(400,{error:'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.'});}
 };
