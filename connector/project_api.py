@@ -43,6 +43,8 @@ ROUTES = (
     ("GET", "speed", "speed_get", None), ("POST", "speed/plan", "speed_plan", None),
     ("POST", "speed/imports", "speed_import", None),
     ("GET", "replies/to-check", "replies_to_check", None), ("POST", "replies/imports", "replies_import", None),
+    ("GET", "indexnow", "indexnow_status", None), ("POST", "indexnow/setup", "indexnow_setup", None),
+    ("POST", "indexnow/verify", "indexnow_verify", None), ("POST", "indexnow/submissions", "indexnow_submit", None),
 )
 
 

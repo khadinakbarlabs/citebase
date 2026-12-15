@@ -306,6 +306,7 @@
         source(item.page_url), details([['Expected title',item.after_title],['Expected description',item.after_description], ['Check',words(item.technical_check)], ['Expected value',item.expected_value]])],
         'Check this page', () => write(project, 'action_recheck', {id:item.id, expected_revision:item.revision}), refresh)));
     }
+    if (item.status === 'done' && item.page_url && CB.indexNow && !CB.demo) buttons.appendChild(CB.indexNow.tellButton(project, [item.page_url]));
     const status = (states.find(([key]) => key === item.status) || ['',words(item.status)])[1];
     const linkedFinding = /^[0-9a-f]{24}$/.test(item.finding_id) || (CB.demo && (item.finding_id || '').startsWith('sample/'));
     const finding = linkedFinding ?
