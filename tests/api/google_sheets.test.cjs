@@ -18,7 +18,7 @@ const history={
 const gsc={start_date:'2026-11-12',end_date:'2026-12-09',rows:[{term:'=HYPERLINK("http://evil")',clicks:3,impressions:50,position:4.2}]};
 const ga4={start_date:'2026-11-12',end_date:'2026-12-09',rows:[{source:'google',sessions:400},{source:'chatgpt.com',sessions:9},{source:'perplexity',sessions:30}]};
 const plan={sections:[{area:'on_page',label:'On-page',items:[{priority:'high',title:'Fix titles',why:'Too long',how:'Shorten',pages:['/a','/b']}]}]};
-const prospects={prospects:[{name:'Ana',site:'blog.example',email:'ana@blog.example',recipientType:'editor',outcome:'contacted',lastContact:'2026-12-01',draft:{approved:true}}]};
+const prospects={prospects:[{sourceUrl:'https://blog.example/guide',email:'ana@blog.example',recipientType:'editor',outcome:'replied',lastContact:'2026-12-01',nextFollowUp:null,lastReply:{date:'2026-12-03',classification:'asked_price'},readerFit:'Writes about AI search',draft:{approved:true}}]};
 
 test('builds six named tabs from the saved project records',()=>{
  const tabs=sheets.buildTabs({history,gsc,ga4,plan,prospects});
@@ -30,7 +30,8 @@ test('builds six named tabs from the saved project records',()=>{
  assert.deepEqual(tab('Rankings')[2],['crm tool','google','Not found','','']);
  assert.deepEqual(tab('AI answers')[1],['Which CRM is best?','buying',6,2,1]);
  assert.deepEqual(tab('AI answers')[4],['g2.com',5,3,'chatgpt, perplexity','Rival']);
- assert.deepEqual(tab('Backlink prospects')[1],['Ana','blog.example','ana@blog.example','editor','contacted','2026-12-01','Approved']);
+ assert.deepEqual(tab('Backlink prospects')[0],['Their page','Email','Type','Outreach status','Last contact','Next follow-up','Last reply','Email draft','Why them']);
+ assert.deepEqual(tab('Backlink prospects')[1],['https://blog.example/guide','ana@blog.example','editor','replied','2026-12-01','','asked price (2026-12-03)','Approved','Writes about AI search']);
  assert.deepEqual(tab('Action plan')[1],['On-page','high','Fix titles','Too long','Shorten','/a, /b']);
 });
 

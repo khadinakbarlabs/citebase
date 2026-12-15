@@ -56,9 +56,11 @@ function answersTab(history){
  return [...top,[],...cited].slice(0,MAX_ROWS);
 }
 function prospectsTab(work){
- const rows=list(work?.prospects).map(p=>[p.name||p.contactName,p.site||p.domain||p.url,p.email,p.recipientType,p.outcome,p.lastContact,
-  p.draft?(p.draft.approved?'Approved':'Drafted'):'']);
- return table(['Name','Website','Email','Type','Outreach status','Last contact','Email draft'],rows);
+ // Field names as prospects_list returns them (connector/work_outreach.py).
+ const reply=r=>r&&r.classification?String(r.classification).replace(/_/g,' ')+(r.date?' ('+r.date+')':''):'';
+ const rows=list(work?.prospects).map(p=>[p.sourceUrl||'',p.email,p.recipientType,p.outcome,p.lastContact||'',p.nextFollowUp||'',
+  reply(p.lastReply),p.draft?(p.draft.approved?'Approved':'Drafted'):'',p.readerFit||'']);
+ return table(['Their page','Email','Type','Outreach status','Last contact','Next follow-up','Last reply','Email draft','Why them'],rows);
 }
 function planTab(plan){
  const rows=list(plan?.sections).flatMap(s=>list(s.items).map(i=>[s.label||s.area,i.priority,i.title,i.why,i.how,list(i.pages)]));
