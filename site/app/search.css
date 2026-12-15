@@ -30,6 +30,13 @@
 .sr-trend .chart .pt{r:2.5}
 .sr-trend .chart .pt.sr-prev{display:none}
 .sr-legend{margin:.4rem 0 0}
+.sr-history .chart{margin-top:.9rem}
+.sr-month-tops{margin-top:1rem;padding-top:.9rem;border-top:1px solid var(--line)}
+.sr-month-tops .sr-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.sr-tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.9rem;margin-top:.6rem}
+.sr-tops h4,.sr-hidden-card h4{margin:.2rem 0 0;font-size:.86rem;color:var(--muted);font-weight:600}
+.sr-tops ol.sr-winlist{padding:0}
+.sr-hidden-card h4{margin-top:.9rem}
 .legend i.sr-prevk{background:repeating-linear-gradient(90deg,var(--muted) 0 4px,transparent 4px 7px)}
 
 /* Position bands and share bars */

@@ -85,6 +85,7 @@
     var every = Math.ceil(n / 7);
     o.labels.forEach(function (lab, i) {
       if (i % every && i !== n - 1) return;
+      if (i !== n - 1 && n - 1 - i < every * 0.6) return; // too close to the last label
       var anchor = n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
       svg.appendChild(s('text', { class: 'ax', x: x(i), y: H - 8, 'text-anchor': anchor, text: lab }));
     });
@@ -402,10 +403,10 @@
   // Some list/get operations also create records or pause an expired schedule. Only replay known reads.
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
-    'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan']);
+    'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check']);
   var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'research_import', 'citation_prospect_save', 'outreach_claim',
     'brief_save', 'action_save', 'action_recheck', 'schedule_apply', 'schedule_pause',
-    'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record', 'speed_import']);
+    'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record', 'speed_import', 'replies_import']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))
       || (tool === 'save_results' && args.check_only === true);

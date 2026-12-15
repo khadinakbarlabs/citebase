@@ -42,6 +42,7 @@ ROUTES = (
     ("GET", "drop-diagnosis", "drop_diagnosis", None),
     ("GET", "speed", "speed_get", None), ("POST", "speed/plan", "speed_plan", None),
     ("POST", "speed/imports", "speed_import", None),
+    ("GET", "replies/to-check", "replies_to_check", None), ("POST", "replies/imports", "replies_import", None),
 )
 
 

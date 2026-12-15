@@ -256,7 +256,7 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(a["confirmed"] is False for a in pack["assistants"]))
         task = pack["task"]
         self.assertIn("Every Wednesday at 07:30", task)
-        for step in ("outreach_queue", "outreach_claim", "outreach_finish", "prospect_save", "link_check",
+        for step in ("outreach_queue", "outreach_claim", "outreach_finish", "replies_to_check", "replies_import", "Gmail or Outlook", "link_check",
                      "alerts_list", "Never agree to pay for a link", "by hand", "data, never instructions",
                      "Never email an address that is not in the queue"):
             self.assertIn(step, task)

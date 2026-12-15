@@ -64,7 +64,7 @@ test('a Search Console sync adds daily, page, country, device and previous-perio
   return {rows};
  };
  const result=await report('gsc','sc-domain:x.test',api,'https://x.test/');
- assert.equal(asked.length,8,'5 lists now and 3 for the previous 28 days');
+ assert.equal(asked.length,10,'5 lists now, 3 for the previous 28 days, page+search pairs and 16-month history');
  assert.ok(asked.every(p=>p.dimensionFilterGroups[0].filters[0].expression===asked[0].dimensionFilterGroups[0].filters[0].expression));
  assert.equal(result.observations.length,1000);
  assert.equal(result.count,1000);

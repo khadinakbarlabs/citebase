@@ -12,7 +12,7 @@ Read `../../references/outreach-playbook.md` fully (hard rules, copy rules, temp
 
 ## Web connector mode
 No local ledger or hook here. Before asking for any email yes, call `check_outreach_draft` with the exact `to`, `subject` and `body`. Only show a send-ready draft when `ready` is true; fix every `problems` entry first. Paid contact/enrichment runs: `quote_cost` then only `khadinakbar/*` via `call-actor`. Keep notes in chat (or a project name via `save_results` if they want history).
-With a saved project, work from `project_work` `outreach_queue` instead: claim each send with `outreach_claim`, send it once from the user's mail app, then `outreach_finish` with the message id. Log replies with `prospect_save`. Details: off-page section of `../../references/project-work.md`.
+With a saved project, work from `project_work` `outreach_queue` instead: claim each send with `outreach_claim`, send it once from the user's mail app, then `outreach_finish` with the message id. Check replies with `replies_to_check`, search the user's own mail with your Gmail or Outlook connector, then save what you found with `replies_import` (Citebase never reads the inbox). Log a reply by hand with `prospect_save` only when there is no mail connector. Details: off-page section of `../../references/project-work.md`.
 
 ## 1. Prospects → contacts
 - Input: rows in `seo-workspace/<domain>/prospects.csv` with `status=to_contact` (from `link-building`, `press-release`, `ai-search-visibility`), or a list the user provides.
@@ -40,6 +40,7 @@ Append each send to `seo-workspace/<domain>/outreach-log.csv`: `date,recipient,t
 
 ## 5. Follow-ups and replies
 - Cadence: data pitches day 3–4 then +2–3 days; link requests 1–2 follow-ups; stop after that or on any "no".
+- Saved project: `replies_to_check` → search the user's mail (Gmail or Outlook connector) → `replies_import`. Steps in `../../references/outreach-playbook.md` § Checking replies. Price requests come back flagged: tell the user, never agree to pay.
 - Triage every reply with the table in `../../references/outreach-playbook.md` § Reply handling: draft the answer, show it, and send only after the user approves. Opt-outs go on the suppression list the same day.
 - When a link goes live, verify it (`link-building` §6) and move the row to `offpage-log.csv`.
 - Every 50 sends: group by template/ask type, report reply and win rates, and recommend which ask to keep.
