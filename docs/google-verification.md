@@ -28,8 +28,9 @@ The goal is to move the app to **In production** and pass Google's check for its
 **`https://www.googleapis.com/auth/gmail.send`** (send only)
 > Citebase helps users ask websites that AI assistants cite to mention their business. The user writes or edits each outreach email in Citebase and approves it. Only then does Citebase send that single email from the user's own Gmail. Citebase cannot read, search or delete mail. Send-only is the narrowest scope that lets the email come from the user's own address.
 
-**`https://www.googleapis.com/auth/drive.file`** (Export to Google Sheets; **non-sensitive**, no review needed)
+**`https://www.googleapis.com/auth/drive.file`** (Export to Google Sheets and Google Docs; **non-sensitive**, no review needed)
 > Citebase copies the user's own project report (searches, AI visits, rankings, AI answers, link prospects and action plan) into one Google Sheet it creates in their Drive, and updates that same sheet on later exports. It can only open files it created, never anything else in the user's Drive.
+> When the user clicks Open in Google Docs on one of their drafts, Citebase creates a Google Doc with that draft, and later reads that same doc back when they click Bring back edits; it cannot see or open any other file in their Drive.
 
 **Data handling (for the form):** tokens are encrypted with AES-256-GCM and stored in a restricted key-value store in the user's own Apify account. Google data is never sold, never used for ads and never used to train AI models. Disconnecting deletes the stored token. We follow the Google API Services User Data Policy, including Limited Use.
 
