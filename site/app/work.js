@@ -634,12 +634,27 @@
       if (list.length) { list.forEach(alert=>box.appendChild(alertRow(project,alert))); return; }
       const t = (result && result.tracked) || {};
       const tracked = t.ranks_saved_on || t.backlinks_saved_on || t.ai_rounds;
-      box.appendChild(h('p',{class:'muted alerts-quiet'},tracked ? 'No alerts. Nothing changed for the worse since the last checks. ' :
-        'No alerts yet. Turn on Google position or backlink tracking in a schedule to get them. ',
-        tracked ? null : h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text:'Set up tracking'})));
+      if (tracked) { box.appendChild(h('p',{class:'muted alerts-quiet',text:'No alerts. Nothing changed for the worse since the last checks.'})); return; }
+      return scheduledTracking(project).then(row => {
+        if (session !== CB.sessionId()) return;
+        const link = text => h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text});
+        if (!row) {
+          box.appendChild(h('p',{class:'muted alerts-quiet'},'No alerts yet. Turn on Google position or backlink tracking in a schedule to get them. ',link('Set up tracking')));
+          return;
+        }
+        const when = row.planned_next_check ? ' on '+timestamp(row.planned_next_check,row.timezone) : '';
+        box.appendChild(h('p',{class:'muted alerts-quiet'},'Tracking is on. Alerts start after the first scheduled check'+when+'. ',link('See schedule')));
+      });
     }, () => {});
     return box;
   };
+  // The active schedule that tracks Google positions or backlinks, or null (also when the list cannot be read).
+  function scheduledTracking(project) {
+    return get(project,'schedule_list').then(result => ((result && result.schedules) || []).find(row => {
+      const tr = row.tracking || {};
+      return row.check_status === 'active' && ((tr.search_terms || []).length > 0 || tr.linking_sites > 0);
+    }) || null, () => null);
+  }
   function schedulesBox(project, questions, done, listLegacy, alert) {
     const box = card('Next check');
     const change = changeAlert(project,alert); if (change) box.appendChild(change);

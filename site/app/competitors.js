@@ -57,8 +57,15 @@
         return li;
       }));
       if (head.childElementCount) head.classList.add('is-static');
-      head.replaceChildren(
-        stat('Competitors tracked', String(tracked.length), tracked.length ? 'Looked for in every AI check' : 'Add the rivals buyers compare you with', tracked.length ? '' : 'warn'),
+      var trackedStat = stat('Competitors tracked', String(tracked.length), tracked.length ? 'Looked for in every AI check' : 'Add the rivals buyers compare you with', tracked.length ? '' : 'warn');
+      // Before the first comparison, one box says what an AI check fills in instead of three boxes saying "Needs an AI check".
+      if (!you && !top) {
+        var waiting = stat('AI comparison', 'Not run yet', 'One AI check fills in how often AI names you, your top rival and the sites that cite rivals but not you.');
+        waiting.classList.add('is-wide');
+        head.replaceChildren(trackedStat, waiting);
+        return;
+      }
+      head.replaceChildren(trackedStat,
         stat('You in AI answers', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check'),
         stat('Top rival in AI', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && top.share > you.share ? 'bad' : ''),
         stat('Sites citing rivals, not you', gap == null ? '–' : String(gap), gap ? 'Your outreach list' : 'Needs an AI check'));
