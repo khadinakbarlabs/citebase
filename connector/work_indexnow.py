@@ -73,6 +73,26 @@ def site_host(meta: dict) -> str | None:
     return None
 
 
+def twin(host: str) -> str:
+    """example.com <-> www.example.com."""
+    return host[4:] if host.startswith("www.") else "www." + host
+
+
+def canonical_host(host: str) -> str:
+    """The host the site really serves from: when the home page redirects to the www (or bare) twin, use that,
+    so the key file and the page list sit on the address search engines index."""
+    response = sa.fetch(f"https://{host}/")
+    if response.get("status") in REDIRECTS:
+        try:
+            target = urllib.parse.urlsplit(urllib.parse.urljoin(f"https://{host}/",
+                                                                (response.get("headers") or {}).get("location", "")))
+        except ValueError:
+            return host
+        if (target.hostname or "").lower() == twin(host):
+            return twin(host)
+    return host
+
+
 def key_location(host: str, key: str) -> str:
     return f"https://{host}/{key}.txt"
 
@@ -95,10 +115,11 @@ def own_url(value, host: str) -> str | None:
         port = parts.port
     except ValueError:
         return None
-    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.hostname.lower() != host
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.hostname.lower() not in (host, twin(host))
             or parts.username is not None or parts.password is not None or port is not None):
         return None
-    return urllib.parse.urlunsplit((parts.scheme, parts.netloc.lower(), parts.path or "/", parts.query, ""))
+    # A www/bare twin address is the same site: send it under the host the key file sits on.
+    return urllib.parse.urlunsplit((parts.scheme, host, parts.path or "/", parts.query, ""))
 
 
 def clean_urls(values, host: str) -> tuple[list[str], int]:
@@ -343,6 +364,7 @@ async def execute(project, operation, data):
         host = site_host(meta)
         if not host:
             raise ValueError("Save the website address for this project first, for example https://example.com.")
+        host = await asyncio.to_thread(canonical_host, host)
         async with history.lock_for(slug):
             record = await be.get(key)
             if not record or record.get("host") != host or not KEY_PATTERN.match(str(record.get("key", ""))):

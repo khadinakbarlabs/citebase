@@ -44,8 +44,8 @@ class PureTests(unittest.TestCase):
             "https://acme.io/a", "https://acme.io/a#top", "http://acme.io/b", "https://evil.com/x",
             "https://www.acme.io/c", "https://acme.io:8443/d", "https://u:p@acme.io/e", "javascript:alert(1)",
             "https://acme.io/ f", 42, "https://acme.io/a?x=1"], HOST)
-        self.assertEqual(urls, ["https://acme.io/a", "http://acme.io/b", "https://acme.io/a?x=1"])
-        self.assertEqual(dropped, 7)
+        self.assertEqual(urls, ["https://acme.io/a", "http://acme.io/b", "https://acme.io/c", "https://acme.io/a?x=1"])
+        self.assertEqual(dropped, 6)
         many, over = inx.clean_urls([f"https://acme.io/p{i}" for i in range(inx.MAX_URLS + 5)], HOST)
         self.assertEqual((len(many), over), (inx.MAX_URLS, 5))
 
@@ -114,6 +114,23 @@ class PureTests(unittest.TestCase):
         self.assertTrue(names <= {r[2] for r in project_api.ROUTES})
 
 
+class TwinHostTests(unittest.TestCase):
+    def test_home_page_redirect_to_www_moves_the_key_file_there(self):
+        moved = {"status": 301, "headers": {"location": "https://www.acme.io/"}}
+        with mock.patch.object(inx.sa, "fetch", return_value=moved):
+            self.assertEqual(inx.canonical_host("acme.io"), "www.acme.io")
+        away = {"status": 301, "headers": {"location": "https://other.io/"}}
+        with mock.patch.object(inx.sa, "fetch", return_value=away):
+            self.assertEqual(inx.canonical_host("acme.io"), "acme.io")
+        with mock.patch.object(inx.sa, "fetch", return_value={"status": 200}):
+            self.assertEqual(inx.canonical_host("www.acme.io"), "www.acme.io")
+
+    def test_twin_addresses_are_sent_under_the_key_host(self):
+        self.assertEqual(inx.own_url("https://acme.io/pricing", "www.acme.io"), "https://www.acme.io/pricing")
+        self.assertEqual(inx.own_url("https://www.acme.io/a?b=1", "acme.io"), "https://acme.io/a?b=1")
+        self.assertIsNone(inx.own_url("https://blog.acme.io/a", "acme.io"))
+
+
 class FlowTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.backend = storage.MemoryBackend()
@@ -123,6 +140,9 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         await self.backend.set(storage.key("alpha", "audit", "2026-12-15"),
                                {"date": "2026-12-15", "key_pages": ["https://acme.io/", "https://acme.io/pricing"]})
         self.sent = []
+        patcher = mock.patch.object(inx, "canonical_host", side_effect=lambda host: host)  # no network in tests
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def post(self, code=200):
         def fake(payload):
