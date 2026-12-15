@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "connector"))
@@ -176,7 +177,15 @@ class MeasureTests(unittest.TestCase):
         panel, runs = self.data({f"p{n:03d}" for n in range(1, 13)})
         exp = [{"action": "Joined two listicles", "mechanism": "listicle", "date": "2026-11-15",  # between the two rounds
                 "target_prompt_ids": ",".join(f"p{n:03d}" for n in range(3, 13))}]
-        rep = tools.measure(panel, runs, "baseline", "after", exp)
+
+        class BeforeRecheck(dt.date):
+            """Today pinned before the 30-day re-check, so the result does not change with the calendar."""
+            @classmethod
+            def today(cls):
+                return cls(2026, 12, 2)
+
+        with mock.patch.object(tools.cl.dt, "date", BeforeRecheck):
+            rep = tools.measure(panel, runs, "baseline", "after", exp)
         self.assertEqual(rep["change"]["all"]["verdict"], "improved")
         self.assertEqual(rep["experiments"][0]["result"]["verdict"], "supported")
         self.assertIn("Recommendation Share", rep["markdown"])
