@@ -229,7 +229,7 @@ def contact_rows(actor, items):
     return contacts, checks
 
 
-async def verified_items(be, run_id, actors):
+async def verified_items(be, run_id, actors, plan_name="plays_plan"):
     """Read a finished run of one of our Actors that belongs to the signed-in account."""
     if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9]{17}", run_id) or not hasattr(be, "selection"):
         raise ValueError("Choose a completed run owned by this account.")
@@ -244,7 +244,7 @@ async def verified_items(be, run_id, actors):
             actor = name
             break
     if not actor:
-        raise ValueError("This run is not one of the jobs plays_plan lists.")
+        raise ValueError(f"This run is not one of the jobs {plan_name} lists.")
     record = await client.key_value_store(run.default_key_value_store_id).get_record("INPUT")
     data = client.dataset(run.default_dataset_id)
     info = await data.get()

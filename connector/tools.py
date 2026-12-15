@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import urllib.parse
 from collections import Counter
 from types import SimpleNamespace
 
@@ -32,6 +33,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "prices.json"
 
 MAX_PANEL, MAX_RUNS, MAX_EXPERIMENTS = 200, 5000, 100
 MAX_AUDIT_PAGES = 30
+MAX_PROBLEMS = 40  # problems returned by one site check (history keeps the same number)
 CAP_MULTIPLIER = 1.3
 SETUP_URL = ("https://mcp.apify.com/?actors=khadinakbar/citebase&tools=fetch-actor-details,call-actor,"
              "get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run")
@@ -226,7 +228,8 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0) -> dict:
     checks = sa.score(audit)
     summary = sa.summarise(checks)
     problems = [{"level": c["level"], "area": c["area"], "check": c["check"], "detail": c["detail"][:300],
-                 "example_urls": [str(u)[:300] for u in c["urls"][:3]]} for c in checks if c["level"] != "pass"][:25]
+                 "example_urls": [str(u)[:300] for u in c["urls"][:3]], "money": bool(c.get("money"))}
+                for c in checks if c["level"] != "pass"][:MAX_PROBLEMS]
     partial = bool(audit.get("stopped_early"))
     if partial:
         limits += f" This check stopped at the time limit after {audit['crawled']} pages, so it covers part of the site."
@@ -237,7 +240,12 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0) -> dict:
     headline = (f"{audit['origin']} scores {summary['health_score']} out of 100 from {audit['crawled']} pages: "
                 f"{summary['fail']} to fix first, {summary['warn']} to fix soon."
                 + (" The check ran out of time, so this covers part of the site." if partial else ""))
+    home_host = urllib.parse.urlsplit(audit["origin"]).hostname
+    key_pages = [p.get("final_url") or p["url"] for p in audit["pages"]
+                 if "word_count" in p and p.get("status") == 200 and (p.get("depth") == 0 or sa.is_money_page(p))
+                 and urllib.parse.urlsplit(p.get("final_url") or p["url"]).hostname == home_host]
     return {"site": audit["origin"], "pages_checked": audit["crawled"], "health_score": summary["health_score"],
+            "key_pages": list(dict.fromkeys(key_pages))[:10],
             "subscores": summary["subscores"],
             "counts": {k: summary[k] for k in ("fail", "warn", "pass")},
             "status": "partial" if partial else "ok", "headline": headline,

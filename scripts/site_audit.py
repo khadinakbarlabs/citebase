@@ -29,6 +29,7 @@ from collections import Counter, defaultdict, deque
 from html.parser import HTMLParser
 
 import site_blockers as sb
+import site_deep as sd
 
 UA_TEMPLATE = "Mozilla/5.0 (compatible; CitebaseAudit/{version}; +https://github.com/khadinakbarlabs/citebase)"
 FALLBACK_VERSION = "unknown"  # used when the plugin manifest is not next to this script (for example in the connector)
@@ -67,6 +68,9 @@ AI_CRAWLERS = ANSWER_BOTS + TRAINING_BOTS
 TITLE_RANGE = (15, 100)  # only flag titles that are clearly too short or absurdly long; longer is fine if it states the topic
 MONEY_PAGE = re.compile(r"/(pricing|prices?|plans|vs|versus|alternatives?|compare|comparison|best)(\b|[-_/])", re.I)
 MIN_PAGES_FOR_MONEY_CHECK = 10
+# Pages read before the rest of the queue: pricing and comparison pages only ("best" posts wait their turn), at most 10.
+PRIORITY_PAGE = re.compile(r"/(pricing|prices?|plans|vs|versus|alternatives?|compare|comparison)(\b|[-_/])", re.I)
+MAX_PRIORITY_PAGES = 10
 MONEY_PAGE_MIN_INLINKS = 5
 DESC_RANGE = (70, 160)
 THIN_WORDS = 100  # near-empty only; word count is not a quality signal
@@ -74,6 +78,7 @@ LONG_CONTENT_WORDS = 600
 SLOW_MS = 1500
 HEAVY_HTML_KB = 500
 MAX_DEPTH_OK = 3
+MAX_CLI_PAGES = 2000  # page limit for the command line; the hosted check keeps its own smaller limit
 ROOT_IDS = {"root", "app", "__next", "__nuxt", "___gatsby"}
 SKIP_EXT = re.compile(r"\.(pdf|jpe?g|png|gif|webp|avif|svg|zip|mp4|mp3|css|js|xml|json|ico)$", re.I)
 
@@ -94,6 +99,7 @@ class PageParser(HTMLParser):
         self.links: list[dict] = []
         self.canonical = ""
         self.hreflang: list[str] = []
+        self.hreflang_links: list[tuple[str, str]] = []
         self.headings: dict[str, list[str]] = defaultdict(list)
         self._heading: str | None = None
         self._heading_buf: list[str] = []
@@ -135,6 +141,8 @@ class PageParser(HTMLParser):
                 self.canonical = a.get("href", "")
             if "alternate" in rel and a.get("hreflang"):
                 self.hreflang.append(a.get("hreflang"))
+                if len(self.hreflang_links) < 200:
+                    self.hreflang_links.append((a.get("hreflang"), a.get("href", "")))
         elif tag == "a":
             self._a_href = a.get("href")
             self._a_rel = a.get("rel", "").lower()
@@ -349,6 +357,7 @@ def fetch(url: str) -> dict:
     except Exception as err:  # network failures are reported as data, not raised
         return {"url": url, "status": 0, "error": str(err)[:200], "headers": {}, "body": b"",
                 "ms": int((time.time() - start) * 1000)}
+    ttfb = int((time.time() - start) * 1000)  # headers are in: the server has started answering
     headers = {k.lower(): v for k, v in hdrs.items()}
     try:
         body, truncated = read_body(resp, headers, deadline) if getattr(resp, "fp", True) else (b"", False)
@@ -356,21 +365,53 @@ def fetch(url: str) -> dict:
         return {"url": url, "status": 0, "error": f"read: {err}"[:200], "headers": headers, "body": b"",
                 "ms": int((time.time() - start) * 1000)}
     return {"url": url, "status": status, "headers": headers, "body": body, "truncated": truncated,
-            "ms": int((time.time() - start) * 1000)}
+            "ms": int((time.time() - start) * 1000), "ttfb_ms": ttfb}
 
 
-def follow(url: str, limit: int = 6) -> tuple[dict, list[str]]:
-    chain = [url]
+def head(url: str) -> dict:
+    """One HEAD request (no redirects followed, no body read), with the same address guards as fetch()."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return {"status": 0, "error": "invalid URL"}
+    if parts.scheme not in ("http", "https") or not host or "%" in parts.netloc:
+        return {"status": 0, "error": "skipped"}
+    if not ALLOW_PRIVATE and not host_is_public(host):
+        return {"status": 0, "error": "blocked: private or local address"}
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
+    try:
+        resp = _OPENER.open(req, timeout=TIMEOUT_S)
+        status, hdrs = resp.status, resp.headers
+        resp.close()
+    except urllib.error.HTTPError as err:
+        status, hdrs = err.code, err.headers or {}
+        err.close()
+    except Exception as err:  # network failures are reported as data, not raised
+        return {"status": 0, "error": str(err)[:200]}
+    return {"status": status, "length": hdrs.get("content-length")}
+
+
+def follow_detail(url: str, limit: int = 6) -> tuple[dict, list[str], list[int], bool]:
+    """Like follow(), plus the status code of each redirect hop and whether the chain loops back on itself."""
+    chain, codes, loop = [url], [], False
     res = fetch(url)
     while res.get("status") in (301, 302, 303, 307, 308) and len(chain) <= limit:
         try:
             nxt = urllib.parse.urljoin(chain[-1], res["headers"].get("location", ""))
         except ValueError:
             break
+        codes.append(res["status"])
         if nxt in chain:
+            loop = True
             break
         chain.append(nxt)
         res = fetch(nxt)
+    return res, chain, codes, loop
+
+
+def follow(url: str, limit: int = 6) -> tuple[dict, list[str]]:
+    res, chain, _, _ = follow_detail(url, limit)
     return res, chain
 
 
@@ -425,7 +466,7 @@ def schema_types(blocks: list[str]) -> tuple[list[str], int]:
 
 def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
     page = {"url": url, "final_url": chain[-1], "status": res.get("status"), "ms": res.get("ms"),
-            "redirects": len(chain) - 1, "error": res.get("error")}
+            "ttfb_ms": res.get("ttfb_ms"), "redirects": len(chain) - 1, "error": res.get("error")}
     if res.get("status") != 200 or "html" not in res["headers"].get("content-type", ""):
         return page
     html = decode(res["body"], res["headers"])
@@ -480,6 +521,7 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
         "has_author": bool(re.search(r'("author"|rel="author"|class="[^"]*author)', html, re.I)),
     })
     page.update(sb.page_facts(p, chain[-1], host, html))
+    page.update(sd.page_facts(p, chain[-1], host, html, res["headers"]))
     return page
 
 
@@ -546,26 +588,37 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
     pages: list[dict] = []
     inlinks: Counter = Counter()
     start_url = norm(chain[-1])
-    queue, queued = deque([(start_url, 0)]), {start_url}
+    # Pricing and comparison pages jump the queue, so a large site's money pages are read before the page limit.
+    queue, money_queue, queued = deque([start_url]), deque(), {start_url}
+    depth_of = {start_url: 0}
     stopped_early = False
-    while queue and len(pages) < max_pages:
+    jumped = 0  # pages moved to the front of the queue
+    while (queue or money_queue) and len(pages) < max_pages:
         if time_budget is not None and time.monotonic() - began > time_budget:
             stopped_early = True  # reported to the caller: the result covers fewer pages than asked for
             break
-        url, depth = queue.popleft()
+        priority = bool(money_queue)
+        url = (money_queue or queue).popleft()
         if url in seen:
             continue
         seen.add(url)
+        depth = depth_of[url]
         if not rp.can_fetch("*", url):
             pages.append({"url": url, "status": "blocked_by_robots", "depth": depth})
             continue
-        res, ch = follow(url)
+        res, ch, codes, loop = follow_detail(url)
         try:
             page = analyse_page(url, res, ch, host)
         except Exception as err:  # one hostile page must not abort the whole audit
             page = {"url": url, "final_url": ch[-1], "status": res.get("status"), "ms": res.get("ms"),
                     "redirects": len(ch) - 1, "error": f"analyse: {type(err).__name__}"}
         page["depth"] = depth
+        if priority:
+            page["priority"] = True
+        if codes:
+            page["redirect_codes"] = codes
+        if loop:
+            page["redirect_loop"] = True
         if "word_count" in page:
             page["blocked_for"] = sb.blocked_for(rp, url)
         pages.append(page)
@@ -574,22 +627,35 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
             if n is None:
                 continue
             inlinks[n] += 1
+            if n in depth_of and n not in seen:
+                depth_of[n] = min(depth_of[n], depth + 1)  # a shorter path found before the page was read
             if n not in seen and n not in queued and len(queued) < MAX_QUEUE \
                     and not SKIP_EXT.search(urllib.parse.urlsplit(n).path):
                 queued.add(n)
-                queue.append((n, depth + 1))
+                depth_of[n] = depth + 1
+                jump = jumped < MAX_PRIORITY_PAGES and PRIORITY_PAGE.search(urllib.parse.urlsplit(n).path + "/")
+                jumped += bool(jump)
+                (money_queue if jump else queue).append(n)
         time.sleep(delay)
+    # Canonical checks run first with most of the extra time; the HEAD sample gets what is left.
+    canonical_deadline = None if time_budget is None else began + time_budget + CANONICAL_EXTRA_S * 0.6
+    extra_deadline = None if time_budget is None else began + time_budget + CANONICAL_EXTRA_S
+    canonicals = canonical_targets(pages, canonical_deadline)
+    link_facts = sd.link_facts(pages, norm)
+    sd.near_duplicates(pages)
+    sample = sd.sample_requests(pages, host, head, extra_deadline)
+    for p in pages:
+        p.pop("priority", None)
     for p in pages:
         p["inlinks"] = inlinks.get(norm(p["url"]), 0)
         p["internal_link_count"] = len(p.pop("internal_links", []))
     sitemap_urls = signals.pop("_sitemap_urls", [])
-    complete = not stopped_early and not queue and len(queued) < MAX_QUEUE
+    complete = not stopped_early and not queue and not money_queue and len(queued) < MAX_QUEUE
     return {"start": start, "origin": origin, "crawled": len(pages), "signals": signals, "pages": pages,
             "stopped_early": stopped_early,
-            "canonical_targets": canonical_targets(
-                pages, None if time_budget is None else began + time_budget + CANONICAL_EXTRA_S),
+            "canonical_targets": canonicals,
             "sitemap_compare": sb.compare_sitemap(sitemap_urls, pages, set(inlinks), start_url, complete, norm),
-            "trust_pages": sb.trust_pages(set(inlinks))}
+            "trust_pages": sb.trust_pages(set(inlinks)), "link_facts": link_facts, "sample_requests": sample}
 
 
 def canonical_targets(pages: list[dict], deadline: float | None = None) -> dict:
@@ -609,8 +675,10 @@ def canonical_targets(pages: list[dict], deadline: float | None = None) -> dict:
             res, ch = follow(canon)
             target = {"status": res.get("status"), "redirects": len(ch) - 1,
                       "noindex": "noindex" in res.get("headers", {}).get("x-robots-tag", "").lower()}
+        onward = target.get("canonical")
         problem = ("broken" if target.get("status") != 200 or target.get("noindex") else
-                   "redirect" if target.get("redirects", 0) > 0 else None)
+                   "redirect" if target.get("redirects", 0) > 0 else
+                   "chain" if onward and safe_norm(onward) != safe_norm(target.get("final_url") or canon) else None)
         out[p["url"]] = {"canonical": canon, "status": target.get("status"), "problem": problem}
     return out
 
@@ -859,8 +927,26 @@ def score(audit: dict) -> list[dict]:
         checks += rendering_checks(pages) + onpage_checks(pages) + ai_search_checks(audit, pages) + money_page_checks(pages)
         checks += sb.buyer_page_checks(audit, pages, check) + sb.folder_checks(pages, check)
         checks += sb.blocker_checks(audit, pages, check, norm)
+        checks += sd.deep_checks(audit, pages, check, norm, is_money_page)
+    return order_checks(checks)
+
+
+def _money_url(url: str) -> bool:
+    try:
+        return is_money_page({"url": url})
+    except ValueError:
+        return False
+
+
+def order_checks(checks: list[dict]) -> list[dict]:
+    """Fails first, then warnings, then passes. Within a level, problems on pricing and comparison pages come first
+    whatever their count, and each check lists its money-page addresses before the rest."""
     order = {"fail": 0, "warn": 1, "pass": 2}
-    return sorted(checks, key=lambda c: (order[c["level"]], c["area"]))
+    out = []
+    for c in checks:
+        urls = sorted(c["urls"], key=lambda u: not _money_url(str(u)))
+        out.append({**c, "urls": urls, "money": any(_money_url(str(u)) for u in urls)})
+    return sorted(out, key=lambda c: (order[c["level"]], not c["money"], c["area"]))
 
 
 def summarise(checks: list[dict]) -> dict:
@@ -890,7 +976,7 @@ def main() -> int:
         except OSError as err:
             print(f"Cannot create the output folder for {args.out}: {err}", file=sys.stderr)
             return 2
-    audit = crawl(url, max(1, min(args.max_pages, 500)), max(0.0, args.delay))
+    audit = crawl(url, max(1, min(args.max_pages, MAX_CLI_PAGES)), max(0.0, args.delay))
     audit["checks"] = score(audit)
     audit["summary"] = summarise(audit["checks"])
     status = 0

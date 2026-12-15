@@ -56,6 +56,18 @@
       map.to_build.length ? h('ul', {}, map.to_build.map(r => h('li', {text:'No page yet: ' + r.term}))) : '');
   }
 
+  // Pages that lost clicks (refresh with real changes) and pages Google will not index (improve, merge or remove).
+  function contentQueue(queue) {
+    if (!queue || (!queue.refresh.length && !queue.prune.length)) return '';
+    const refresh = queue.refresh.slice(0, 15).map(p => h('li', {text:p.page + ' · ' + p.clicks_before + ' → ' +
+      (p.left_report ? 'not in report' : p.clicks_now) + ' clicks'}));
+    const prune = queue.prune.slice(0, 15).map(r => h('li', {text:r.url + ' · ' + r.reason}));
+    return h('details', {class:'plan-guidelines content-queue'},
+      h('summary', {text:'Pages to refresh (' + queue.refresh.length + ') and to improve, merge or remove (' + queue.prune.length + ')'}),
+      refresh.length ? h('div', {}, h('h4', {text:'Refresh: lost 30% or more of their clicks'}), h('ul', {}, refresh)) : '',
+      prune.length ? h('div', {}, h('h4', {text:'Google will not index these'}), h('ul', {}, prune)) : '');
+  }
+
   function render(container, slug) {
     const box = h('section', {class:'card seo-plan', 'aria-label':'SEO plan'},
       h('h3', {text:'Your SEO plan'}), h('p', {class:'loading', text:'Building your plan from saved results…'}));
@@ -80,7 +92,7 @@
             section.label, h('span', {class:'plan-count', text:String(section.total)})));
         });
         box.replaceChildren(h('h3', {text:'Your SEO plan'}), h('p', {class:'small-note', text:plan.note}), tabs, panel,
-          keywordMap(plan.keyword_map));
+          keywordMap(plan.keyword_map), contentQueue(plan.content_queue));
         show(plan.sections[0]);
       })
       .catch(e => { box.replaceChildren(h('h3', {text:'Your SEO plan'}), h('p', {text:e.message || 'Could not build the plan.'})); });

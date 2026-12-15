@@ -25,7 +25,7 @@ import tools
 
 cl = tools.cl  # tools puts the shared scripts folder on the import path
 
-MAX_AUDIT_PROBLEMS = 25  # every problem a site check returns, so the next check can say what was fixed
+MAX_AUDIT_PROBLEMS = 40  # every problem a site check returns, so the next check can say what was fixed
 MAX_AUDITS = 90
 MAX_TEXT = 300
 RECHECK_DAYS = 30
@@ -161,14 +161,16 @@ def clean_audit(audit: Any) -> dict:
         if isinstance(p, dict):
             problems.append({"check": _text(p.get("check"), 120), "detail": _text(p.get("detail")),
                              "level": _text(p.get("level"), 10), "area": _text(p.get("area"), 30),
-                             "example_urls": fact_checks.safe_evidence_urls(p.get("example_urls"), limit=3)})
+                             "example_urls": fact_checks.safe_evidence_urls(p.get("example_urls"), limit=3),
+                             "money": p.get("money") is True})
     pages = audit.get("pages_checked")
     passed = audit.get("passed") if isinstance(audit.get("passed"), list) else []
     return {"site": _text(audit.get("site"), 200), "health_score": score, "subscores": numbers(audit.get("subscores"), 10),
             "counts": numbers(audit.get("counts"), 5),
             "pages_checked": int(pages) if isinstance(pages, (int, float)) and not isinstance(pages, bool) else None,
             "status": _text(audit.get("status") or "ok", 12),
-            "problems": problems, "passed": [_text(name, 120) for name in passed[:80]]}
+            "problems": problems, "passed": [_text(name, 120) for name in passed[:120]],
+            "key_pages": fact_checks.safe_evidence_urls(audit.get("key_pages"), limit=10)}
 
 
 def compare_audits(previous: dict | None, record: dict) -> dict | None:

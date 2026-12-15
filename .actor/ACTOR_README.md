@@ -209,6 +209,7 @@ For one-off checks, your assistant gets a spending cap, asks for your approval a
 | `creator_report` | [Creator Intelligence Report](https://apify.com/khadinakbar/influencer-marketing-intelligence-scraper) | A report on a creator's audience fit and recent posts |
 | `newsletter_post` | [Substack Posts Scraper](https://apify.com/khadinakbar/substack-posts-scraper) | Posts from newsletters on your topic |
 | `traffic_rank` | [Website Traffic and Rank](https://apify.com/khadinakbar/similarweb-traffic-rank-scraper) | Estimated traffic and rank of a website |
+| `page_speed` | [PageSpeed Insights Audits](https://apify.com/khadinakbar/google-pagespeed-insights) | Loading speed, Core Web Vitals and fixes for key pages |
 | `domain_ranked_keywords` | [Keyword and Backlink Analyzer](https://apify.com/khadinakbar/ahrefs-alternative) | Competitor ranking pages, search positions and estimated organic visits for individual keywords |
 | `tech_stack` | [Website Technology Detector](https://apify.com/khadinakbar/website-tech-stack-detector) | What a site is built with |
 | `bing_rank` | [Bing Rank Tracker](https://apify.com/khadinakbar/bing-rank-tracker) | Where a domain ranks on Bing for your keywords |

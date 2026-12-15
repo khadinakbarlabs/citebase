@@ -166,6 +166,7 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
             f"{len(changes['still_open'])} still open.")
     result["next"] = (f"Saved to project '{slug}'. Call next_steps with project='{slug}' (no need to pass this result "
                       "back). Then offer a paid AI recommend check (say it is paid; no amount unless asked). "
+                      "For real loading speed of the key pages, project_work speed_plan lists a paid check; ask first. "
                       + tools.RECHECK_OFFER)
     return result
 
