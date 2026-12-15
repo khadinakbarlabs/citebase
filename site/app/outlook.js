@@ -1,0 +1,120 @@
+/* Outlook / Microsoft 365: send approved outreach emails and see replies to them. Talks to /api/microsoft/. */
+(function () {
+  'use strict';
+  var CB = window.CB, h = CB.h;
+  var RECONNECT = ' If it keeps happening, choose Reconnect Outlook.';
+  var KINDS = { other: 'Reply', auto_reply: 'Automatic reply', bounced: 'Could not be delivered' };
+
+  /* ---------- status logic (pure; covered by tests/browser/outlook_ui.test.cjs) ---------- */
+  function status(state) {
+    if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
+    if (state.configured === false) return { tone: 'off', label: 'Not available',
+      detail: 'Outlook is not switched on for this Citebase website yet.' };
+    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
+    if (!state.connected) return { tone: 'off', label: 'Not set up',
+      detail: 'Connect Outlook to send outreach emails you approve from your own address, and to see replies to them.' };
+    return { tone: 'good', label: 'Connected', account: state.account || undefined,
+      detail: 'Ready to send emails you approve. Citebase only looks at replies to emails it sent.' };
+  }
+
+  async function call(project, action, extra) {
+    var response = await fetch('/api/microsoft/', { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ project: project, service: 'outlook', action: action }, extra || {})) });
+    var data = await response.json();
+    if (!response.ok) throw Error(data.error || 'Outlook is unavailable.');
+    return data;
+  }
+  async function connect(project, active, returnTo) {
+    var account = CB.sessionId(), result = await call(project, 'connect', { return_to: returnTo });
+    if (account === CB.sessionId() && (!active || active())) location.assign(result.url);
+  }
+
+  // Connections card: status, connect and disconnect.
+  function manage(card, slug) {
+    var actions = h('div', { class: 'actions' });
+    var active = function () { return actions.isConnected; };
+    card.slot.appendChild(actions);
+    card.set(status(null));
+    function button(text, run, ghost) {
+      var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
+      b.addEventListener('click', async function () {
+        actions.inert = true;
+        try { await run(); } catch (e) { card.set(status({ error: e.message })); } finally { actions.inert = false; }
+      });
+      actions.appendChild(b);
+    }
+    async function load() {
+      var state;
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message }; }
+      if (!active()) return;
+      card.set(status(state)); actions.replaceChildren();
+      if (state.configured === false) return;
+      if (state.connected) button('Disconnect Outlook', async function () { await call(slug, 'disconnect'); await load(); }, true);
+      else button(state.error ? 'Reconnect Outlook' : 'Connect Outlook', function () { return connect(slug, active, 'connections'); });
+    }
+    load();
+  }
+
+  function replyRow(r) {
+    var when = (r.receivedDate || '').slice(0, 10);
+    return h('article', { class: 'work-row' },
+      h('div', { class: 'record-meta' }, h('span', { class: 'record-state', text: KINDS[r.classification] || 'Reply' }),
+        h('span', { text: CB.day ? CB.day(when) : when })),
+      h('h4', { text: r.from }), h('p', { text: r.subject || '(no subject)' }),
+      r.snippet ? h('p', { class: 'work-preview', text: r.snippet }) : null);
+  }
+  // Outreach page: saved Outlook replies and a button to check for new ones. Mail text shows as plain text only.
+  function repliesCard(project) {
+    var list = h('div'), note = h('p', { class: 'muted', 'aria-live': 'polite' }), tools = h('div', { class: 'work-buttons' });
+    var box = h('section', { class: 'card work-card', 'data-outlook-replies': '' }, h('h3', { text: 'Replies in Outlook' }), note, tools, list);
+    var account = CB.sessionId();
+    var active = function () { return account === CB.sessionId(); };
+    function show(replies) {
+      var rows = (replies || []).slice(0, 50).map(replyRow);
+      list.replaceChildren.apply(list, rows.length ? rows : [h('p', { class: 'muted', text: 'No replies saved yet.' })]);
+    }
+    async function check(b) {
+      b.disabled = true; note.textContent = 'Checking Outlook for replies…';
+      try {
+        var result = await call(project, 'replies');
+        if (!active()) return;
+        show(result.replies);
+        note.textContent = result.added ? result.added + (result.added === 1 ? ' new reply saved.' : ' new replies saved.')
+          : result.checked ? 'No new replies.' : 'No emails sent from Outlook yet.';
+      } catch (e) { if (active()) note.textContent = e.message; }
+      finally { b.disabled = false; }
+    }
+    async function load() {
+      var state, saved;
+      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message }; }
+      try { saved = await CB.work(project, 'outlook_replies_save', { replies: [] }); } catch (e) { saved = null; }
+      if (!active()) return;
+      var replies = (saved && saved.replies) || [];
+      if (state.configured === false && !replies.length) { box.hidden = true; return; }
+      show(replies);
+      tools.replaceChildren();
+      if (state.connected) {
+        note.textContent = 'Citebase only looks at replies to emails it sent from your Outlook.';
+        var b = h('button', { type: 'button', class: 'btn small', text: 'Check Outlook for replies' });
+        b.addEventListener('click', function () { check(b); });
+        tools.appendChild(b);
+      } else if (state.configured) {
+        note.textContent = 'Connect Outlook to send approved emails and see replies here.';
+        var c = h('button', { type: 'button', class: 'btn small', text: 'Connect Outlook' });
+        c.addEventListener('click', function () { connect(project, active, 'outreach').catch(function (e) { note.textContent = e.message; }); });
+        tools.appendChild(c);
+      } else note.textContent = state.error || '';
+    }
+    if (CB.demo || !CB.token) box.hidden = true; else load();
+    return box;
+  }
+
+  CB.outlookUI = {
+    status: status, manage: manage, repliesCard: repliesCard, connect: connect,
+    state: function (project) { return call(project, 'status'); },
+    disconnect: function (project) { return call(project, 'disconnect'); },
+    send: function (project, draft) { return call(project, 'send', { draft: draft }); },
+    replies: function (project) { return call(project, 'replies'); }
+  };
+})();

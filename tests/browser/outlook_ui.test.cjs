@@ -1,0 +1,63 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {runInNewContext} = require('node:vm');
+const {join} = require('node:path');
+
+function element(tag, attributes, ...children) {
+  return {tag, ...attributes, children: children.flat().filter(Boolean),
+    replaceChildren(...nodes) { this.children = nodes; }, append(...nodes) { this.children.push(...nodes); },
+    appendChild(n) { this.children.push(n); }, addEventListener() {}, showModal() { this.open = true; this.isConnected = true; }};
+}
+const nodes = root => [root, ...(root.children || []).flatMap(nodes)];
+function load(file, CB, extra = {}) {
+  runInNewContext(readFileSync(join(__dirname, '../../site/app', file), 'utf8'), {window: {CB}, ...extra});
+  return CB;
+}
+
+test('Outlook card status: off until switched on, then set up, then connected with the mailbox', () => {
+  const {status} = load('outlook.js', {h: element}).outlookUI;
+  assert.equal(status(null).tone, 'checking');
+  assert.deepEqual([status({configured: false}).tone, status({configured: false}).label], ['off', 'Not available']);
+  assert.equal(status({configured: true, connected: false}).label, 'Not set up');
+  const err = status({error: 'Microsoft sign-in expired. Choose Reconnect Outlook.'});
+  assert.equal(err.tone, 'action'); assert.match(err.detail, /Reconnect Outlook/);
+  const good = status({configured: true, connected: true, account: 'owner@contoso.test'});
+  assert.equal(good.tone, 'good'); assert.equal(good.account, 'owner@contoso.test');
+  assert.match(good.detail, /only looks at replies to emails it sent/);
+});
+
+test('Outreach review offers Outlook next to Gmail and sends only the exact approved draft', async () => {
+  const body = element('body'), sent = [];
+  const draft = {approved: true, to: 'editor@example.org', subject: 'Source', body: 'Exact body', version: 'abc'};
+  const CB = {sessionId: () => 1, h: element, safeUrl: u => u,
+    work: async (_p, op) => op === 'outreach_status' ? {status: 'unclaimed'} : draft,
+    googleUI: {gmail: {status: async () => ({configured: true, connected: false}), connect: async () => {}}},
+    outlookUI: {state: async () => ({configured: true, connected: true, account: 'owner@contoso.test'}),
+      send: async (project, message) => { sent.push([project, JSON.parse(JSON.stringify(message))]); return {status: 'provider_accepted', messageId: 'f'.repeat(40), receiptSaved: true}; }}};
+  load('citation-outreach.js', CB, {document: {body}});
+  CB.citationOutreach.review('example', {sourceUrl: 'https://example.org/a', readerFit: 'Q', id: 'pid', draft});
+  await new Promise(resolve => setImmediate(resolve));
+  const labels = nodes(body).map(n => n.text).filter(Boolean);
+  assert(labels.includes('Connect Gmail for this project'));
+  const button = nodes(body).find(n => n.text === 'Send from Outlook to editor@example.org');
+  assert(button, 'Outlook send button shown');
+  assert.equal(sent.length, 0, 'nothing is sent before the click');
+  await button.onclick();
+  assert.deepEqual(sent, [['example', {prospectId: 'pid', version: 'abc', to: draft.to, subject: 'Source', body: 'Exact body', confirm: true}]]);
+  assert(nodes(body).some(n => n.text?.startsWith('Outlook accepted this message')));
+});
+
+test('Outreach review offers to connect Outlook when it is switched on but not connected', async () => {
+  const body = element('body');
+  const draft = {approved: true, to: 'editor@example.org', subject: 'Source', body: 'Exact body', version: 'abc'};
+  const CB = {sessionId: () => 1, h: element, safeUrl: u => u,
+    work: async (_p, op) => op === 'outreach_status' ? {status: 'unclaimed'} : draft,
+    outlookUI: {state: async () => ({configured: true, connected: false})}};
+  load('citation-outreach.js', CB, {document: {body}});
+  CB.citationOutreach.review('example', {sourceUrl: 'https://example.org/a', readerFit: 'Q', id: 'pid', draft});
+  await new Promise(resolve => setImmediate(resolve));
+  assert(nodes(body).some(n => n.text === 'Connect Outlook for this project'));
+  assert(!nodes(body).some(n => n.text?.startsWith('Send from Outlook')));
+});
