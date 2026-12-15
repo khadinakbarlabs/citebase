@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -78,6 +79,10 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     copy("favicon.svg")
     copy("appearance.css")
     copy("appearance.js")
+    # IndexNow key files (32 hex characters + .txt) must open at the site root to prove the site is ours.
+    for key_file in sorted(SRC.glob("*.txt")):
+        if re.fullmatch(r"[0-9a-f]{32}\.txt", key_file.name):
+            copy(key_file.name)
     (out / "assets").mkdir(exist_ok=True)
     for name in ("geist-latin.woff2", "manrope-latin.woff2", "icons.svg",
                  "geist-license.txt", "manrope-license.txt", "lucide-license.txt"):
