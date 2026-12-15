@@ -148,6 +148,7 @@
 .plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .6rem; }
 .plan-tracked { color: var(--good); font-weight: 600; font-size: .88rem; }
 .plan-guidelines { margin-top: .9rem; }
+.keyword-map .small-note { margin-top: .5rem; }
 .plan-empty { color: var(--muted); }
 
 @media (max-width: 580px) {

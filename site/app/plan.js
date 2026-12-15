@@ -50,7 +50,7 @@
       h('td', {text:r.competing_pages.length ? 'Competes with ' + r.competing_pages.join(', ') : ''})));
     return h('details', {class:'plan-guidelines keyword-map'},
       h('summary', {text:'Search-to-page map (' + map.total + ' searches' + (map.competing ? ', ' + map.competing + ' competing' : '') + ')'}),
-      ...map.notes.map(n => h('p', {class:'small-note', style:'margin-top:8px', text:n})),
+      ...map.notes.map(n => h('p', {class:'small-note', text:n})),
       rows.length ? h('table', {class:'plan-table'}, h('thead', {}, h('tr', {}, ...['Search', 'Main page', 'Position', 'Seen', ''].map(t => h('th', {text:t})))),
         h('tbody', {}, ...rows)) : '',
       map.to_build.length ? h('ul', {}, map.to_build.map(r => h('li', {text:'No page yet: ' + r.term}))) : '');

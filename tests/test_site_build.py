@@ -63,6 +63,15 @@ class SiteBuildTests(unittest.TestCase):
         self.assertNotIn("functions", json.loads((self.out / "vercel.json").read_text()))
         self.assertEqual(config["oauth"]["redirectUri"], "https://citebase.example/app/")
 
+    def test_every_local_module_a_function_loads_is_shipped(self):
+        build_site.build("https://citebase.example/", self.out)
+        for fn in (self.out / "api").rglob("*.js"):
+            for rel in re.findall(r"require\(['\"](\.{1,2}/[^'\"]+)['\"]\)", fn.read_text()):
+                target = (fn.parent / rel).resolve()
+                if not target.suffix:
+                    target = target.with_suffix(".js")
+                self.assertTrue(target.exists(), f"{fn.name} loads {rel}, which the build left out")
+
     def test_writes_privacy_and_terms_pages_for_google_review(self):
         for rel in ("privacy/index.html", "terms/index.html"):
             html = (self.out / rel).read_text()
@@ -149,6 +158,11 @@ class SiteBuildTests(unittest.TestCase):
         source = next(s for s in payroll["citation_gap"]["sites"] if s["site"] == "capterra.com")
         for key in ("answers_citing_it", "answers_for_rivals_without_you"):
             self.assertIn(f'<dd>{source[key]}</dd>', page)
+
+    def test_dashboard_sets_no_inline_style_attribute(self):
+        # The site's policy is style-src 'self': a style attribute is blocked and logs a console error.
+        for path in (ROOT / "site/app").glob("*.js"):
+            self.assertIsNone(re.search(r"\bh\([^)]*\bstyle\s*:", path.read_text()), path.name)
 
     def test_dashboard_never_uses_inner_html(self):
         for path in (ROOT / "site/app").glob("*.js"):
