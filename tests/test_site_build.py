@@ -159,6 +159,11 @@ class SiteBuildTests(unittest.TestCase):
         for key in ("answers_citing_it", "answers_for_rivals_without_you"):
             self.assertIn(f'<dd>{source[key]}</dd>', page)
 
+    def test_dashboard_sets_no_inline_style_attribute(self):
+        # The site's policy is style-src 'self': a style attribute is blocked and logs a console error.
+        for path in (ROOT / "site/app").glob("*.js"):
+            self.assertIsNone(re.search(r"\bh\([^)]*\bstyle\s*:", path.read_text()), path.name)
+
     def test_dashboard_never_uses_inner_html(self):
         for path in (ROOT / "site/app").glob("*.js"):
             js = path.read_text()
