@@ -1,5 +1,7 @@
 'use strict';
-const scopes={gmail:'https://www.googleapis.com/auth/gmail.send',gsc:'https://www.googleapis.com/auth/webmasters.readonly',ga4:'https://www.googleapis.com/auth/analytics.readonly'};
+const scopes={gmail:'https://www.googleapis.com/auth/gmail.send',gsc:'https://www.googleapis.com/auth/webmasters.readonly',ga4:'https://www.googleapis.com/auth/analytics.readonly',
+ // Non-sensitive: only the spreadsheets Citebase itself creates (Export to Google Sheets).
+ sheets:'https://www.googleapis.com/auth/drive.file'};
 function siteUrl(site){
  const url=new URL(site.includes('://')?site:'https://'+site);
  if(!['https:','http:'].includes(url.protocol)||url.username||url.password)throw Error('Invalid website');

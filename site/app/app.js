@@ -621,6 +621,7 @@
     var snaps = d.snapshots || [];
     body.appendChild(h('div', { class: 'overview-charts' }, trend, engineBoard(snaps[snaps.length - 1], slug, d)));
     if (!CB.hasProjectWork) return;
+    if (CB.sheetsUI) body.appendChild(CB.sheetsUI.overview(slug));
     var planningBody = h('div', { class: 'planning-body' }), due = d.due || [];
     var planning = h('details', { class: 'project-planning' }, h('summary', {},
         h('span', { text: 'Project planning' }), h('small', { text: due.length ? due.length + (due.length === 1 ? ' check due' : ' checks due') : 'Brief, schedules and reminders' })), planningBody);
