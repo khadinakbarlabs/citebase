@@ -45,6 +45,15 @@ class KeywordMapTests(unittest.TestCase):
         self.assertIn("Build a page for “payroll software for dentists”", titles)
         self.assertEqual(plan["sources"]["search_console"], "2027-01-10")
 
+    def test_refresh_waits_while_update_rolls_out(self):
+        data = {"meta": {"brand": {"site": "acme.com"}, "snapshots": {}}, "panel": [], "audits": [], "runs": []}
+        gsc = {"end_date": "2027-01-10", "pages": [{"page": "/a", "clicks": 10}],
+               "previous": {"pages": [{"page": "/a", "clicks": 100}]}}
+        items = [i for s in work_plan.build("acme", data, None, gsc, None, "March 2027 core update")["sections"]
+                 for i in s["items"] if i["title"] == "Refresh /a"]
+        self.assertEqual(items[0]["priority"], "low")
+        self.assertIn("Wait: March 2027 core update", items[0]["how"])
+
 
 
 class BrandTermsTests(unittest.TestCase):

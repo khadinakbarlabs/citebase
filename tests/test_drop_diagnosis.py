@@ -87,6 +87,10 @@ class DiagnosisTests(unittest.TestCase):
         self.assertTrue(rows[0]["left_report"])
         self.assertIsNone(rows[0]["clicks_now"])
 
+    def test_flat_change_reads_no_change(self):
+        self.assertEqual(dd._move(0.001), "no change")
+        self.assertEqual(dd._move(-0.25), "down 25%")
+
     def test_no_data(self):
         self.assertIn("No Search Console data", dd.diagnose(None, None, updates())["verdict"])
 

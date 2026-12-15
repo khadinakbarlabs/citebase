@@ -2,7 +2,9 @@
 
 Everything comes from results already saved in the project (site audit, AI answers, cited sites and search
 reports). Building the plan never starts paid research."""
+import asyncio
 import re
+from datetime import date, timedelta
 
 import history
 import drop_diagnosis
@@ -102,7 +104,7 @@ def content_queue(gsc, index):
     return {"refresh": refresh, "prune": prune}
 
 
-def build(slug, data, demand, gsc=None, index=None):
+def build(slug, data, demand, gsc=None, index=None, rollout=None):
     plan = {bucket: [] for bucket in LABELS}
     audit = data["audits"][-1] if data["audits"] else None
     if audit:
@@ -147,14 +149,17 @@ def build(slug, data, demand, gsc=None, index=None):
             (f"Had {p['clicks_before']} clicks in the 28 days before; it is no longer among the pages in the latest report."
              if p["left_report"] else
              f"Clicks fell from {p['clicks_before']} to {p['clicks_now']} against the 28 days before."),
-            "Check first that no Google update is rolling out (drop_diagnosis). Then make a real change: new facts, "
-            "a clearer answer to the search, an own example. Changing only the date is not a refresh.",
+            (f"Wait: {rollout} is still rolling out. Change this page only after it ends and two weeks pass, then "
+             "check it still lost clicks. " if rollout else "") +
+            "Make a real change: new facts, a clearer answer to the search, an own example. Changing only the date "
+            "is not a refresh.",
             source="Search Console", observed_on=(gsc or {}).get("end_date"), pages=[p["page"]], url=p["page"],
-            priority="medium", next_step="action_save"))
+            priority="low" if rollout else "medium", next_step="action_save"))
     for r in queue["prune"]:
         plan["on_page"].append(_item(
             slug, "on_page", "Improve, merge or remove " + r["url"],
             f"Google crawled it but will not index it ({r['reason']}).",
+            (f"Wait until {rollout} ends before merging or removing pages. " if rollout else "") +
             "Add what only you can say, or merge it into a stronger page and redirect, or remove it. Do not ask "
             "Google to index it again unchanged.", source="Search Console URL Inspection",
             observed_on=(index or {}).get("observed_at"), pages=[r["url"]], url=r["url"], priority="low",
@@ -187,4 +192,11 @@ async def execute(project, operation, data):
     site = brand.get("site") or brand.get("domain")
     gsc = await work_research.first_party_signal(be, slug, site, "gsc") if site else None
     index = await work_alerts.index_record(be, slug, site)
-    return {"project": slug, **build(slug, project_data, demand, gsc, index)}
+    rollout = None
+    if gsc:
+        updates = await asyncio.to_thread(drop_diagnosis.google_updates)
+        today = date.today()
+        rolling = [u for u in drop_diagnosis._updates_in(updates, today - timedelta(days=30), today)
+                   if u["rolling_out"] is True]
+        rollout = rolling[0]["name"] if rolling else None
+    return {"project": slug, **build(slug, project_data, demand, gsc, index, rollout)}

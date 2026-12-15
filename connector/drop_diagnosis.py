@@ -120,6 +120,13 @@ def _pct(value) -> int:
     return abs(round(100 * (value or 0)))
 
 
+def _move(value) -> str:
+    """'down 12%', 'up 5%' or 'no change' (under 1%)."""
+    if _pct(value) == 0:
+        return "no change"
+    return f"{'down' if value < 0 else 'up'} {_pct(value)}%"
+
+
 def _checks(gsc: dict, index: dict | None, near: list, today: date) -> tuple[list, dict]:
     prev = gsc.get("previous") or {}
     totals, before = gsc["totals"], prev.get("totals") or {}
@@ -128,8 +135,7 @@ def _checks(gsc: dict, index: dict | None, near: list, today: date) -> tuple[lis
     real = clicks is not None and clicks <= -NOISE
     checks = [{"check": "Is the drop real?", "status": "problem" if real else "ok",
                "finding": "No earlier 28 days to compare with." if clicks is None else
-               f"Clicks {'down' if clicks < 0 else 'up'} {_pct(clicks)}% and views "
-               f"{'down' if (views or 0) < 0 else 'up'} {_pct(views)}% against the 28 days before."
+               f"Clicks {_move(clicks)} and views {_move(views)} against the 28 days before."
                + ("" if real else " Under 10% is normal movement.")}]
     if real and views is not None and views > -NOISE:
         checks.append({"check": "Fewer clicks for the same views?", "status": "problem",
@@ -139,7 +145,7 @@ def _checks(gsc: dict, index: dict | None, near: list, today: date) -> tuple[lis
     if season:
         checks.append({"check": "Is it the season?", "status": "ok" if season["change"] <= -NOISE else "unknown",
                        "finding": f"Last year {season['months'][0]} to {season['months'][1]}: clicks "
-                                  f"{'down' if season['change'] < 0 else 'up'} {_pct(season['change'])}%."})
+                                  f"{_move(season['change'])}."})
     open_text = {True: "still rolling out", None: "end not known yet; check Google's status page"}
     checks.append({"check": "Google update?", "status": "problem" if near else "ok",
                    "finding": "; ".join(f"{u['name']} ({u['begin']} to {u['end'] or open_text[u['rolling_out']]})"
