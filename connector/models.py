@@ -185,6 +185,9 @@ class AiContentResult(BaseModel):
     by_pattern: list[AiContentPatternCount] = Field(description="Hit counts grouped by pattern id, worst first.")
     limits: str = Field(description="What this check is and is not. Tell the user in plain words.")
     next: str = Field(description="What to offer next: rewrite, re-check, or a trust/SEO pass.")
+    page_check: Optional[dict] = Field(default=None, description=(
+        "Only when target_search was given: publish gate for the page (search words in title and first sentence, "
+        "unfilled gaps, first-hand detail, sources) plus 5 yes/no questions to answer before publishing."))
 
     model_config = ConfigDict(populate_by_name=True)
 

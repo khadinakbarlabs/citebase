@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import asyncio
 
+import drop_diagnosis
+
 import history
 import scheduled_import
 import scheduled_tracking
 import storage
 import work_actions
 
-OPERATIONS = {"alerts_list", "assistant_tasks"}
+OPERATIONS = {"alerts_list", "assistant_tasks", "drop_diagnosis"}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 # How to make a recurring task in each assistant. Citebase cannot see these apps: whether a timed task can
@@ -50,8 +52,10 @@ def rank_alert(alert):
                       f"{len(gains)} new first-page {'result' if len(gains) == 1 else 'results'}"),
             "detail": f"Search positions {_between(alert['since'], alert['checked_on'])}.", "items": items[:10],
             "since": alert["since"], "checked_on": alert["checked_on"],
-            "next": ("Open the page that ranks for each fallen term, compare it with the pages now above it and "
-                     "refresh it." if drops else "Keep these pages fresh and link to them from related pages.")}
+            "next": ("Before changing anything: check the same terms in Search Console (one reading can be noise), "
+                     "check whether a Google update is rolling out (do not edit ranking pages until it ends), then "
+                     "check the page still loads, is indexed and has not changed. Only then compare it with the pages "
+                     "now above it." if drops else "Link to these pages from your pages that already get clicks.")}
 
 
 def backlink_alert(alert):
@@ -83,6 +87,43 @@ def ai_alert(alert):
             "next": "Read what the AI answers say now for these questions and which sources they cite."}
 
 
+INDEX_WARN = 0.9
+INDEX_HIGH = 0.6
+
+
+async def index_record(be, slug, site=None):
+    """Latest Search Console indexing check saved by the dashboard (URL Inspection of sitemap pages)."""
+    keys = sorted(await be.keys(storage.key(slug, "google", "gsc-index") + "."), reverse=True)
+    for key in keys[:5]:
+        record = await be.get(key)
+        if not isinstance(record, dict) or not isinstance(record.get("rows"), list):
+            continue
+        if site and record.get("website") != site:
+            continue
+        rows = [r for r in record["rows"] if isinstance(r, dict) and isinstance(r.get("url"), str)]
+        return {"observed_at": record.get("observed_at"), "checked": len(rows), "share": record.get("share"),
+                "listed_in_sitemaps": record.get("listed"),
+                "not_indexed": [{"url": r["url"], "reason": r.get("coverage")} for r in rows
+                                if not r.get("indexed") and r.get("verdict") != "UNKNOWN"][:15]}
+    return None
+
+
+def index_alert(record):
+    share = record.get("share") if record else None
+    if not isinstance(share, (int, float)) or share >= INDEX_WARN:
+        return None
+    return {"kind": "index_low", "severity": "high" if share < INDEX_HIGH else "medium",
+            "title": f"Google has indexed {round(100 * share)}% of the pages checked.",
+            "detail": f"URL Inspection of {record['checked']} sitemap pages on {record.get('observed_at')}. Under 90% "
+                      "means some pages cannot bring visits; under 60% means Google doubts much of the site.",
+            "items": [f"{r['url']} ({r['reason'] or 'not indexed'})" for r in record["not_indexed"][:10]],
+            "since": None, "checked_on": record.get("observed_at"),
+            "next": ("Read the reason for each page. Blocked, noindex or a canonical pointing elsewhere: fix the "
+                     "setting. 'Crawled - currently not indexed': the page adds too little, so improve it, merge it "
+                     "or remove it. Do not ask Google to index pages in bulk, and pause new template pages until "
+                     "most of the site is indexed.")}
+
+
 def schedule_alert(event):
     status = event.get("status")
     if status not in ("failed", "blocked", "partial"):
@@ -111,6 +152,9 @@ async def alerts(slug):
     linked = scheduled_tracking.backlink_alerts(links)
     if linked:
         found.append(backlink_alert(linked))
+    low_index = index_alert(await index_record(be, slug))
+    if low_index:
+        found.append(low_index)
     keys = sorted(await be.keys(storage.key(slug, "schedule-events") + "."))
     last = await be.get(keys[-1]) if keys else None
     stalled = schedule_alert(last) if last else None
@@ -178,4 +222,17 @@ async def execute(project, operation, data):
     if operation == "assistant_tasks":
         return assistant_tasks(slug, data)
     work_actions.valid_keys(data, ())
+    if operation == "drop_diagnosis":
+        return await diagnose_drop(be, slug)
     return await alerts(slug)
+
+
+async def diagnose_drop(be, slug):
+    import work_research  # local: work_research imports this module
+    meta = await be.get(storage.key(slug, "meta")) or {}
+    brand = meta.get("brand") or {}
+    site = brand.get("site") or brand.get("domain")
+    gsc = await work_research.first_party_signal(be, slug, site, "gsc") if site else None
+    index = await index_record(be, slug, site)
+    updates = await asyncio.to_thread(drop_diagnosis.google_updates)
+    return {"project": slug, **drop_diagnosis.diagnose(gsc, index, updates)}

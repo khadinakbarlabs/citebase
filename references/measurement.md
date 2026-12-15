@@ -2,12 +2,14 @@
 
 Used by `skills/citation-loop`. The aim is a number you can trust enough to decide with, and a clear statement of what it cannot tell you.
 
+**The headline is Recommendation Share.** Report it next to signups and demos from search and AI (Search Console is the source of truth for search), so the share is tied to real results. It also shows where AI answers stand and which topic to fix next. Order of work: rank in Google and Bing first, then the AI check.
+
 ## Three different outcomes
 | Outcome | Meaning | Why it matters |
 |---|---|---|
 | **Mentioned** | The brand is named in the answer. | Awareness, but could be negative or incidental. |
 | **Cited** | A brand-owned URL is among the answer's sources. | Traffic path and evidence the engine read your page. Citation is not endorsement. |
-| **Recommended** | The answer clearly offers or endorses the brand as an option for the user's need, with positive framing. A neutral mention is "mentioned", not recommended. | The outcome that drives choice. This is the north-star metric. |
+| **Recommended** | The answer clearly offers or endorses the brand as an option for the user's need, with positive framing. A neutral mention is "mentioned", not recommended. | The AI outcome closest to a buying choice. The headline number for AI answers. |
 
 **Recommendation Share (RS)** = share of answers that recommend the brand, computed per prompt (mean over engines and repeats) and averaged over the **buying questions** only (awareness and consideration prompts). Report it per engine and overall, with its interval. In plain words: "AI recommends you in X% of buying questions."
 
@@ -50,7 +52,7 @@ Two rounds are only really alike if they were asked under the same conditions. T
 
 ## Minimums
 - 3 repeats per buying question for each assistant (ChatGPT, Perplexity, Gemini, Claude) before quoting a baseline number; below that the report warns that answers vary run to run. Brand-name and control questions need one repeat. A weekly topic check is 1 repeat and is never quoted as a baseline. Google AI Overviews and AI Mode are one answer per search, so one answer per question is normal there and the repeat minimum does not apply to them.
-- At least 20 buying questions (awareness and consideration), not counting brand-name or control questions.
+- At least 20 buying questions (awareness and consideration), not counting brand-name or control questions. A smaller first set is a pilot: label it so and never quote it as a baseline.
 - At least 5 control prompts; fewer than 5 triggers a warning.
 - Topics of 8 to 10 questions, so a change aimed at one topic has enough questions to be judged.
 - An experiment needs at least 3 targeted prompts (fewer is always "inconclusive") and at least 3 comparison prompts left after other changes' targets are set aside.
@@ -60,7 +62,7 @@ Two rounds are only really alike if they were asked under the same conditions. T
 ## What this cannot tell you
 - **Causation.** Several changes in one window, engine updates, seasonality and press cycles all confound. `supported` means "worth repeating", not "proven".
 - **What a signed-in person sees.** Actors call search-enabled model endpoints; the consumer apps add personalisation, location, memory and different retrieval. Use the trend, not the absolute level.
-- **Traffic or revenue.** AI referrals are usually under 1% of site traffic for most sites; connect RS to analytics separately before promising ROI.
+- **Traffic, signups or revenue.** AI referrals are usually under 1% of site traffic for most sites; judge results by signups and demos from analytics and Search Console, and never promise ROI from RS alone.
 - **Permanence.** Models and retrieval change without notice. Keep the panel and rubric fixed so you can see when they do.
 
 ## Mechanism tags for experiments

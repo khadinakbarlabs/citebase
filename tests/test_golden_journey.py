@@ -190,11 +190,11 @@ class GoldenJourney(ServerCase):
         # 2. next_steps takes the audit exactly as returned (plus the reserved AI-recommend step)
         steps = (await web.call("next_steps", audit=audit))["steps"]
         problem_checks = {f"site check: {p['check']}" for p in audit["problems"]}
-        allowed = problem_checks | {"product goal: get cited by AI"}
+        allowed = problem_checks | {"AI answers are built from search results"}
         self.assertEqual(steps[-1]["step"], "Check again in 30 days")
         self.assertTrue(all(s["why"] and s["who"] and s["effort"] for s in steps))
         self.assertTrue({s["based_on"] for s in steps[:-1]} <= allowed)
-        self.assertTrue(any(s["based_on"] == "product goal: get cited by AI" for s in steps))
+        self.assertTrue(any(s["based_on"] == "AI answers are built from search results" for s in steps))
         self.assertEqual(steps[0]["urgency"], "do first" if audit["counts"]["fail"] else "soon")
 
         # 3. quote the paid AI check; the priced units are exactly what the fixture dataset holds

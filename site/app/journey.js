@@ -50,7 +50,7 @@
   function nextMove(p, slug, run) {
     var moves = {
       setup: { title: 'Add the questions your buyers ask AI',
-        text: 'Citebase asks AI assistants these questions to see if they recommend you. Start with 5 to 10.',
+        text: 'Citebase asks AI assistants these questions to see if they recommend you. 5 to 10 is enough for a first look; a baseline you can compare month to month needs 20.',
         label: 'Add questions', run: function () { go(slug, 'questions'); } },
       site: { title: 'Check your website',
         text: 'A free check scores your site out of 100 and lists what to fix so AI can read it.',

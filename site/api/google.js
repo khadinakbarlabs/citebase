@@ -4,6 +4,7 @@ const {trustedPost,actorCredential,googleCallbackCredential}=require('./session'
 const {projectStorage,apifyStorage}=require('./actor');
 const {dispatch}=require('./_lib/google-mail');
 const {scopes,scan,report}=require('./_lib/google-reporting');
+const {indexReport}=require('./_lib/google-indexing');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 const cookie='__Host-cbgoogle';
 const tokenUrl='https://oauth2.googleapis.com/token';
@@ -128,6 +129,15 @@ module.exports=async function(req,res){
   const selected=choices.find(p=>p.id===property);
   if(!selected)return json(409,{error:'Select an accessible property for this project.'});
   if(body.action==='select'){await api(selectionRecord,{method:'PUT',body:{property}});await requireActive();return json(200,{property});}
+  if(body.action==='inspect'){
+   if(service!=='gsc')return json(400,{error:'Indexing checks use Search Console.'});
+   const result=await indexReport(property,google,new URL(site.includes('://')?site:'https://'+site));
+   await requireActive();
+   const observed_at=new Date().toISOString().slice(0,10);
+   await api(base+'p.'+project+'.google.gsc-index.'+observed_at,{method:'PUT',body:{service:'gsc',source:'Google Search Console URL Inspection',website:site,property,observed_at,...result}});
+   const {rows,...summary}=result;
+   return json(200,{...summary,observed_at,not_indexed:rows.filter(r=>!r.indexed&&r.verdict!=='UNKNOWN').slice(0,15)});
+  }
   if(body.action!=='sync')return json(400,{error:'Unknown action.'});
   const {observations,extra,...summary}=await report(service,property,google,site,selected.streams);
   await requireActive();

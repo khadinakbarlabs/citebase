@@ -2,11 +2,13 @@
 
 **Evidence grades used in every checklist:** A = controlled test or large dataset · B = practitioner consensus or one study with a clear method · C = anecdote or vendor-reported figure. A number appears below only when it has a named source and date. Advice with no number is practitioner consensus (B at best): treat it as direction, not fact.
 
-**Core model (most-supported view):** LLM answers are assembled from web search results. ChatGPT, Perplexity, Claude, Gemini and AI Overviews rewrite a prompt into several related searches ("query fan-out"; the count varies by engine and question), read the top results, and synthesise. So **AI visibility ≈ ranking for the fan-out queries + being mentioned consistently on the pages those queries return.** Ranking in Google's top 10 helps but is not enough: Ahrefs' 2026 rerun (863,000 results pages, about 4 million AI Overview links) found about 38% of the pages cited in AI Overviews also rank in the top 10 for the same search, down from about 76% in its July 2025 study; about 31% rank outside the top 100 (https://news.designrush.com/ai-overview-citations-drop-ahrefs, checked November 2026, grade A, one tool's data). Other studies count differently and report other levels, and it shifts over time. Do both: rank the fan-outs **and** build off-site consensus.
+**Core model (most-supported view):** LLM answers are assembled from web search results. ChatGPT, Perplexity, Claude, Gemini and AI Overviews rewrite a prompt into several related searches ("query fan-out"; the count varies by engine and question), read the top results, and synthesise. So **AI visibility ≈ ranking for the fan-out queries + being mentioned consistently on the pages those queries return.** Ranking in Google's top 10 helps but is not enough: Ahrefs' 2026 rerun (863,000 results pages, about 4 million AI Overview links) found about 38% of the pages cited in AI Overviews also rank in the top 10 for the same search, down from about 76% in its July 2025 study; about 31% rank outside the top 100 (https://news.designrush.com/ai-overview-citations-drop-ahrefs, checked November 2026, grade A, one tool's data). Other studies count differently and report other levels, and it shifts over time. Do both: rank the fan-outs **and** build off-site consensus. **Order of work:** rank in Google and Bing first (AI answers are built from search results), then run the AI check.
+
+**What to judge success by:** Recommendation Share is the headline number. Check it against signups and demos from search and AI (Search Console is the source of truth for search), so a rising share is tied to real results.
 
 **Keep expectations honest:** AI referrals are a small share of traffic for most sites, usually under 1%. SE Ranking put ChatGPT at about 0.3% of all website visits worldwide in May 2026 (https://seranking.com/blog/chatgpt-referral-traffic-may-2026/, grade B). A citation is not a click. ChatGPT sends about three quarters of all AI referral visits, with Gemini second and Perplexity third (SE Ranking 2026 study, https://seranking.com/blog/ai-traffic-research-study/, checked November 2026, grade B). So lead with ChatGPT and Google; do not weight Perplexity equally.
 
-## 1. Measure first (prompt panel)
+## 1. Measure (prompt panel, after the search basics)
 - Build **about 30 questions**: at least 20 buying questions (awareness "how to…"; consideration "best X for Y", "X vs Y", "X alternatives", "cost of X in [city]"), at least 5 control questions where the brand should not be recommended, and a few brand-name checks ("is [brand] good", "[brand] pricing", "[brand] reviews"). Group the buying questions into topics of 8 to 10. Informational prompts rarely name brands, so weight commercial ones. Full rules: `measurement.md`.
 - Ask each buying question **3 times per assistant** for a baseline (answers differ run to run). The first check is repeat 1 of that baseline; brand-name and control questions need one repeat; Google AI Overviews and AI Mode give one answer per search.
 - Engines that are measured: ChatGPT, Perplexity, Gemini, Claude, Google AI Overviews and Google AI Mode. Report ChatGPT and Google first, one line per engine; Perplexity is optional. Nothing here measures Copilot.
@@ -20,7 +22,7 @@
   2. Bing Webmaster Tools grounding queries, if the user exports them.
   3. What the assistants show on screen: Perplexity lists its searches; Claude shows them in its visible reasoning.
   4. **May not work:** reading ChatGPT's browser DevTools (Network → conversation response → `queries`). It depends on the app's internals, changes without notice and often returns nothing. Never rely on it; skip it if it fails.
-  Typical rewrites add the year, "reviews", "alternatives", "evaluate", `site:g2.com` / `capterra`.
+  Typical rewrites add the year, "reviews", "alternatives", "evaluate", `site:g2.com` / `capterra`. That is how engines search; it is not a reason to put the current year in your own titles.
 - **Check Google + Bing rank** for each fan-out (goal: top 10–20).
 - **Align pages**: fan-out phrasing in title, H1, natural-language slug, an H2 and the first sentence. Give each fan-out one self-contained passage. Create a page or H2 chunk when no page fits.
 - Fan-outs drift, so recheck monthly.
@@ -34,13 +36,13 @@
 - **Freshness**: a visible updated date, changed only when the content changed; refresh key pages every 3–6 months. Pages cited by AI assistants were on average about 26% newer than pages in Google's organic results, and ChatGPT's cited pages about 458 days newer; Google's AI Overviews showed no such lean (Ahrefs, 17 million citations, July 2025, https://ahrefs.com/blog/do-ai-assistants-prefer-to-cite-fresh-content/, grade A, correlation).
 - **Word count doesn't matter** by itself. (B)
 
-## 4. Off-site consensus (mentions > links for AI)
-- Branded web mentions correlated 0.664 with AI Overview visibility across 75,000 brands (Ahrefs, May 2025); in the December 2025 follow-up, YouTube mentions correlated about 0.737 across ChatGPT, AI Mode and AI Overviews (https://ahrefs.com/blog/ai-overview-brand-correlation/ and https://ahrefs.com/blog/ai-brand-visibility-correlations/, grade A, correlation not cause).
+## 4. Off-site consensus (mentions may matter as much as links for AI: plausible, untested)
+- "Mentions beat links for AI" is plausible but untested as cause: the evidence is correlation. Aim for both: links for page ranking, mentions for being named. Branded web mentions correlated 0.664 with AI Overview visibility across 75,000 brands (Ahrefs, May 2025); in the December 2025 follow-up, YouTube mentions correlated about 0.737 across ChatGPT, AI Mode and AI Overviews (https://ahrefs.com/blog/ai-overview-brand-correlation/ and https://ahrefs.com/blog/ai-brand-visibility-correlations/, grade A, correlation not cause).
 - Be present where engines look for the category: G2/Capterra/Trustpilot (correct categorisation), YouTube (long factual descriptions, comparison tables, testimonials), Reddit threads that already rank (helpful answers only), niche listicles, podcasts, Wikidata/Crunchbase where legitimate.
 - **Cited for rivals, not for you**: list the sites AI cites for two or more competitors but never for the brand. They are the first outreach targets.
 - **Local**: ChatGPT leans on Yelp/Angi/Thumbtack and vertical directories rather than GBP; AI Mode leans on GBP; reviews naming services help. The engines often disagree on the top local pick. (C)
 - **Stores only**: keep the merchant product feed complete and current, because shopping results inside assistants read feeds.
-- **Press releases** stating the exact category claim can be repeated by AI Overviews within days — verifiable facts only; the effect fades within weeks. (C)
+- **Press releases**: real news and verifiable facts only. AI pickup of releases dropped in 2026 and a release fades within about 4–6 weeks; do not rely on one to change AI answers. (C)
 
 ## 5. Technical prerequisites
 - Answer bots not blocked: Googlebot, Bingbot, OAI-SearchBot, ChatGPT-User, PerplexityBot, Perplexity-User, Claude-SearchBot, Claude-User, in robots.txt **and** Cloudflare/CDN bot settings. Training-only bots (GPTBot, ClaudeBot, Google-Extended, CCBot, Applebot-Extended) are your choice and have no effect on being cited.

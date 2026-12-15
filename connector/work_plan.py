@@ -2,17 +2,24 @@
 
 Everything comes from results already saved in the project (site audit, AI answers, cited sites and search
 reports). Building the plan never starts paid research."""
+import asyncio
 import re
+from datetime import date, timedelta
 
 import history
+import drop_diagnosis
 import insights
+import keyword_map
 import storage
 import work_actions
+import work_alerts
 import work_insights
+import work_research
 
 GUIDELINES = {
     "on_page": [
-        "Give every important page one clear H1, a unique title under 60 characters and a description under 160.",
+        "Put the page's main search words at the start of the title, the address, the H1 and the first sentence.",
+        "Write a short description for the home page and the pages that sell; other pages do not need one.",
         "Answer each tracked buyer question on a real page, with prices, limits and named sources an assistant can quote.",
         "Add a visible author and updated date to long pages, and valid structured data that matches the page.",
         "Link related pages to each other so no key page is more than three clicks from the home page.",
@@ -79,7 +86,25 @@ def _answer_items(slug, data, label):
     return on_page, off_page
 
 
-def build(slug, data, demand):
+def _buying(term):
+    return keyword_map._buying_like(term)
+
+
+REFRESH_MIN_CLICKS = 20
+REFRESH_LOSS = 0.3
+THIN_REASONS = ("crawled - currently not indexed", "discovered - currently not indexed")
+
+
+def content_queue(gsc, index):
+    """Pages to refresh (lost 30%+ of clicks) and pages to improve, merge or remove (Google will not index them)."""
+    prev = (gsc or {}).get("previous") or {}
+    refresh = [p for p in drop_diagnosis._losers((gsc or {}).get("pages"), prev.get("pages"), "page")
+               if p["clicks_before"] >= REFRESH_MIN_CLICKS and p["lost"] >= REFRESH_LOSS * p["clicks_before"]]
+    prune = [r for r in (index or {}).get("not_indexed", []) if str(r.get("reason") or "").lower() in THIN_REASONS]
+    return {"refresh": refresh, "prune": prune}
+
+
+def build(slug, data, demand, gsc=None, index=None, rollout=None):
     plan = {bucket: [] for bucket in LABELS}
     audit = data["audits"][-1] if data["audits"] else None
     if audit:
@@ -94,8 +119,51 @@ def build(slug, data, demand):
         plan["on_page"].append(_item(
             slug, "on_page", "Improve the result for “" + gap["query"] + "”",
             f"{int(gap['impressions'])} Google impressions but few clicks.",
-            "Rewrite the title and description so they match what this searcher wants.",
+            ("Add these exact words to the opening lines or a heading of the page that ranks for it, or build a "
+             "page for it if that page is about something else. Change the title, H1 and first lines together, "
+             "never the title alone."),
             source="Search Console", observed_on=demand.get("date"), priority="medium", next_step="action_save"))
+    brand = data["meta"].get("brand") or {}
+    site = brand.get("site") or brand.get("domain") or ""
+    kmap = keyword_map.build((gsc or {}).get("page_queries") or [], data["panel"], set(insights.BUYING),
+                             keyword_map.brand_terms(brand.get("name"), site))
+    for row in [r for r in kmap["rows"] if r["competing_pages"]][:10]:
+        plan["on_page"].append(_item(
+            slug, "on_page", "Pick one page for “" + row["term"] + "”",
+            f"Google shows {1 + len(row['competing_pages'])} of your pages for this search, so they compete.",
+            "Keep the page that gets the clicks. Merge the other into it, or point its wording and links at a "
+            "different search.", source="Search Console", observed_on=(gsc or {}).get("end_date"),
+            pages=[row["page"], *row["competing_pages"]], url=row["page"], priority="medium",
+            next_step="action_save"))
+    for row in kmap["to_build"][:10]:
+        plan["on_page"].append(_item(
+            slug, "on_page", "Build a page for “" + row["term"] + "”", row["why"],
+            "One page for this search, with the words at the start of the title, address, H1 and first sentence, "
+            "and the facts a buyer needs (who it is for, price, limits).",
+            source="Tracked questions", priority="high" if _buying(row["term"]) else "medium",
+            next_step="action_save"))
+    queue = content_queue(gsc, index)
+    for p in queue["refresh"]:
+        plan["on_page"].append(_item(
+            slug, "on_page", "Refresh " + p["page"],
+            (f"Had {p['clicks_before']} clicks in the 28 days before; it is no longer among the pages in the latest report."
+             if p["left_report"] else
+             f"Clicks fell from {p['clicks_before']} to {p['clicks_now']} against the 28 days before."),
+            (f"Wait: {rollout} is still rolling out. Change this page only after it ends and two weeks pass, then "
+             "check it still lost clicks. " if rollout else "") +
+            "Make a real change: new facts, a clearer answer to the search, an own example. Changing only the date "
+            "is not a refresh.",
+            source="Search Console", observed_on=(gsc or {}).get("end_date"), pages=[p["page"]], url=p["page"],
+            priority="low" if rollout else "medium", next_step="action_save"))
+    for r in queue["prune"]:
+        plan["on_page"].append(_item(
+            slug, "on_page", "Improve, merge or remove " + r["url"],
+            f"Google crawled it but will not index it ({r['reason']}).",
+            (f"Wait until {rollout} ends before merging or removing pages. " if rollout else "") +
+            "Add what only you can say, or merge it into a stronger page and redirect, or remove it. Do not ask "
+            "Google to index it again unchanged.", source="Search Console URL Inspection",
+            observed_on=(index or {}).get("observed_at"), pages=[r["url"]], url=r["url"], priority="low",
+            next_step="action_save"))
     order = {"high": 0, "medium": 1, "low": 2}
     sections = []
     for bucket, label in LABELS.items():
@@ -104,9 +172,10 @@ def build(slug, data, demand):
                    "Run an AI check to see which sites answers cite." if bucket == "off_page" and not rounds else "")
         sections.append({"area": bucket, "label": label, "items": rows[:25], "total": len(rows),
                          "guidelines": GUIDELINES[bucket], "missing_evidence": missing})
-    return {"sections": sections,
+    return {"sections": sections, "keyword_map": kmap, "content_queue": queue,
             "sources": {"audit_date": audit.get("date") if audit else None, "ai_round": rounds[-1][0] if rounds else None,
-                        "search_report": (demand or {}).get("date")},
+                        "search_report": (demand or {}).get("date"),
+                        "search_console": (gsc or {}).get("end_date")},
             "note": "Built from saved results only. Approve an item to turn it into a tracked action."}
 
 
@@ -119,4 +188,15 @@ async def execute(project, operation, data):
     project_data = await history.load_project(slug)
     keys = await be.keys(storage.key(slug, "signal", "search") + ".")
     demand = await be.get(keys[-1]) if keys else None
-    return {"project": slug, **build(slug, project_data, demand)}
+    brand = project_data["meta"].get("brand") or {}
+    site = brand.get("site") or brand.get("domain")
+    gsc = await work_research.first_party_signal(be, slug, site, "gsc") if site else None
+    index = await work_alerts.index_record(be, slug, site)
+    rollout = None
+    if gsc:
+        updates = await asyncio.to_thread(drop_diagnosis.google_updates)
+        today = date.today()
+        rolling = [u for u in drop_diagnosis._updates_in(updates, today - timedelta(days=30), today)
+                   if u["rolling_out"] is True]
+        rollout = rolling[0]["name"] if rolling else None
+    return {"project": slug, **build(slug, project_data, demand, gsc, index, rollout)}

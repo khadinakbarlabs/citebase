@@ -19,9 +19,9 @@ Deliver the platform checklist and bios in chat. Optional live research on who A
 
 ## Workflow
 1. From the entity map (or a quick brand brief), list platforms that already cite competitors in AI answers (`ai-search-visibility` / cited domains).
-2. Prioritise owned or authorized profiles: LinkedIn Company + founders, YouTube, GitHub, Crunchbase, Product Hunt, G2/Capterra (if reviews are earned), Medium/Dev.to for original posts, niche associations.
+2. Prioritise owned or authorized profiles: the founders' personal LinkedIn profiles first (company pages get very little reach; keep one for facts, but post from the person), YouTube, GitHub, Crunchbase, Product Hunt, G2/Capterra (if reviews are earned), Medium/Dev.to for original posts, niche associations.
 3. For each surface: exact bio from the statement library, link to the canonical entity URL, disclosure rules for any gifted/paid placement (`creator-outreach` / FTC).
-4. Content plan: 3–5 first-hand posts that demonstrate relationships (build logs, case studies) — not spun syndication.
+4. Content plan: 3–5 first-hand posts that demonstrate relationships (build logs, case studies) — not spun syndication. The user supplies the substance (a voice memo, notes, a real story); AI may rework their own words, never invent a post from scratch. YouTube: keyword-first titles, and the transcript or a written summary in the description.
 5. **Stores only: product feed.** Applies to stores only. Keep the merchant product feed complete and current (title, price, stock, images, product identifiers, shipping and returns), because shopping results inside assistants read feeds. Details in `ai-search-visibility`.
 6. Track which platforms AI already cites; feed wins into `citation-loop`.
 7. Done / Cost so far (say "no paid checks" unless an approved Apify research job ran) / Next.

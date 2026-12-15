@@ -41,6 +41,21 @@
     return card;
   }
 
+  // Which page Google shows for each search, pages that compete, and buyer searches with no page yet.
+  function keywordMap(map) {
+    if (!map || (!map.rows.length && !map.to_build.length)) return '';
+    const rows = map.rows.slice(0, 15).map(r => h('tr', {},
+      h('td', {text:r.term}), h('td', {text:r.page}), h('td', {text:r.position == null ? '–' : String(r.position)}),
+      h('td', {text:String(r.impressions)}),
+      h('td', {text:r.competing_pages.length ? 'Competes with ' + r.competing_pages.join(', ') : ''})));
+    return h('details', {class:'plan-guidelines keyword-map'},
+      h('summary', {text:'Search-to-page map (' + map.total + ' searches' + (map.competing ? ', ' + map.competing + ' competing' : '') + ')'}),
+      ...map.notes.map(n => h('p', {class:'small-note', style:'margin-top:8px', text:n})),
+      rows.length ? h('table', {class:'plan-table'}, h('thead', {}, h('tr', {}, ...['Search', 'Main page', 'Position', 'Seen', ''].map(t => h('th', {text:t})))),
+        h('tbody', {}, ...rows)) : '',
+      map.to_build.length ? h('ul', {}, map.to_build.map(r => h('li', {text:'No page yet: ' + r.term}))) : '');
+  }
+
   function render(container, slug) {
     const box = h('section', {class:'card seo-plan', 'aria-label':'SEO plan'},
       h('h3', {text:'Your SEO plan'}), h('p', {class:'loading', text:'Building your plan from saved results…'}));
@@ -64,7 +79,8 @@
             'aria-selected':String(i === 0), onclick:() => show(section)},
             section.label, h('span', {class:'plan-count', text:String(section.total)})));
         });
-        box.replaceChildren(h('h3', {text:'Your SEO plan'}), h('p', {class:'small-note', text:plan.note}), tabs, panel);
+        box.replaceChildren(h('h3', {text:'Your SEO plan'}), h('p', {class:'small-note', text:plan.note}), tabs, panel,
+          keywordMap(plan.keyword_map));
         show(plan.sections[0]);
       })
       .catch(e => { box.replaceChildren(h('h3', {text:'Your SEO plan'}), h('p', {text:e.message || 'Could not build the plan.'})); });
@@ -72,7 +88,8 @@
   }
 
   const guidelines = {
-    on_page:['Give every important page one clear H1, a unique title under 60 characters and a description under 160.',
+    on_page:['Put the main search words at the start of the title, the address, the H1 and the first sentence.',
+      'Write a short description for the home page and the pages that sell; other pages do not need one.',
       'Answer each tracked buyer question on a real page, with prices, limits and named sources an assistant can quote.',
       'Add a visible author and updated date to long pages, and valid structured data that matches the page.'],
     off_page:['Start with the sites AI answers already cite for your competitors.',
@@ -101,7 +118,13 @@
       'Fix it on the affected page, then run the site audit again.', 'medium', {source:'Sample site audit', on:audit.date, url:site + 'site', next:'action_save'}));
     const section = (area, label, items) => ({area, label, items, total:items.length, guidelines:guidelines[area], missing_evidence:''});
     return {note:'Fictional sample plan. Signed in, it is built from your own saved results.',
-      sections:[section('on_page', 'On-page SEO', onPage), section('off_page', 'Off-page SEO', offPage), section('technical', 'Technical SEO', technical)]};
+      sections:[section('on_page', 'On-page SEO', onPage), section('off_page', 'Off-page SEO', offPage), section('technical', 'Technical SEO', technical)],
+      keyword_map:{total:3, competing:1, notes:['1 search shows two of your pages. Pick one page for it; merge the other into it.',
+        '1 tracked buyer search has no page in Google yet.'],
+        rows:[{term:'payroll software for small business', page:'/payroll', position:6.2, impressions:840, competing_pages:['/blog/payroll-guide']},
+          {term:'payroll app pricing', page:'/pricing', position:3.1, impressions:310, competing_pages:[]},
+          {term:'run payroll online', page:'/payroll', position:11.4, impressions:190, competing_pages:[]}],
+        to_build:[{term:'payroll for restaurants', why:'No page of yours shows in Google for this buyer search yet.'}]}};
   }
 
   CB.seoPlan = {render, demo, guidelines};

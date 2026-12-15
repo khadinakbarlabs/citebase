@@ -61,7 +61,8 @@ INSTRUCTIONS = (
     "When a customer asks what to work on in a saved project, call project_work with operation project_focus. "
     "For off-page work (links and mentions) read project_work sources_list, then outreach_queue each session; "
     "the user's own assistant writes every pitch and sends it from their mail app inside Citebase's limits. "
-    "Start each session with project_work alerts_list and tell the user any high alert. To keep work moving weekly, "
+    "Start each session with project_work alerts_list and tell the user any high alert. When search traffic fell, "
+    "call drop_diagnosis before suggesting any page change. To keep work moving weekly, "
     "offer schedule_preview with track_ranks, track_backlinks and a monthly_budget_usd (the user confirms the schedule "
     "in the signed-in dashboard), and assistant_tasks for a ready weekly task in their own assistant. "
     + tools.CALL_ROUTES + " If an older bridge insists on actor:tool, reconnect to https://mcp.apify.com "
@@ -522,8 +523,11 @@ def build_server() -> MCPServer:
                 "Code fences are skipped. NOT a file path and NOT a URL."))],
             threshold: Annotated[float, Field(gt=0, le=100, description=(
                 "Max hits per 1,000 words before fail, for example 5. Between 0 exclusive and 100. "
-                "Defaults to 5."))] = 5.0) -> m.AiContentResult:
-        return m.AiContentResult(**tools.check_ai_content(text, threshold))
+                "Defaults to 5."))] = 5.0,
+            target_search: Annotated[Optional[str], Field(max_length=120, description=(
+                "Optional: the search this page is for, for example 'payroll app for dentists'. Adds page_check, "
+                "a publish gate for the page."))] = None) -> m.AiContentResult:
+        return m.AiContentResult(**tools.check_ai_content(text, threshold, target_search))
 
     project_api.register(mcp, MAX_BODY)
 

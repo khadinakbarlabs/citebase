@@ -158,7 +158,7 @@
   function winsCard(model) {
     var wins = model.rows.filter(D.quickWin).sort(function (a, b) { return b.impressions - a.impressions; }).slice(0, 5);
     if (!wins.length) return null;
-    var c = card('Quick wins', 'People see you for these searches but rarely click. A clearer page title, or a page that answers the search, can win those clicks.', 'sr-wins');
+    var c = card('Quick wins', 'People see you for these searches but rarely click. Put the exact words in the opening lines or a heading of the page (change title, H1 and first lines together), or build a page that answers the search.', 'sr-wins');
     c.append(h('ul', { class: 'sr-winlist' }, wins.map(function (r) {
       return h('li', {}, h('b', { text: r.term }), h('span', { text: num(r.impressions) + ' impressions · ' + num(r.clicks) + ' clicks · position ' + place(r.position) }));
     })));

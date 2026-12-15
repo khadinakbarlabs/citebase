@@ -175,6 +175,8 @@ class MeasureTests(unittest.TestCase):
 
     def test_improvement_is_reported(self):
         panel, runs = self.data({f"p{n:03d}" for n in range(1, 13)})
+        # The second round comes after the experiment's re-check date, so it is measured, not "due", on any day.
+        runs = [dict(r, date="2026-12-20") if r["snapshot"] == "after" else r for r in runs]
         exp = [{"action": "Joined two listicles", "mechanism": "listicle", "date": "2026-11-15",  # between the two rounds
                 "target_prompt_ids": ",".join(f"p{n:03d}" for n in range(3, 13))}]
 
@@ -240,7 +242,7 @@ class NextStepsTests(unittest.TestCase):
         audit = {"problems": [{"level": "warn", "check": f"x{i}", "detail": ""} for i in range(20)]}
         steps = tools.next_steps(audit, max_steps=5)["steps"]
         self.assertTrue(any("AI assistants recommend" in s["step"] for s in steps))
-        self.assertTrue(any(s["based_on"] == "product goal: get cited by AI" for s in steps))
+        self.assertTrue(any(s["based_on"] == "AI answers are built from search results" for s in steps))
 
     def test_low_recommendation_share_adds_a_step(self):
         report = {"summary": {"all": {"recommendation_share": 0.05, "control_false_positive": None}}, "due": []}

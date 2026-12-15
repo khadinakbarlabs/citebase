@@ -2,6 +2,9 @@
  'use strict';
  const CB=window.CB,h=CB.h;
  const list=items=>items.join(', ');
+ // A connected report refreshes itself when the dashboard opens and the last import is a week old or more.
+ const SYNC_EVERY_DAYS=7;
+ const ageDays=day=>day?(Date.now()-Date.parse(day+'T00:00:00Z'))/86400000:Infinity;
  // Product logo placed before an element's text (CSS order), skipped where SVG helpers are unavailable.
  const withLogo=(el,name,cls)=>{if(CB.s)el.append(CB.s('svg',{class:cls||'g-logo','aria-hidden':'true',focusable:'false'},CB.s('use',{href:'../assets/icons.svg#'+name})));return el;};
  const LOGOS={gsc:'logo-gsc',ga4:'logo-ga'};
@@ -34,6 +37,7 @@
    const report=state=>{if(opts.onState)opts.onState(state);};
    const section=h('div',{class:'google-service'}),status=h('p',{'aria-live':'polite'}),help=h('div',{class:'google-help'}),actions=h('div',{class:'actions'});
    section.append(withLogo(h('h4',{text:label}),LOGOS[service]),status,help,actions);box.append(section);
+   let autoTried=false;
    async function call(action,extra){
     const response=await fetch('/api/google/',{method:'POST',credentials:'same-origin',headers:{'X-Citebase-Session':'1',Authorization:'Bearer '+CB.token,'Content-Type':'application/json'},body:JSON.stringify({action,project,service,...extra})});
     const result=await response.json();
@@ -71,6 +75,19 @@
      const r=await call('sync');CB.refresh();if(opts.onState)report(await call('status'));
      status.textContent=r.measure+' · '+r.startDate+' to '+r.endDate+' · '+r.count+' rows'+(r.saved?' imported.':'. No data to import.');
     });
+    if(state.property&&service==='gsc')button('Check indexing',async()=>{
+     status.textContent='Asking Google about up to 40 pages from your sitemap…';
+     const r=await call('inspect');help.replaceChildren();
+     status.textContent=r.note?r.note:typeof r.share==='number'?('Google has indexed '+r.indexed+' of '+r.known+' pages checked ('+Math.round(100*r.share)+'%).'):
+      'Google could not report on these pages. Check that your sitemap is submitted in Search Console.';
+     (r.not_indexed||[]).forEach(p=>help.append(h('p',{text:p.url+' — '+(p.coverage||'not indexed')})));
+     CB.refresh();
+    });
+    if(state.property&&!autoTried&&ageDays(state.last_import&&state.last_import.observed_at)>=SYNC_EVERY_DAYS){
+     autoTried=true;
+     call('sync').then(r=>{CB.refresh();status.textContent='Updated automatically: '+r.startDate+' to '+r.endDate+' · '+r.count+' rows.';})
+      .catch(()=>{});
+    }
     button('Disconnect from project',async()=>{await call('disconnect');await load();status.textContent='Disconnected from this project. You can revoke Google’s permission in your Google Account.';});
    }
    load().catch(e=>{status.textContent=e.message;report({error:e.message});});

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.4
+- Site check finds more blockers: pages closed to Google or AI search bots, canonical tags pointing to broken or redirecting pages, sitemap entries that redirect or fail, sitemap pages nothing links to, unfinished template text, links to staging sites, indexable internal search pages and tracking tags on internal links.
+- Buyer pages (pricing, comparisons, alternatives, use cases) are checked for the search words at the start of the title, H1 and first lines, an early sign-up button, answers hidden in collapsed sections, stock photos, prices shown as text and links to about, contact, privacy and terms pages. Folders of near-identical template pages are flagged.
+- Fewer false alarms: thin pages are judged at 100 words, meta descriptions are required only on the home page and buyer pages, and page data is checked on the home page only.
+- `project_work drop_diagnosis` (no Citebase fee, no Apify data jobs) explains a fall in search traffic in a fixed order: real drop or normal movement, the season, a Google ranking update (read from Google's own status page), which pages and searches lost clicks, and whether pages are still indexed. While an update is rolling out it says to wait before changing pages that rank.
+- `seo_plan` adds a search-to-page map (one page per search, pages that compete for the same search, tracked buyer searches with no page yet), pages to refresh (lost 30% or more of their clicks) and pages Google will not index (improve, merge or remove).
+- `check_ai_content` takes an optional `target_search` and returns `page_check`: what blocks publishing a page draft and 5 yes/no questions to answer before it goes live.
+- Search Console data now includes search-and-page pairs, 16 months of monthly totals and the latest indexing check; `research_get` lists searches close to page one, searches that need a page and top-3 searches with few clicks.
+- An alert is raised when Google has indexed under 90% of the sitemap pages checked.
+
 ## 0.5.3
 - Weekly tracking (Stage 2): a schedule can now also check Google positions for up to 10 search terms (`track_ranks`, optional `rank_terms`) and the site's backlinks (`track_backlinks`, `backlink_rows` 10 to 100 strongest linking sites). Each check starts from the confirmed schedule with its own spending limit, on the user's own Apify account.
 - Monthly spending limit: `monthly_budget_usd` sets the most a schedule may spend in a month; Citebase turns it into the number of runs it covers at the worst-case cost and stops there. The preview shows `max_month_usd`.

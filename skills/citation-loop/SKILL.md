@@ -8,7 +8,7 @@ argument-hint: "<domain> [baseline | remeasure | log-change | report]"
 
 Talk like `../../references/plain-language.md`: say Recommendation Share as "how often AI assistants recommend you", always with its range, and end each step with Done / Cost so far / Next, asking for one yes.
 
-The point is to know whether the brand is getting recommended by AI, and whether what you shipped caused it. Read `../../references/measurement.md` first (definitions, why repeats, why controls, limits). Actors and the capped-run protocol: `../../references/tools-and-apis.md`.
+The point is to know whether the brand is getting recommended by AI, and whether what you shipped caused it. Recommendation Share is the headline number; check it against signups and demos from search and AI (Search Console for search). Rank in Google and Bing first; this loop comes after the search basics. Read `../../references/measurement.md` first (definitions, why repeats, why controls, limits). Actors and the capped-run protocol: `../../references/tools-and-apis.md`.
 
 ## The loop (follow these five lines, in order, every time)
 1. **Measure.** Ask the frozen question list and report how often AI assistants recommend the brand, ChatGPT and Google first.
@@ -40,7 +40,7 @@ First round: do not retype the answers. Run the check, then call `import_ai_resu
 `measure_recommendation_share` with `project` reads everything saved; `get_history` shows each round with its engines and models; `make_report` makes a page to share; `schedule_checks` gives the exact steps to run it automatically. If a measurement or a save warns that the model, country, language or device differs between rounds (or is not recorded), say so in those words and read small changes with care; it is a caution, not a failure.
 
 ## 1. Build and freeze the panel (once)
-1. `init`. Then draft about 30 prompts in the customers' own words, not the brand's marketing language: at least 20 buying questions (about two thirds consideration: "best X for Y", "X vs Y", "alternatives to X"; the rest awareness), about 5 brand-name checks ("is [brand] legit", "[brand] pricing") and the controls in step 2. Fewer than 20 buying questions always reads as directional. Buying questions must **not** contain the brand name.
+1. `init`. Then draft about 30 prompts in the customers' own words, not the brand's marketing language: at least 20 buying questions (about two thirds consideration: "best X for Y", "X vs Y", "alternatives to X"; the rest awareness), about 5 brand-name checks ("is [brand] legit", "[brand] pricing") and the controls in step 2. Fewer than 20 buying questions always reads as directional: a small pilot may use fewer, but label it a pilot, never a baseline. Buying questions must **not** contain the brand name.
 2. Add at least 5 **control** prompts: real questions in unrelated or competitor-only niches where the brand should not be recommended. They measure noise and false positives.
 3. **Group the buying questions into topics of 8 to 10 questions** (for example "alternatives to a rival", "best tool for a use case", "pricing"). Write the topic next to each question. Each later change is aimed at one topic.
 4. `panel add --prompt "..." --type consideration|awareness|brand|control` for each. Show the panel to the user, accept edits, then `panel freeze`. After freezing the panel cannot change; a new panel means a new `citation/` folder and a new baseline.
