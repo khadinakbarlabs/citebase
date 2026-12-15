@@ -102,8 +102,13 @@ def summarise_search_demand(rows: list[dict], brand_terms: tuple[str, ...] = ())
                                       if total_clicks and brand_low else None)
     questions = sorted((q for q in unbranded if _question_like(q["query"]) and len(q["query"].split()) >= 3),
                        key=lambda q: -q["impressions"])
-    gaps = [q for q in questions if q["impressions"] >= MIN_GAP_IMPRESSIONS
-            and ((q["position"] or 0) > BAD_POSITION or q["ctr"] < LOW_CTR)]
+    # Buying searches first: zero clicks on a "what is" question often means the answer was shown in the results,
+    # while a buying search seen but not clicked is a lost customer.
+    gaps = sorted((q for q in questions if q["impressions"] >= MIN_GAP_IMPRESSIONS
+                   and ((q["position"] or 0) > BAD_POSITION or q["ctr"] < LOW_CTR)),
+                  key=lambda q: (not _buying_like(q["query"]), -q["impressions"]))
+    for q in gaps:
+        q["buying"] = _buying_like(q["query"])
     candidates = [q["query"] for q in sorted((q for q in unbranded if _buying_like(q["query"])
                                               and len(q["query"].split()) >= 3), key=lambda q: -q["impressions"])][:TOP]
     out.update(top_questions=questions[:TOP], gaps=gaps[:TOP], test_in_ai=candidates,
@@ -118,7 +123,10 @@ def _findings(out: dict, knows_brand: bool) -> list[str]:
         g = out["gaps"][0]
         notes.append(f"People search \"{g['query']}\" ({int(g['impressions'])} views) and the site is seen but rarely "
                      f"chosen (position {g['position'] if g['position'] is not None else 'unknown'}, click rate "
-                     f"{100 * g['ctr']:.1f}%). A page that answers it directly is the best first fix.")
+                     f"{100 * g['ctr']:.1f}%). " + ("Add these exact words to the opening lines or a heading of the page that "
+                     "ranks, or build a page for it if that page is about something else." if g.get("buying") else
+                     "It is an information search: few clicks often means the answer is already shown in the "
+                     "results, so fix buying searches first."))
     if out["test_in_ai"]:
         notes.append(f"{len(out['test_in_ai'])} buying-style searches can go into the question list to test in AI "
                      "assistants. Use their wording; never put the brand name in a buying question.")
@@ -131,3 +139,57 @@ def _findings(out: dict, knows_brand: bool) -> list[str]:
     notes.append("Search Console counts Google searches only. It does not show what AI assistants answer and it does "
                  "not separate AI Overviews: use it to choose questions, not as a score.")
     return notes
+
+
+NEAR_PAGE_ONE = (4.0, 20.0)   # already ranking: the page needs work, not a new page
+NEEDS_A_PAGE = (20.0, 50.0)   # seen but far down: often a page built for this search is missing
+TOP_THREE = 3.0
+MIN_PAIR_IMPRESSIONS = 20
+LOW_TOP_CTR = 0.05
+MAX_LIST = 15
+
+
+def search_opportunities(pairs: list[dict], brand_terms: tuple[str, ...] = ()) -> dict:
+    """What to work on from Search Console page-and-search pairs (28 days).
+
+    Buying searches first. Near page one (positions 4-20) means improve the page that already ranks: put the exact
+    words in its opening lines or a heading. 20-50 usually means build a page for the search. Top three with few
+    clicks means the title, H1 and first lines do not match what the searcher wants. Branded searches are split off:
+    they measure fame, not search work.
+    """
+    brand_low = tuple(t.lower() for t in brand_terms if t and len(t) >= 3)
+    rows = [r for r in pairs if isinstance(r, dict) and r.get("term") and r.get("page")
+            and isinstance(r.get("impressions"), (int, float)) and isinstance(r.get("position"), (int, float))]
+    branded = [r for r in rows if any(t in r["term"].lower() for t in brand_low)]
+    plain = [r for r in rows if r not in branded and r["impressions"] >= MIN_PAIR_IMPRESSIONS]
+
+    def item(r: dict) -> dict:
+        clicks = r.get("clicks") or 0
+        return {"term": r["term"], "page": r["page"], "position": round(r["position"], 1),
+                "impressions": int(r["impressions"]), "clicks": int(clicks),
+                "ctr": round(clicks / r["impressions"], 4) if r["impressions"] else 0.0,
+                "buying": _buying_like(r["term"])}
+
+    def order(items: list[dict]) -> list[dict]:
+        return sorted(items, key=lambda x: (not x["buying"], -x["impressions"]))[:MAX_LIST]
+
+    near = order([item(r) for r in plain if NEAR_PAGE_ONE[0] <= r["position"] <= NEAR_PAGE_ONE[1]])
+    far = order([item(r) for r in plain if NEEDS_A_PAGE[0] < r["position"] <= NEEDS_A_PAGE[1]])
+    weak_top = order([i for i in (item(r) for r in plain if r["position"] <= TOP_THREE) if i["ctr"] < LOW_TOP_CTR])
+    clicks_all = sum((r.get("clicks") or 0) for r in rows)
+    clicks_brand = sum((r.get("clicks") or 0) for r in branded)
+    notes = []
+    if near:
+        notes.append(f"{len(near)} searches already rank 4-20. Improve the page that ranks: put the exact words in its "
+                     "opening lines or a heading. Buying searches are listed first.")
+    if far:
+        notes.append(f"{len(far)} searches show the site far down (21-50). Check whether a page built for each one is "
+                     "missing; if the ranking page is about something else, build one.")
+    if weak_top:
+        notes.append(f"{len(weak_top)} searches rank in the top three but few people click. Change the title, H1 and "
+                     "first lines together so they match the search.")
+    if not brand_low:
+        notes.append("Brand name not saved, so brand searches are mixed in. Save the brand to split them out.")
+    return {"near_page_one": near, "needs_a_page": far, "top_three_few_clicks": weak_top,
+            "branded_click_share": round(clicks_brand / clicks_all, 3) if clicks_all and brand_low else None,
+            "pairs_read": len(rows), "notes": notes}

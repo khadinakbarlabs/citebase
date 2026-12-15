@@ -28,6 +28,8 @@ import zlib
 from collections import Counter, defaultdict, deque
 from html.parser import HTMLParser
 
+import site_blockers as sb
+
 UA_TEMPLATE = "Mozilla/5.0 (compatible; CitebaseAudit/{version}; +https://github.com/khadinakbarlabs/citebase)"
 FALLBACK_VERSION = "unknown"  # used when the plugin manifest is not next to this script (for example in the connector)
 PLUGIN_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".claude-plugin", "plugin.json")
@@ -52,6 +54,10 @@ NOT_FOUND_PROBE = "/citebase-audit-should-404"
 TOTAL_TIMEOUT_S = 30.0  # wall-clock limit for one response, however slowly it trickles in
 MAX_LINKS_PER_PAGE = 5000
 MAX_QUEUE = 20000
+MAX_SITEMAP_URLS = 5000
+MAX_CHILD_SITEMAPS = 3
+MAX_CANONICAL_FETCHES = 10
+CANONICAL_EXTRA_S = 20   # canonical checks may run this long past the crawl's own time budget
 # Bots that fetch pages to ANSWER people (search and assistants). Blocking these can hide a site from AI answers.
 ANSWER_BOTS = ["Googlebot", "Bingbot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Perplexity-User", "Claude-SearchBot",
                 "Claude-User"]
@@ -63,7 +69,7 @@ MONEY_PAGE = re.compile(r"/(pricing|prices?|plans|vs|versus|alternatives?|compar
 MIN_PAGES_FOR_MONEY_CHECK = 10
 MONEY_PAGE_MIN_INLINKS = 5
 DESC_RANGE = (70, 160)
-THIN_WORDS = 300
+THIN_WORDS = 100  # near-empty only; word count is not a quality signal
 LONG_CONTENT_WORDS = 600
 SLOW_MS = 1500
 HEAVY_HTML_KB = 500
@@ -101,6 +107,10 @@ class PageParser(HTMLParser):
         self._a_href: str | None = None
         self._a_rel = ""
         self._a_text: list[str] = []
+        self._a_at = 0
+        self.words = 0  # visible words read so far: where each link sits on the page
+        self.h1_text_index = 0  # index in self.text where the first H1 starts (the page's lead follows it)
+        self._h1_seen = False
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
@@ -129,8 +139,11 @@ class PageParser(HTMLParser):
             self._a_href = a.get("href")
             self._a_rel = a.get("rel", "").lower()
             self._a_text = []
+            self._a_at = self.words
         elif tag in ("h1", "h2", "h3"):
             self._heading, self._heading_buf = tag, []
+            if tag == "h1" and not self._h1_seen:
+                self._h1_seen, self.h1_text_index = True, len(self.text)
         elif tag == "img":
             if len(self.images) < MAX_LINKS_PER_PAGE:
                 self.images.append({"src": a.get("src", ""), "alt": attrs_get(attrs, "alt")})
@@ -153,7 +166,7 @@ class PageParser(HTMLParser):
         elif tag == "a" and self._a_href is not None:
             if len(self.links) < MAX_LINKS_PER_PAGE:
                 self.links.append({"href": self._a_href, "rel": self._a_rel,
-                                   "text": " ".join(self._a_text).strip()[:120]})
+                                   "text": " ".join(self._a_text).strip()[:120], "at": self._a_at})
             self._a_href = None
         elif tag == self._heading:
             self.headings[tag].append(" ".join(self._heading_buf).strip()[:200])
@@ -179,6 +192,7 @@ class PageParser(HTMLParser):
         if self._a_href is not None:
             self._a_text.append(data)
         self.text.append(data)
+        self.words += len(data.split())
 
 
 def attrs_get(attrs, name):
@@ -465,6 +479,7 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
         "has_date": bool(re.search(r"(datePublished|dateModified|<time\b|article:modified_time)", html)),
         "has_author": bool(re.search(r'("author"|rel="author"|class="[^"]*author)', html, re.I)),
     })
+    page.update(sb.page_facts(p, chain[-1], host, html))
     return page
 
 
@@ -481,12 +496,23 @@ def site_signals(origin: str) -> tuple[dict, urllib.robotparser.RobotFileParser]
         sig["ai_crawler_access"] = {bot: rp.can_fetch(bot, origin + "/") for bot in AI_CRAWLERS}
     sitemaps = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", txt) or [urllib.parse.urljoin(origin, "/sitemap.xml")]
     sig["sitemaps"] = []
+    sitemap_urls: list[str] = []
+    child_reads = 0
     for sm in sitemaps[:5]:
         sm = urllib.parse.urljoin(origin + "/", sm)  # robots.txt may use relative paths
         r, sm_chain = follow(sm)
         body = decode(r["body"], r["headers"]) if r.get("status") == 200 else ""
         is_index = "<sitemapindex" in body
         locs = body.count("<loc>")
+        if not is_index:
+            sitemap_urls += sb.sitemap_locs(body, MAX_SITEMAP_URLS - len(sitemap_urls))
+        else:
+            for child in sb.sitemap_locs(body, MAX_CHILD_SITEMAPS - child_reads):
+                child_reads += 1
+                cr, _ = follow(urllib.parse.urljoin(origin + "/", child))
+                if cr.get("status") == 200:
+                    sitemap_urls += sb.sitemap_locs(decode(cr["body"], cr["headers"]),
+                                                    MAX_SITEMAP_URLS - len(sitemap_urls))
         sig["sitemaps"].append({"url": sm, "final_url": sm_chain[-1], "status": r.get("status"), "index": is_index,
                                 "urls": 0 if is_index else locs, "children": locs if is_index else 0})
     llms, _ = follow(urllib.parse.urljoin(origin, "/llms.txt"))
@@ -503,6 +529,7 @@ def site_signals(origin: str) -> tuple[dict, urllib.robotparser.RobotFileParser]
         sig["www_consolidated"] = urllib.parse.urlsplit(alt_chain[-1]).netloc == host
     not_found = fetch(urllib.parse.urljoin(origin, NOT_FOUND_PROBE))
     sig["soft_404"] = not_found.get("status") == 200
+    sig["_sitemap_urls"] = sitemap_urls  # removed by crawl(); too long to keep in the report
     return sig, rp
 
 
@@ -539,6 +566,8 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
             page = {"url": url, "final_url": ch[-1], "status": res.get("status"), "ms": res.get("ms"),
                     "redirects": len(ch) - 1, "error": f"analyse: {type(err).__name__}"}
         page["depth"] = depth
+        if "word_count" in page:
+            page["blocked_for"] = sb.blocked_for(rp, url)
         pages.append(page)
         for link in page.get("internal_links", []):
             n = safe_norm(link)
@@ -553,8 +582,37 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
     for p in pages:
         p["inlinks"] = inlinks.get(norm(p["url"]), 0)
         p["internal_link_count"] = len(p.pop("internal_links", []))
+    sitemap_urls = signals.pop("_sitemap_urls", [])
+    complete = not stopped_early and not queue and len(queued) < MAX_QUEUE
     return {"start": start, "origin": origin, "crawled": len(pages), "signals": signals, "pages": pages,
-            "stopped_early": stopped_early}
+            "stopped_early": stopped_early,
+            "canonical_targets": canonical_targets(
+                pages, None if time_budget is None else began + time_budget + CANONICAL_EXTRA_S),
+            "sitemap_compare": sb.compare_sitemap(sitemap_urls, pages, set(inlinks), start_url, complete, norm),
+            "trust_pages": sb.trust_pages(set(inlinks))}
+
+
+def canonical_targets(pages: list[dict], deadline: float | None = None) -> dict:
+    """Canonical tags that point to another address: does that address load as a live, indexable page?"""
+    by_url = {norm(p.get("final_url") or p["url"]): p for p in pages}
+    out: dict = {}
+    fetched = 0
+    for p in pages:
+        canon = p.get("canonical")
+        if not canon or norm(canon) == norm(p.get("final_url") or p["url"]) or p["url"] in out:
+            continue
+        target = by_url.get(norm(canon))
+        if target is None:
+            if fetched >= MAX_CANONICAL_FETCHES or (deadline is not None and time.monotonic() > deadline):
+                continue
+            fetched += 1
+            res, ch = follow(canon)
+            target = {"status": res.get("status"), "redirects": len(ch) - 1,
+                      "noindex": "noindex" in res.get("headers", {}).get("x-robots-tag", "").lower()}
+        problem = ("broken" if target.get("status") != 200 or target.get("noindex") else
+                   "redirect" if target.get("redirects", 0) > 0 else None)
+        out[p["url"]] = {"canonical": canon, "status": target.get("status"), "problem": problem}
+    return out
 
 
 def unreadable_reason(audit: dict) -> str | None:
@@ -582,9 +640,11 @@ def unreadable_reason(audit: dict) -> str | None:
 
 
 HIGH_WEIGHT = ("Search + AI crawler access", "robots.txt reachable", "HTTP redirects to HTTPS", "Broken internal pages",
-               "Unreachable pages", "Title tag present", "Content present in server HTML")
+               "Unreachable pages", "Title tag present", "Content present in server HTML",
+               "Pages blocked for Google or AI search bots")
 MED_WEIGHT = ("XML sitemap", "Soft 404", "Mobile viewport", "Canonical tag present", "Exactly one H1", "Unique title",
-              "Server response under", "Redirect chains")  # meta description and schema are hygiene: weight 1
+              "Server response under", "Redirect chains", "Canonical targets work", "Template placeholders",
+              "Search words at the start of buyer pages")  # meta description and schema are hygiene: weight 1
 POINTS = {"pass": 1.0, "warn": 0.5, "fail": 0.0}
 
 
@@ -691,12 +751,14 @@ def onpage_checks(pages: list[dict]) -> list[dict]:
                      f"{len(bad_t)} clearly too short or too long (a longer title is fine if it states the topic)", bad_t))
     out.append(check("warn" if dup_t else "pass", "on-page", "Unique title tags", f"{len(dup_t)} duplicated", dup_t))
     descs = Counter(p["meta_description"] for p in pages if p["meta_description"])
-    missing_d = [p["url"] for p in pages if not p["meta_description"]]
+    # Descriptions are worth writing for the home page and the pages that sell, not for every page.
+    missing_d = [p["url"] for p in pages if not p["meta_description"] and is_key_page(p)]
     bad_d = [p["url"] for p in pages
              if p["meta_description"] and not DESC_RANGE[0] <= len(p["meta_description"]) <= DESC_RANGE[1]]
     dup_d = [p["url"] for p in pages if p["meta_description"] and descs[p["meta_description"]] > 1]
     out.append(check("warn" if missing_d else "pass", "on-page", "Meta description present",
-                     f"{len(missing_d)} missing", missing_d))
+                     f"{len(missing_d)} missing on the home page or pricing / comparison pages "
+                     "(other pages do not need one)", missing_d))
     if bad_d:
         out.append(check("warn", "on-page", f"Meta description {DESC_RANGE[0]}-{DESC_RANGE[1]} chars",
                          f"{len(bad_d)} outside range", bad_d))
@@ -706,22 +768,30 @@ def onpage_checks(pages: list[dict]) -> list[dict]:
     multi_h1 = [p["url"] for p in pages if len(p["h1"]) > 1]
     out.append(check("fail" if no_h1 else ("warn" if multi_h1 else "pass"), "on-page", "Exactly one H1",
                      f"{len(no_h1)} missing, {len(multi_h1)} multiple", no_h1 + multi_h1))
+    # Length is not quality: a 400-word buyer page can win. Only near-empty pages are flagged here.
     thin = [p["url"] for p in pages if p["word_count"] < THIN_WORDS and p.get("depth", 0) > 0]
-    out.append(check("warn" if thin else "pass", "on-page", f"Thin content (under {THIN_WORDS} words)",
-                     f"{len(thin)} pages", thin))
+    out.append(check("warn" if thin else "pass", "on-page", f"Near-empty pages (under {THIN_WORDS} words)",
+                     f"{len(thin)} pages with almost no text; check each still answers what visitors came for",
+                     thin))
     alt = [p["url"] for p in pages if p.get("images_missing_alt")]
     out.append(check("warn" if alt else "pass", "on-page", "Image alt text",
                      f"{sum(p['images_missing_alt'] for p in pages)} images missing alt on {len(alt)} pages", alt))
     no_og = [p["url"] for p in pages if not (p.get("og_title") and p.get("og_image"))]
     if no_og:
         out.append(check("warn", "on-page", "Open Graph title + image", f"{len(no_og)} pages incomplete", no_og))
-    weak = [p["url"] for p in pages if p.get("inlinks", 0) == 0 and p.get("depth", 0) > 0]
-    if weak:
-        out.append(check("warn", "on-page", "Weak internal linking (0 crawled inlinks)", f"{len(weak)} pages", weak))
     deep = [p["url"] for p in pages if p.get("depth", 0) > MAX_DEPTH_OK]
     if deep:
         out.append(check("warn", "on-page", f"Click depth over {MAX_DEPTH_OK}", f"{len(deep)} pages", deep))
     return out
+
+
+def is_money_page(page: dict) -> bool:
+    return bool(MONEY_PAGE.search(urllib.parse.urlsplit(page["url"]).path + "/"))
+
+
+def is_key_page(page: dict) -> bool:
+    """Home page or a page that sells (pricing, comparison, alternatives)."""
+    return page.get("depth", 0) == 0 or is_money_page(page)
 
 
 def money_page_checks(pages: list[dict]) -> list[dict]:
@@ -759,10 +829,13 @@ def snippet_check(pages: list[dict]) -> dict:
 def ai_search_checks(audit: dict, pages: list[dict]) -> list[dict]:
     out = [snippet_check(pages)]
     # llms.txt is recorded in signals but not scored: no evidence it changes citations.
-    no_schema = [p["url"] for p in pages if not p.get("schema_types")]
+    # Site-wide schema is CMS hygiene; only the home page (organisation facts + sameAs) is worth a check.
+    no_schema = [p["url"] for p in pages if not p.get("schema_types") and p.get("depth", 0) == 0]
     out.append(check("warn" if no_schema else "pass", "on-page", "JSON-LD structured data",
-                     f"{len(no_schema)} pages without schema (helps rich-result eligibility; "
-                     "a controlled test found no AI-citation lift from adding it)", no_schema))
+                     ("Home page has no structured data (organisation name, logo and profile links). "
+                      "Other pages are fine with your site builder's defaults; "
+                      "a controlled test found no AI-citation lift from adding more") if no_schema else
+                     "Home page has structured data", no_schema))
     bad = [p["url"] for p in pages if p.get("schema_invalid_blocks")]
     if bad:
         out.append(check("fail", "on-page", "Valid JSON-LD", f"{len(bad)} pages with unparsable JSON-LD", bad))
@@ -784,6 +857,8 @@ def score(audit: dict) -> list[dict]:
     checks = technical_checks(audit, pages)
     if pages:
         checks += rendering_checks(pages) + onpage_checks(pages) + ai_search_checks(audit, pages) + money_page_checks(pages)
+        checks += sb.buyer_page_checks(audit, pages, check) + sb.folder_checks(pages, check)
+        checks += sb.blocker_checks(audit, pages, check, norm)
     order = {"fail": 0, "warn": 1, "pass": 2}
     return sorted(checks, key=lambda c: (order[c["level"]], c["area"]))
 

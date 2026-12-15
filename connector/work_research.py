@@ -8,11 +8,14 @@ from urllib.parse import urlsplit
 
 import history
 import insights
+import keyword_map
+import search_demand
 import importer
 import signals
 import storage
 import tools
 import work_actions as work
+import work_alerts
 from work_focus import source_url
 
 ACTOR = "khadinakbar/dataforseo-keyword-research"
@@ -387,6 +390,8 @@ def traffic_summary(report):
 # and each list is copied with known fields only and capped at its sync size.
 SEARCH_LISTS = {"daily": ("date", 40), "pages": ("page", 100), "countries": ("country", 30), "devices": ("device", 5)}
 SEARCH_METRICS = ("clicks", "impressions", "position")
+PAIR_LIMIT = 2000
+HISTORY_MONTHS = 17
 
 
 def _measure(value):
@@ -414,6 +419,16 @@ def search_depth(record):
     for key, (name, limit) in SEARCH_LISTS.items():
         if (rows := _search_rows(record.get(key), name, limit)) is not None:
             out[key] = rows
+    months = record.get("history_monthly")
+    if isinstance(months, list):
+        out["history_monthly"] = [{"month": m["month"], **{k: _measure(m.get(k)) for k in SEARCH_METRICS}}
+                                  for m in months[-HISTORY_MONTHS:] if isinstance(m, dict)
+                                  and isinstance(m.get("month"), str)]
+    pairs = record.get("page_queries")
+    if isinstance(pairs, list):
+        out["page_queries"] = [{"page": r["page"], "term": r["term"], **{k: _measure(r.get(k)) for k in SEARCH_METRICS}}
+                               for r in pairs[:PAIR_LIMIT] if isinstance(r, dict)
+                               and isinstance(r.get("page"), str) and isinstance(r.get("term"), str)]
     previous = record.get("previous")
     if isinstance(previous, dict) and isinstance(previous.get("start_date"), str) and isinstance(previous.get("end_date"), str):
         before = {"start_date": previous["start_date"], "end_date": previous["end_date"],
@@ -512,6 +527,14 @@ async def execute(project, operation, data):
         services = ("gsc", "ga4")
         signals = await asyncio.gather(*(first_party_signal(be, slug, site, service) for service in services))
         content["first_party"] = dict(zip(services, signals))
+        gsc = content["first_party"].get("gsc")
+        if isinstance(gsc, dict) and "page_queries" in gsc:
+            # The pairs are long; the answer carries the short to-do list built from them.
+            pairs = gsc.pop("page_queries")
+            brand_terms = keyword_map.brand_terms(brand.get("name"), site)
+            gsc["opportunities"] = search_demand.search_opportunities(pairs, brand_terms)
+        if isinstance(gsc, dict):
+            gsc["indexing"] = await work_alerts.index_record(be, slug, site)
         view = report(content, current or {})
         if not write:
             work.valid_keys(data, ())

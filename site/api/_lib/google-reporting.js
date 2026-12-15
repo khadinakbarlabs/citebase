@@ -88,15 +88,41 @@ async function searchWindow(id,api,filter,startDate,endDate,limits){
  out.date.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
  return out;
 }
+// Up to 16 months of daily totals (all Search Console keeps), summed by month: enough to see a trend and
+// to compare a drop with the same month last year.
+const HISTORY_DAYS=486;
+async function monthlyHistory(id,api,filter,day){
+ const reply=await api('https://www.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(id)+'/searchAnalytics/query',
+  {startDate:day(HISTORY_DAYS),endDate:day(3),dimensions:['date'],dimensionFilterGroups:[filter],rowLimit:HISTORY_DAYS,dataState:'final'});
+ const months={};
+ for(const r of reply.rows||[]){
+  const m=r.keys[0].slice(0,7),b=months[m]||(months[m]={month:m,clicks:0,impressions:0,weighted:0,days:0});
+  b.clicks+=r.clicks||0;b.impressions+=r.impressions||0;b.weighted+=(r.position||0)*(r.impressions||0);b.days+=1;
+ }
+ return Object.values(months).sort((a,b)=>a.month<b.month?-1:1).map(({weighted,...b})=>({...b,
+  position:b.impressions?round(weighted/b.impressions,2):null}));
+}
+// Page and search together: which page Google shows for which search. This is what keyword-to-page
+// work and "near page one" lists need; the single-dimension lists cannot join them.
+const PAIR_LIMIT=2000;
+async function pagePairs(id,api,filter,startDate,endDate){
+ const reply=await api('https://www.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(id)+'/searchAnalytics/query',
+  {startDate,endDate,dimensions:['page','query'],dimensionFilterGroups:[filter],rowLimit:PAIR_LIMIT,dataState:'final'});
+ return (reply.rows||[]).slice(0,PAIR_LIMIT).map(r=>({page:r.keys[0],term:r.keys[1],clicks:r.clicks,
+  impressions:r.impressions,position:round(r.position,2)}));
+}
 async function searchReport(id,api,url,path,day){
  const filter={filters:[{dimension:'page',operator:'includingRegex',expression:'^'+escapeRegex(url.origin)+path+'(/|[?]|$)'}]};
  const startDate=day(30),endDate=day(3),previousStart=day(58),previousEnd=day(31);
  const [now,before]=await Promise.all([searchWindow(id,api,filter,startDate,endDate,LIMITS),
   searchWindow(id,api,filter,previousStart,previousEnd,PREVIOUS_LIMITS)]);
+ const [pairs,history]=await Promise.all([pagePairs(id,api,filter,startDate,endDate).catch(()=>null),
+  monthlyHistory(id,api,filter,day).catch(()=>null)]);
  const extra={totals:totalsOf(now.date),daily:now.date,pages:now.page,countries:now.country,devices:now.device,
+  ...(pairs?{page_queries:pairs}:{}),...(history?{history_monthly:history}:{}),
   previous:{start_date:previousStart,end_date:previousEnd,totals:totalsOf(before.date),daily:before.date,rows:before.query,pages:before.page}};
  return {startDate,endDate,count:now.query.length,observations:now.query,extra,
-  measure:'Up to 1,000 Google Search queries by clicks, with daily totals, pages, countries, devices and the previous 28 days'};
+  measure:'Up to 1,000 Google Search queries by clicks, with daily totals, pages, countries, devices, up to 2,000 page and search pairs and the previous 28 days'};
 }
 async function report(service,id,api,site,streams){
  const url=siteUrl(site),path=escapeRegex(pathOf(url));

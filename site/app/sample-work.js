@@ -84,7 +84,7 @@
       next:'Tell the user the high alerts first, in plain words, with one next step each.',alerts:[
         {kind:'rank_drop',severity:'high',title:'1 Google position dropped',detail:'Search positions between 2027-02-01 and 2027-02-08.',
           items:["'payroll for small business' fell from 4 to 9"],since:'2027-02-01',checked_on:'2027-02-08',
-          next:'Open the page that ranks for each fallen term, compare it with the pages now above it and refresh it.'},
+          next:'Before changing anything: check the same terms in Search Console, check whether a Google update is rolling out (do not edit until it ends), then check the page still loads and is indexed.'},
         {kind:'backlinks_new',severity:'good',title:'Backlinks changed: 2 new strong linking sites.',
           detail:'Backlink index between 2027-02-01 and 2027-02-08. Lost and new cover the strongest 25 sites tracked, not every link.',
           items:['new: teamfinance.example','new: smallbizguide.example'],since:'2027-02-01',checked_on:'2027-02-08',

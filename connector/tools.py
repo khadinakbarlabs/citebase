@@ -730,9 +730,26 @@ STEP_RULES = [
     ("Title length", "Make sure each title says what the page is about", "A title that is just a few words, or a huge pile of words, tells nobody what the page is for.", "you", "1 hour"),
     ("Unique title", "Make each page title different", "Repeated titles make pages look like copies of each other.", "you", "1 hour"),
     ("Exactly one H1", "Give every page one main headline", "One clear headline tells readers and search engines what the page is about.", "you", "1 hour"),
-    ("Meta description present", "Write a short summary for each page", "It's the line shown under your link in search results. Low priority.", "you", "2 hours"),
+    ("Meta description present", "Write a short summary for your home page and pages that sell", "It's the line shown under your link in search results. Other pages don't need one. Low priority.", "you", "1 hour"),
     ("Mobile viewport", "Make the site work properly on phones", "Most visitors use phones; search engines judge the phone version.", "your site builder or host", "1 hour"),
     ("Canonical tag", "Tell search engines which address is the main one for each page", "It stops duplicate versions from competing with each other.", "your site builder or host", "1 hour"),
+    ("Pages blocked for Google or AI search bots", "Let Google and AI search bots read your key pages", "A page your robots file blocks cannot rank or be quoted. Check each Disallow line hides only what you mean to hide.", "your site builder or host", "30 minutes"),
+    ("Canonical targets work", "Point each canonical tag at a live page", "When it points to a missing or redirecting address, Google may index neither page.", "your site builder or host", "1 hour"),
+    ("Sitemap lists only live", "Keep only live, indexable pages in your sitemap", "Redirects, errors and noindex pages in the sitemap waste Google's visits and hide real problems.", "your site builder or host", "1 hour"),
+    ("Pages linked from your own pages", "Link to pages that nothing links to", "Google finds and values pages through your own links. Link from pages that get visits, or remove the page.", "you", "1 hour"),
+    ("Template placeholders", "Fill in the unfinished template text", "Text like {{name}} or 'undefined' in a title looks broken to people and to Google.", "your site builder or host", "1 hour"),
+    ("Links to staging or preview sites", "Remove links to test copies of your site", "Test copies can get indexed and compete with the real site. Make them noindex too.", "your site builder or host", "30 minutes"),
+    ("Search and share pages left indexable", "Hide site-search and share pages from Google", "Add noindex so thousands of thin pages do not crowd out the real ones.", "your site builder or host", "30 minutes"),
+    ("Tracking tags on internal links", "Use plain links inside your own site", "utm_ tags on internal links create duplicate addresses and break your traffic reports.", "you", "30 minutes"),
+    ("Search words at the start of buyer pages", "Use the same main words in the title, H1, address and first lines", "Google and buyers match a page to a search by these four places first.", "you", "30 minutes per page"),
+    ("Call to action in the first screen", "Put a clear next step near the top of buyer pages", "Visitors from search decide in seconds. Add one under the H1 and another near the end.", "you", "30 minutes per page"),
+    ("Answers hidden in collapsed sections", "Show buyer questions and answers in full", "Answers in closed sections are easy to miss for readers and get less weight.", "you", "30 minutes per page"),
+    ("Titles that start with 'Home'", "Start every title with what the page is about", "The first words of a title carry the most weight in search.", "you", "15 minutes per page"),
+    ("Stock photos instead of real screenshots", "Swap stock photos for real screenshots and photos", "Real product images are first-hand proof; stock photos are not.", "you", "a few hours"),
+    ("Prices shown as text", "Show prices as text on the pricing page", "Buyers and AI assistants quote prices they can read. If pricing is custom, say what it starts from.", "you", "1 hour"),
+    ("About, contact, privacy and terms", "Add and link about, contact, privacy and terms pages", "They show a real business stands behind the site.", "you", "a few hours"),
+    ("Folders of template pages", "Give each template page its own facts, and grow them slowly", "Many near-identical pages can get the whole folder ignored. Publish in small batches; keep pages that get visits and improve or merge the rest.", "you", "ongoing"),
+    ("Near-empty pages", "Check near-empty pages still answer the question", "A page should answer what a visitor came for. Length does not matter; missing answers do. Merge or remove pages with nothing to say.", "you", "a few hours"),
     ("Thin content", "Make sure short pages fully answer the question", "A page should answer what a visitor came for. Length does not matter; missing answers do.", "you", "a few hours per page"),
     ("Pricing or comparison pages", "Add a clear pricing page and a comparison page", "These are the pages buyers and AI assistants look for when deciding what to choose.", "you", "a few hours"),
     ("Money pages linked from", "Link to your pricing and comparison pages from more pages", "Pages that few of your own pages link to look unimportant.", "you", "1 hour"),
@@ -742,9 +759,8 @@ STEP_RULES = [
     ("Canonical points to another URL", "Check pages that point to a different main address", "Make sure each one is meant to.", "your site builder or host", "1 hour"),
     ("Image alt text", "Describe your images in words", "It helps search engines and people using screen readers.", "you", "1 to 2 hours"),
     ("Entity schema", "Add your business details as hidden page data", "Tells machines who you are. Helps rich search results; no proof yet that it helps AI recommend you.", "your site builder or host", "1 hour"),
-    ("JSON-LD structured data", "Add structured page data (low priority)", "Helps rich search results. A controlled test found no AI-recommendation boost from it, so do it after the basics.", "your site builder or host", "a few hours"),
+    ("JSON-LD structured data", "Add your business details to the home page's hidden page data (low priority)", "Name, logo and profile links. Other pages are fine with your site builder's defaults. A controlled test found no AI-recommendation boost from adding more.", "your site builder or host", "1 hour"),
     ("Snippets allowed", "Let search and AI quote your pages", "Some pages tell Google not to show text from them, so they cannot be quoted. Remove the nosnippet or max-snippet:0 setting from pages you want cited.", "you", "about 30 minutes"),
-    ("Weak internal linking", "Link to your orphan pages from other pages", "Pages nobody links to are hard to find.", "you", "1 hour"),
 ]
 
 
@@ -753,14 +769,16 @@ def _rule_for(check: str):
 
 
 def _ai_recommend_step(problems: list | None = None) -> dict:
-    """The product-claim step: always offered after a site check (quote before spend)."""
+    """The AI check: offered after a site check (quote before spend). AI answers are built from search results, so
+    blockers and buyer pages come first. Recommendation Share stays the headline number."""
     return {"step": "See whether ChatGPT and other AI assistants recommend you",
-            "why": "Citebase's main job is AI recommendations, not only site health. Start with a first look "
-                   "(pack ai_check_pilot); the full baseline (pack ai_check) adds two more repeats to the same "
+            "why": "AI answers lean on pages that already rank in Google and Bing, so fix blockers and buyer pages "
+                   "first; this check then shows where AI leaves you out and which sites it trusts. Start with a first "
+                   "look (pack ai_check_pilot); the full baseline (pack ai_check) adds two more repeats to the same "
                    "answers. Both are paid checks: say so and wait for a yes; no amount unless asked.",
             "who": "Claude, with your yes on the quote", "effort": "about 15 minutes once approved",
-            "urgency": "soon" if problems else "do first",
-            "based_on": "product goal: get cited by AI"}
+            "urgency": "soon",
+            "based_on": "AI answers are built from search results"}
 
 
 def next_steps(audit: dict | None = None, report: dict | None = None, max_steps: int = 5,
@@ -845,7 +863,62 @@ MAX_AI_CONTENT_CHARS = 200_000
 DEFAULT_AI_THRESHOLD = acl.DEFAULT_THRESHOLD
 
 
-def check_ai_content(text: str, threshold: float = DEFAULT_AI_THRESHOLD) -> dict:
+PUBLISH_QUESTIONS = (
+    "First-hand experience shown? The page shows you did the thing, with details a generalist could not invent.",
+    "Original data or real screenshots? At least one own number, test, photo or product screenshot.",
+    "Named author with a real bio that shows why they know this topic?",
+    "A source linked for every number, or clearly your own data?",
+    "Would a reader trust it and bookmark it? It answers the search fully and goes beyond a basic search.",
+)
+FIRST_HAND = re.compile(r"\b(we|i) (tested|tried|ran|measured|built|found|switched|used|interviewed|surveyed|saw)\b"
+                        r"|\bour (data|test|tests|customers|team|numbers|survey)\b|\bscreenshot\b", re.I)
+DRAFT_GAP = re.compile(r"\[NEED FACT[^\]]*\]|\[TODO[^\]]*\]|\{\{|lorem ipsum|\bXX+\b", re.I)
+PAGE_STOP = {"a", "an", "the", "and", "or", "for", "of", "to", "in", "on", "with", "your", "is", "are", "what", "how",
+             "best", "top", "vs"}
+
+
+def _page_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if w not in PAGE_STOP and len(w) > 1}
+
+
+def check_page_draft(text: str, target_search: str) -> dict:
+    """Publish gate for one page draft (Markdown or plain text). Deterministic; the assistant answers the questions."""
+    search = re.sub(r"\s+", " ", str(target_search or "")).strip()[:120]
+    if not search:
+        raise ValueError("target_search must be the search this page is for, for example 'payroll app for dentists'.")
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    title = next((re.sub(r"^#\s+", "", l) for l in lines if re.match(r"^#\s", l)), lines[0] if lines else "")
+    body = [l for l in lines if not l.startswith("#")]
+    first = re.split(r"(?<=[.!?])\s", body[0])[0] if body else ""
+    want = _page_words(search)
+    share = lambda part: (len(want & _page_words(part)) / len(want)) if want else 1.0  # noqa: E731
+    problems = []
+    if share(title) < 0.6:
+        problems.append("Put the search words at the start of the title (and the H1, which is the same line here).")
+    if share(first) < 0.5:
+        problems.append("Say the search words in the first sentence, then answer it straight away.")
+    if re.search(r"\b20\d\d\b", title):
+        problems.append("Leave the year out of the title unless the page is about that year; it ages the page.")
+    gaps = sorted({m.group(0)[:30] for m in DRAFT_GAP.finditer(text)})
+    if gaps:
+        problems.append("Fill these gaps with real facts before publishing: " + ", ".join(gaps[:5]) + ".")
+    first_hand = len(FIRST_HAND.findall(text))
+    if not first_hand:
+        problems.append("No first-hand detail found (what you tested, measured or saw). Add it from the owner's notes; "
+                        "never invent it.")
+    links = len(re.findall(r"\]\(https?://|https?://", text))
+    if re.search(r"\d+(\.\d+)?\s?%|\$\s?\d", text) and not links:
+        problems.append("Numbers with no source link. Link each one, or say it is your own data.")
+    if re.search(r"\b(faq|frequently asked)\b", text, re.I) and re.search(r"<details", text, re.I):
+        problems.append("Show answers in full instead of collapsed sections.")
+    return {"target_search": search, "title": title[:200], "first_sentence": first[:300],
+            "first_hand_signals": first_hand, "links": links, "problems": problems, "ready": not problems,
+            "publish_questions": list(PUBLISH_QUESTIONS),
+            "next": ("Answer the 5 questions yes or no with a quote from the draft. Publish only when all are yes "
+                     "and problems is empty. A person approves every page before it goes live.")}
+
+
+def check_ai_content(text: str, threshold: float = DEFAULT_AI_THRESHOLD, target_search: str | None = None) -> dict:
     """Local style lint for AI-writing patterns. No network; not a commercial detector."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Paste the draft text to check, for example the body of an article.")
@@ -878,11 +951,14 @@ def check_ai_content(text: str, threshold: float = DEFAULT_AI_THRESHOLD) -> dict
     else:
         nxt = ("Density is over the threshold. Hand off to humanize-content (or rewrite the worst patterns "
                "from by_pattern), then call check_ai_content again.")
-    return {"words": words, "hit_count": len(hits), "density_per_1000_words": round(density, 2),
-            "threshold": thr, "pass": passed, "hits": clean_hits, "by_pattern": by_pattern,
-            "limits": "Local style lint only. Finds known AI-writing patterns; not a commercial detector and "
-                      "does not call any API. No Citebase fee; no Apify spend.",
-            "next": nxt}
+    out = {"words": words, "hit_count": len(hits), "density_per_1000_words": round(density, 2),
+           "threshold": thr, "pass": passed, "hits": clean_hits, "by_pattern": by_pattern,
+           "limits": "Local style lint only. Finds known AI-writing patterns; not a commercial detector and "
+                     "does not call any API. No Citebase fee; no Apify spend.",
+           "next": nxt}
+    if target_search:
+        out["page_check"] = check_page_draft(text, target_search)
+    return out
 
 
 # ---------------------------------------------------------------- outreach checks
@@ -990,14 +1066,15 @@ DISPATCH = {
     "check_outreach_draft": lambda a: check_outreach_draft(a.get("to", []), a.get("subject", ""), a.get("body", ""),
                                                            a.get("suppressed"), a.get("sent_today", 0),
                                                            a.get("daily_cap", 20), a.get("others")),
-    "check_ai_content": lambda a: check_ai_content(a.get("text", ""), a.get("threshold", DEFAULT_AI_THRESHOLD)),
+    "check_ai_content": lambda a: check_ai_content(a.get("text", ""), a.get("threshold", DEFAULT_AI_THRESHOLD),
+                                                   a.get("target_search")),
 }
 ALLOWED_ARGS = {
     "get_playbook": {"name"}, "audit_site": {"url", "max_pages"}, "quote_cost": {"items", "pack"},
     "measure_recommendation_share": {"panel", "runs", "baseline", "current", "experiments", "brand"},
     "next_steps": {"audit", "report", "max_steps"},
     "check_outreach_draft": {"to", "subject", "body", "suppressed", "sent_today", "daily_cap", "others"},
-    "check_ai_content": {"text", "threshold"},
+    "check_ai_content": {"text", "threshold", "target_search"},
 }
 
 
