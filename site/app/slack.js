@@ -1,0 +1,90 @@
+/* Slack alerts in the dashboard: the Connections card actions, and a quiet "send queued alerts" call
+   when a project is opened (the weekly check queues alerts; only the dashboard can send them). */
+(function () {
+  'use strict';
+  var CB = window.CB;
+  var FLUSH_EVERY_MS = 10 * 60 * 1000;
+
+  // Card status (pure; covered by tests/browser/slack_ui.test.cjs).
+  function slackStatus(state) {
+    if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
+    if (state.configured === false) return { tone: 'off', label: 'Not available',
+      detail: 'Slack alerts are not switched on for this Citebase website yet.' };
+    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect Slack.' };
+    if (!state.connected) return { tone: 'off', label: 'Not set up',
+      detail: 'Add to Slack and pick one channel. Alerts and a weekly summary will show up there.' };
+    var where = (state.channel || 'your channel') + (state.team ? ' in ' + state.team : '');
+    if (state.needs_reconnect) return { tone: 'action', label: 'Needs action', account: where,
+      detail: 'Slack stopped accepting messages for this channel (it may be archived or the app removed). Choose Reconnect Slack.' };
+    return { tone: 'good', label: 'Connected', account: where,
+      sync: state.last_sent ? 'Last message ' + CB.day(String(state.last_sent).slice(0, 10)) : 'No message sent yet. Choose Send test message.',
+      detail: 'Alerts are sent when you open this project after a weekly check.' };
+  }
+
+  async function call(project, action) {
+    var response = await fetch('/api/slack/', { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: action, project: project }) });
+    var data = await response.json();
+    if (!response.ok) throw Error(data.error || 'Slack is unavailable.');
+    return data;
+  }
+
+  // Connections card: connect, send test message, disconnect.
+  function actions(card, slug) {
+    var h = CB.h, box = h('div', { class: 'actions' }), note = h('p', { class: 'cn-fact', 'aria-live': 'polite' });
+    note.hidden = true;
+    card.slot.append(box, note);
+    card.set(slackStatus(null));
+    var active = function () { return box.isConnected; };
+    function say(text) { note.hidden = !text; note.textContent = text || ''; }
+    function button(text, run, ghost) {
+      var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn' }, h('span', { text: text }));
+      b.addEventListener('click', async function () {
+        box.inert = true;
+        try { await run(); } catch (e) { say(e.message); } finally { box.inert = false; }
+      });
+      box.appendChild(b);
+    }
+    async function connect() {
+      var account = CB.sessionId ? CB.sessionId() : null, result = await call(slug, 'connect');
+      if ((!CB.sessionId || account === CB.sessionId()) && active()) location.assign(result.url);
+    }
+    async function load() {
+      var state;
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message }; }
+      if (!active()) return;
+      card.set(slackStatus(state)); box.replaceChildren();
+      if (state.configured === false) return;
+      if (!state.connected || state.needs_reconnect || state.error) button(state.connected || state.error ? 'Reconnect Slack' : 'Add to Slack', connect);
+      if (state.connected && !state.needs_reconnect) button('Send test message', async function () {
+        var r = await call(slug, 'test'); say('Test message sent to ' + (r.channel || 'your channel') + '.'); await load();
+      });
+      if (state.connected) button('Disconnect Slack', async function () {
+        await call(slug, 'disconnect'); await load();
+        say('Disconnected. Citebase stopped sending. To remove the app from Slack too, open Slack’s app settings.');
+      }, true);
+    }
+    load();
+  }
+
+  // Sends queued alerts at most every 10 minutes per project, silently.
+  var lastFlush = {};
+  function projectInView() {
+    var m = /^#\/p\/([a-z0-9-]+)/.exec(location.hash || '');
+    return m ? m[1] : null;
+  }
+  function flush() {
+    var slug = projectInView();
+    if (!slug || !CB.token || CB.demo || !CB.hasProjectWork) return;
+    if (Date.now() - (lastFlush[slug] || 0) < FLUSH_EVERY_MS) return;
+    lastFlush[slug] = Date.now();
+    call(slug, 'flush').catch(function () {});
+  }
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('hashchange', flush);
+    window.addEventListener('load', function () { setTimeout(flush, 3000); });
+  }
+
+  CB.slackUI = { status: slackStatus, actions: actions, call: call, flush: flush };
+})();
