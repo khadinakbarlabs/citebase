@@ -49,6 +49,7 @@ def check_connections(page, base, slug, errors):
     page.route("**/api/google/", google)
     # Webflow ships switched off until the owner registers the app: the card says Not available.
     page.route("**/api/webflow/", lambda route: route.fulfill(json={"configured": False}))
+    page.route("**/api/wordpress/", lambda route: route.fulfill(json={"configured": True, "connected": False, "website": "example.com"}))
     page.goto(base + "/app/#/p/" + slug + "/connections")
     nav = page.get_by_role("navigation", name="Project sections")
     expect(nav.get_by_role("link", name="Connections")).to_have_attribute("aria-current", "page")

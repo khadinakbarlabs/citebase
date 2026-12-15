@@ -157,6 +157,10 @@
       text: 'Sends the page fixes and articles you approve to your Webflow site. Articles arrive as drafts.' });
     if (live && CB.webflowUI) CB.webflowUI.manage(webflow, slug); else offline(webflow, 'Webflow');
 
+    var wordpress = card({ key: 'wordpress', name: 'WordPress', icon: 'site', manage: live && Boolean(CB.wordpressUI),
+      text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
+    if (live && CB.wordpressUI) CB.wordpressUI.manage(wordpress, slug); else offline(wordpress, 'WordPress site');
+
     var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
     bots.set(savedStatus('bots', d && d.ai_bot_visits));
     var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
@@ -183,7 +187,7 @@
     body.appendChild(h('div', { class: 'cn-page' },
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
         h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
-      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify]),
+      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
       group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
       group('Coming soon', null, soon)));
