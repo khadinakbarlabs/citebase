@@ -47,6 +47,8 @@ def check_connections(page, base, slug, errors):
             route.fulfill(status=400, json={"error": "Unexpected Google action in this journey."})
 
     page.route("**/api/google/", google)
+    # Webflow ships switched off until the owner registers the app: the card says Not available.
+    page.route("**/api/webflow/", lambda route: route.fulfill(json={"configured": False}))
     page.goto(base + "/app/#/p/" + slug + "/connections")
     nav = page.get_by_role("navigation", name="Project sections")
     expect(nav.get_by_role("link", name="Connections")).to_have_attribute("aria-current", "page")
@@ -75,10 +77,12 @@ def check_connections(page, base, slug, errors):
         expect(card(key).locator(".cn-badge")).to_have_text("Coming soon")
         expect(card(key).get_by_role("button")).to_have_count(0)
         expect(card(key)).to_have_attribute("aria-disabled", "true")
+    expect(card("webflow").locator(".cn-badge")).to_have_text("Not available")
+    expect(card("webflow").get_by_role("button")).to_have_count(0)
     sheets = card("sheets")
     expect(sheets.locator(".cn-badge")).to_have_text("Connected")
     expect(sheets).to_contain_text("No export yet")
-    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 4 not set up")
+    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 5 not set up")
     assert {c["service"] for c in calls} == {"gsc", "ga4", "gbp", "gmail", "sheets"}
     sheets.get_by_role("button", name="Export to Google Sheets").click()
     expect(sheets.get_by_role("link", name="Open your Google Sheet")).to_have_attribute("href", SHEET_URL)
@@ -95,7 +99,7 @@ def check_connections(page, base, slug, errors):
     expect(gsc.locator(".cn-badge")).to_have_text("Needs action")
     expect(gsc).to_contain_text("If it keeps happening, choose Reconnect.")
     expect(gsc.get_by_role("button", name="Reconnect")).to_be_visible()
-    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 4 not set up")
+    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 5 not set up")
     # The refused import above is the only expected failure: one HTTP 400 and Chrome's matching console line.
     refused = [e for e in errors if "/api/google/" in e and ("HTTP 400 " in e or "status of 400" in e)]
     assert len(refused) == 2, errors
