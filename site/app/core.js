@@ -85,6 +85,7 @@
     var every = Math.ceil(n / 7);
     o.labels.forEach(function (lab, i) {
       if (i % every && i !== n - 1) return;
+      if (i !== n - 1 && n - 1 - i < every * 0.6) return; // too close to the last label
       var anchor = n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
       svg.appendChild(s('text', { class: 'ax', x: x(i), y: H - 8, 'text-anchor': anchor, text: lab }));
     });

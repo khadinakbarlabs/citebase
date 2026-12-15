@@ -37,7 +37,10 @@
     var terms = [], name = words(brand.name);
     if (name.length >= 3) terms.push(name);
     var host = String(brand.domain || '').toLowerCase();
-    if (!host) { try { host = new URL(brand.site).hostname; } catch (_) { host = ''; } }
+    if (!host && typeof brand.site === 'string' && brand.site.trim()) {
+      var site = brand.site.trim();
+      try { host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(site) ? site : 'https://' + site).hostname; } catch (_) { host = ''; }
+    }
     var label = host.replace(/^www\./, '').split('.')[0];
     if (label && label.length >= 4 && terms.indexOf(label) < 0) terms.push(label);
     var compact = name.replace(/ /g, '');
