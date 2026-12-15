@@ -12,7 +12,7 @@ Talk like `../../references/plain-language.md`. Be honest: this finds **known AI
 A file path in the workspace, or pasted text.
 
 ## Web connector mode
-Call `check_ai_content` with the pasted text (optional `threshold`, default 5). No Citebase fee; no Apify spend. Hand fails to `humanize-content`.
+Call `check_ai_content` with the pasted text (optional `threshold`, default 5). No Citebase fee; no Apify spend. Hand fails to `humanize-content`. For a page draft, also pass `target_search` (the search the page is for): `page_check` lists what blocks publishing and the 5 yes/no questions to answer from the draft. A person approves every page before it goes live.
 
 ## Steps
 1. Run the local linter (no network, no Apify fee):

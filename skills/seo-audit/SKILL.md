@@ -30,7 +30,7 @@ On the web, call `audit_site` with the URL instead. It prints pass/warn/fail che
 
 Then launch these plugin agents in one message (independent work), passing the domain, workspace path, context and approved caps:
 - `technical-auditor` — interprets `audit.json`, adds Lighthouse/CWV, indexability, rendering, redirect and duplicate analysis.
-- `backlink-analyst` — profile, anchors, toxic risk, lost links, gap vs top 3 competitors.
+- `backlink-analyst` — profile, anchors, lost links, gap vs top 3 competitors.
 - `competitor-analyst` — real SERP competitors, keyword gap, weak-page opportunities, content gaps.
 - `geo-analyst` — the approved question list across AI engines (ChatGPT and Google first), fan-outs, cited domains, brand accuracy. For a trackable baseline hand off to `citation-loop` instead of a one-off sample.
 If a paid check was not approved or is unavailable, the agent reports what it could do with unpaid methods and what is missing.
@@ -61,6 +61,6 @@ Then generate tailored checklists via the `seo-checklists` skill.
 ## Rules
 - Never claim a ranking factor the references grade C as fact; label disputed items (meta descriptions, schema for AI, llms.txt, multiple H1s, nofollow value) as disputed.
 - Don't recommend schema/llms.txt as AI-visibility fixes. Don't recommend disavow without a manual action.
-- Match any traffic drop to the Google update timeline before diagnosing (`checklist-technical.md` § Diagnosing drops). When a drop matches an update, say what Google stated, not what blogs infer, and label third-party explanations "unconfirmed".
+- For any traffic drop, read Search Console first, then match the drop date to the Google update timeline before diagnosing (`checklist-technical.md` § Diagnosing drops). Do not edit pages that still rank until the rollout has ended. When a drop matches an update, say what Google stated, not what blogs infer, and label third-party explanations "unconfirmed".
 - Read-only: don't change the site or contact anyone during an audit.
 - Finish with the three-line footer (Done, Cost so far, Next).

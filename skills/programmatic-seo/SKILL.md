@@ -1,6 +1,6 @@
 ---
 name: programmatic-seo
-description: Design safe programmatic SEO (pSEO) page systems with data sufficiency gates, unique intent per template, and anti-scaled-abuse checks. Use when the user asks for programmatic SEO, thousands of location or integration pages, template-driven SEO at scale, or how to avoid thin doorway spam.
+description: Design safe programmatic SEO (pSEO) page systems with data sufficiency gates, unique intent per template, and anti-scaled-abuse checks. Use when the user asks for programmatic SEO, location or integration pages from a template, template-driven SEO at scale, or how to avoid thin doorway spam.
 argument-hint: "[site or niche + page type]"
 ---
 
@@ -16,6 +16,7 @@ pSEO is useful when **each page answers a distinct search intent with enough uni
 - Pages with no unique facts beyond the city or product name
 - Unreviewed scaled AI filler (Google spam-update risk)
 - Rented subfolders on unrelated high-DR domains ("parasite" spam)
+- City-swap pages (same page, only the city name changes): these are doorway pages
 
 ## Web connector mode
 Design the data architecture and quality gates in chat. Sample drafts: `check_ai_content`. Live SERP/keyword checks: `quote_cost` → yes → `call-actor` on `khadinakbar/*`. Citebase does not auto-publish page farms.
@@ -29,7 +30,12 @@ Design the data architecture and quality gates in chat. Sample drafts: `check_ai
    - Minimum unique tokens / facts per page
    - `ai-content-check` / `check_ai_content` on sample drafts
    - `eeat-audit` sample on YMYL niches
-5. **Rollout** — Gradual indexing (sitemap batches), internal hub links, monitor thin-content flags via `seo-audit`.
+5. **Rollout (slow, with numbers)**
+   - Build about 100 pages by hand first, before any automation, to prove the template earns impressions.
+   - Put all template pages in one subfolder, so a problem stays in one place and can be cut fast.
+   - Publish in batches of 15–25 pages. Start the next batch only when about 90% of the last batch is indexed (Search Console).
+   - Cut back (noindex, merge or remove) if the indexed share of the folder falls under 60%, or if most pages get no traffic within 12 months.
+   - Internal hub links; a person reviews every page before it goes live; monitor via `seo-audit`.
 6. Live SERP/keyword checks only after `quote_cost` on `khadinakbar/*`.
 7. Done / Cost so far / Next.
 

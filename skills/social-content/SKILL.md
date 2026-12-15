@@ -15,6 +15,7 @@ Create platform-native copy that (1) helps people, (2) reinforces the entity map
 - No fake engagement, pods, bought comments, or undisclosed ads. FTC/ASA disclosure when there is any material connection (`../../references/creator-playbook.md`).
 - No automated DMs or mass connection requests.
 - Never invent case studies, metrics, or customer names — mark `[NEED FACT]`.
+- Start from the user's own material (a voice memo, notes, a story they tell). AI may rework their words into a post; it never writes the post from scratch.
 - Run drafts that sound robotic through `humanize-content` / `check_ai_content` when length warrants it.
 - Paid research (trending topics, competitor videos, Reddit threads): `quote_cost` then only `khadinakbar/*`. Auth = Apify OAuth/token on the Citebase MCP setup address.
 
@@ -23,7 +24,7 @@ Draft in chat. Paid research: `quote_cost` → yes → `call-actor` on `khadinak
 
 ## Workflow
 1. Ask platform + goal (awareness, launch, hiring, thought leadership, support FAQ) if not clear.
-2. Pull angle from brand facts, a URL, or a brief (`content-brief`). Optional live data: YouTube search/trending, Reddit search, newsletter posts, Google Trends — quote first.
+2. Ask for the user's raw material first (voice memo, transcript, notes). Pull the angle from it, plus brand facts, a URL, or a brief (`content-brief`). Optional live data: YouTube search/trending, Reddit search, newsletter posts, Google Trends — quote first.
 3. Deliver for each piece:
    - Hook (first line)
    - Body (platform length limits respected)
@@ -36,8 +37,8 @@ Draft in chat. Paid research: `quote_cost` → yes → `call-actor` on `khadinak
 6. Done / Cost so far / Next.
 
 ## Platform notes
-- **LinkedIn:** first-person or brand voice; one idea; no engagement bait.
-- **YouTube:** title ≤ ~60 chars intent; description with chapters + canonical URL; no keyword stuffing.
+- **LinkedIn:** post by hand from the founder's personal profile first; company pages get very little reach. First person, one idea, links in a comment, no engagement bait.
+- **YouTube:** title starts with the keyword; description with the transcript or a written summary, chapters and the canonical URL; no keyword stuffing.
 - **Reddit:** answer the question first; no bare promo; follow sub rules; disclose affiliation.
 - **Newsletter / Substack blurbs:** value in the subject; body teaser + one link.
 - **X / Threads:** one claim + proof link; thread only when each beat stands alone.

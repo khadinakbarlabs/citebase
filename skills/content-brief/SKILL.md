@@ -19,12 +19,14 @@ Deliver the brief in chat. Optional live SERP skim: say it is a paid check bille
 2. Optional live SERP skim: `quote_cost` then only `khadinakbar/*` (or the `keywords` / `starter` pack). Without live data, work from the brief + user notes and label assumptions.
 3. Deliver a Markdown brief:
    - Target query, intent, primary entity
+   - Page type and length taken from what ranks for the query (landing page, comparison, guide, tool). There is no minimum word count; buyer pages that rank are often 400–500 words. Without a live results skim, label both as assumptions
+   - Keyword in the first words of the title, slug, H1 and first sentence
    - 40–60 word suggested snippet answer (placeholder facts marked `[NEED FACT]`)
    - H2/H3 outline ordered by searcher needs
    - Required entities / attributes to mention (from `entity-seo` map if present)
    - Internal link targets (ask for real URLs; do not invent paths)
    - **Do-not-fabricate** list (numbers, awards, customers that must come from the user)
-   - Suggested schema types (Article / FAQ / HowTo) — hygiene only, not an AI-ranking promise
+   - Structured data: standard Article and Organization markup only, as hygiene. Do not suggest FAQ or HowTo markup (Google no longer shows those rich results). Never an AI-ranking promise
 4. Offer next: draft via `humanize-content` rules, or score trust with `eeat-audit`, or optimize an existing URL with `content-optimize`.
 5. Done / Cost so far / Next.
 

@@ -56,7 +56,7 @@ Saved-project calls follow the two-call recipe at the top of this guide. Apify c
 ## Web connector mode
 Path: `audit_site` → `next_steps` → say the next check is paid and wait for a yes → `quote_cost` for the per-run caps (pack `ai_check_pilot` for the first round, pack `ai_check` for the full baseline) → `call-actor`. Do not read the amount out unless the user asks what that task costs; always set the cap. The AI check is several separate runs: give each run its own cap (`run_caps[].max_cost_per_run_usd` from `quote_cost`), never the whole total. Start each paid run once: if `call-actor` returns before the run has finished, do not start it again. Check the same run with `get-actor-run` until it ends, then pass its dataset id to `import_ai_results` as `dataset_ids` (two-call recipe above: the same ids also go in top-level `source_dataset_ids`). When the user already has a project, call `get_history` with no project to see what is saved; pass a project name to `audit_site` and `next_steps` so nothing has to be passed back by hand. Drafts: `check_ai_content`. Emails: `check_outreach_draft` before any yes. Progress: `save_results` / `get_history` / `make_report` / `schedule_checks` under a project name in the user's Apify account.
 
-After a site check, show the first actionable result. Continue the saved setup before suggesting a paid check. Once the audience and questions are agreed, offer a first round with `ai_check_pilot` if it helps the user. That round counts toward a later baseline. Use `next_steps` for the other options.
+After a site check, show the first actionable result. Continue the saved setup before suggesting a paid check. Search basics come first: fix blockers, connect Search Console, map the buyer pages, because AI answers are built from Google and Bing results. Once the audience and questions are agreed, offer a first round with `ai_check_pilot` if it helps the user; call a round with fewer than 20 buying questions a pilot, not a baseline. That round counts toward a later baseline. Use `next_steps` for the other options.
 
 ## The loop (five lines, in this order)
 1. **Measure.** Check the site and ask the AI questions.
@@ -104,11 +104,12 @@ Delegate independent research to the plugin agents in parallel (`technical-audit
 ## 2. Prioritise
 Score each action by impact × confidence ÷ effort; default order:
 1. **Blockers**: crawl/index problems, content missing from server HTML, search/answer bots blocked, soft 404s, redirect issues, manual actions.
-2. **Money-page relevance**: keyword in title/slug/H1/first sentence; intent-matched bottom-of-funnel pages ("service + city", "vs", "alternatives", "best X for Y", pricing).
+2. **Money-page relevance**: keyword in the first words of title/slug/H1/first sentence; buyer-intent pages (use case, "[product] for [segment]", "[rival] alternative", "vs", pricing, integrations; "service + city" only for real local businesses).
 3. **GSC refresh loop** on positions 3–20.
 4. **Internal links** to money pages and orphans.
-5. **AI search**: fan-out alignment, brand fact pages, comparison pages, presence on cited listicles/review sites.
-6. **Off-page**: link gap vs top 3, reactive PR, a data/linkable asset, a press release for a real announcement, vetted guest posts/link insertions within budget.
+5. **AI search** (after ranking work): fan-out alignment, brand fact pages, comparison pages, presence on cited listicles/review sites.
+6. **Off-page**: one journalist-request answer a day (founder-written), cited listicles, link gap vs top 3, a data/linkable asset, a press release for a real announcement; guest posts only if the user asks.
+Recommendation Share is the headline number; check it against signups and demos from search and AI (Search Console is the source of truth for search).
 Present a 30/60/90-day plan with owners (user / agent / a specialist you hire) and realistic time-to-effect (title changes 1–2 days; new URLs ~20 h to discover; core-update recovery 3–6 months).
 
 ## 3. Execution rules

@@ -71,11 +71,11 @@
 **8. Podcast pitch** — Subject: `Guest idea for [Show]: [angle]`
 > Hi [Host], loved [episode] on [topic]. An angle your listeners might like: [angle] — I [credential/result]. Talking points: [1], [2], [3]. Past interviews: [link].
 
-**9. Reactive PR answer (to a journalist query the user already receives)**
-> [One-line credential]. [Direct answer mirroring the journalist's stated angle, 2–4 sentences, one specific number or example]. [Optional second insight]. — [Name], [Title], [Company], [URL], [headshot link]
+**9. Reactive PR answer (to a journalist query the user already receives)** — a skeleton only: the founder writes the words, then run `check_ai_content`. Platforms filter or ban AI-written answers.
+> [One-line credential]. [Direct answer mirroring the journalist's stated angle, 2–4 sentences]. [REQUIRED, founder writes: a first-hand story, number or example from their own work]. [Optional second insight]. — [Name], [Title], [Company], [URL], [headshot link]
 
 ## Press releases
-- **Use for**: launches, features, funding, partnerships, data studies, expansions, verifiable awards — and so AI Overviews/ChatGPT describe the brand consistently (syndicated releases get quoted within days; visibility decays within weeks, so pair with a durable landing page).
+- **Use for**: launches, features, funding, partnerships, data studies, expansions, verifiable awards. A release can help AI answers describe the brand consistently, but AI pickup of releases dropped in 2026 and a release fades within about 4–6 weeks, so pair it with a durable landing page.
 - **Never**: fabricated claims/events/awards, competitor attacks, anchor-text link stuffing (use brand or naked URLs, ≤5 links).
 - **Typical wire limits** (check your distributor's): headline 5–200 chars; summary ≤45 words; body 250–1,200 words; ≤5 links; ≤3 images; categories; dateline city + country.
 - **Structure**: headline with entity + news + the category phrase you want repeated · dateline (City, Country — Date) · lead answering who/what/when/where/why · 2–3 body paragraphs with specifics and a quote from a named person · boilerplate ("About [Brand]" — one consistent entity description, include pricing/facts LLMs otherwise invent) · media contact.
