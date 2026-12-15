@@ -1,0 +1,162 @@
+/* Citebase Shopify connection: card status, connect by store address, and "Send to Shopify" for approved
+   SEO fixes and blog articles. Talks only to /api/shopify/. Uses window.CB from core.js. */
+(function () {
+  'use strict';
+  var CB = window.CB;
+
+  /* ---------- status logic (pure; covered by tests/browser/shopify_ui.test.cjs) ---------- */
+  function status(state) {
+    if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
+    if (state.configured === false) return { tone: 'off', label: 'Not available',
+      detail: 'Shopify connections are not switched on for this Citebase website yet.' };
+    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect Shopify.' };
+    if (!state.connected) return { tone: 'off', label: 'Not set up',
+      detail: 'Connect your store to send the SEO fixes and blog articles you approve. Nothing changes without your OK.' };
+    return { tone: 'good', label: 'Connected', account: state.shop,
+      detail: 'Ready. Choose Send to Shopify to see what you have approved.' };
+  }
+  var KIND = { product: 'Product', collection: 'Collection', page: 'Page' };
+  function fixLine(fix) { return (KIND[fix.kind] || 'Page') + ' “' + fix.handle + '”'; }
+  function sentNote(result) {
+    if (result.already) return 'Already sent earlier. Nothing changed.';
+    return 'Sent. ' + (KIND[result.kind] || 'Page') + ' “' + result.handle + '” now has the new search title and description.' +
+      (result.activity_saved === false ? ' Citebase could not mark the action done; mark it done in Actions.' : '');
+  }
+
+  /* ---------- server calls ---------- */
+  async function call(project, action, extra) {
+    var response = await fetch('/api/shopify/', { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
+    var data = await response.json();
+    if (!response.ok) throw Error(data.error || 'Shopify is unavailable right now.');
+    return data;
+  }
+
+  /* ---------- card ---------- */
+  function mount(card, slug) {
+    var h = CB.h, box = h('div', { class: 'shp' }), note = h('p', { class: 'shp-note', 'aria-live': 'polite' });
+    card.slot.append(box);
+    card.set(status(null));
+    var active = function () { return box.isConnected; };
+    function button(text, run, ghost) {
+      var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
+      b.addEventListener('click', async function () {
+        box.inert = true; note.textContent = '';
+        try { await run(b); } catch (e) { note.textContent = e.message; } finally { box.inert = false; }
+      });
+      return b;
+    }
+    async function load() {
+      var state;
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message }; }
+      if (!active()) return;
+      card.set(status(state));
+      box.replaceChildren();
+      if (state.configured === false) return;
+      if (!state.connected) return box.append(connectForm(state.error), note);
+      box.append(h('div', { class: 'actions' }, button('Send to Shopify', openList),
+        button('Reconnect Shopify', function () { return connect(state.shop); }, true),
+        button('Disconnect', async function () { await call(slug, 'disconnect'); await load(); }, true)), note);
+    }
+    async function connect(shop) {
+      var account = CB.sessionId && CB.sessionId(), result = await call(slug, 'connect', { shop: shop });
+      if ((!CB.sessionId || account === CB.sessionId()) && active()) location.assign(result.url);
+    }
+    function connectForm(error) {
+      var input = h('input', { type: 'text', id: 'shp-shop-' + slug, autocomplete: 'off', spellcheck: 'false', placeholder: 'your-store.myshopify.com' });
+      var form = h('form', { class: 'shp-form' },
+        h('label', { for: input.id, text: 'Your store’s Shopify address' }), input,
+        h('p', { class: 'shp-hint', text: 'In Shopify, open Settings, then Domains. It ends in .myshopify.com. This is an address, not a password.' }),
+        h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn', text: error ? 'Reconnect Shopify' : 'Connect Shopify' })));
+      form.addEventListener('submit', async function (event) {
+        event.preventDefault(); note.textContent = '';
+        if (!input.value.trim()) { note.textContent = 'Enter your store’s Shopify address first.'; input.focus(); return; }
+        form.inert = true;
+        try { await connect(input.value); } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
+      });
+      return form;
+    }
+    async function openList() {
+      note.textContent = 'Looking for approved items…';
+      var data = await call(slug, 'items');
+      note.textContent = '';
+      var list = sendPanel(data);
+      var old = box.querySelector('.shp-panel');
+      if (old) old.replaceWith(list); else box.append(list);
+      list.querySelector('h4').focus();
+    }
+    // Two clicks for every change: the first shows exactly what will change, the second sends it.
+    function confirmRow(row, question, run, label) {
+      var go = button(label, async function () {
+        var yes = button('Yes, ' + label.toLowerCase(), async function () {
+          var result = await run();
+          row.replaceChildren(h('p', { class: 'shp-done', text: result }));
+        });
+        var no = button('Cancel', async function () { ask.replaceWith(go); }, true);
+        var ask = h('div', { class: 'shp-confirm' }, h('p', { text: question }), h('div', { class: 'actions' }, yes, no));
+        go.replaceWith(ask); yes.focus();
+      });
+      return go;
+    }
+    function sendPanel(data) {
+      var panel = h('section', { class: 'shp-panel', 'aria-label': 'Send to Shopify' },
+        h('h4', { tabindex: '-1', text: 'Approved and ready for ' + data.shop }));
+      var fixes = data.fixes || [], articles = data.articles || [];
+      if (!fixes.length) panel.append(h('p', { class: 'shp-hint', text: 'No approved SEO fixes for product, collection or page addresses yet. Approve a fix in Actions to see it here.' }));
+      fixes.forEach(function (fix) {
+        var row = h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: fixLine(fix) }),
+          fix.after_title ? h('p', { text: 'Search title: ' + fix.after_title }) : null,
+          fix.after_description ? h('p', { text: 'Description: ' + fix.after_description }) : null);
+        row.append(confirmRow(row, 'Replace the search title and description of ' + fixLine(fix) + ' in your live store?', async function () {
+          return sentNote(await call(slug, 'send_fix', { action_id: fix.id, revision: fix.revision, confirm: true }));
+        }, 'Send this fix'));
+        panel.append(row);
+      });
+      if (data.other_fixes) panel.append(h('p', { class: 'shp-hint', text: data.other_fixes + ' approved ' + (data.other_fixes === 1 ? 'fix is' : 'fixes are') + ' for other kinds of pages. Change those in Shopify yourself.' }));
+      articles.forEach(function (item) {
+        var row = h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: item.title }));
+        if (!item.approved) row.append(h('p', { class: 'shp-hint', text: 'Hidden draft in Shopify. Read it there, then approve this action in Actions to publish it.' }));
+        else row.append(confirmRow(row, 'Publish “' + item.title + '” on your live blog now?', async function () {
+          var r = await call(slug, 'article_publish', { action_id: item.id, revision: item.revision, confirm: true });
+          return 'Published.' + (r.activity_saved === false ? ' Mark the action done in Actions.' : '');
+        }, 'Publish article'));
+        panel.append(row);
+      });
+      panel.append(articleForm(data.blogs || []));
+      return panel;
+    }
+    function articleForm(blogs) {
+      var form = h('form', { class: 'shp-form shp-article' }, h('h5', { text: 'Add a blog article as a hidden draft' }));
+      if (!blogs.length) { form.append(h('p', { class: 'shp-hint', text: 'Your store has no blog yet. Add one in Shopify under Online Store, then Blog posts.' })); return form; }
+      var fields = {}, id = function (name) { return 'shp-' + name + '-' + slug; };
+      function field(name, label, tag, extra) {
+        fields[name] = h(tag || 'input', Object.assign({ id: id(name), name: name }, extra || {}));
+        form.append(h('label', { for: id(name), text: label }), fields[name]);
+      }
+      field('blog_id', 'Blog', 'select');
+      blogs.forEach(function (b) { fields.blog_id.append(h('option', { value: b.id, text: b.title })); });
+      field('title', 'Article title', 'input', { required: true, maxlength: '255' });
+      field('body', 'Article text (paste the approved Citebase draft)', 'textarea', { required: true, rows: '8' });
+      field('seo_title', 'Search title (optional)', 'input', { maxlength: '255' });
+      field('seo_description', 'Search description (optional)', 'textarea', { rows: '2', maxlength: '320' });
+      form.append(h('p', { class: 'shp-hint', text: 'Shoppers will not see it. It appears in Actions so you can approve it before it is published.' }),
+        h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn', text: 'Create hidden draft' })));
+      form.addEventListener('submit', async function (event) {
+        event.preventDefault(); form.inert = true; note.textContent = 'Creating the hidden draft…';
+        var payload = { confirm: true };
+        Object.keys(fields).forEach(function (k) { payload[k] = fields[k].value; });
+        try {
+          var r = await call(slug, 'article_draft', payload);
+          note.textContent = 'Hidden draft created in ' + (r.blog || 'your blog') + '. Approve it in Actions when it is ready to publish.' +
+            (r.activity_saved === false ? ' Citebase could not add it to Actions; publish it from Shopify when ready.' : '');
+          form.reset();
+        } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
+      });
+      return form;
+    }
+    load();
+  }
+
+  CB.shopifyUI = { mount: mount, status: status, sentNote: sentNote };
+})();

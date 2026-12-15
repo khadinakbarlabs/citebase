@@ -149,6 +149,9 @@
     var slack = card({ key: 'slack', name: 'Slack alerts', icon: 'alert', manage: live && !!CB.slackUI, accountLabel: 'Channel',
       text: 'Posts drops, AI answer changes, outreach replies and a weekly summary to one Slack channel you pick.' });
     if (live && CB.slackUI) CB.slackUI.actions(slack, slug); else offline(slack, 'Slack');
+    var shopify = card({ key: 'shopify', name: 'Shopify', icon: 'site', manage: live && !!CB.shopifyUI,
+      text: 'Sends the SEO fixes and blog articles you approve to your Shopify store.', accountLabel: 'Store' });
+    if (live && CB.shopifyUI) CB.shopifyUI.mount(shopify, slug); else offline(shopify, 'Shopify store');
 
     var webflow = card({ key: 'webflow', name: 'Webflow', icon: 'site', manage: live && Boolean(CB.webflowUI),
       text: 'Sends the page fixes and articles you approve to your Webflow site. Articles arrive as drafts.' });
@@ -180,7 +183,7 @@
     body.appendChild(h('div', { class: 'cn-page' },
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
         h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
-      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github]),
+      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify]),
       group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
       group('Coming soon', null, soon)));
