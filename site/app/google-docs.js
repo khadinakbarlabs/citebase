@@ -73,6 +73,9 @@
       const open = current && docLink(current.url);
       box.replaceChildren(...[open,
         btn(current ? 'Update Google Doc' : 'Open in Google Docs', async () => {
+          // Updating rewrites the whole doc: edits made there and not yet brought back would be replaced.
+          if (current && !window.confirm('This replaces everything in your Google Doc with the draft saved in Citebase. '
+            + 'Edits made in the doc that you have not brought back will be replaced (Google Docs keeps them in its version history). Continue?')) return;
           status.textContent = 'Copying this draft to Google Docs…';
           const result = await api.exportDraft(project, kind, id);
           current = result.google_doc; draw();
