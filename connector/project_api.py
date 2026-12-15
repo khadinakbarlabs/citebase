@@ -40,6 +40,8 @@ ROUTES = (
     ("POST", "outreach-drafts/{item}/finish", "outreach_finish", "prospectId"),
     ("GET", "alerts", "alerts_list", None), ("POST", "assistant-tasks", "assistant_tasks", None),
     ("GET", "drop-diagnosis", "drop_diagnosis", None),
+    ("GET", "speed", "speed_get", None), ("POST", "speed/plan", "speed_plan", None),
+    ("POST", "speed/imports", "speed_import", None),
 )
 
 

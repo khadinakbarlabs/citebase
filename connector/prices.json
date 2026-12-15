@@ -434,6 +434,19 @@
       "usage_paid_by_caller": false,
       "verified_on": "2026-11-20"
     },
+    "page_speed": {
+      "actor": "khadinakbar/google-pagespeed-insights",
+      "unit": "page audit",
+      "per_unit": 0.003,
+      "per_request": 0.0,
+      "unit_event": "pagespeed-audit",
+      "start_events": 1,
+      "usage_paid_by_caller": true,
+      "usage_allowance_per_unit": 0,
+      "usage_note": "Until 16 Dec 2026 Apify bills compute to the caller on this Actor; it has not been measured, so it is not in the quote. From 16 Dec usage is included in the audit price.",
+      "verified_on": "2026-12-15",
+      "scheduled_update": {"from": "2026-12-16", "rates": {"per_unit": 0.0035, "usage_paid_by_caller": false}}
+    },
     "tech_stack": {
       "actor": "khadinakbar/website-tech-stack-detector",
       "unit": "site",

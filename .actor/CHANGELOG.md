@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5
+- Site check goes deeper, with no paid data: noindex sent in a server header, mixed index signals, redirect loops, temporary (302/307) redirects, canonical chains, indexable parameter addresses, paginated pages pointed at page 1, internal links to broken pages (with the page that links), nofollow on internal links, mixed http content, a sample of broken outbound links, buyer pages nothing links to, shared H1 headings, near-duplicate pages, hreflang codes, return links, x-default and broken targets, required fields for Product, software app, Organization, Article, FAQ, Review and Breadcrumb data, time to first byte, a sample of images over 300 KB, pricing one click from home and comparison pages that link to pricing.
+- Pricing and comparison pages are read first on large sites, and their problems are listed first. A site check returns up to 40 problems and the home and key buyer pages it read (`key_pages`).
+- `project_work speed_plan` lists a paid speed check of those key pages through `khadinakbar/google-pagespeed-insights`, with its spending limit; the user's assistant asks first and runs it on the user's own Apify account. `speed_import` reads the finished run (only this project's key pages are accepted) and `speed_get` shows the slowest pages, Core Web Vitals and what to fix first.
+
 ## 0.5.4
 - Site check finds more blockers: pages closed to Google or AI search bots, canonical tags pointing to broken or redirecting pages, sitemap entries that redirect or fail, sitemap pages nothing links to, unfinished template text, links to staging sites, indexable internal search pages and tracking tags on internal links.
 - Buyer pages (pricing, comparisons, alternatives, use cases) are checked for the search words at the start of the title, H1 and first lines, an early sign-up button, answers hidden in collapsed sections, stock photos, prices shown as text and links to about, contact, privacy and terms pages. Folders of near-identical template pages are flagged.

@@ -923,7 +923,7 @@
       }).filter(Boolean);
       return h('details', { class: 'audit-finding' },
         h('summary', {}, h('span', { class: 'audit-level ' + (item.level === 'fail' ? 'high' : 'warn'), text: item.level === 'fail' ? 'High priority' : 'Warning' }),
-          h('strong', { text: item.check }), h('small', { text: auditArea(item.area) })),
+          h('strong', {}, item.check, item.money ? h('span', { class: 'audit-money', text: 'Buyer page' }) : null), h('small', { text: auditArea(item.area) })),
         h('div', { class: 'audit-detail' }, item.detail ? h('p', { text: item.detail }) : null,
           links.length ? h('div', { class: 'audit-urls' }, h('b', { text: links.length === 1 ? 'Example page' : 'Example pages' }), links) : null));
     }
@@ -986,6 +986,7 @@
     }
     if (ch) body.appendChild(card('Changes since ' + day(ch.since), ch.note || null, h('div', { class: 'changes' }, group('Fixed', ch.fixed, 'good'), group('New problems', ch['new'], 'bad'), group('Still open', ch.still_open, 'warn'))));
     if (CB.hasProjectWork) body.appendChild(CB.workUI.pageReview(project, website));
+    if (CB.hasProjectWork && !CB.demo && CB.siteHealth) body.appendChild(CB.siteHealth.speed(project));
     var trend = audits.length > 1 ? CB.lineChart({ labels: audits.map(function (a) { return short(a.date); }), max: 100, height: 150,
       fmt: function (v) { return Number.isFinite(v) ? String(Math.round(v)) : '–'; }, aria: 'Site health by audit', series: [
         { name: 'Site health', cls: 'cb', vals: audits.map(projectHealth) }], tipTitle: function (i) { return day(audits[i].date); } }) : null;
@@ -1029,6 +1030,7 @@
         fromGoogle(fp);
         var entry = googleEntry(slug, synced(fp.gsc) || synced(fp.ga4) ? { gsc: synced(fp.gsc), ga4: synced(fp.ga4) } : null);
         if (entry) googleSlot.appendChild(entry);
+        if (synced(fp.gsc) && CB.siteHealth) googleReports.appendChild(CB.siteHealth.drop(slug));
         googleSlot.appendChild(h('p', { class: 'note' }, h('a', { href: projectUrl(slug, 'connections'), text: 'See every connection for this project' })));
       }).catch(function () {
         if (googleReports.isConnected) googleReports.appendChild(h('p', {class:'note'},
