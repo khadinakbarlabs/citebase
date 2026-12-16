@@ -17,6 +17,7 @@ import storage
 import tools
 import work_actions as work
 import work_alerts
+import work_local
 from work_focus import source_url
 
 ACTOR = "khadinakbar/dataforseo-keyword-research"
@@ -541,6 +542,9 @@ async def execute(project, operation, data):
             if months := await search_history.saved_months(be, slug, site, gsc.get("property")):
                 gsc["history"] = search_history.history_view(months, search_history.brand_words(brand))
         view = report(content, current or {})
+        local = await work_local.local_signal(be, slug, site)
+        if local:
+            view["local"] = local  # Google Business Profile, only when imported
         if not write:
             work.valid_keys(data, ())
             if operation == "research_plan":

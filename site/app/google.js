@@ -7,13 +7,18 @@
  const ageDays=day=>day?(Date.now()-Date.parse(day+'T00:00:00Z'))/86400000:Infinity;
  // Product logo placed before an element's text (CSS order), skipped where SVG helpers are unavailable.
  const withLogo=(el,name,cls)=>{if(CB.s)el.append(CB.s('svg',{class:cls||'g-logo','aria-hidden':'true',focusable:'false'},CB.s('use',{href:'../assets/icons.svg#'+name})));return el;};
- const LOGOS={gsc:'logo-gsc',ga4:'logo-ga'};
+ const LOGOS={gsc:'logo-gsc',ga4:'logo-ga',gbp:'logo-google'};
  // Plain-language explanation when no Google property covers the project's website.
  function emptyHelp(service,found){
   const site=found.website||'this project’s website',url='https://'+(found.website||'your-site')+'/';
   const n=Number(found.checked)||0,others=found.others||[],unverified=found.unverified||[];
   const lines=[];
-  if(service==='gsc'){
+  if(service==='gbp'){
+   lines.push(n?'Citebase checked '+n+' Business Profile '+(n===1?'location':'locations')+' this Google account manages. None lists '+site+' as its website.'
+    :'This Google account does not manage any Google Business Profile, so nothing matches '+site+'.');
+   lines.push('What you need: in Google Business Profile, edit your profile and set its website to '+url+', or ask the profile owner to add this Google account as a manager.');
+   if(others.length)lines.push('Profiles this account manages: '+list(others)+'. If one of them is your business, change its website to match this project.');
+  }else if(service==='gsc'){
    lines.push(n?'Citebase checked '+n+' Search Console '+(n===1?'property':'properties')+' this Google account can open. None of them covers '+site+'.'
     :'This Google account cannot open any Search Console properties, so nothing covers '+site+'.');
    if(unverified.length)lines.push(list(unverified)+' is added to this Google account but not verified yet. Finish verification in Search Console, then choose Check again.');
@@ -33,7 +38,9 @@
   opts=opts||{};
   const box=opts.only?h('div',{class:'google-embed'}):h('section',{class:'card'},withLogo(h('h3',{class:'g-title',text:'Google reporting'}),'logo-google'));
   if(CB.demo){box.append(h('p',{text:'Sign in to connect your own Google properties.'}));return box;}
-  for(const [service,label] of [['gsc','Search Console'],['ga4','Google Analytics 4']].filter(([key])=>!opts.only||key===opts.only)){
+  // Business Profile shows only where asked for by name (Connections), so the Traffic panel keeps its two reports.
+  for(const [service,label] of [['gsc','Search Console'],['ga4','Google Analytics 4'],['gbp','Google Business Profile']].filter(([key])=>opts.only?key===opts.only:key!=='gbp')){
+   const noun=service==='gbp'?'location':'property',nouns=service==='gbp'?'locations':'properties';
    const report=state=>{if(opts.onState)opts.onState(state);};
    const section=h('div',{class:'google-service'}),status=h('p',{'aria-live':'polite'}),help=h('div',{class:'google-help'}),actions=h('div',{class:'actions'});
    section.append(withLogo(h('h4',{text:label}),LOGOS[service]),status,help,actions);box.append(section);
@@ -52,7 +59,8 @@
    }
    async function load(){
     const state=await call('status');actions.replaceChildren();help.replaceChildren();report(state);
-    status.textContent=state.configured?(state.property|| (state.connected?'Choose a property.':'Connect to import a read-only report.')):state.error;
+    const shown=service==='gbp'&&state.last_import&&state.last_import.summary&&state.last_import.summary.name||state.property;
+    status.textContent=state.configured?(shown|| (state.connected?'Choose a '+noun+'.':'Connect to import a read-only report.')):state.error;
     if(state.last_import)status.textContent+=' · Last import covered '+state.last_import.start_date+' to '+state.last_import.end_date+' ('+state.last_import.count+' rows).';
     if(!state.configured)return;
     button(state.connected?'Reconnect':'Connect '+label,async()=>{location.assign((await call('connect',opts.returnTo?{return_to:opts.returnTo}:{})).url);},state.connected?'logo-google':'primary');
@@ -60,17 +68,17 @@
     async function choose(){
      const found=await call('properties'),{choices}=found;actions.replaceChildren();help.replaceChildren();
      if(!choices.length){
-      status.textContent='No '+label+' property matches '+(found.website||'this project’s website')+' yet.';
+      status.textContent='No '+label+' '+noun+' matches '+(found.website||'this project’s website')+' yet.';
       help.append(...emptyHelp(service,found).map(text=>h('p',{text})));
       button('Check again',choose);button('Reconnect',async()=>{location.assign((await call('connect',opts.returnTo?{return_to:opts.returnTo}:{})).url);});button('Back',load);
       return;
      }
-     status.textContent=(choices.length===1?'One property covers ':choices.length+' properties cover ')+found.website+'. Choose the one to import from.';
-     const select=h('select',{'aria-label':label+' property'});
+     status.textContent=(choices.length===1?'One '+noun+' covers ':choices.length+' '+nouns+' cover ')+found.website+'. Choose the one to import from.';
+     const select=h('select',{'aria-label':label+' '+noun});
      choices.forEach(p=>select.append(h('option',{value:p.id,text:p.label})));
-     actions.append(select);button('Use selected property',async()=>{await call('select',{property:select.value});await load();});
+     actions.append(select);button('Use selected '+noun,async()=>{await call('select',{property:select.value});await load();});
     }
-    button('Choose property',choose);
+    button('Choose '+noun,choose);
     if(state.property)button('Import 28 days',async()=>{
      const r=await call('sync');CB.refresh();if(opts.onState)report(await call('status'));
      status.textContent=r.measure+' · '+r.startDate+' to '+r.endDate+' · '+r.count+' rows'+(r.saved?' imported.':'. No data to import.');

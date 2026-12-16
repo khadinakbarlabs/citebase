@@ -27,6 +27,7 @@ def check_connections(page, base, slug, errors):
         "ga4": {"configured": True, "connected": True, "property": None, "last_import": None},
         "gmail": {"configured": True, "connected": False, "property": None, "last_import": None},
         "sheets": {"configured": True, "connected": True, "sheet": None},
+        "gbp": {"configured": False, "error": "Google Business Profile is not switched on for this Citebase website yet."},
     }
 
     def google(route):
@@ -63,6 +64,9 @@ def check_connections(page, base, slug, errors):
     expect(ga4).to_contain_text("Choose property to pick the one that matches this website")
     expect(ga4.get_by_role("button", name="Choose property")).to_be_visible()
     expect(gmail.locator(".cn-badge")).to_have_text("Not set up")
+    # Business Profile ships switched off until Google approves API access: no buttons, plain reason.
+    expect(card("gbp").locator(".cn-badge")).to_have_text("Not available")
+    expect(card("gbp").get_by_role("button")).to_have_count(0)
     expect(gmail.get_by_role("button", name="Connect Gmail")).to_be_visible()
     expect(card("bots").locator(".cn-badge")).to_have_text("Not set up")
     expect(card("bots")).to_contain_text("access log")
@@ -74,8 +78,8 @@ def check_connections(page, base, slug, errors):
     sheets = card("sheets")
     expect(sheets.locator(".cn-badge")).to_have_text("Connected")
     expect(sheets).to_contain_text("No export yet")
-    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 3 not set up")
-    assert {c["service"] for c in calls} == {"gsc", "ga4", "gmail", "sheets"}
+    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 4 not set up")
+    assert {c["service"] for c in calls} == {"gsc", "ga4", "gbp", "gmail", "sheets"}
     sheets.get_by_role("button", name="Export to Google Sheets").click()
     expect(sheets.get_by_role("link", name="Open your Google Sheet")).to_have_attribute("href", SHEET_URL)
     expect(sheets).to_contain_text("Last export Nov 19, 2026")
@@ -91,7 +95,7 @@ def check_connections(page, base, slug, errors):
     expect(gsc.locator(".cn-badge")).to_have_text("Needs action")
     expect(gsc).to_contain_text("If it keeps happening, choose Reconnect.")
     expect(gsc.get_by_role("button", name="Reconnect")).to_be_visible()
-    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 3 not set up")
+    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 4 not set up")
     # The refused import above is the only expected failure: one HTTP 400 and Chrome's matching console line.
     refused = [e for e in errors if "/api/google/" in e and ("HTTP 400 " in e or "status of 400" in e)]
     assert len(refused) == 2, errors
