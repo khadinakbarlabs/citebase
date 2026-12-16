@@ -45,6 +45,10 @@ ROUTES = (
     ("GET", "replies/to-check", "replies_to_check", None), ("POST", "replies/imports", "replies_import", None),
     ("GET", "indexnow", "indexnow_status", None), ("POST", "indexnow/setup", "indexnow_setup", None),
     ("POST", "indexnow/verify", "indexnow_verify", None), ("POST", "indexnow/submissions", "indexnow_submit", None),
+    ("GET", "content-drafts", "content_drafts_list", None), ("POST", "content-drafts", "content_draft_save", None),
+    ("PATCH", "content-drafts/{item}", "content_draft_save", "id"),
+    ("GET", "google-docs/source", "doc_draft_get", None), ("POST", "google-docs/links", "doc_link_save", None),
+    ("POST", "google-docs/imports", "doc_import_save", None),
 )
 
 

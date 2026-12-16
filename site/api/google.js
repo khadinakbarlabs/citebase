@@ -7,6 +7,7 @@ const {scopes,scan,report,pageFilter}=require('./_lib/google-reporting');
 const {saveMonths,savedKeys}=require('./_lib/google-months');
 const {indexReport}=require('./_lib/google-indexing');
 const sheets=require('./_lib/google-sheets');
+const {docsAction}=require('./_lib/google-docs');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 const cookie='__Host-cbgoogle';
 const tokenUrl='https://oauth2.googleapis.com/token';
@@ -20,9 +21,10 @@ function crypt(key,binding,value,open=false){
  return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64url');
 }
 async function request(url,options){
- const {timeout,...init}=options||{};
+ const {timeout,readError,...init}=options||{};
  const res=await fetch(url,{...init,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeout||20000)});
- if(!res.ok){await res.body?.cancel();const error=Error('Upstream unavailable');error.status=res.status;throw error;}
+ // A Citebase input error (400) carries a plain message for the user; read it instead of failing blind.
+ if(!res.ok&&!(readError&&res.status===400)){await res.body?.cancel();const error=Error('Upstream unavailable');error.status=res.status;throw error;}
  const chunks=[];let size=0;
  for await(const chunk of res.body){
   size+=chunk.byteLength;
@@ -76,7 +78,7 @@ module.exports=async function(req,res){
    const reply=await grant({grant_type:'authorization_code',code:new URL(req.url,redirect.origin).searchParams.get('code'),redirect_uri,code_verifier:flow.verifier});
    if(!reply.refresh_token||!reply.scope?.split(' ').includes(scopes[service]))throw Error('Missing grant');
    await save({refresh:reply.refresh_token,property:null});
-   const back=['connections','search','overview'].includes(flow.back)?'/'+flow.back:service==='gmail'?'/outreach':'/setup';
+   const back=['connections','search','overview'].includes(flow.back)?'/'+flow.back:service==='gmail'?'/outreach':service==='docs'?'/connections':'/setup';
    res.statusCode=303;res.setHeader('Location',redirect.origin+'/app/#/p/'+project+back);return res.end();
   }
   if(body.action==='connect'){
@@ -143,15 +145,24 @@ module.exports=async function(req,res){
    await api(sheetRecord,{method:'PUT',body:{spreadsheetId:done.spreadsheetId,exported_at}});
    return json(200,{url:done.url,created:done.created,tabs:done.tabs,exported_at});
   }
+  const credential='Bearer '+access;
+  const work=async(operation,data)=>{
+   await requireActive();
+   const response=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',readError:true,headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool:'project_work',arguments:{project,operation,data}})});
+   if(response.ok!==true||!response.result?.result){
+    const error=Error('Draft unavailable');
+    if(typeof response.error==='string'&&response.error.length<300)error.userMessage=response.error;
+    throw error;
+   }
+   return response.result.result;
+  };
+  if(service==='docs'){
+   if(!token.scope?.split(' ').includes(scopes.docs))return json(403,{error:'Reconnect Google Docs and allow Citebase to make its own docs.'});
+   try{return json(200,await docsAction(body,{work,google,requireActive}));}
+   catch(error){return json(409,{error:error.userMessage||'Could not finish this Google Docs step. Try again, or reconnect Google Docs.'});}
+  }
   if(service==='gmail'){
    if(body.action!=='send'||!token.scope?.split(' ').includes(scopes.gmail))return json(403,{error:'Reconnect Gmail and approve sending this saved draft.'});
-   const credential='Bearer '+access;
-   const work=async(operation,data)=>{
-    await requireActive();
-    const response=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool:'project_work',arguments:{project,operation,data}})});
-    if(response.ok!==true||!response.result?.result)throw Error('Draft unavailable');
-    return response.result.result;
-   };
    let outcome;
    try{
     outcome=await dispatch(body.draft,{work,send:async payload=>{await requireActive();return google('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',payload);},

@@ -116,6 +116,9 @@
     var gmail = card({ key: 'gmail', name: 'Gmail sending', icon: 'logo-google', logo: true, manage: live,
       text: 'Sends the outreach emails you approve in Outreach, from your own Gmail address.' });
     if (live) gmailActions(gmail, slug); else offline(gmail, 'Gmail');
+    var docs = card({ key: 'docs', name: 'Google Docs', icon: 'logo-google', logo: true, manage: live && !!CB.googleDocs,
+      text: 'Open your content and email drafts in Google Docs, edit them there and bring the edits back.' });
+    if (live && CB.googleDocs) CB.googleDocs.connectionActions(docs, slug); else offline(docs, 'Google Docs');
 
     var sheets = card({ key: 'sheets', name: 'Google Sheets', icon: 'logo-google', logo: true, manage: live,
       text: 'Copies this project into one Google Sheet you own. Citebase can only open the sheets it made.' });
@@ -152,7 +155,7 @@
     body.appendChild(h('div', { class: 'cn-page' },
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
         h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
-      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, gmail, sheets, indexnow]),
+      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, gmail, sheets, docs, indexnow]),
       group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
       group('Coming soon', null, soon)));

@@ -21,6 +21,7 @@ Operation = Literal[
     "alerts_list", "assistant_tasks", "drop_diagnosis", "speed_plan", "speed_import", "speed_get",
     "replies_to_check", "replies_import",
     "indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit",
+    "content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save",
 ]
 MODULES = {
     "work_onboarding": {"onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update"},
@@ -39,6 +40,7 @@ MODULES = {
     "work_speed": {"speed_plan", "speed_import", "speed_get"},
     "work_replies": {"replies_to_check", "replies_import"},
     "work_indexnow": {"indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit"},
+    "work_docs": {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save"},
 }
 
 
@@ -53,7 +55,8 @@ class WorkResult(BaseModel):
 READ_ONLY = {"onboarding_get", "research_get", "research_plan", "citation_contact", "outreach_prepare", "outreach_status",
              "project_focus", "seo_plan", "brief_get", "page_inspect", "opportunities_list", "changes_list", "runs_list",
              "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "plays_plan",
-             "alerts_list", "assistant_tasks", "drop_diagnosis", "speed_plan", "speed_get", "replies_to_check", "indexnow_status"}
+             "alerts_list", "assistant_tasks", "drop_diagnosis", "speed_plan", "speed_get", "replies_to_check", "indexnow_status",
+             "content_drafts_list", "doc_draft_get"}
 
 
 async def execute(project, operation, data=None, *, read_only=False):

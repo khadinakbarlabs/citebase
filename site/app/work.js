@@ -201,6 +201,8 @@
     if (CB.demo) throw new Error('Sign in with Apify to save changes to your own project. The sample is read-only.');
     return get(project, operation, data);
   }
+  // Shared building blocks for cards defined in other files (google-docs.js).
+  UI.kit = {button, note, actions, card, row, heading, details, fields, formDialog, reader, get, write};
   function briefEditor(project, brief, refresh) {
     const form = fields([
       ['goal','Business goal'], ['audience','Target customers'], ['offer','Product or service'], ['business_type','Business type'],
@@ -329,6 +331,7 @@
   UI.actions = function (body, d, project) {
     const box = card('Actions'), filter = select([['all','All statuses'], ...states], 'all');
     body.appendChild(box);
+    if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
     let items = [], refresh, enter = true;
     const results = h('div', {}), summary = h('div', {});
@@ -946,10 +949,11 @@
     if (!stopped) buttons.appendChild(button(draft ? 'Edit draft' : 'Write draft',()=>draftEditor(project,p,refresh)));
     const preview = draft ? group('Saved draft',details([['To',draft.to],['Subject',draft.subject]]),h('p',{class:'work-preview',text:draft.body})) : null;
     if (!stopped && draft && !draft.approved && !consumed) buttons.appendChild(button('Review for approval',()=>approveDialog(project,p,refresh)));
+    const docs = CB.googleDocs && options.docs && draft && !stopped && !consumed ? CB.googleDocs.buttons(project,'outreach',p.id,options.docs[p.id],refresh) : null;
     return row(heading(p.email),details([['Recipient type',words(p.recipientType)],['Outcome',words(p.outcome)],
       ['Contact status',p.suppressed ? 'Suppressed' : null],['Source',source(p.sourceUrl)],['Reader fit',p.readerFit],
       ['Asset',p.asset],['Contact source',p.contactProvenance],['Last contact',p.lastContact],
-      ['Reply',CB.replies ? CB.replies.label(p) : null],['Verified placement',source(p.proofUrl)],['Draft',draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]),preview,buttons);
+      ['Reply',CB.replies ? CB.replies.label(p) : null],['Verified placement',source(p.proofUrl)],['Draft',draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]),preview,buttons,docs);
   }
   function clientPreview(v) {
     return details([['What changed',v.whatChanged], ['Needs a decision',v.needsDecision], ['Next check',v.nextCheck]]);
@@ -1012,7 +1016,9 @@
     const approvals = h('div',{}), box = card('Prospects and drafts');
     body.append(approvals,box,digestBox(project),UI.weeklyTask(project));
     // The approval list is extra: if the queue cannot load, the prospect list still works.
-    reader(box,()=>Promise.all([get(project,'prospects_list'),get(project,'outreach_queue').catch(()=>null)]),(el,[data,queue],refresh) => {
+    reader(box,()=>Promise.all([get(project,'prospects_list'),get(project,'outreach_queue').catch(()=>null),
+      CB.googleDocs && !CB.demo ? get(project,'content_drafts_list').catch(()=>null) : null]),(el,[data,queue,docs],refresh) => {
+      if (docs) data = {...data, docs: docs.outreach_docs || {}};
       CB.clear(approvals);
       if (queue) approvals.appendChild(approvalQueue(project,queue,data.prospects,refresh));
       if (CB.replies) el.appendChild(CB.replies.summary(data.prospects));
