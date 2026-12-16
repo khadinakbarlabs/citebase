@@ -235,3 +235,18 @@ test('helpers: Markdown is escaped, slugs are clean, pages and sites match by ad
  assert.match(required.error,/Author/);
  assert.match(content.mapFields({fields:[{slug:'x',type:'PlainText'}]},{title:'t',slug:'t',body:'b'}).error,/rich text/);
 });
+
+test('choosing Cancel on Webflow goes back to Connections without saving anything',async t=>{
+ setEnv(true);records.clear();store='store1';
+ const log=fakeNetwork(t);
+ const first=await post('connect');
+ const forged=await run('GET','/api/webflow/?error=access_denied&state=wrong',null,{cookie:first.headers['Set-Cookie'].split(';')[0]});
+ assert.equal(forged.statusCode,400,'a cancel with the wrong state is still refused');
+ const again=await post('connect');
+ const state=new URL(again.data.url).searchParams.get('state');
+ const cancelled=await run('GET','/api/webflow/?error=access_denied&state='+state,null,{cookie:again.headers['Set-Cookie'].split(';')[0]});
+ assert.equal(cancelled.statusCode,303);
+ assert.equal(cancelled.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
+ assert.equal(log.length,0);
+ assert.equal(records.get('key-value-stores/store1/records/oauth.webflow.site-one.site'),undefined);
+});

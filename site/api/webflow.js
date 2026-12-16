@@ -93,7 +93,10 @@ async function callback(req,res,cfg,access){
  let flow;
  try{flow=crypt(cfg.key,'webflow-flow',raw,true);}catch{throw new Plain(400,'Webflow connection cancelled or expired.');}
  const code=query.get('code');
- if(flow.expires<Date.now()||flow.state!==query.get('state')||!code||code.length>4096)throw new Plain(400,'Webflow connection cancelled or expired.');
+ if(flow.expires<Date.now()||flow.state!==query.get('state'))throw new Plain(400,'Webflow connection cancelled or expired.');
+ // The person chose Cancel on Webflow's page: go back to Connections quietly.
+ if(query.get('error')&&!code){res.statusCode=303;res.setHeader('Location',cfg.redirect.origin+'/app/#/p/'+flow.project+'/connections');return res.end();}
+ if(!code||code.length>4096)throw new Plain(400,'Webflow connection cancelled or expired.');
  const ctx=await projectContext(access,flow.project,cfg);
  if(ctx.binding!==flow.binding)throw new Plain(403,'The signed-in project changed.');
  const reply=await request(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
