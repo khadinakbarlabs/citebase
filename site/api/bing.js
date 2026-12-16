@@ -31,7 +31,12 @@ function crypt(key, binding, value, open = false) {
 }
 async function request(url, options) {
   const res = await fetch(url, {...options, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000)});
-  if (!res.ok) { await res.body?.cancel(); throw Error('Upstream unavailable'); }
+  if (!res.ok) {
+    // Keep only Bing's short error code (never tokens or secrets) so failures can be diagnosed in the logs.
+    let code = '';
+    try { code = String((await res.json())?.error || '').replace(/[^a-z_]/gi, '').slice(0, 40); } catch { await res.body?.cancel().catch(() => {}); }
+    throw Error('Upstream ' + res.status + (code ? ' ' + code : ''));
+  }
   const chunks = []; let size = 0;
   for await (const chunk of res.body) {
     size += chunk.byteLength;
@@ -157,6 +162,7 @@ module.exports = async function bingHandler(req, res) {
     return json(200, {...summary, site: chosen, saved: summary.count > 0});
   } catch (error) {
     if (error?.code === 'GRANT_CHANGED') return json(409, {error: error.message});
+    console.error('bing:', String(error?.message || error).slice(0, 120));
     return json(400, {error: 'Could not confirm this Bing operation. Check project history before retrying an import, or reconnect Bing.'});
   }
 };
