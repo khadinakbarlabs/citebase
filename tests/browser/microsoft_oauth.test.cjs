@@ -52,7 +52,7 @@ test('Microsoft sign-in, rotation, one send and reply lookup stay bound to the r
   if(url==='https://graph.microsoft.com/v1.0/me/messages')return Response.json({id:'AAMkid=',conversationId:'AAQkconv=',internetMessageId:'<sent@contoso.test>'});
   if(url.endsWith('/send'))return new Response(null,{status:202});
   if(url.startsWith('https://graph.microsoft.com/v1.0/me/messages?'))return Response.json({value:[
-   {from:{emailAddress:{address:'editor@example.test'}},subject:'RE: Citation',receivedDateTime:'2026-12-16T08:00:00Z',bodyPreview:'Sounds good',internetMessageId:'<reply@example.test>'}]});
+   {from:{emailAddress:{address:'editor@example.test'}},subject:'RE: Citation',receivedDateTime:'2099-12-16T08:00:00Z',bodyPreview:'Sounds good',internetMessageId:'<reply@example.test>'}]});
   if(url.includes('apify.actor/run')){
    assert.equal(opts.headers['X-Citebase-Authorization'],'Bearer apify-fixture');
    assert.doesNotMatch(opts.body,/fixture-refresh|fixture-ms/);
@@ -99,7 +99,7 @@ test('Microsoft sign-in, rotation, one send and reply lookup stay bound to the r
  assert.equal(replies.statusCode,200);
  assert.equal(replies.data.checked,1);assert.equal(replies.data.found,1);
  assert.deepEqual(replies.data.replies[0],{prospectId:'p'.repeat(64),from:'editor@example.test',subject:'RE: Citation',
-  receivedDate:'2026-12-16T08:00:00.000Z',snippet:'Sounds good',messageId:'<reply@example.test>',threadId:'AAQkconv=',classification:'other'});
+  receivedDate:'2099-12-16T08:00:00.000Z',snippet:'Sounds good',messageId:'<reply@example.test>',threadId:'AAQkconv=',classification:'other'});
  const lookup=decodeURIComponent(calls.find(u=>u.startsWith('https://graph.microsoft.com/v1.0/me/messages?')));
  assert.match(lookup,/\$filter=conversationId eq 'AAQkconv='/);
 
