@@ -63,10 +63,15 @@
   }
   // Fictional prices for the sample only: each tracked check has its own small cap.
   function sampleTracking(d, data) {
-    const terms = data.track_ranks ? (data.rank_terms || ((d.search_demand || {}).gaps || []).map(g => g.query).slice(0,10)) : [];
+    const searching = data.track_ranks || data.track_bing;
+    const terms = searching ? (data.rank_terms || ((d.search_demand || {}).gaps || []).map(g => g.query).slice(0,30)) : [];
     const sites = data.track_backlinks ? data.backlink_rows || 25 : 0;
-    const checks = 1 + (data.track_ranks ? 1 : 0) + (data.track_backlinks ? 1 : 0);
-    const perRun = Math.round(((data.track_ranks ? 0.004 * Math.max(terms.length,1) : 0) + (data.track_backlinks ? 0.0005 * sites : 0)) * 1e4) / 1e4;
+    const rivals = data.track_rivals ? (data.rival_domains || ['teamfinance.example','payrollhub.example']).slice(0,3) : [];
+    const rivalRows = data.rival_rows || 10;
+    const rivalCost = rivals.length ? Math.round((0.03 * (rivals.length + 1) + 0.1 * rivals.length * rivalRows / 10) * 1e4) / 1e4 : 0;
+    const checks = 1 + (data.track_ranks ? 1 : 0) + (data.track_bing ? 1 : 0) + (data.track_backlinks ? 2 : 0) + (rivals.length ? 2 + rivals.length : 0);
+    const perRun = Math.round(((data.track_ranks ? 0.004 * Math.max(terms.length,1) : 0) + (data.track_bing ? 0.008 * Math.max(terms.length,1) : 0) +
+      (data.track_backlinks ? 0.0005 * sites : 0) + rivalCost) * 1e4) / 1e4;
     const budget = data.monthly_budget_usd;
     if (budget != null && perRun <= 0) throw new Error('This schedule has no paid checks, so it needs no spending limit.');
     const allowance = budget != null ? Math.floor(budget / perRun) * checks : data.monthly_allowance || checks;
@@ -74,7 +79,12 @@
     const out = {checks_per_occurrence:checks,monthly_allowance:allowance,cap_per_occurrence_usd:perRun};
     if (budget != null || checks > 1) out.max_month_usd = Math.round(Math.floor(allowance / checks) * perRun * 100) / 100;
     if (budget != null) out.monthly_budget_usd = budget;
-    if (checks > 1) out.tracking = {search_terms:terms,linking_sites:sites,site:(d.brand || {}).site,country:'US'};
+    if (checks > 1) {
+      out.tracking = {search_terms:terms,linking_sites:sites,site:(d.brand || {}).site,country:'US'};
+      if (data.track_bing) out.tracking.search_engines = ['google','bing'].filter(e => e === 'bing' || data.track_ranks);
+      if (rivals.length) Object.assign(out.tracking, {rivals, rival_searches:rivalRows, rivals_cost_usd:rivalCost,
+        rivals_note:'The rival snapshot runs on the first check of each month only; later checks that month skip it and spend nothing on it.'});
+    }
     return out;
   }
   function sampleAlerts(project) {
@@ -169,7 +179,9 @@
       schedule_id:'sc1',enabled:true,check_status:'active',scope:'site_only',site:d.brand.site,max_pages:3,
       frequency:'weekly',weekday:0,local_time:'09:00',timezone:'UTC',checks_per_occurrence:1,
       monthly_allowance:4,checks_remaining:2,stop_date:'2027-02-28',planned_next_check:'2027-02-15T09:00:00Z',
-      last_occurrence:{scheduled_at:'2027-02-08T09:00:00Z',status:'completed'}
+      last_occurrence:{scheduled_at:'2027-02-08T09:00:00Z',status:'completed'},
+      tracking:sampleTracking(d,{track_ranks:true,track_bing:true,track_rivals:true,
+        rank_terms:['payroll for small teams','payroll software uk','best payroll software']}).tracking
     }] : []};
     if (operation === 'schedule_preview' && !data.include_ai) return {...data,project,scope:'site_only',site:(d.brand || {}).site,
       engines:[],plan_id:'sample',platform_usage:'Sample preview. A real schedule incurs Apify platform usage.',...sampleTracking(d,data)};

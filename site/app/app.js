@@ -1117,8 +1117,11 @@
           { key: 'now', label: 'Now', num: true, render: function (m) { return m.now == null ? 'not found' : String(m.now); } },
           { key: 'before', label: 'Before', num: true, render: function (m) { return m.checked_before ? (m.before == null ? 'not found' : String(m.before)) : 'new'; } },
           { key: 'moved_up_by', label: 'Move', num: true, render: function (m) { return m.moved_up_by ? arrow(m.moved_up_by) : '–'; } }], rk.positions, { sort: 'moved_up_by' }))));
+      var past = rankHistory(rk);
+      if (past) body.appendChild(past);
     }
     if (d.backlinks) body.appendChild(backlinksCard(d.backlinks));
+    if (d.rival_snapshot) body.appendChild(rivalCard(d.rival_snapshot));
     if (!(rk && rk.positions && rk.positions.length) || !d.backlinks) {
       body.appendChild(h('p', { class: 'note tracking-hint' }, (rk && rk.positions && rk.positions.length ? 'Backlinks' : d.backlinks ? 'Google positions' : 'Google positions and backlinks') +
         ' appear here after a scheduled tracking check. ', h('a', { href: '#/schedules?project=' + encodeURIComponent(slug), text: 'Set up tracking' })));
@@ -1141,6 +1144,47 @@
         compare ? h('span', { class: 'rank-bucket-moves' }, h('span', { class: entered ? 'delta up' : 'flat', text: '+' + entered + ' new' }), ' · ',
           h('span', { class: left ? 'delta down' : 'flat', text: left + ' lost' })) : null);
     }));
+  }
+
+  // Position per search and engine over the last checks, oldest first. Blank: not checked that day.
+  function rankHistory(rk) {
+    var past = rk.history;
+    if (!past || !past.dates || past.dates.length < 2 || !(past.lines || []).length) return null;
+    var cols = [{ key: 'keyword', label: 'Search' }, { key: 'engine', label: 'Where', render: function (x) { return x.engine === 'bing' ? 'Bing' : x.engine === 'google' ? 'Google' : x.engine; } }];
+    past.dates.forEach(function (date, i) {
+      cols.push({ key: 'p' + i, label: day(date), num: true, sortValue: function (x) { return x.positions[i]; }, render: function (x) {
+        return x.checked[i] ? (x.positions[i] == null ? 'not found' : String(x.positions[i])) : ''; } });
+    });
+    return card('Position history', 'Where you showed in each of the last ' + past.dates.length + ' checks. Lower is better; "not found" means not in the results checked.',
+      CB.table(cols, past.lines.slice(0, 60)));
+  }
+
+  // Monthly rival snapshot: you and each rival side by side, then each rival's top searches and pages.
+  function rivalCard(rs) {
+    var rows = [rs.site].concat(rs.rivals || []);
+    function value(x, key) { return measured(x[key]) ? num(x[key]) : 'not measured'; }
+    var side = CB.table([
+      { key: 'domain', label: 'Site', render: function (x) { return x.domain === rs.site.domain ? x.domain + ' (you)' : x.domain; } },
+      { key: 'traffic', label: 'Search visits a month (estimate)', num: true, render: function (x) { return value(x, 'traffic'); } },
+      { key: 'referring_domains', label: 'Linking sites', num: true, render: function (x) { return value(x, 'referring_domains'); } },
+      { key: 'domain_rank', label: 'Site strength', num: true, render: function (x) { return measured(x.domain_rank) ? num(x.domain_rank) + '/100' : '–'; } }], rows);
+    var trend = (rs.trend || []).filter(function (t) { return t.points.length > 1; });
+    var months = trend.length ? trend[0].points.map(function (p) { return p.month; }) : [];
+    var top = Math.max(1, Math.max.apply(null, trend.map(function (t) { return Math.max.apply(null, t.points.map(function (p) { return p.traffic || 0; })); })));
+    var step = Math.pow(10, Math.floor(Math.log10(top))) / 2, ceiling = Math.ceil(top * 1.05 / step) * step;
+    var chart = months.length > 1 ? h('div', { class: 'rival-trend' }, legend(trend.map(function (t, i) { return [t.domain, 'e' + (i + 1)]; })),
+      CB.lineChart({ aria: 'Estimated search visits per month', labels: months, width: 760, height: 220, max: ceiling,
+        fmt: function (v) { return v == null ? '–' : num(Math.round(v)); },
+        series: trend.map(function (t, i) { return { name: t.domain, cls: 'e' + (i + 1), vals: t.points.map(function (p) { return p.traffic; }) }; }) })) : null;
+    var details = (rs.rivals || []).map(function (r) {
+      return h('div', { class: 'rival-detail' }, h('h4', { text: r.domain }),
+        r.top_searches && r.top_searches.length ? CB.table([{ key: 'keyword', label: 'Search' }, { key: 'position', label: 'Position', num: true },
+          { key: 'traffic', label: 'Visits (estimate)', num: true, render: function (x) { return measured(x.traffic) ? num(x.traffic) : '–'; } },
+          { key: 'url', label: 'Page', render: function (x) { var u = CB.safeUrl(x.url); return u ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer', text: x.url.replace(/^https?:\/\//, '') }) : x.url; } }],
+          r.top_searches.slice(0, 10)) : h('p', { class: 'note', text: r.measured_searches ? 'No ranking searches found in this market.' : 'Top searches were not measured this month.' }));
+    });
+    return card('Rivals', 'Monthly snapshot · ' + day(rs.saved_on) + (rs.previous_date ? ' vs ' + day(rs.previous_date) : ''),
+      h('div', {}, side, chart, h('p', { class: 'note', text: 'Visits and linking sites are estimates from search data providers, good for comparing sites, not exact counts.' }), details));
   }
 
   function backlinksCard(bl) {

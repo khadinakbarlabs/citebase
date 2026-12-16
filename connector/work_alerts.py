@@ -43,12 +43,16 @@ def _between(since, until):
 
 def rank_alert(alert):
     drops, gains = alert.get("drops") or [], alert.get("gains") or []
-    items = [f"'{d['keyword']}' fell from {d['before']} to {d['now'] if d['now'] is not None else 'off the first page'}"
+    where = {"bing": "Bing"}
+    engines = {where.get(x.get("engine"), "Google") for x in drops + gains}
+    label = (lambda x: f" ({where.get(x.get('engine'), 'Google')})") if len(engines) > 1 else (lambda x: "")
+    items = [f"'{d['keyword']}'{label(d)} fell from {d['before']} to {d['now'] if d['now'] is not None else 'off the first page'}"
              for d in drops]
-    items += [f"'{g['keyword']}' reached {g['now']} (was {g['before'] if g['before'] is not None else 'off the first page'})"
+    items += [f"'{g['keyword']}'{label(g)} reached {g['now']} (was {g['before'] if g['before'] is not None else 'off the first page'})"
               for g in gains]
+    engine = " and ".join(sorted(engines)) if drops else ""
     return {"kind": "rank_drop" if drops else "rank_gain", "severity": "high" if drops else "good",
-            "title": (f"{len(drops)} Google {'position' if len(drops) == 1 else 'positions'} dropped" if drops else
+            "title": (f"{len(drops)} {engine} {'position' if len(drops) == 1 else 'positions'} dropped" if drops else
                       f"{len(gains)} new first-page {'result' if len(gains) == 1 else 'results'}"),
             "detail": f"Search positions {_between(alert['since'], alert['checked_on'])}.", "items": items[:10],
             "since": alert["since"], "checked_on": alert["checked_on"],
@@ -168,7 +172,7 @@ async def alerts(slug):
             "next": ("Tell the user the high alerts first, in plain words, with one next step each." if found else
                      "Nothing changed for the worse since the last checks." if tracked else
                      "Nothing is tracked yet. Offer a weekly schedule with schedule_preview (track_ranks, "
-                     "track_backlinks) and a monthly spending limit.")}
+                     "track_bing, track_backlinks, track_rivals) and a monthly spending limit.")}
 
 
 def task_prompt(project, weekday, time):

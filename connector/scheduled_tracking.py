@@ -1,8 +1,9 @@
-"""Weekly Google positions and backlink tracking, started only from a confirmed Apify schedule.
+"""Weekly Google and Bing positions, backlinks and a monthly rival snapshot, started only from a confirmed Apify schedule.
 
-The jobs are frozen into the approved schedule plan at preview time (terms, domain, market, caps), so a
+The jobs are frozen into the approved schedule plan at preview time (terms, domain, rivals, market, caps), so a
 scheduled run can only start exactly what the user confirmed. Results are kept as dated project signals
-('ranks' and 'backlinks'); alerts are worked out from the last two saved signals.
+('ranks', 'backlinks' and 'rival_snapshot'); alerts are worked out from the last two saved signals. The rival
+snapshot runs at most once per calendar month (UTC): later checks in the same month skip it and spend nothing on it.
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import asyncio
 import datetime as dt
 import math
 import re
+from collections import Counter
 from decimal import Decimal
 
 import history
@@ -19,13 +21,23 @@ import storage
 import tools
 
 SERP = "khadinakbar/scrape-google-serp"
+BING = "khadinakbar/bing-rank-tracker"
 BACKLINKS = "khadinakbar/website-backlink-checker"
-ACTOR_IDS = {SERP: "z0r97dqhtUQk2AXd8", BACKLINKS: "rCohK9eJbjiovPN6s"}
-KINDS = {"ranks": SERP, "backlink_summary": BACKLINKS, "referring_domains": BACKLINKS}
-KIND_SETS = ({"ranks"}, {"backlink_summary", "referring_domains"}, {"ranks", "backlink_summary", "referring_domains"})
-MAX_TERMS = 10
+TRAFFIC = "khadinakbar/similarweb-traffic-rank-scraper"
+RANKED = "khadinakbar/ahrefs-alternative"
+ACTOR_IDS = {SERP: "z0r97dqhtUQk2AXd8", BING: "rV7Dz9RPs9hkomoGm", BACKLINKS: "rCohK9eJbjiovPN6s",
+             TRAFFIC: "tvDjWpBPQWhkckScI", RANKED: "O74WOHAXf6JYTeQIq"}
+KINDS = {"ranks": SERP, "bing_ranks": BING, "backlink_summary": BACKLINKS, "referring_domains": BACKLINKS,
+         "rival_traffic": TRAFFIC, "rival_pages": RANKED, "rival_links": BACKLINKS}
+LINK_KINDS = {"backlink_summary", "referring_domains"}
+RIVAL_KINDS = {"rival_traffic", "rival_pages", "rival_links"}
+MAX_TERMS = 30
 BACKLINK_ROWS = (10, 100)
 DEFAULT_BACKLINK_ROWS = 25
+MAX_RIVALS = 3
+RIVAL_ROWS = (5, 25)
+DEFAULT_RIVAL_ROWS = 10
+BING_DEPTH = 20
 DROP_PLACES = 3  # a fall of this many places or more is an alert
 MAX_CAP_USD = 25.0
 CHILD_TIMEOUT = 240
@@ -50,22 +62,46 @@ def clean_terms(terms):
     return out[:MAX_TERMS]
 
 
-def plan_jobs(terms, domain, market, *, ranks=False, backlinks=False, backlink_rows=DEFAULT_BACKLINK_ROWS):
+def clean_domain(value):
+    domain = str(value or "").strip().lower()
+    domain = HOST.match(domain)[1].lower() if HOST.match(domain) else domain.split("/")[0]
+    return domain.removeprefix("www.")
+
+
+def clean_rivals(rivals, own):
+    out = []
+    for value in rivals or []:
+        domain = clean_domain(value)
+        if not DOMAIN.fullmatch(domain):
+            raise ValueError(f"'{value}' is not a website address. Give rival sites like rival.com.")
+        if domain != own and domain not in out:
+            out.append(domain)
+    return out[:MAX_RIVALS]
+
+
+def plan_jobs(terms, domain, market, *, ranks=False, backlinks=False, backlink_rows=DEFAULT_BACKLINK_ROWS,
+              bing=False, rivals=None, rival_rows=DEFAULT_RIVAL_ROWS, location=None):
     """The tracking part of a schedule plan, or None when nothing is tracked."""
-    if not ranks and not backlinks:
+    if not (ranks or backlinks or bing or rivals is not None):
         return None
-    domain = str(domain or "").lower().removeprefix("www.")
+    domain = clean_domain(domain)
     if not DOMAIN.fullmatch(domain):
-        raise ValueError("Save the brand's website in setup before tracking Google positions or backlinks.")
+        raise ValueError("Save the brand's website in setup before tracking positions, backlinks or rivals.")
     country, language = str(market.get("country") or "us").lower(), str(market.get("language") or "en").lower()
     jobs = []
-    if ranks:
+    if ranks or bing:
         terms = clean_terms(terms)
         if not terms:
-            raise ValueError("Choose up to 10 search terms to track (setup or research terms), then preview again.")
+            raise ValueError(f"Choose up to {MAX_TERMS} search terms to track (setup or research terms), then preview again.")
+    if ranks:
         jobs.append({"kind": "ranks", "actor": SERP, "max_items": len(terms), "cap": _cap("serp_page", len(terms)),
                      "input": {"queries": terms, "maxResultsPages": 1, "countryCode": country.upper(),
                                "languageCode": language}})
+    if bing:
+        jobs.append({"kind": "bing_ranks", "actor": BING, "max_items": len(terms), "cap": _cap("bing_rank", len(terms)),
+                     "input": {"targetDomain": domain, "keywords": terms, "country": country.upper(),
+                               "language": language, "depth": BING_DEPTH, "includeSubdomains": True,
+                               "includeCompetitors": False, "maxKeywords": len(terms)}})
     if backlinks:
         if type(backlink_rows) is not int or not BACKLINK_ROWS[0] <= backlink_rows <= BACKLINK_ROWS[1]:
             raise ValueError(f"Track from {BACKLINK_ROWS[0]} to {BACKLINK_ROWS[1]} linking sites.")
@@ -75,39 +111,112 @@ def plan_jobs(terms, domain, market, *, ranks=False, backlinks=False, backlink_r
         jobs.append({"kind": "referring_domains", "actor": BACKLINKS, "max_items": backlink_rows,
                      "cap": _cap("backlinks", backlink_rows),
                      "input": {**shared, "mode": "referring_domains", "maxResults": backlink_rows}})
-    return {"domain": domain, "country": country, "jobs": jobs}
+    plan = {"domain": domain, "country": country, "jobs": jobs}
+    if rivals is not None:
+        rivals = clean_rivals(rivals, domain)
+        if not rivals:
+            raise ValueError("Add up to 3 rival websites (in setup or in rival_domains) for the monthly rival snapshot.")
+        if type(rival_rows) is not int or not RIVAL_ROWS[0] <= rival_rows <= RIVAL_ROWS[1]:
+            raise ValueError(f"Keep from {RIVAL_ROWS[0]} to {RIVAL_ROWS[1]} top searches per rival.")
+        if not location:
+            raise ValueError("The rival snapshot is not available for this project's country yet.")
+        sites = [domain, *rivals]
+        jobs.append({"kind": "rival_traffic", "actor": TRAFFIC, "max_items": len(sites),
+                     "cap": _cap("traffic_rank", len(sites)),
+                     "input": {"domains": sites, "mode": "free_tier", "countryName": location,
+                               "languageCode": language, "includeSimilarweb": False}})
+        jobs.append({"kind": "rival_links", "actor": BACKLINKS, "max_items": len(sites), "cap": _cap("backlinks", len(sites)),
+                     "input": {"targets": sites, "excludeLost": False, "excludeInternalBacklinks": True,
+                               "mode": "summary", "maxResults": len(sites)}})
+        for rival in rivals:
+            jobs.append({"kind": "rival_pages", "actor": RANKED, "max_items": rival_rows,
+                         "cap": _cap("domain_ranked_keywords", rival_rows),
+                         "input": {"mode": "organic_keywords", "target": rival, "locationName": location,
+                                   "languageCode": language, "maxResults": rival_rows}})
+        plan["rivals"] = rivals
+    return plan
+
+
+def job_key(job):
+    """One key per job: the kind, plus the rival for a rival's top searches."""
+    return job["kind"] + (":" + job["input"]["target"] if job["kind"] == "rival_pages" else "")
+
+
+def _bad():
+    return ValueError("The tracking plan is not one Citebase can run. Update the schedule.")
 
 
 def validate(tracking):
-    if not isinstance(tracking, dict) or set(tracking) != {"domain", "country", "jobs"}:
+    if (not isinstance(tracking, dict) or not {"domain", "country", "jobs"} <= set(tracking)
+            or set(tracking) - {"domain", "country", "jobs", "rivals"}):
         raise ValueError("The tracking plan is incomplete. Update the schedule.")
-    jobs = tracking["jobs"]
-    if not isinstance(jobs, list) or not 1 <= len(jobs) <= 3 or not DOMAIN.fullmatch(str(tracking["domain"])):
+    jobs, rivals = tracking["jobs"], tracking.get("rivals")
+    if (not isinstance(jobs, list) or not 1 <= len(jobs) <= 4 + 2 + MAX_RIVALS
+            or not DOMAIN.fullmatch(str(tracking["domain"]))):
         raise ValueError("The tracking plan is incomplete. Update the schedule.")
-    kinds = [j.get("kind") if isinstance(j, dict) else None for j in jobs]
-    if len(set(kinds)) != len(kinds):
+    if any(not isinstance(j, dict) or set(j) != {"kind", "actor", "max_items", "cap", "input"}
+           or KINDS.get(j.get("kind")) != j.get("actor") or not isinstance(j.get("input"), dict) for j in jobs):
+        raise _bad()
+    counts = Counter(j["kind"] for j in jobs)
+    if any(n > 1 for kind, n in counts.items() if kind != "rival_pages"):
         raise ValueError("The tracking plan repeats a check. Update the schedule.")
-    if set(kinds) not in KIND_SETS:
-        raise ValueError("The tracking plan is not one Citebase can run. Update the schedule.")
+    if bool(counts.keys() & LINK_KINDS) and not LINK_KINDS <= counts.keys():
+        raise _bad()
+    if rivals is None:
+        if counts.keys() & RIVAL_KINDS:
+            raise _bad()
+    else:
+        sites = [tracking["domain"], *rivals] if isinstance(rivals, list) else []
+        if (not isinstance(rivals, list) or not 1 <= len(rivals) <= MAX_RIVALS or len(set(sites)) != len(sites)
+                or any(not isinstance(r, str) or not DOMAIN.fullmatch(r) for r in rivals)
+                or not RIVAL_KINDS <= counts.keys() or counts["rival_pages"] != len(rivals)
+                or [j["input"].get("target") for j in jobs if j["kind"] == "rival_pages"] != rivals):
+            raise _bad()
+    terms = None
     for job in jobs:
-        cap, items = job.get("cap"), job.get("max_items")
-        if (set(job) != {"kind", "actor", "max_items", "cap", "input"} or KINDS.get(job["kind"]) != job["actor"]
-                or type(cap) not in (int, float) or not math.isfinite(cap) or not 0 < cap <= MAX_CAP_USD
-                or type(items) is not int or not 1 <= items <= BACKLINK_ROWS[1] or not isinstance(job["input"], dict)):
-            raise ValueError("The tracking plan is not one Citebase can run. Update the schedule.")
-        if not valid_input(job) or (job["kind"] != "ranks" and job["input"]["targets"] != [tracking["domain"]]):
-            raise ValueError("The tracking plan is not one Citebase can run. Update the schedule.")
+        cap, items = job["cap"], job["max_items"]
+        if (type(cap) not in (int, float) or not math.isfinite(cap) or not 0 < cap <= MAX_CAP_USD
+                or type(items) is not int or not 1 <= items <= BACKLINK_ROWS[1] or not valid_input(job, tracking)):
+            raise _bad()
+        if job["kind"] in ("ranks", "bing_ranks"):
+            words = job["input"]["queries" if job["kind"] == "ranks" else "keywords"]
+            if terms is not None and words != terms:
+                raise _bad()
+            terms = words
     return jobs
 
 
-def valid_input(job):
-    inp = job["input"]
-    if job["kind"] == "ranks":
-        queries = inp.get("queries")
-        return (isinstance(queries, list) and 1 <= len(queries) <= MAX_TERMS
-                and all(isinstance(q, str) and q.strip() for q in queries) and len(queries) == job["max_items"]
-                and isinstance(inp.get("countryCode"), str) and bool(inp["countryCode"]))
-    return isinstance(inp.get("targets"), list) and len(inp["targets"]) == 1 and isinstance(inp["targets"][0], str)
+def valid_input(job, tracking):
+    inp, kind, items, domain = job["input"], job["kind"], job["max_items"], tracking["domain"]
+    sites = [domain, *(tracking.get("rivals") or [])]
+
+    def words(value):
+        return (isinstance(value, list) and 1 <= len(value) <= MAX_TERMS and len(value) == items
+                and all(isinstance(q, str) and q.strip() for q in value))
+    if kind == "ranks":
+        return (words(inp.get("queries")) and isinstance(inp.get("countryCode"), str) and bool(inp["countryCode"]))
+    if kind == "bing_ranks":
+        return (set(inp) == {"targetDomain", "keywords", "country", "language", "depth", "includeSubdomains",
+                             "includeCompetitors", "maxKeywords"}
+                and words(inp.get("keywords")) and inp.get("targetDomain") == domain and inp.get("maxKeywords") == items
+                and isinstance(inp.get("country"), str) and bool(inp["country"]) and isinstance(inp.get("language"), str)
+                and inp.get("depth") == BING_DEPTH and inp.get("includeSubdomains") is True
+                and inp.get("includeCompetitors") is False)
+    if kind in LINK_KINDS:
+        return inp.get("targets") == [domain] and inp.get("maxResults") == items
+    if kind == "rival_traffic":
+        return (set(inp) == {"domains", "mode", "countryName", "languageCode", "includeSimilarweb"}
+                and inp.get("domains") == sites and items == len(sites) and inp.get("mode") == "free_tier"
+                and isinstance(inp.get("countryName"), str) and isinstance(inp.get("languageCode"), str)
+                and inp.get("includeSimilarweb") is False)
+    if kind == "rival_links":
+        return (set(inp) == {"targets", "excludeLost", "excludeInternalBacklinks", "mode", "maxResults"}
+                and inp.get("targets") == sites and inp.get("mode") == "summary" and inp.get("excludeLost") is False
+                and inp.get("excludeInternalBacklinks") is True and inp.get("maxResults") == items == len(sites))
+    return (kind == "rival_pages" and set(inp) == {"mode", "target", "locationName", "languageCode", "maxResults"}
+            and inp.get("mode") == "organic_keywords" and inp.get("target") in sites[1:]
+            and RIVAL_ROWS[0] <= items <= RIVAL_ROWS[1] and inp.get("maxResults") == items
+            and isinstance(inp.get("locationName"), str) and isinstance(inp.get("languageCode"), str))
 
 
 def cost(tracking):
@@ -163,12 +272,12 @@ async def start_and_wait(backend, project, jobs):
     found = {}
     for job, run in zip(jobs, runs):
         if run.status != "SUCCEEDED" or not run.default_dataset_id:
-            found[job["kind"]] = None
+            found[job_key(job)] = None
             continue
         try:
-            found[job["kind"]] = list(await backend.dataset_items(run.default_dataset_id, limit=job["max_items"] + 5))
+            found[job_key(job)] = list(await backend.dataset_items(run.default_dataset_id, limit=job["max_items"] + 5))
         except ValueError:
-            found[job["kind"]] = None
+            found[job_key(job)] = None
     return found
 
 
@@ -206,6 +315,79 @@ def rank_rows(items, job, domain):
     return insights.clean_ranks([{"keyword": term, "engine": "google", "country": country,
                                   "position": hit[0] if hit else None, "url": hit[1] if hit else ""}
                                  for term, hit in best.items()])
+
+
+def bing_rows(items, job, domain):
+    """Where the brand's own site shows in Bing (first BING_DEPTH results) for each tracked term.
+    A low-quality results page says nothing about the position, so it is left out rather than counted as a drop."""
+    terms = {t.casefold(): t for t in job["input"]["keywords"]}
+    country = job["input"]["country"].lower()
+    best = {}
+    for item in items or []:
+        if not isinstance(item, dict) or item.get("serpQuality") != "ok":
+            continue
+        term = terms.get(str(item.get("keyword") or "").casefold())
+        if term is None or clean_domain(item.get("targetDomain")) != domain:
+            continue
+        position, url = item.get("position"), item.get("rankingUrl")
+        if item.get("checkStatus") == "ranked" and type(position) is int and 1 <= position <= 100:
+            host = host_of(url)
+            if host == domain or host.endswith("." + domain):
+                best.setdefault(term, (position, str(url)))
+        elif item.get("checkStatus") == "not_found":
+            best.setdefault(term, None)
+    if not best:
+        return []
+    return insights.clean_ranks([{"keyword": term, "engine": "bing", "country": country,
+                                  "position": hit[0] if hit else None, "url": hit[1] if hit else ""}
+                                 for term, hit in best.items()])
+
+
+def _whole(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def _amount(value):
+    return round(value) if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
+
+
+def rival_snapshot(found, jobs, tracking):
+    """Traffic and link counts for the site and each rival, with each rival's top searches and pages.
+    Missing parts stay None (not measured), never zero."""
+    domain, rivals = tracking["domain"], tracking["rivals"]
+    sites = {d: {"domain": d, "traffic": None, "referring_domains": None, "backlinks": None, "domain_rank": None}
+             for d in [domain, *rivals]}
+    traffic_job = next(j for j in jobs if j["kind"] == "rival_traffic")
+    for item in found.get("rival_traffic") or []:
+        if (isinstance(item, dict) and item.get("domain") in sites and item.get("status") == "OK"
+                and item.get("countryName") == traffic_job["input"]["countryName"]):
+            sites[item["domain"]]["traffic"] = _amount(item.get("organicEtv"))
+    for item in found.get("rival_links") or []:
+        target = clean_domain(item.get("target")) if isinstance(item, dict) else ""
+        if target in sites:
+            for field, key in (("referring_domains", "referringDomains"), ("backlinks", "backlinks"),
+                               ("domain_rank", "domainRank")):
+                sites[target][field] = _whole(item.get(key))
+    out_rivals = []
+    for rival in rivals:
+        job = next(j for j in jobs if j["kind"] == "rival_pages" and j["input"]["target"] == rival)
+        rows = found.get(job_key(job))
+        searches, pages = [], Counter()
+        for item in rows or []:
+            if not isinstance(item, dict) or item.get("target") != rival or item.get("mode") != "organic_keywords":
+                continue
+            url, host = str(item.get("rankingUrl") or ""), host_of(item.get("rankingUrl"))
+            keyword, rank = " ".join(str(item.get("keyword") or "").split())[:120], item.get("rank")
+            if not keyword or type(rank) is not int or not 1 <= rank <= 100 or not (host == rival or host.endswith("." + rival)):
+                continue
+            visits = _amount(item.get("estimatedTraffic"))
+            searches.append({"keyword": keyword, "position": rank, "url": url[:300], "traffic": visits})
+            if visits is not None:  # a page with no measured visits is not ranked as zero
+                pages[url[:300]] += visits
+        searches = sorted(searches, key=lambda r: (-(r["traffic"] or 0), r["position"]))[:job["max_items"]]
+        out_rivals.append({**sites[rival], "measured_searches": rows is not None, "top_searches": searches,
+                           "top_pages": [{"url": u, "traffic": v} for u, v in pages.most_common(5)]})
+    return {"market": tracking["country"], "site": sites[domain], "rivals": out_rivals}
 
 
 def _date(value):
@@ -247,9 +429,9 @@ def rank_alerts(records):
             continue
         before, now = move["before"], move["now"]
         if before is not None and (now is None or now - before >= DROP_PLACES):
-            drops.append({"keyword": move["keyword"], "before": before, "now": now})
+            drops.append({"keyword": move["keyword"], "engine": move.get("engine", "google"), "before": before, "now": now})
         elif now is not None and now <= 10 and (before is None or before > 10):
-            gains.append({"keyword": move["keyword"], "before": before, "now": now})
+            gains.append({"keyword": move["keyword"], "engine": move.get("engine", "google"), "before": before, "now": now})
     if not drops and not gains:
         return None
     return {"since": records[-2]["date"], "checked_on": records[-1]["date"], "drops": drops, "gains": gains}
@@ -282,25 +464,67 @@ async def signal_records(project, kind, limit=2):
     return [r for r in [await be.get(k) for k in keys] if r]
 
 
+def _attempt_key(project):
+    return storage.key(project, "rival-attempt", history.today()[:7])
+
+
+async def rivals_due(project):
+    """True when this run may buy the rival snapshot: one paid attempt per calendar month (Citebase's date, UTC
+    on Apify). A retry of the run that made this month's attempt keeps its jobs, so its approved start receipt
+    still matches and nothing is bought twice. A failed or partial attempt waits for next month."""
+    be = await storage.get_backend()
+    attempt = await be.get(_attempt_key(project))
+    if attempt:
+        return attempt.get("run_id") == si.scheduled_run_id()
+    saved = await signal_records(project, "rival_snapshot", limit=1)
+    return not saved or str(saved[-1].get("date", ""))[:7] != history.today()[:7]
+
+
+async def save_ranks(project, rows):
+    await history.save_signal(project, "ranks", insights.summarise_ranks(rows))
+
+
 async def run(project, tracking):
     """Run the approved tracking checks for this schedule occurrence and save what came back."""
     jobs = validate(tracking)
+    out = {"status": "completed", "ranks": None, "backlinks": None}
+    if tracking.get("rivals") is not None and not await rivals_due(project):
+        jobs = [j for j in jobs if j["kind"] not in RIVAL_KINDS]  # this month's snapshot is already saved
+        out["rivals"] = {"status": "skipped", "reason": "This month's rival snapshot is already saved."}
+    if not jobs:
+        return out
     be = await storage.get_backend()
+    if any(j["kind"] in RIVAL_KINDS for j in jobs) and not await be.get(_attempt_key(project)):
+        await be.set(_attempt_key(project), {"run_id": si.scheduled_run_id(), "date": history.today()})
     found = await start_and_wait(be, project, jobs)
     by_kind = {j["kind"]: j for j in jobs}
-    out = {"status": "completed", "ranks": None, "backlinks": None}
-    if "ranks" in by_kind:
-        rows = rank_rows(found.get("ranks"), by_kind["ranks"], tracking["domain"])
-        if rows:
-            if len(rows) < len(by_kind["ranks"]["input"]["queries"]):
+    if "rival_traffic" in by_kind:  # saved first: these are bought once a month, so nothing later may lose them
+        parts = [found.get(job_key(j)) for j in jobs if j["kind"] in RIVAL_KINDS]
+        if all(part is None for part in parts):
+            out["status"] = "partial"
+            out["rivals"] = {"status": "failed"}
+        else:
+            snapshot = rival_snapshot(found, jobs, tracking)
+            await history.save_signal(project, "rival_snapshot", snapshot)
+            out["rivals"] = {"status": "saved", "rivals": len(snapshot["rivals"])}
+            if any(part is None for part in parts):
                 out["status"] = "partial"
-            await history.save_signal(project, "ranks", insights.summarise_ranks(rows))
+    wanted = [k for k in ("ranks", "bing_ranks") if k in by_kind]
+    if wanted:
+        measured = 0
+        for kind in wanted:
+            parse = rank_rows if kind == "ranks" else bing_rows
+            rows = parse(found.get(kind), by_kind[kind], tracking["domain"])
+            if rows:
+                measured += 1
+                await save_ranks(project, rows)
+            if len(rows) < by_kind[kind]["max_items"]:
+                out["status"] = "partial"
+        if measured:
             records = await signal_records(project, "ranks")
             latest = records[-1]
             out["ranks"] = {"keywords": latest["keywords"], "top_3": latest["top_3"], "top_10": latest["top_10"],
                             "not_found": latest["not_found"], "alert": rank_alerts(records)}
-        else:
-            out["status"] = "partial"
     if "referring_domains" in by_kind:
         summary_items, domain_items = found.get("backlink_summary"), found.get("referring_domains")
         if summary_items is None and domain_items is None:
@@ -313,6 +537,6 @@ async def run(project, tracking):
                                 "tracked_sites": len(summary["sites"]), "alert": backlink_alerts(records)}
             if summary_items is None or domain_items is None:
                 out["status"] = "partial"
-    if out["ranks"] is None and out["backlinks"] is None:
+    if out["ranks"] is None and out["backlinks"] is None and (out.get("rivals") or {}).get("status") != "saved":
         out["status"] = "failed"
     return out

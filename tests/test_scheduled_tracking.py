@@ -150,7 +150,7 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_preview_refuses_unclear_tracking_and_budget_settings(self):
         bad = [{"track_ranks": "yes"}, {"rank_terms": ["crm"]}, {"backlink_rows": 20},
-               {"track_ranks": True, "rank_terms": []}, {"track_ranks": True, "rank_terms": ["x"] * 11},
+               {"track_ranks": True, "rank_terms": []}, {"track_ranks": True, "rank_terms": [f"x{i}" for i in range(31)]},
                {"track_ranks": True, "rank_terms": ["crm"], "monthly_budget_usd": 5, "monthly_allowance": 3},
                {"track_ranks": True, "rank_terms": ["crm"], "monthly_budget_usd": 0.0001},
                {"monthly_budget_usd": 5}]
@@ -169,8 +169,8 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
             async def start(**kw):
                 job = next(j for j in jobs if st.ACTOR_IDS[j["actor"]] == actor_id and j["input"] == kw["run_input"])
                 rid = f"{run_id}-{len(started)}"
-                started.append(job["kind"])
-                self.be.datasets["ds-" + rid] = items_by_kind[job["kind"]]
+                started.append(st.job_key(job))
+                self.be.datasets["ds-" + rid] = items_by_kind[st.job_key(job)]
                 children[rid] = NS(id=rid, status="SUCCEEDED", default_dataset_id="ds-" + rid, act_id=actor_id,
                                    meta=NS(actor_run_id=run_id))
                 return NS(id=rid)
@@ -220,6 +220,70 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history["backlinks"]["changes"]["lost"], ["a.com"])
         event = (await ws.events(self.be, "acme"))[0]
         self.assertEqual(event["tracking"], "completed")
+
+    async def test_bing_and_rival_snapshot_run_from_the_schedule_and_rivals_only_monthly(self):
+        for bad in ({"rival_domains": ["rival.com"]}, {"track_bing": "yes"}, {"rival_rows": 10},
+                    {"track_rivals": True, "rival_domains": ["a.com", "b.com", "c.com", "d.com"]}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                await ws.execute("acme", "schedule_preview", {"frequency": "weekly", **bad})
+        plan = await ws.execute("acme", "schedule_preview", {
+            "frequency": "daily", "track_ranks": True, "track_bing": True, "rank_terms": ["crm"],
+            "track_rivals": True, "rival_domains": ["rival.com"], "rival_rows": 5, "monthly_allowance": 40})
+        tracked = plan["tracking"]
+        self.assertEqual(tracked["search_engines"], ["google", "bing"])
+        self.assertEqual((tracked["rivals"], tracked["rival_searches"]), (["rival.com"], 5))
+        self.assertGreater(tracked["rivals_cost_usd"], 0)
+        self.assertIn("first check of each month", tracked["rivals_note"])
+        pid = plan["plan_id"]
+        await ws.execute("acme", "schedule_apply", {"plan_id": pid, "confirmed": True})
+        args = (await ws.load_plan(self.be, "acme", pid))["input"]["arguments"]
+        items = {"ranks": [serp("crm", "https://r.com", "https://example.com/crm")],
+                 "bing_ranks": [{"keyword": "crm", "targetDomain": "example.com", "position": 7, "serpQuality": "ok",
+                                 "rankingUrl": "https://example.com/crm", "checkStatus": "ranked"}],
+                 "rival_traffic": [{"domain": "rival.com", "status": "OK", "organicEtv": 900, "countryName": "United States"}],
+                 "rival_links": [{"target": "rival.com", "referringDomains": 80}],
+                 "rival_pages:rival.com": [{"target": "rival.com", "mode": "organic_keywords", "keyword": "crm", "rank": 1,
+                                            "rankingUrl": "https://rival.com/crm", "estimatedTraffic": 400}]}
+        day1 = dt.datetime.now(dt.timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+        with patch.object(st.history, "today", return_value="2026-12-01"):
+            result, started = await self.run_occurrence(pid, args, items, day1, "parentA")
+        self.assertEqual(started, ["ranks", "bing_ranks", "rival_traffic", "rival_links", "rival_pages:rival.com"])
+        self.assertEqual(result["tracking"]["status"], "completed")
+        self.assertEqual(result["tracking"]["rivals"], {"status": "saved", "rivals": 1})
+        with patch.object(st.history, "today", return_value="2026-12-08"):
+            result, started = await self.run_occurrence(pid, args, items, day1 + dt.timedelta(days=1), "parentB")
+        self.assertEqual(started, ["ranks", "bing_ranks"])  # this month's snapshot is saved: nothing spent on it
+        self.assertEqual(result["tracking"]["rivals"]["status"], "skipped")
+        self.assertEqual(result["tracking"]["status"], "completed")
+        history = await runner.run_tool("get_history", {"project": "acme"})
+        lines = {(x["keyword"], x["engine"]): x["positions"] for x in history["ranks"]["history"]["lines"]}
+        self.assertEqual(lines, {("crm", "google"): [2, 2], ("crm", "bing"): [7, 7]})
+        snap = history["rival_snapshot"]
+        self.assertEqual((snap["saved_on"], snap["rivals"][0]["traffic"]), ("2026-12-01", 900))
+        self.assertEqual(snap["rivals"][0]["top_searches"][0]["keyword"], "crm")
+
+    async def test_rivals_are_bought_once_a_month_even_when_saving_them_fails(self):
+        plan = await ws.execute("acme", "schedule_preview", {
+            "frequency": "daily", "track_ranks": True, "rank_terms": ["crm"],
+            "track_rivals": True, "rival_domains": ["rival.com"], "rival_rows": 5, "monthly_allowance": 40})
+        pid = plan["plan_id"]
+        await ws.execute("acme", "schedule_apply", {"plan_id": pid, "confirmed": True})
+        args = (await ws.load_plan(self.be, "acme", pid))["input"]["arguments"]
+        items = {"ranks": [serp("crm", "https://example.com/crm")],
+                 "rival_traffic": [{"domain": "rival.com", "status": "OK", "organicEtv": 900, "countryName": "United States"}],
+                 "rival_links": [{"target": "rival.com", "referringDomains": 80}], "rival_pages:rival.com": []}
+        day1 = dt.datetime.now(dt.timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+        with patch.object(st.history, "today", return_value="2026-12-01"), \
+                patch.object(st, "rival_snapshot", side_effect=RuntimeError("boom")):
+            try:
+                result, started = await self.run_occurrence(pid, args, items, day1, "parentA")
+            except Exception:
+                pass
+        self.assertIsNone(await self.be.get(st.storage.key("acme", "signal", "rival_snapshot") + ".2026-12-01"))
+        with patch.object(st.history, "today", return_value="2026-12-02"):
+            result, started = await self.run_occurrence(pid, args, items, day1 + dt.timedelta(days=1), "parentB")
+        self.assertEqual(started, ["ranks"])  # this month's paid attempt was already made
+        self.assertEqual(result["tracking"]["rivals"]["status"], "skipped")
 
     async def test_tracking_refuses_runs_outside_a_schedule_and_never_starts_twice(self):
         plan = st.plan_jobs(["crm"], "example.com", MARKET, ranks=True)

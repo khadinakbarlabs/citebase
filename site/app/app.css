@@ -774,3 +774,7 @@ header.bar .who .pill { background: var(--brand-soft); color: var(--brand); bord
 .link-moves { margin: .4rem 0; }
 .link-moves b { display: block; font-size: .8rem; margin-bottom: .3rem; }
 .tracking-hint a { color: var(--brand); font-weight: 600; }
+/* monthly rival snapshot */
+.rival-trend{margin:1rem 0 .4rem}
+.rival-detail{margin-top:1.1rem}
+.rival-detail h4{margin:0 0 .4rem;font-size:.92rem}

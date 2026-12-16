@@ -477,8 +477,10 @@ async def save_audit(project: str, audit: dict) -> dict:
 
 
 MAX_QUESTION_VIEW = 80
-SIGNAL_KINDS = ("bots", "traffic", "ranks", "search", "backlinks")
+SIGNAL_KINDS = ("bots", "traffic", "ranks", "search", "backlinks", "rival_snapshot")
 MAX_SIGNALS = 24  # per kind: two years of monthly pastes
+KEEP_SIGNALS = {"ranks": 104, "rival_snapshot": 36}  # two years of weekly positions, three years of monthly snapshots
+RANK_HISTORY_CHECKS = 8
 
 
 async def save_signal(project: str, kind: str, summary: dict) -> dict:
@@ -507,7 +509,7 @@ async def save_signal(project: str, kind: str, summary: dict) -> dict:
             merged.update({(r["keyword"], r["engine"], r.get("country", "")): r for r in summary["rows"]})
             record = {"date": today(), **insights.summarise_ranks(list(merged.values()))}
         await be.set(prefix + today(), record)
-        for old in sorted(set(keys) | {prefix + today()})[:-MAX_SIGNALS]:
+        for old in sorted(set(keys) | {prefix + today()})[:-KEEP_SIGNALS.get(kind, MAX_SIGNALS)]:
             await be.delete(old)
         meta["updated"] = today()
         await be.set(stg.key(slug, "meta"), meta)
@@ -580,14 +582,47 @@ def backlinks_view(records: list[dict]) -> dict | None:
 
 
 def ranks_view(records: list[dict]) -> dict | None:
-    """The newest saved search positions with the move since the ones before, or None when none are saved."""
+    """The newest saved search positions with the move since the ones before, or None when none are saved.
+    history: the last RANK_HISTORY_CHECKS checks, oldest first, with each search's position per engine."""
     records = [r for r in records if "rows" in r]
     if not records:
         return None
     now = records[-1]
+    recent = records[-RANK_HISTORY_CHECKS:]
+    lines = {}
+    for i, record in enumerate(recent):
+        for row in record["rows"]:
+            key = (row["keyword"], row["engine"], row.get("country", ""))
+            line = lines.setdefault(key, {"keyword": row["keyword"], "engine": row["engine"],
+                                          "positions": [None] * len(recent), "checked": [False] * len(recent)})
+            line["positions"][i], line["checked"][i] = row["position"], True
+    order = {(m["keyword"], m["engine"]): n for n, m in enumerate(insights.rank_changes(records))}
+    history_lines = sorted(lines.values(), key=lambda x: (order.get((x["keyword"], x["engine"]), len(order)), x["keyword"]))
     return {"saved_on": now["date"], "previous_date": records[-2]["date"] if len(records) > 1 else None,
             "keywords": now["keywords"], "top_3": now["top_3"], "top_10": now["top_10"], "not_found": now["not_found"],
-            "positions": insights.rank_changes(records)}
+            "engines": sorted({r["engine"] for r in now["rows"]}),
+            "positions": insights.rank_changes(records),
+            "history": {"dates": [r["date"] for r in recent], "lines": history_lines}}
+
+
+def rival_snapshot_view(records: list[dict]) -> dict | None:
+    """The newest monthly rival snapshot, with traffic and linking sites per month for each site."""
+    records = [r for r in records if isinstance(r.get("rivals"), list) and isinstance(r.get("site"), dict)]
+    if not records:
+        return None
+    now = records[-1]
+    domains = [now["site"]["domain"], *[r["domain"] for r in now["rivals"]]]
+    trend = []
+    for domain in domains:
+        points = []
+        for record in records[-13:]:
+            found = record["site"] if record["site"].get("domain") == domain else next(
+                (r for r in record["rivals"] if r.get("domain") == domain), None)
+            points.append({"month": record["date"][:7], "traffic": (found or {}).get("traffic"),
+                           "referring_domains": (found or {}).get("referring_domains")})
+        trend.append({"domain": domain, "points": points})
+    return {"saved_on": now["date"], "market": now.get("market"), "site": now["site"], "rivals": now["rivals"],
+            "previous_date": records[-2]["date"] if len(records) > 1 else None, "trend": trend}
 
 
 async def load_meta(project: str) -> dict:
@@ -732,8 +767,8 @@ async def overview() -> dict:
         nxt = ("No projects yet. Start with audit_site and pass a project name (for example the site's name) so the "
                "check is saved.")
     return {"project": None, "brand": {}, "panel_prompts": 0, "snapshots": [], "audits": [], "experiments": [],
-            "ai_bot_visits": None, "ai_traffic": None, "search_demand": None, "ranks": None, "backlinks": None, "questions": [], "rivals": None, "citation_gap": None,
-            "projects": projects, "markdown": "\n".join(lines), "next": nxt}
+            "ai_bot_visits": None, "ai_traffic": None, "search_demand": None, "ranks": None, "backlinks": None, "rival_snapshot": None, "questions": [], "rivals": None,
+            "citation_gap": None, "projects": projects, "markdown": "\n".join(lines), "next": nxt}
 
 
 async def history(project: str | None = None, answer_review: dict | None = None) -> dict:
@@ -812,6 +847,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "search_demand": signals["search"][-1] if signals["search"] else None,
             "ranks": ranks_view(signals["ranks"]),
             "backlinks": backlinks_view(signals["backlinks"]),
+            "rival_snapshot": rival_snapshot_view(signals["rival_snapshot"]),
             "questions": question_view(data, snaps),
             "scheduled_alert": alert,
             "answer_review": review,

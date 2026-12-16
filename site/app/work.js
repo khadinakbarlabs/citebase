@@ -372,8 +372,11 @@
   const usd = n => '$'+Number(n).toFixed(2);
   function planFacts(plan, questions) {
     const paid = plan.scope === 'site_and_ai', count = plan.checks_per_occurrence;
-    const tracked = plan.tracking || {}, terms = tracked.search_terms || [];
-    const extra = [terms.length ? 'Google positions' : null, tracked.linking_sites ? 'backlinks' : null].filter(Boolean);
+    const tracked = plan.tracking || {}, terms = tracked.search_terms || [], rivals = tracked.rivals || [];
+    const engines = tracked.search_engines || (terms.length ? ['google'] : []);
+    const engineNames = engines.map(e => e === 'bing' ? 'Bing' : 'Google').join(' and ');
+    const extra = [terms.length ? engineNames+' positions' : null, tracked.linking_sites ? 'backlinks' : null,
+      rivals.length ? 'monthly rival snapshot' : null].filter(Boolean);
     const qNames = new Map((questions || []).map(q=>[q.prompt_id, q.question || q.prompt || q.prompt_id]));
     const ids = plan.prompt_ids || [];
     const allowance = plan.monthly_allowance || count;
@@ -384,8 +387,11 @@
       ['Website coverage','Up to '+plan.max_pages+' '+(plan.max_pages === 1 ? 'page' : 'pages')],
       ['AI coverage',paid ? amountLabel(plan.question_count,'question')+' · '+(plan.engines || []).map(CB.engine).join(', ') : null],
       ['Assistant repeats',paid ? plan.repeats : null],
-      ['Google positions',terms.length ? terms.join(', ') : null],
+      [(engineNames || 'Google')+' positions',terms.length ? terms.join(', ') : null],
       ['Backlinks',tracked.linking_sites ? 'The strongest '+tracked.linking_sites+' linking sites' : null],
+      ['Rival snapshot',rivals.length ? rivals.join(', ')+' · traffic and links for you and each rival, plus their top '+
+        (tracked.rival_searches || 10)+' searches · '+tracked.rivals_note : null],
+      ['Rival snapshot limit',rivals.length && tracked.rivals_cost_usd != null ? 'Up to '+usd(tracked.rivals_cost_usd)+' a month, once a month' : null],
       ['Schedule',calendarRule(plan)+' · '+plan.timezone],
       ['Next planned check',plan.planned_next_check && timestamp(plan.planned_next_check,plan.timezone)+' · '+plan.timezone],
       ['Same-day changes','One round per local calendar day. If the schedule already ran today, the new time applies on the next eligible date.'],
@@ -432,34 +438,58 @@
   const termList = value => String(value || '').split(/[\n,]/).map(item => item.trim()).filter(Boolean);
   function trackingForm(initial) {
     const was = initial.tracking || {};
+    const engines = was.search_engines || ((was.search_terms || []).length ? ['google'] : []);
+    // Every paid tracking part starts off; an existing schedule shows what it already tracks.
     const track = fields([
       ['track_ranks','Track Google positions','checkbox'],
-      ['rank_terms','Search terms to track (optional, up to 10, comma or one per line)','textarea'],
+      ['track_bing','Track Bing positions','checkbox'],
+      ['rank_terms','Search terms to track (optional, up to 30, comma or one per line)','textarea'],
       ['track_backlinks','Track backlinks','checkbox'],
       ['backlink_rows','Number of linking sites to track (10–100)','number'],
+      ['track_rivals','Monthly rival snapshot (up to 3 rivals)','checkbox'],
+      ['rival_domains','Rival websites (optional, up to 3, comma or one per line)','textarea'],
+      ['rival_rows','Top searches to keep per rival (5–25)','number'],
       ['monthly_budget_usd','Monthly spending limit in $ (optional)','number']
-    ], {track_ranks:(was.search_terms || []).length > 0, track_backlinks:!!was.linking_sites,
-      backlink_rows:was.linking_sites || 25, monthly_budget_usd:initial.monthly_budget_usd == null ? '' : initial.monthly_budget_usd});
+    ], {track_ranks:engines.includes('google'), track_bing:engines.includes('bing'), track_backlinks:!!was.linking_sites,
+      backlink_rows:was.linking_sites || 25, track_rivals:(was.rivals || []).length > 0,
+      rival_domains:(was.rivals || []).join('\n'), rival_rows:was.rival_searches || 10,
+      monthly_budget_usd:initial.monthly_budget_usd == null ? '' : initial.monthly_budget_usd});
     const c = track.controls;
     c.rank_terms.placeholder = 'Leave blank to use the project’s saved search terms';
+    c.rival_domains.placeholder = 'Leave blank to use the project’s saved rivals';
     c.backlink_rows.min = 10; c.backlink_rows.max = 100; c.backlink_rows.step = 1;
+    c.rival_rows.min = 5; c.rival_rows.max = 25; c.rival_rows.step = 1;
     c.monthly_budget_usd.min = 0.01; c.monthly_budget_usd.step = 0.01;
-    const terms = h('div',{class:'form'},track.nodes[1]), rows = h('div',{class:'form'},track.nodes[3]);
-    function toggle() { terms.hidden = !c.track_ranks.checked; rows.hidden = !c.track_backlinks.checked; }
-    c.track_ranks.onchange = toggle; c.track_backlinks.onchange = toggle; toggle();
-    return {controls:c, track:[track.nodes[0],terms,track.nodes[2],rows], budget:track.nodes[4], data() {
+    const terms = h('div',{class:'form'},track.nodes[2]), rows = h('div',{class:'form'},track.nodes[4]);
+    const rivalFields = h('div',{class:'form'},track.nodes[6],track.nodes[7],
+      note('Runs on the first check of each month only: estimated search traffic and linking sites for you and each rival, and each rival’s top searches and pages.'));
+    function toggle() {
+      terms.hidden = !c.track_ranks.checked && !c.track_bing.checked; rows.hidden = !c.track_backlinks.checked;
+      rivalFields.hidden = !c.track_rivals.checked;
+    }
+    [c.track_ranks,c.track_bing,c.track_backlinks,c.track_rivals].forEach(box => { box.onchange = toggle; });
+    toggle();
+    return {controls:c, track:[track.nodes[0],track.nodes[1],terms,track.nodes[3],rows,track.nodes[5],rivalFields], budget:track.nodes[8], data() {
       // Only send what the user turned on or filled in.
       const out = {};
-      if (c.track_ranks.checked) {
-        out.track_ranks = true;
+      if (c.track_ranks.checked) out.track_ranks = true;
+      if (c.track_bing.checked) out.track_bing = true;
+      if (c.track_ranks.checked || c.track_bing.checked) {
         const list = termList(c.rank_terms.value);
-        if (list.length > 10) throw new Error('Use up to 10 search terms.');
+        if (list.length > 30) throw new Error('Use up to 30 search terms.');
         if (list.length) out.rank_terms = list;
       }
       if (c.track_backlinks.checked) {
         const count = Number(c.backlink_rows.value || 25);
         if (!Number.isInteger(count) || count < 10 || count > 100) throw new Error('Choose 10 to 100 linking sites.');
         out.track_backlinks = true; out.backlink_rows = count;
+      }
+      if (c.track_rivals.checked) {
+        const sites = termList(c.rival_domains.value), count = Number(c.rival_rows.value || 10);
+        if (sites.length > 3) throw new Error('Use up to 3 rival websites.');
+        if (!Number.isInteger(count) || count < 5 || count > 25) throw new Error('Keep 5 to 25 top searches per rival.');
+        out.track_rivals = true; out.rival_rows = count;
+        if (sites.length) out.rival_domains = sites;
       }
       const limit = String(c.monthly_budget_usd.value || '').trim();
       if (limit) {
@@ -653,7 +683,7 @@
   function scheduledTracking(project) {
     return get(project,'schedule_list').then(result => ((result && result.schedules) || []).find(row => {
       const tr = row.tracking || {};
-      return row.check_status === 'active' && ((tr.search_terms || []).length > 0 || tr.linking_sites > 0);
+      return row.check_status === 'active' && ((tr.search_terms || []).length > 0 || tr.linking_sites > 0 || (tr.rivals || []).length > 0);
     }) || null, () => null);
   }
   function schedulesBox(project, questions, done, listLegacy, alert) {

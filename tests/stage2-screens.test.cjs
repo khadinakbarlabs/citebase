@@ -186,7 +186,7 @@ async function planCheck(fill) {
   await settle();
   return {...loaded, sent: loaded.calls.find(([op]) => op === 'schedule_preview')[1]};
 }
-const trackingKeys = ['track_ranks', 'rank_terms', 'track_backlinks', 'backlink_rows', 'monthly_budget_usd'];
+const trackingKeys = ['track_ranks', 'track_bing', 'rank_terms', 'track_backlinks', 'backlink_rows', 'track_rivals', 'rival_domains', 'rival_rows', 'monthly_budget_usd'];
 
 test('schedule form leaves tracking and spending fields out when unused', async () => {
   const {sent} = await planCheck(() => {});
@@ -196,7 +196,7 @@ test('schedule form leaves tracking and spending fields out when unused', async 
 test('schedule form sends tracking choices and never both a spending limit and an allowance', async () => {
   const {sent, dialogs} = await planCheck(body => {
     byLabel(body, 'Track Google positions').checked = true;
-    byLabel(body, 'Search terms to track (optional, up to 10, comma or one per line)').value = 'payroll, hr software\nleave tracker';
+    byLabel(body, 'Search terms to track (optional, up to 30, comma or one per line)').value = 'payroll, hr software\nleave tracker';
     byLabel(body, 'Track backlinks').checked = true;
     byLabel(body, 'Number of linking sites to track (10–100)').value = '40';
     byLabel(body, 'Monthly allowance in checks').value = '12';
@@ -222,6 +222,41 @@ test('schedule form keeps the allowance and omits blank search terms when no spe
   assert.equal(sent.track_ranks, true);
   assert(!('rank_terms' in sent) && !('track_backlinks' in sent) && !('backlink_rows' in sent) && !('monthly_budget_usd' in sent));
   assert.equal(sent.monthly_allowance, 12);
+});
+
+test('schedule form sends Bing and the monthly rival snapshot only when ticked', async () => {
+  const {sent} = await planCheck(body => {
+    byLabel(body, 'Track Bing positions').checked = true;
+    byLabel(body, 'Search terms to track (optional, up to 30, comma or one per line)').value = 'payroll';
+    byLabel(body, 'Monthly rival snapshot (up to 3 rivals)').checked = true;
+    byLabel(body, 'Rival websites (optional, up to 3, comma or one per line)').value = 'rival.com\nother.com';
+    byLabel(body, 'Top searches to keep per rival (5–25)').value = '15';
+  });
+  assert.equal(sent.track_bing, true);
+  assert(!('track_ranks' in sent));
+  assert.deepEqual(sent.rank_terms, ['payroll']);
+  assert.equal(sent.track_rivals, true);
+  assert.deepEqual(sent.rival_domains, ['rival.com', 'other.com']);
+  assert.equal(sent.rival_rows, 15);
+});
+
+test('schedule form refuses more than 3 rivals or 30 search terms', async () => {
+  for (const [label, value, message] of [
+    ['Rival websites (optional, up to 3, comma or one per line)', 'a.com, b.com, c.com, d.com', 'Use up to 3 rival websites.'],
+    ['Search terms to track (optional, up to 30, comma or one per line)', Array.from({length: 31}, (_, i) => 't' + i).join(','), 'Use up to 30 search terms.']]) {
+    const loaded = load(op => op === 'schedule_list' ? {schedules: []} : {});
+    loaded.UI.schedule('acme');
+    await settle();
+    await byText(loaded.dialogs[0].body, 'Plan a check').fire('click');
+    const form = loaded.dialogs[1];
+    byLabel(form.body, 'Track Google positions').checked = true;
+    byLabel(form.body, 'Monthly rival snapshot (up to 3 rivals)').checked = true;
+    byLabel(form.body, label).value = value;
+    await save(form).catch(() => {});
+    await settle();
+    assert(!loaded.calls.some(([op]) => op === 'schedule_preview'), message);
+    assert(form.body.textContent.includes(message) || loaded.toasts.some(t => String(t).includes(message)), message);
+  }
 });
 
 test('weekly assistant task shows the steps and the task text to copy', async () => {
@@ -258,6 +293,10 @@ test('sample project answers the new screens', () => {
   assert.equal(plan.tracking.linking_sites, 25);
   assert.equal(plan.monthly_budget_usd, 2);
   assert(plan.max_month_usd <= 2 && plan.cap_per_occurrence_usd > 0);
+  const packs = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly', track_bing: true, track_rivals: true, rank_terms: ['payroll']});
+  assert.deepEqual([...packs.tracking.search_engines], ['bing']);
+  assert.equal(packs.tracking.rivals.length, 2);
+  assert(packs.tracking.rivals_cost_usd > 0 && packs.tracking.rivals_note.includes('first check of each month'));
   const plain = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly'});
   assert(!('tracking' in plain) && !('max_month_usd' in plain));
 });
