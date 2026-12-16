@@ -241,7 +241,7 @@
       const finding = action.finding_id && findings.find(f => f.id === action.finding_id);
       const reason = action.evidence || action.rationale || (finding && finding.coverage) ||
         (priority === 'overdue' ? 'This action was still open after its due date.' :
-          priority === 'review' ? 'The requested page change still needs verification.' : 'This action is open on the project’s saved action list.');
+          priority === 'review' ? 'The requested page change still needs verification.' : 'No proof saved yet. Open the action and add why it matters.');
       items.push({id: action.id, record_id: action.id, kind: 'action', section: 'todo', title: action.title,
         priority, reason, next_step: priority === 'review' ? 'Open the action and check the saved page against the requested change.' :
           action.acceptance_condition || (finding && finding.suggested_action) || 'Open the action to record the next change or update its progress.',

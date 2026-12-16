@@ -42,6 +42,21 @@
   vertical-align: .08em;
 }
 .record-signal { font-size: .96rem; font-weight: 600; margin: .5rem 0; }
+/* Actions page: priority, kind of work, who fixes it, size of the job, and the proof line. */
+.action-tags { display: flex; flex-wrap: wrap; gap: .35rem; margin: .1rem 0 .5rem; }
+.action-tag { display: inline-flex; align-items: center; gap: .3rem; padding: .16rem .55rem; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card-2); color: var(--ink-2); font: 600 .76rem/1.4 var(--sans); }
+.action-tag.prio::before { content: ''; width: .42rem; height: .42rem; border-radius: 50%; background: currentColor; }
+.action-tag.prio-high { color: var(--bad); background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.action-tag.prio-medium { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.action-tag.prio-low { color: var(--muted); }
+.action-tag.kind-on_page { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
+.action-tag.kind-off_page { color: color-mix(in srgb, var(--spark) 55%, var(--ink)); border-color: color-mix(in srgb, var(--spark) 40%, var(--line)); }
+.action-tag.kind-technical { color: var(--e1); border-color: color-mix(in srgb, var(--e1) 40%, var(--line)); }
+.action-proof { margin: .2rem 0 .55rem; padding: .5rem .75rem; border-left: 3px solid color-mix(in srgb, var(--brand) 55%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 35%, var(--card)); border-radius: 0 8px 8px 0; font-size: .9rem; color: var(--ink); }
+.action-proof b { color: var(--ink-2); }
+.sumbar-label { margin: .8rem 0 -.5rem; font: 700 .72rem/1.2 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .record-next, .record-verification { margin: .4rem 0; font-size: .92rem; color: var(--ink-2); }
 .record-notice { padding: .75rem 1rem; border-left: 3px solid var(--warn); color: var(--ink); background: var(--warn-soft); }
 .record-switch { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; width: fit-content; max-width: 100%; padding: .25rem; margin: 0 0 .85rem; border-radius: .8rem; border: 1px solid var(--line); background: var(--card-2); }
