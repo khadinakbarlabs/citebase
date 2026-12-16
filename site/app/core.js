@@ -96,6 +96,11 @@
       if (n > 1 && top.length) svg.appendChild(s('path', { class: 'band', d: 'M' + top.concat(bot).join(' L') + ' Z' }));
       else if (top.length) svg.appendChild(s('rect', { class: 'band', x: x(0) - 14, width: 28, y: y(o.band.hi[0]), height: Math.max(2, y(o.band.lo[0]) - y(o.band.hi[0])), rx: 4 }));
     }
+    // o.marks: [{at: fractional round index, n, title, tipTitle, tip}] for dated changes between rounds
+    var markX = function (at) { return n === 1 ? x(0) : L + at * (W - L - R) / (n - 1); };
+    (o.marks || []).forEach(function (m) {
+      svg.appendChild(s('line', { class: 'mark-ln', x1: markX(m.at), x2: markX(m.at), y1: T, y2: H - B }));
+    });
     var ends = [];
     o.series.forEach(function (se) {
       var d = '', pen = 'M', lastI = -1;
@@ -120,6 +125,17 @@
     });
     hit.addEventListener('mouseleave', function () { CB.untip(); hair.setAttribute('visibility', 'hidden'); });
     svg.appendChild(hit);
+    var lastFlag = null;
+    (o.marks || []).forEach(function (m) {
+      var mx = markX(m.at), row = lastFlag && mx - lastFlag.x < 18 ? lastFlag.row + 1 : 0, cy = T + 2 + row * 18;
+      lastFlag = { x: mx, row: row };
+      var flag = s('g', { class: 'mark', tabindex: '0', role: 'img', 'aria-label': m.title });
+      flag.appendChild(s('circle', { class: 'mark-dot', cx: mx, cy: cy, r: 8 }));
+      flag.appendChild(s('text', { class: 'mark-num', x: mx, y: cy + 3.5, 'text-anchor': 'middle', text: String(m.n) }));
+      flag.addEventListener('mousemove', function (e) { CB.tip(e, m.tipTitle, m.tip); });
+      flag.addEventListener('mouseleave', CB.untip);
+      svg.appendChild(flag);
+    });
     return svg;
   };
   // Horizontal bars. o: {items:[{label, value, cls, tip, onclick}], max, fmt, width, labelWidth, aria}

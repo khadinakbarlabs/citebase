@@ -587,18 +587,21 @@
       if (audits.length === 1) return card('Site health over time', null, h('div', { class: 'single-point' },
         h('b', { text: String(audits[0].health_score) }), h('p', { text: 'Your first site check on ' + day(audits[0].date) +
           '. Check the site again after you fix something and this turns into a trend line.' })));
+      var healthVals = audits.map(function (a) { return a.health_score; });
+      var healthPlaced = CB.proof.place(CB.proof.changes(d, d._doneActions), audits.map(function (a) { return a.date; }));
       var graph = CB.lineChart({ labels: audits.map(function (a) { return short(a.date); }), series: [{
-        name: 'Site health', cls: 'cb', vals: audits.map(function (a) { return a.health_score; }) }],
+        name: 'Site health', cls: 'cb', vals: healthVals }], marks: CB.proof.chartMarks(healthPlaced),
         aria: 'Site health by saved check', max: 100, fmt: num, width: 460, height: 220 });
       var switchView = tableToggle(graph, CB.table([{ key: 'date', label: 'Checked', render: function (a) { return day(a.date); } },
         { key: 'health_score', label: 'Score out of 100', num: true }], audits, { plain: true }));
-      return card('Site health over time', 'Score out of 100 for each saved website check.', switchView.body, switchView.button);
+      var healthList = CB.proof.changeList(healthPlaced, healthVals, num, function (v) { return v; });
+      return card('Site health over time', 'Score out of 100 for each saved website check.', healthList ? h('div', {}, switchView.body, healthList) : switchView.body, switchView.button);
     }
     var name = METRICS.find(function (m) { return m[0] === metric; })[1];
     if (!snaps.some(function (s) { return s.prompts !== 0 && rate(s[metric]) && (metric !== 'recommendation_share' || !s.older_metric); })) {
       return empty(name + ' over time', snaps.length ? 'No saved round has this reading under the current measure.' : 'Your first saved buying-question round will appear here.');
     }
-    return shareChart(snaps, null, metric, true);
+    return shareChart(snaps, null, metric, true, CB.proof.changes(d, d._doneActions));
   }
 
   function journeyActions(slug, d) {
@@ -610,7 +613,15 @@
   function tabOverview(body, d, slug) {
     body.appendChild(CB.journey.bar(slug, d, journeyActions(slug, d)));
     var trend = h('div', { class: 'overview-trend', id: 'overview-trend' });
-    body.appendChild(visibilitySnapshot(d, slug, function (key) { CB.clear(trend).appendChild(trendChart(d, key)); }));
+    var trendKey = null;
+    function drawTrend(key) { trendKey = key; CB.clear(trend).appendChild(trendChart(d, key)); }
+    body.appendChild(visibilitySnapshot(d, slug, drawTrend));
+    if (CB.hasProjectWork && !CB.demo && !d._doneActions) {
+      CB.work(slug, 'actions_list').then(function (r) {
+        d._doneActions = ((r && r.actions) || []).filter(function (a) { return a.status === 'done'; });
+        if (d._doneActions.length && trend.isConnected && trendKey) drawTrend(trendKey);
+      }).catch(function () { d._doneActions = []; });
+    }
     var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),
       h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes →' })) : null;
     // The alerts list includes the AI loss, so it replaces this notice once it loads.
@@ -662,7 +673,7 @@
           h('span', { class: 'engine-value', text: pct(value) }), h('span', { class: 'engine-arrow', 'aria-hidden': 'true', text: '→' })));
       })));
   }
-  function shareChart(snaps, engines, metric, compact) {
+  function shareChart(snaps, engines, metric, compact, log) {
     var labels = snaps.map(CB.roundLabel), mname = METRICS.filter(function (m) { return m[0] === metric; })[0][1];
     var recommendation = metric === 'recommendation_share';
     function value(round, record) {
@@ -679,7 +690,10 @@
       series = engines.map(function (k) { return { name: CB.engine(k), cls: CB.ecls(k), vals: snaps.map(function (x) { return value(x, x.by_engine && x.by_engine[k]); }) }; });
       leg = legend(engines.map(function (k) { return [CB.engine(k), CB.ecls(k)]; }));
     }
-    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, aria: mname + ' by round', width: compact ? 460 : 820, height: compact ? 220 : 300,
+    var placed = log && log.length ? CB.proof.place(log, snaps.map(function (x) { return x.saved_on; })) : [];
+    var marks = CB.proof.chartMarks(placed);
+    if (marks.length) leg.appendChild(h('span', {}, h('i', { class: 'mark' }), 'Change logged'));
+    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, aria: mname + ' by round', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
       endLabels: !compact && series.length > 1,
       tipTitle: function (i) { return CB.roundName(snaps[i]) + ' · ' + day(snaps[i].saved_on); },
       tipExtra: function (i) { var x = snaps[i]; return (recommendation && !engines && hasRange(x) ? ['Likely range ' + pct(x.rs_low) + '–' + pct(x.rs_high)] : [])
@@ -690,7 +704,8 @@
     var t = tableToggle(chart, tbl);
     var sub = recommendation ? 'Average recommendation rate across buying questions.' : metric === 'mentioned_rate' ? 'Share of buying answers that name you.' : 'Share of buying answers that link your site.';
     if (recommendation && snaps.some(function (x) { return x.older_metric; })) sub += ' Earlier counting methods are excluded.';
-    return card(mname + ' over time', sub, t.body, t.button);
+    var list = series.length === 1 ? CB.proof.changeList(placed, series[0].vals, pct, function (v) { return v * 100; }) : null;
+    return card(mname + ' over time', sub, list ? h('div', {}, t.body, list) : t.body, t.button);
   }
 
   /* ---------- tab: AI answers ---------- */
@@ -710,7 +725,7 @@
     var engines = CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return have[k]; });
     if (view.engines) { view.engines = view.engines.filter(function (k) { return have[k]; }); if (!view.engines.length) view.engines = null; }
     var holder = h('div', {}), chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Engines' });
-    function draw() { CB.clear(holder).appendChild(shareChart(snaps, view.engines, view.metric, false)); }
+    function draw() { CB.clear(holder).appendChild(shareChart(snaps, view.engines, view.metric, false, CB.proof.changes(d, d._doneActions))); }
     var metricPicker = seg(METRICS, view.metric, function (key) {
       view.metric = key;
       Array.from(metricPicker.children).forEach(function (button, i) { button.setAttribute('aria-pressed', String(METRICS[i][0] === key)); });
@@ -752,12 +767,9 @@
       items: rv.brands.map(function (b) {
         return { label: b.you ? b.name + ' (you)' : b.name, value: b.share, cls: b.you ? '' : 'dim',
           tip: [b.answers + ' of ' + rv.answers + ' buying answers name ' + (b.you ? 'you' : b.name)].concat(b.before != null ? ['Round before: ' + pct(b.before)] : []) }; }) });
-    var tbl = CB.table([{ key: 'name', label: 'Brand', render: function (b) { return b.you ? b.name + ' (you)' : b.name; } },
-      { key: 'share', label: 'Share of answers', num: true, render: function (b) { return pct(b.share); } },
-      { key: 'answers', label: 'Answers', num: true },
-      { key: 'chg', label: 'Change', num: true, sortValue: function (b) { return b.before == null ? null : b.share - b.before; }, render: function (b) { return b.before == null ? '–' : arrow((b.share - b.before) * 100, ' pts'); } }],
-      rv.brands, { sort: 'share' });
-    var t = tableToggle(chart, tbl);
+    var board = CB.proof.leaderboard(rv, pct, arrow);
+    var t = tableToggle(board, chart);
+    t.button.textContent = 'Bar chart';
     var s = rv.sentiment || {}, total = ['positive', 'neutral', 'mixed', 'negative'].reduce(function (n, k) { return n + (s[k] || 0); }, 0);
     var mood = total ? h('div', { class: 'mood' }, h('span', { class: 'k', text: 'How AI talks about you' }),
       h('div', { class: 'moodbar', role: 'img', 'aria-label': 'Sentiment of answers that name you' }, ['positive', 'neutral', 'mixed', 'negative'].filter(function (k) { return s[k]; }).map(function (k) {

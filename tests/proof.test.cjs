@@ -1,0 +1,97 @@
+// Proof of results (site/app/proof.js): dated changes, where they sit between rounds, and the brand leaderboard.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {test} = require('node:test');
+
+// Tiny element stand-in: enough for the leaderboard to build and for tests to read its text.
+function h(tag, attrs, ...kids) {
+  const el = {tag, attrs: attrs || {}, kids: [], style: {}};
+  kids.flat().forEach(k => { if (k != null && k !== false) el.kids.push(k); });
+  return el;
+}
+function text(el) {
+  if (el == null) return '';
+  if (typeof el === 'string') return el;
+  return (el.attrs.text || '') + el.kids.map(text).join('');
+}
+function find(el, cls, out = []) {
+  if (el && typeof el === 'object') {
+    if (String(el.attrs.class || '').split(' ').includes(cls)) out.push(el);
+    el.kids.forEach(k => find(k, cls, out));
+  }
+  return out;
+}
+
+const window = {CB: {h}};
+vm.runInNewContext(fs.readFileSync('site/app/proof.js', 'utf8'), {window, Date, Number, String, Set, Math, Object});
+const proof = window.CB.proof;
+const ROUNDS = ['2026-11-14', '2026-12-14', '2027-01-14', '2027-02-14'];
+
+test('collects logged changes, finished to-dos and finished actions once each, oldest first', () => {
+  const d = {
+    experiments: [{date: '2026-12-20', action: 'Published guide'}, {date: '', action: 'Undated change'}],
+    todo: [{step: 'Unblock GPTBot', status: 'done', updated: '2026-11-20'}, {step: 'Open item', status: 'open', updated: '2026-12-01'},
+      {step: 'published guide', status: 'done', updated: '2026-12-21'}],
+  };
+  const actions = [{title: 'Fix image', status: 'done', updated_at: '2027-01-05T10:00:00Z', history: []}];
+  const list = proof.changes(d, actions);
+  assert.deepEqual(JSON.parse(JSON.stringify(list.map(c => [c.date, c.text]))), [['2026-11-20', 'Unblock GPTBot'], ['2026-12-20', 'Published guide'], ['2027-01-05', 'Fix image']]);
+});
+
+test('a logged change and its finished to-do on the same day count once, keeping the logged wording', () => {
+  const d = {experiments: [{date: '2026-12-10', action: 'Unblocked GPTBot in robots.txt'}, {date: '2027-01-12', action: 'Published the menu and opening hours as text'}],
+    todo: [{step: 'Unblock GPTBot in robots.txt', status: 'done', updated: '2026-12-10'},
+      {step: 'Add opening hours and menu as text, not images', status: 'done', updated: '2027-01-12'},
+      {step: 'Add FAQ schema', status: 'done', updated: '2026-12-10'}]};
+  assert.deepEqual(JSON.parse(JSON.stringify(proof.changes(d, []).map(c => c.text))),
+    ['Unblocked GPTBot in robots.txt', 'Add FAQ schema', 'Published the menu and opening hours as text']);
+});
+
+test('an action done date is the first save of its latest run of done versions', () => {
+  const action = {status: 'done', updated_at: '2027-01-20', history: [
+    {status: 'done', updated_at: '2026-12-01'}, {status: 'open', updated_at: '2026-12-10'},
+    {status: 'done', updated_at: '2027-01-02'}, {status: 'done', updated_at: '2027-01-15'}]};
+  assert.equal(proof.doneDate(action), '2027-01-02');
+  assert.equal(proof.doneDate({status: 'open', updated_at: '2027-01-02'}), null);
+});
+
+test('changes are placed in the gap between rounds; earlier ones are before, later ones wait', () => {
+  const placed = proof.place([
+    {t: proof.time('2026-11-01'), date: '2026-11-01', text: 'a'},
+    {t: proof.time('2026-11-29'), date: '2026-11-29', text: 'b'},
+    {t: proof.time('2027-01-14'), date: '2027-01-14', text: 'c'},
+    {t: proof.time('2027-02-14'), date: '2027-02-14', text: 'd'}], ROUNDS);
+  assert.deepEqual(placed.map(p => p.where), ['before', 'chart', 'chart', 'pending']);
+  assert.equal(placed[1].gap, 0);
+  assert.ok(placed[1].at > 0.45 && placed[1].at < 0.55);
+  assert.equal(placed[2].gap, 2);
+  assert.equal(placed[2].at, 2);
+  assert.deepEqual(proof.chartMarks(placed).map(m => m.n), [2, 3]);
+});
+
+test('the change list states what the line did across the gap and flags shared gaps', () => {
+  const pct = v => Math.round(v * 100) + '%';
+  const placed = proof.place([
+    {t: proof.time('2026-12-20'), date: '2026-12-20', text: 'Guide'},
+    {t: proof.time('2027-01-08'), date: '2027-01-08', text: 'Listing'},
+    {t: proof.time('2027-03-01'), date: '2027-03-01', text: 'Later'}], ROUNDS);
+  const list = proof.changeList(placed, [0.12, 0.15, 0.23, 0.31], pct, v => v * 100);
+  const effects = find(list, 'proof-effect').map(text);
+  assert.equal(effects[0], '15% → 23% by the next check (1 other change in the same gap)');
+  assert.equal(effects[2], 'Waiting for the next check');
+  assert.ok(find(list, 'proof-effect')[0].attrs.class.includes('up'));
+  assert.equal(proof.changeList([], [], pct, v => v), null);
+});
+
+test('leaderboard ranks by share, marks you and states your rank and change', () => {
+  const arrow = (d, u) => h('span', {class: 'delta', text: (d > 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(d)) + u});
+  const board = proof.leaderboard({brands: [
+    {name: 'Acme', answers: 99, share: 0.5, you: true, before: 0.41},
+    {name: 'Gusto', answers: 112, share: 0.566, you: false, before: 0.61},
+    {name: 'ADP', answers: 44, share: 0.222, you: false, before: null}]}, v => Math.round(v * 100) + '%', arrow);
+  assert.match(text(find(board, 'board-head')[0]), /^#2 of 3 brands · 50% of buying answers name you · ▲ 9 pts since the round before$/);
+  const names = find(board, 'board-name').map(text);
+  assert.deepEqual(names, ['Gusto', 'AcmeYou', 'ADP']);
+  assert.equal(find(board, 'board-bar').filter(b => b.attrs.class.includes('you')).length, 1);
+});
