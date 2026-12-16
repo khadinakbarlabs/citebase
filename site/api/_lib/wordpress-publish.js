@@ -1,0 +1,121 @@
+'use strict';
+// Pure helpers for the WordPress.com connection (site/api/wordpress.js). No network here.
+const crypto=require('node:crypto');
+
+const API='https://public-api.wordpress.com';
+const AUTHORIZE=API+'/oauth2/authorize';
+const TOKEN=API+'/oauth2/token';
+// Per-site consent: never the all-sites scope. 'posts' covers creating and editing posts and pages on the one chosen site.
+const SCOPE='posts';
+const LIMITS={title:300,slug:200,excerpt:2000,content:400000,term:80,terms:20};
+// Post meta that SEO tools expose through the REST API on some sites. Citebase writes only keys the site already returns.
+const SEO_TITLE_KEYS=['jetpack_seo_html_title','rank_math_title','_yoast_wpseo_title'];
+const SEO_DESCRIPTION_KEYS=['advanced_seo_description','rank_math_description','_yoast_wpseo_metadesc'];
+
+// "https://www.Example.com/blog/" -> "example.com". Returns '' for anything unusable.
+function siteHost(value){
+ if(typeof value!=='string'||!value.trim()||value.length>2000)return '';
+ try{
+  const url=new URL(value.includes('://')?value.trim():'https://'+value.trim());
+  if(!['http:','https:'].includes(url.protocol))return '';
+  return url.hostname.toLowerCase().replace(/^www\./,'').replace(/\.$/,'');
+ }catch{return '';}
+}
+function sameSite(projectSite,blogUrl){
+ const a=siteHost(projectSite),b=siteHost(blogUrl);
+ return Boolean(a&&b&&a===b);
+}
+// Compare two page addresses ignoring scheme, www, trailing slash, query and fragment.
+function samePage(a,b){
+ const norm=value=>{
+  try{const url=new URL(value);return siteHost(value)+(url.pathname.replace(/\/+$/,'')||'/');}catch{return null;}
+ };
+ const x=norm(a),y=norm(b);
+ return Boolean(x&&y&&x===y);
+}
+// The last path segment of a page URL, as WordPress stores it. '' for the home page.
+function slugFromUrl(value){
+ try{
+  const parts=new URL(value).pathname.split('/').filter(Boolean);
+  return parts.length?decodeURIComponent(parts[parts.length-1]).toLowerCase():'';
+ }catch{return '';}
+}
+
+const text=(value,max)=>typeof value==='string'&&value.length<=max&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
+// Basic cleanup before WordPress applies its own filtering: drop scripts, embedded frames, inline handlers and javascript: links.
+function cleanHtml(html){
+ return html
+  .replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi,'')
+  .replace(/<(script|style|iframe|object|embed)\b[^>]*\/?>/gi,'')
+  .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'')
+  .replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi,(match,name)=>name+'="#"');
+}
+function terms(value){
+ if(value===undefined)return [];
+ if(!Array.isArray(value)||value.length>LIMITS.terms)return null;
+ const list=value.map(v=>typeof v==='string'?v.trim():'');
+ if(list.some(v=>!v||!text(v,LIMITS.term)||v.includes(',')))return null;
+ return [...new Set(list)];
+}
+// Validates one draft from the dashboard. Returns {draft} or {error} in plain words.
+function checkDraft(input){
+ if(!input||typeof input!=='object'||Array.isArray(input))return {error:'Fill in the draft first.'};
+ const allowed=['type','title','slug','content','excerpt','categories','tags'];
+ if(Object.keys(input).some(k=>!allowed.includes(k)))return {error:'This draft has fields WordPress does not take.'};
+ const type=input.type===undefined?'post':input.type;
+ if(!['post','page'].includes(type))return {error:'Choose a post or a page.'};
+ const title=typeof input.title==='string'?input.title.trim():'';
+ if(!title||!text(title,LIMITS.title))return {error:'Add a title (up to 300 characters).'};
+ const content=typeof input.content==='string'?input.content.trim():'';
+ if(!content||content.length>LIMITS.content)return {error:'Add the page text (up to 400,000 characters).'};
+ const slug=input.slug===undefined||input.slug===''?'':String(input.slug).trim().toLowerCase();
+ if(slug&&(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||slug.length>LIMITS.slug))return {error:'Use lowercase letters, numbers and dashes for the web address ending, for example best-payroll-app.'};
+ const excerpt=input.excerpt===undefined?'':typeof input.excerpt==='string'?input.excerpt.trim():null;
+ if(excerpt===null||!text(excerpt,LIMITS.excerpt))return {error:'Keep the summary under 2,000 characters.'};
+ const categories=terms(input.categories),tags=terms(input.tags);
+ if(!categories||!tags)return {error:'List up to 20 categories and 20 tags, without commas inside a name.'};
+ if(type==='page'&&(categories.length||tags.length))return {error:'WordPress pages have no categories or tags. Remove them or send this as a post.'};
+ return {draft:{type,title,slug,content:cleanHtml(content),excerpt,categories,tags}};
+}
+// Fields for POST /rest/v1.1/sites/{site}/posts/new. Always a draft: nothing goes live here.
+function draftRequest(draft){
+ const body={type:draft.type,status:'draft',title:draft.title,content:draft.content};
+ if(draft.slug)body.slug=draft.slug;
+ if(draft.excerpt)body.excerpt=draft.excerpt;
+ if(draft.categories.length)body.categories=draft.categories.join(',');
+ if(draft.tags.length)body.tags=draft.tags.join(',');
+ return body;
+}
+const fingerprint=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,32);
+
+// Checks that the action is an approved metadata fix and still says exactly what the person reviewed.
+function checkFix(action,confirm){
+ if(!action||action.status!=='approved'||!Number.isInteger(action.approval_revision))return 'Approve this fix in To do first.';
+ if(!action.page_url||!(action.after_title||action.after_description))return 'This fix has no page address or new title or description to send.';
+ if(!confirm||confirm.confirm!==true||confirm.approval_revision!==action.approval_revision||
+  (confirm.after_title||'')!==(action.after_title||'')||(confirm.after_description||'')!==(action.after_description||''))
+  return 'This fix changed since you reviewed it. Reload the page and check it again.';
+ return '';
+}
+// Builds the wp/v2 update for one post or page from an approved fix. `current` is the edit-context post.
+// Writes SEO fields only where the site already exposes them; otherwise says what to do by hand.
+function fixRequest(action,current){
+ const body={},notes=[],meta=current&&current.meta&&typeof current.meta==='object'&&!Array.isArray(current.meta)?current.meta:{};
+ const seoTitle=SEO_TITLE_KEYS.find(k=>Object.hasOwn(meta,k));
+ const seoDescription=SEO_DESCRIPTION_KEYS.find(k=>Object.hasOwn(meta,k));
+ const metaBody={};
+ if(action.after_title){
+  body.title=action.after_title;
+  if(seoTitle)metaBody[seoTitle]=action.after_title;
+ }
+ if(action.after_description){
+  if(seoDescription)metaBody[seoDescription]=action.after_description;
+  else if(current&&Object.hasOwn(current,'excerpt')){
+   body.excerpt=action.after_description;
+   notes.push('Your site does not let apps change the search description directly, so Citebase put it in the summary (excerpt). If you use Yoast or Rank Math, paste it into their description box too.');
+  }else notes.push('Your site does not let apps change the search description of this page. Paste it into your SEO plugin’s description box by hand.');
+ }
+ if(Object.keys(metaBody).length)body.meta=metaBody;
+ return {body,notes,seo:{title:seoTitle||null,description:seoDescription||null}};
+}
+module.exports={API,AUTHORIZE,TOKEN,SCOPE,siteHost,sameSite,samePage,slugFromUrl,cleanHtml,checkDraft,draftRequest,fingerprint,checkFix,fixRequest};

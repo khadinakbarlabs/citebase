@@ -1,0 +1,158 @@
+/* WordPress publishing in the dashboard: the Connections card, a "New WordPress draft" form,
+   publishing a Citebase-sent draft after a second yes, and "Send to WordPress" on approved title and
+   description fixes. Talks only to /api/wordpress/. Uses window.CB from core.js and CB.flows from flows.js. */
+(function () {
+  'use strict';
+  var CB = window.CB;
+  var KIND = { draft: 'Draft', publish: 'Published', fix: 'Fix' };
+
+  /* ---------- status logic (pure; covered by tests/browser/wordpress_ui.test.cjs) ---------- */
+  function status(state) {
+    if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
+    if (state.configured === false) return { tone: 'off', label: 'Not available',
+      detail: 'WordPress publishing is not switched on for this Citebase website yet.' };
+    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect WordPress.' };
+    if (state.notice && !state.connected) return { tone: 'action', label: 'Needs action', detail: state.notice };
+    if (!state.connected) return { tone: 'off', label: 'Not set up',
+      detail: 'Sign in with WordPress.com to send drafts and approved fixes to ' + (state.website || 'your site') +
+        '. Works for WordPress.com sites, and for your own WordPress site when Jetpack is connected.' };
+    var site = state.site || {};
+    if (site.matches === false) return { tone: 'action', label: 'Needs action', account: CB.host(site.url),
+      detail: 'This connection is for a different website than the project. Choose Reconnect WordPress.' };
+    var last = (state.recent || [])[0];
+    return { tone: 'good', label: 'Connected', account: site.name ? site.name + ' (' + CB.host(site.url) + ')' : CB.host(site.url),
+      sync: last ? 'Last sent ' + CB.day(last.at) + ' · ' + KIND[last.kind] + ': ' + last.title : 'Nothing sent yet.',
+      detail: 'New pages arrive as drafts. Nothing goes live until you choose Publish.' };
+  }
+  // Splits "SEO, Guides ,  " into ["SEO","Guides"].
+  function list(value) { return String(value || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+
+  /* ---------- server calls ---------- */
+  async function call(project, action, extra) {
+    var response = await fetch('/api/wordpress/', { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
+    var data = await response.json();
+    if (!response.ok) throw Error(data.error || 'WordPress is unavailable.');
+    return data;
+  }
+
+  /* ---------- dialogs ---------- */
+  function h() { return CB.h.apply(null, arguments); }
+  function field(label, input, hint) { return h('label', { class: 'field' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null); }
+  function ask(title, nodes, label, run) {
+    var error = h('div', { class: 'form-err', role: 'alert' });
+    CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [
+      { label: 'Cancel', ghost: true },
+      { label: label, onclick: async function (close, btn) {
+        if (btn.disabled) return;
+        btn.disabled = true; error.textContent = '';
+        try { await run(close); } catch (e) { error.textContent = e.message; } finally { btn.disabled = false; }
+      } }], { wide: true });
+  }
+  function draftForm(project, website, onSent) {
+    var type = h('select', {}, h('option', { value: 'post', text: 'Blog post' }), h('option', { value: 'page', text: 'Page' }));
+    var title = h('input', { type: 'text', maxlength: '300', required: true });
+    var slug = h('input', { type: 'text', maxlength: '200', placeholder: 'best-payroll-app' });
+    var content = h('textarea', { rows: '10', required: true });
+    var excerpt = h('textarea', { rows: '2', maxlength: '2000' });
+    var cats = h('input', { type: 'text', placeholder: 'Guides, Payroll' }), tags = h('input', { type: 'text' });
+    ask('Send a draft to WordPress', [
+      h('p', { class: 'muted', text: 'Paste a draft you have checked and approved. It arrives in ' + (website || 'your site') + ' as a draft. Nothing goes live until you publish it.' }),
+      field('Type', type), field('Title', title), field('Web address ending (optional)', slug, 'Lowercase words with dashes. Leave empty to let WordPress choose.'),
+      field('Text (HTML)', content), field('Summary / excerpt (optional)', excerpt),
+      field('Categories (optional)', cats, 'Separate with commas. Posts only.'), field('Tags (optional)', tags, 'Separate with commas. Posts only.')
+    ], 'Send as draft', async function (close) {
+      var draft = { type: type.value, title: title.value, content: content.value };
+      if (slug.value.trim()) draft.slug = slug.value.trim();
+      if (excerpt.value.trim()) draft.excerpt = excerpt.value.trim();
+      if (type.value === 'post') { draft.categories = list(cats.value); draft.tags = list(tags.value); }
+      var sent = await call(project, 'draft', { draft: draft, confirm: true });
+      close(); onSent(sent);
+    });
+  }
+  async function publishDialog(project, postId, onDone) {
+    var current = await call(project, 'draft_status', { post_id: postId });
+    if (['draft', 'pending'].indexOf(current.status) < 0) throw Error('This post is no longer a draft. Check it in WordPress.');
+    ask('Publish this draft?', [
+      h('p', { text: '“' + current.title + '” goes live on your website as soon as you choose Publish now.' }),
+      h('p', {}, h('a', { href: CB.safeUrl(current.edit_url), target: '_blank', rel: 'noopener noreferrer', text: 'Review it in WordPress first' })),
+      h('p', { class: 'muted', text: 'If you edit it in WordPress after opening this box, close it and choose Publish again.' })
+    ], 'Publish now', async function (close) {
+      var done = await call(project, 'publish', { post_id: postId, modified: current.modified, confirm: true });
+      close(); onDone(done);
+    });
+  }
+
+  /* ---------- Connections card ---------- */
+  function manage(card, project) {
+    var actions = h('div', { class: 'actions' }), recent = h('ul', { class: 'cn-recent' }), msg = h('p', { 'aria-live': 'polite' });
+    card.slot.append(actions, msg, recent);
+    card.set(status(null));
+    function button(text, run, ghost) {
+      var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
+      b.addEventListener('click', async function () {
+        actions.inert = true;
+        try { await run(); } catch (e) { msg.textContent = e.message; } finally { actions.inert = false; }
+      });
+      return b;
+    }
+    async function load() {
+      var state;
+      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message }; }
+      if (!actions.isConnected) return;
+      card.set(status(state)); actions.replaceChildren(); recent.replaceChildren();
+      if (state.configured === false) return;
+      var connect = async function () { var account = CB.sessionId(), r = await call(project, 'connect'); if (account === CB.sessionId()) location.assign(r.url); };
+      if (!state.connected) { actions.append(button(state.notice || state.error ? 'Reconnect WordPress' : 'Connect WordPress', connect)); return; }
+      if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
+        draftForm(project, state.website, function (sent) { msg.textContent = sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.'; load(); });
+      }));
+      actions.append(button('Reconnect WordPress', connect, true), button('Disconnect', async function () {
+        var r = await call(project, 'disconnect'); await load(); msg.textContent = r.note;
+      }, true));
+      var published = (state.recent || []).filter(function (e) { return e.kind === 'publish'; }).map(function (e) { return e.post_id; });
+      (state.recent || []).forEach(function (e) {
+        var link = CB.safeUrl(e.kind === 'draft' ? e.edit_url : e.url);
+        var row = h('li', {}, h('span', { text: KIND[e.kind] + ' · ' + CB.day(e.at) + ' · ' }), link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: e.title }) : h('span', { text: e.title }));
+        if (e.kind === 'draft' && published.indexOf(e.post_id) < 0) row.append(' ', button('Publish', function () {
+          return publishDialog(project, e.post_id, function (done) { msg.textContent = 'Published. It is live at ' + (done.url || 'your site') + '.'; load(); });
+        }, true));
+        recent.append(row);
+      });
+    }
+    load();
+  }
+
+  /* ---------- "Send to WordPress" on an approved fix (To do) ---------- */
+  // One status check per project and page view decides whether the button shows at all.
+  var connected = {};
+  function isConnected(project) {
+    if (!connected[project]) connected[project] = call(project, 'status')
+      .then(function (s) { return Boolean(s.connected && s.site && s.site.matches !== false); }, function () { return false; });
+    return connected[project];
+  }
+  function fixButton(project, item, refresh) {
+    if (CB.demo || item.status !== 'approved' || !item.page_url || !(item.after_title || item.after_description)) return null;
+    var slot = h('span', { class: 'wp-fix' });
+    isConnected(project).then(function (yes) { if (yes) slot.append(sendButton(project, item, refresh)); });
+    return slot;
+  }
+  function sendButton(project, item, refresh) {
+    return h('button', { type: 'button', class: 'btn tiny', text: 'Send to WordPress', onclick: function () {
+      var rows = [['Page', item.page_url], ['New title', item.after_title], ['New search description', item.after_description]]
+        .filter(function (r) { return r[1]; }).map(function (r) { return h('p', {}, h('strong', { text: r[0] + ': ' }), h('span', { text: r[1] })); });
+      ask('Change this page in WordPress?', rows.concat(h('p', { class: 'muted', text: 'This changes the live page on your website right away. You approved this fix; choose Send to WordPress to apply it.' })),
+        'Send to WordPress', async function (close) {
+          var r = await call(project, 'fix', { action_id: item.id, approval_revision: item.approval_revision,
+            after_title: item.after_title || '', after_description: item.after_description || '', confirm: true });
+          close();
+          CB.flows.dialog('Sent to WordPress', h('div', {}, h('p', { text: 'The page is updated.' + (r.action_recorded ? ' This fix is marked done.' : ' Mark this fix done in To do.') }),
+            (r.notes || []).map(function (n) { return h('p', { class: 'muted', text: n }); })), [{ label: 'Close' }]);
+          if (refresh) refresh();
+        });
+    } });
+  }
+
+  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, list: list };
+})();

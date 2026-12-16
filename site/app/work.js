@@ -330,6 +330,7 @@
       ],'Keep current copy',()=>write(project,'action_save',{id:item.id,expected_revision:item.revision,status:'skipped',outcome:'Reviewed and kept the current copy.'}),refresh)));
     }
     if (CB.webflowUI) { const send = CB.webflowUI.fixButton(project, item, refresh); if (send) buttons.appendChild(send); }
+    if (CB.wordpressUI) { const wp = CB.wordpressUI.fixButton(project, item, refresh); if (wp) buttons.appendChild(wp); }
     if (item.page_url && (item.after_title || item.after_description || item.technical_check)) {
       buttons.appendChild(button('Recheck page', () => formDialog('Recheck page', [
         note('Read the current HTML at this URL and compare it with the saved expectations.'),
