@@ -160,7 +160,7 @@
         text: 'After an AI check, this shows how often each competitor is named next to you, and where AI cites them but not you.',
         actions: [{ label: 'Run AI check', icon: 'spark', run: tools.aiCheck }],
         note: 'You see the price and approve it before anything runs.' }));
-      if (d.citation_gap && d.citation_gap.sites && d.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(d.citation_gap));
+      if (d.citation_gap && d.citation_gap.sites && d.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(d.citation_gap, d));
     }
 
     var loading = CB.loadingView(listCard, 'Loading your competitors…');

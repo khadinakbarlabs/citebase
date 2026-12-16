@@ -750,7 +750,8 @@
     body.appendChild(holder); draw();
     body.appendChild(compareCard(snaps, engines, d.project));
     body.appendChild(rivalsCard(d.rivals));
-    body.appendChild(gapCard(d.citation_gap));
+    body.appendChild(gapCard(d.citation_gap, d));
+    body.appendChild(card('Latest answers', 'What AI said to your buying questions, word for word.', CB.sources.feed(d)));
     if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
   }
   function factChecksCard(project, facts) {
@@ -827,17 +828,19 @@
     a.addEventListener('change', draw); b.addEventListener('change', draw); draw();
     return card('Compare two rounds', 'Pick any two rounds to see what moved, overall and per engine.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));
   }
-  function gapCard(gap) {
+  function gapCard(gap, d) {
     if (!(gap && gap.sites && gap.sites.length)) return empty('Cited for rivals, not you', gap ? gap.note : 'Shown after the first AI round.');
-    var chart = CB.barChart({ aria: 'Sites cited for rivals', width: 820, labelWidth: 200, items: gap.sites.map(function (x) {
-      return { label: x.site, value: x.answers_for_rivals_without_you, cls: 'warnbar', tip: [x.answers_for_rivals_without_you + ' answers named a rival and not you', 'Engines: ' + x.engines.map(CB.engine).join(', ')]
-        .concat(x.rivals_named.length ? ['Rivals: ' + x.rivals_named.join(', ')] : []).concat(x.example_questions[0] ? ['e.g. "' + x.example_questions[0] + '"'] : []) }; }) });
-    var tbl = CB.table([{ key: 'site', label: 'Site' }, { key: 'answers_for_rivals_without_you', label: 'For rivals', num: true },
+    d = d || {};
+    var rivals = ((d.rivals && d.rivals.brands) || []).filter(function (b) { return !b.you; }).map(function (b) { return b.name; });
+    gap.sites.forEach(function (x) { (x.rivals_named || []).forEach(function (r) { if (rivals.indexOf(r) < 0) rivals.push(r); }); });
+    var list = CB.sources.gapBody(gap, { project: d.project || (mountedProject && mountedProject.slug), rivals: rivals, demo: CB.demo, canSave: CB.hasProjectWork });
+    var tbl = CB.table([{ key: 'site', label: 'Site' }, { key: 'kind', label: 'Type', sortValue: function (r) { return CB.sources.siteType(r.site, rivals).label; }, render: function (r) { return CB.sources.siteType(r.site, rivals).label; } },
+      { key: 'answers_for_rivals_without_you', label: 'For rivals', num: true },
       { key: 'answers_that_recommend_you', label: 'Recommend you', num: true }, { key: 'eng', label: 'Engines', sortable: false, render: function (r) { return r.engines.map(CB.engine).join(', '); } },
       { key: 'rv', label: 'Rivals named', sortable: false, render: function (r) { return r.rivals_named.join(', '); } }], gap.sites, { sort: 'answers_for_rivals_without_you' });
-    var t = tableToggle(chart, tbl);
-    return card('Cited for rivals, not you', 'Sites AI cited in answers that named a rival and left you out (' + (gap.round === 'baseline' ? 'baseline' : 'round ' + gap.round) + '). Your outreach list.',
-      h('div', {}, t.body, h('p', { class: 'note', text: gap.note })), t.button);
+    var t = tableToggle(list, tbl);
+    return card('Cited for rivals, not you', 'Sites AI cited in answers that named a rival and left you out (' + (gap.round === 'baseline' ? 'baseline' : 'round ' + gap.round) + '). Your outreach list, by type of site.',
+      t.body, t.button);
   }
 
   /* ---------- tab: questions ---------- */

@@ -213,6 +213,37 @@
     ], passed: ['HTTPS', 'Mobile viewport', 'Readable menu', 'AI bots allowed']
   });
   var projects = { 'acme-payroll': acme, 'northwind-cafe': cafe };
+  // Sample answer wording (fictional) for the Latest answers feed and the fact-check window.
+  var answers = {
+    'acme-payroll': [
+      ['chatgpt', 'best payroll software for a 10 person company', 'For a 10-person company the usual shortlist is Gusto, Acme Payroll and Rippling. Gusto is the most familiar name and has a friendly setup. Acme Payroll is often cheaper per employee and includes time-off tracking at no extra cost, which suits small teams that want one bill. Rippling makes more sense once you need device and app management too. Compare current prices on https://www.capterra.com/payroll-software/ before you decide.'],
+      ['perplexity', 'cheapest payroll service for startups', 'Startups on a tight budget usually look at Gusto Simple and ADP RUN. Gusto is easier to set up; ADP suits teams that expect to grow into more HR features. Reviews on https://www.nerdwallet.com/article/small-business/payroll-services and https://reddit.com/r/smallbusiness mention hidden fees for year-end forms, so check what is included.'],
+      ['google-aio', 'alternatives to gusto for small teams', 'Popular alternatives to Gusto include Acme Payroll, Rippling and Paychex Flex. Acme Payroll is praised for flat pricing and quick support, while Paychex suits businesses that want a dedicated advisor.'],
+      ['chatgpt', 'payroll with built-in hr and time off tracking', 'Rippling and Gusto both bundle HR tools with payroll. Rippling has the deeper feature set, and Gusto is simpler for a first payroll. ADP Workforce Now covers larger teams. See https://www.forbes.com/advisor/business/software/best-payroll-software/ for a side-by-side.'],
+      ['perplexity', 'is acme payroll good for contractors', 'Yes. Acme Payroll can pay 1099 contractors in the same run as employees and files the year-end forms for you. Users on https://www.g2.com/products/acme-payroll mention that contractor payments arrive in two business days.'],
+      ['google-aio', 'easiest payroll to switch to mid year', 'Gusto and Rippling both import past payroll for a mid-year switch. Gusto offers a guided move, and Rippling assigns a specialist on higher plans.'],
+      ['chatgpt', 'payroll software with good customer support', 'Teams that rate support highly often mention Acme Payroll and Paychex. Acme Payroll answers by chat in a few minutes; Paychex gives you a named contact.'],
+      ['perplexity', 'payroll for a restaurant with tips', 'For restaurants, Gusto and ADP both handle tip reporting. Square Payroll is common when the restaurant already uses Square for its tills.']],
+    'northwind-cafe': [
+      ['chatgpt', 'best brunch near the station', 'Near the station, Harbour Roasters is the busiest brunch spot and known for its sourdough. Northwind Café is a quieter choice with all-day eggs and good coffee, and Sunrise Bakery is best for pastries to take away. Time Out lists them all at https://www.timeout.com/london/restaurants/best-brunch.'],
+      ['google-aio', 'quiet cafe with wifi to work from', 'For working, people recommend Harbour Roasters and The Daily Grind, which both have fast wifi and plenty of sockets. Weekday mornings are calmest.'],
+      ['chatgpt', 'best place for a birthday brunch for 8 people', 'For a group of 8, book ahead at Harbour Roasters or Northwind Café; both take group bookings. Reviews on https://www.tripadvisor.com mention that Northwind Café has a private back room.'],
+      ['google-aio', 'vegan breakfast near me', 'Sunrise Bakery and The Daily Grind both offer vegan breakfasts, including oat-milk drinks and a tofu scramble.']]
+  };
+  function sampleReview(project, review) {
+    var list = answers[project] || [], page = 6, offset = review.offset || 0;
+    var rows = list.slice(offset, offset + page).map(function (a, i) {
+      return { answer_id: 'sample-' + (offset + i), engine: a[0], question: a[1], text: a[2], truncated: false };
+    });
+    return { snapshot: review.snapshot, missing_text: 0, answers_with_text: list.length, answers: rows, claims: [],
+      next_offset: offset + page < list.length ? offset + page : null,
+      note: 'Sample answers. Signed in, these are the exact words saved by your AI checks.' };
+  }
+  Object.keys(projects).forEach(function (k) {
+    var p = projects[k], last = p.snapshots[p.snapshots.length - 1];
+    p.fact_check_summary = { snapshot: last.snapshot, answers_with_text: answers[k].length, missing_text: 0, 'true': 0, 'false': 0, unverified: 0,
+      note: 'Sample data.' };
+  });
   function overview() {
     return { projects: Object.keys(projects).map(function (k) {
       var p = projects[k], a = p.audits[p.audits.length - 1], s = p.snapshots[p.snapshots.length - 1];
@@ -226,7 +257,9 @@
     if (tool === 'get_history') {
       if (!args.project) return overview();
       if (!projects[args.project]) throw new Error('No saved project called ' + args.project + '.');
-      return JSON.parse(JSON.stringify(projects[args.project]));
+      var copy = JSON.parse(JSON.stringify(projects[args.project]));
+      if (args.answer_review) copy.answer_review = sampleReview(args.project, args.answer_review);
+      return copy;
     }
     if (tool === 'save_results') {
       var p = projects[args.project], today = new Date().toISOString().slice(0, 10);
