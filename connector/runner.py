@@ -90,7 +90,8 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
                          "comparable with it. Each engine's own numbers still are."]
     repeats, round_name = AI_PACK_REPEATS[name], None
     # A top-up only adds repeats to engines the last round already holds; a newly chosen engine needs a full round.
-    if name == "ai_check" and rounds and set(engines) <= set(rounds[-1]["engines"]):
+    assistants_chosen = [e for e in engines if e in tools.ASSISTANT_ENGINES]
+    if name == "ai_check" and rounds and assistants_chosen and set(engines) <= set(rounds[-1]["engines"]):
         # A first look is repeat 1 of this check. Top it up instead of buying those answers again: ask the
         # assistants only for the missing repeats, and leave out Google (one answer per search is already saved).
         last = rounds[-1]["snapshot"]
@@ -99,9 +100,13 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
         have = max(asked) if asked else 0
         if 0 < have < tools.DEFAULT_REPEATS:
             repeats, round_name = tools.DEFAULT_REPEATS - have, last
-            engines = [e for e in engines if e in tools.ASSISTANT_ENGINES]
+            skipped = [tools.cl.engine_name(e) for e in engines if e not in tools.ASSISTANT_ENGINES]
+            engines = assistants_chosen
             notes = [*notes, f"Round '{last}' already holds {have} answer(s) per question, so this adds {repeats} more "
                              "repeat(s) from the assistants only. Nothing already saved is bought again."]
+            if skipped:
+                notes.append(f"{', '.join(skipped)} already gave its one answer per question in round '{last}', so "
+                             "it is not asked again.")
     plan = tools._ai_check_plan(data["panel"], brand, engines, notes, repeats, "monthly",
                                 tools.search_context(data["meta"].get("settings")))
     priced = await asyncio.to_thread(tools.quote_cost, [

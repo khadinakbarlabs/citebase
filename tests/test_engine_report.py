@@ -66,6 +66,11 @@ class EngineReportTests(unittest.TestCase):
         self.assertTrue(all(e["price_per_answer_usd"] for e in self.report["not_checked"]))
         self.assertEqual(set(er.LABELS), set(tools.ENGINE_ORDER))
 
+    def test_rounds_counted_differently_are_not_compared(self):
+        old = {**SNAPS[0], "older_metric": True}
+        report = er.engine_report(RUNS, [old, SNAPS[1]], BRAND)
+        self.assertTrue(all(e["change_since_last_round"] is None for e in report["engines"]))
+
     def test_unknown_engine_is_kept_with_no_price(self):
         report = er.engine_report([], [snap("x", {"copilot": rates(0.1)})], BRAND)
         self.assertEqual(report["engines"][0]["label"], "copilot")

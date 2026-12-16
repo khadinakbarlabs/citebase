@@ -346,6 +346,25 @@ class ChosenEnginesTests(Base):
         self.assertIn("one new round name", q["after_the_runs"])
         self.assertTrue(any("not be fully comparable" in w for w in q["warnings"]))
 
+    def google_rows(self, snapshot):
+        return [{"snapshot": snapshot, "prompt_id": p["prompt_id"], "platform": "google-aio", "repeat": 1,
+                 "recommended": False} for p in PANEL]
+
+    def test_only_google_on_a_partly_done_round_gets_its_own_full_round(self):
+        run(hist.save_results("acme-site", rows("baseline", repeats=1) + self.google_rows("baseline"), PANEL,
+                              brand=BRAND))
+        q = run(runner.quote(None, "ai_check", "acme-site", ["google-aio"]))
+        self.assertTrue(q["ready_runs"])
+        self.assertTrue(all(r["actor"].endswith("google-ai-overviews-scraper") for r in q["ready_runs"]))
+        self.assertIn("one new round name", q["after_the_runs"])
+
+    def test_a_top_up_says_which_google_engine_it_leaves_out(self):
+        run(hist.save_results("acme-site", rows("baseline", repeats=1) + self.google_rows("baseline"), PANEL,
+                              brand=BRAND))
+        q = run(runner.quote(None, "ai_check", "acme-site", ["chatgpt", "google-aio"]))
+        self.assertTrue(all(r["times"] == 2 for r in q["ready_runs"]))
+        self.assertTrue(any("is not asked again" in w for w in q["warnings"]), q["warnings"])
+
     def test_the_same_engines_as_before_still_top_up(self):
         run(hist.save_results("acme-site", rows("baseline", repeats=1), PANEL, brand=BRAND))
         q = run(runner.quote(None, "ai_check", "acme-site", ["chatgpt"]))

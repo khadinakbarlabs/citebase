@@ -37,8 +37,9 @@ def _top_sites(rows: list[dict], own: str) -> list[dict]:
             for site, n in counts.most_common(TOP_SITES) if site]
 
 
-def _change(now: dict, before: dict | None) -> float | None:
-    if not before or now.get("recommendation_share") is None or before.get("recommendation_share") is None:
+def _change(now: dict, before: dict | None, comparable: bool) -> float | None:
+    if not comparable or not before or now.get("recommendation_share") is None \
+            or before.get("recommendation_share") is None:
         return None
     return round(now["recommendation_share"] - before["recommendation_share"], 4)
 
@@ -55,6 +56,8 @@ def engine_report(runs: list[dict], snaps: list[dict], brand: dict | None) -> di
         if row.get("snapshot") == latest["snapshot"]:
             rows_by_engine.setdefault(str(row.get("platform")), []).append(row)
     before_by_engine = (previous or {}).get("by_engine", {})
+    # Rounds counted with different rules are never compared (older_metric marks the looser counting).
+    comparable = bool(previous) and bool(latest.get("older_metric")) == bool(previous.get("older_metric"))
     engines = []
     for name, metrics in latest.get("by_engine", {}).items():
         rows = rows_by_engine.get(name, [])
@@ -63,7 +66,7 @@ def engine_report(runs: list[dict], snaps: list[dict], brand: dict | None) -> di
             "recommendation_share": metrics.get("recommendation_share"), "rs_low": metrics.get("rs_low"),
             "rs_high": metrics.get("rs_high"), "mentioned_rate": metrics.get("mentioned_rate"),
             "cited_rate": metrics.get("cited_rate"),
-            "change_since_last_round": _change(metrics, before_by_engine.get(name)),
+            "change_since_last_round": _change(metrics, before_by_engine.get(name), comparable),
             "top_cited_sites": _top_sites(rows, own),
             "price_per_answer_usd": price_per_answer(name)})
     engines.sort(key=lambda e: (e["recommendation_share"] is None, -(e["recommendation_share"] or 0)))
@@ -73,7 +76,9 @@ def engine_report(runs: list[dict], snaps: list[dict], brand: dict | None) -> di
     return {"round": latest["snapshot"], "previous_round": previous["snapshot"] if previous else None,
             "engines": engines, "not_checked": not_checked,
             "note": ("Recommendation share is per engine for buying questions, 0-1, with a likely range. Change is "
-                     "since the round before and is null when that round did not check the engine. Prices are the "
-                     f"price list's worst case per answer, read on {tools.PRICES['read_on']}; give them only if the "
+                     "since the round before and is null when that round did not check the engine or counted "
+                     "differently. Prices are the base price per answer from the price list, read on "
+                     f"{tools.PRICES['read_on']}; Google AI Overviews adds a small fee when it cites your site. Give "
+                     "them only if the "
                      "user asks what a check costs. To add an engine, pass it in platforms to schedule_checks or "
                      "the AI check.")}
