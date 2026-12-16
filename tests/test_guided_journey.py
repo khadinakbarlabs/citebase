@@ -316,5 +316,60 @@ class FirstLookPackTests(Base):
         self.assertNotIn("ready_runs", q)
 
 
+
+# ---------------------------------------------------------------- engines can be chosen for a one-off AI check
+class ChosenEnginesTests(Base):
+    def monitor_platforms(self, q):
+        return [p for r in q["ready_runs"] if r["actor"].endswith("ai-search-brand-monitor")
+                for p in r["input"]["platforms"]]
+
+    def test_any_of_the_eight_engines_can_be_chosen(self):
+        run(hist.save_results("acme-site", [], PANEL, brand=BRAND))
+        q = run(runner.quote(None, "ai_check_pilot", "acme-site", ["claude", "grok", "deepseek", "google-aimode"]))
+        self.assertEqual(set(self.monitor_platforms(q)), {"claude", "grok", "deepseek"})
+        self.assertTrue(any(r["actor"].endswith("google-ai-mode-scraper") for r in q["ready_runs"]))
+        self.assertFalse(any(r["actor"].endswith("google-ai-overviews-scraper") for r in q["ready_runs"]))
+
+    def test_an_unknown_engine_is_refused_with_the_valid_names(self):
+        run(hist.save_results("acme-site", [], PANEL, brand=BRAND))
+        with self.assertRaisesRegex(ValueError, "Choose from: perplexity"):
+            run(runner.quote(None, "ai_check", "acme-site", ["copilot"]))
+
+    def test_engines_without_a_project_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "only with a project"):
+            run(runner.quote(None, "ai_check", None, ["claude"]))
+
+    def test_a_new_engine_after_a_first_look_gets_a_full_round_not_a_top_up(self):
+        run(hist.save_results("acme-site", rows("baseline", repeats=1), PANEL, brand=BRAND))
+        q = run(runner.quote(None, "ai_check", "acme-site", ["chatgpt", "claude"]))
+        self.assertTrue(all(r["times"] == 3 for r in q["ready_runs"]), q["ready_runs"])
+        self.assertIn("one new round name", q["after_the_runs"])
+        self.assertTrue(any("not be fully comparable" in w for w in q["warnings"]))
+
+    def google_rows(self, snapshot):
+        return [{"snapshot": snapshot, "prompt_id": p["prompt_id"], "platform": "google-aio", "repeat": 1,
+                 "recommended": False} for p in PANEL]
+
+    def test_only_google_on_a_partly_done_round_gets_its_own_full_round(self):
+        run(hist.save_results("acme-site", rows("baseline", repeats=1) + self.google_rows("baseline"), PANEL,
+                              brand=BRAND))
+        q = run(runner.quote(None, "ai_check", "acme-site", ["google-aio"]))
+        self.assertTrue(q["ready_runs"])
+        self.assertTrue(all(r["actor"].endswith("google-ai-overviews-scraper") for r in q["ready_runs"]))
+        self.assertIn("one new round name", q["after_the_runs"])
+
+    def test_a_top_up_says_which_google_engine_it_leaves_out(self):
+        run(hist.save_results("acme-site", rows("baseline", repeats=1) + self.google_rows("baseline"), PANEL,
+                              brand=BRAND))
+        q = run(runner.quote(None, "ai_check", "acme-site", ["chatgpt", "google-aio"]))
+        self.assertTrue(all(r["times"] == 2 for r in q["ready_runs"]))
+        self.assertTrue(any("is not asked again" in w for w in q["warnings"]), q["warnings"])
+
+    def test_the_same_engines_as_before_still_top_up(self):
+        run(hist.save_results("acme-site", rows("baseline", repeats=1), PANEL, brand=BRAND))
+        q = run(runner.quote(None, "ai_check", "acme-site", ["chatgpt"]))
+        self.assertTrue(all(r["times"] == 2 for r in q["ready_runs"]), q["ready_runs"])
+
+
 if __name__ == "__main__":
     unittest.main()

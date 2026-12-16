@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.10
+- A one-off AI check can now be asked of any of the 8 engines: `quote_cost` with a project takes `platforms` (Perplexity, ChatGPT, Gemini, Claude, Grok, DeepSeek, Google AI Overviews, Google AI Mode), as `schedule_checks` already did. Adding an engine the last round did not have starts a full new round instead of topping up, and says the overall numbers will not be fully comparable with the first round.
+- `get_history` returns `engine_report`: per engine for the latest round, how often it recommends the brand (with range), the change since the round before, the sites it cites most (your own marked) and the price per answer, plus the engines not checked yet with their price.
+
 ## 0.5.9
 - Price list re-read from every Actor's live price on 16 Dec 2026. About 25 checks were quoted above what they now cost (some 5 to 25 times too high, such as Google AI Overviews, keyword numbers and difficulty, and local rank checks), so quotes and spending caps now match the live prices.
 - Content briefs now use `khadinakbar/frase-alternative` (the earlier brief Actor was retired), and "what a site is built with" now uses `khadinakbar/website-tech-stack-sales-signals` (the earlier detector was retired).

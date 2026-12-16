@@ -17,6 +17,7 @@ import json
 import re
 from typing import Any
 
+import engine_report
 import fact_checks
 import insights
 import scheduled_import
@@ -767,7 +768,7 @@ async def overview() -> dict:
         nxt = ("No projects yet. Start with audit_site and pass a project name (for example the site's name) so the "
                "check is saved.")
     return {"project": None, "brand": {}, "panel_prompts": 0, "snapshots": [], "audits": [], "experiments": [],
-            "ai_bot_visits": None, "ai_traffic": None, "search_demand": None, "ranks": None, "backlinks": None, "rival_snapshot": None, "questions": [], "rivals": None,
+            "ai_bot_visits": None, "ai_traffic": None, "search_demand": None, "ranks": None, "backlinks": None, "rival_snapshot": None, "questions": [], "engine_report": None, "rivals": None,
             "citation_gap": None, "projects": projects, "markdown": "\n".join(lines), "next": nxt}
 
 
@@ -849,6 +850,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "backlinks": backlinks_view(signals["backlinks"]),
             "rival_snapshot": rival_snapshot_view(signals["rival_snapshot"]),
             "questions": question_view(data, snaps),
+            "engine_report": engine_report.engine_report(data["runs"], snaps, meta.get("brand")),
             "scheduled_alert": alert,
             "answer_review": review,
             "fact_check_summary": facts,

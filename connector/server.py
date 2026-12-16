@@ -294,9 +294,14 @@ def build_server() -> MCPServer:
             project: Annotated[Optional[str], Field(description=(
                 "Only with pack 'ai_check' or 'ai_check_pilot': name of a saved project, for example 'acme-site'. "
                 "The quote is then worked out from its saved question list and brand, and ready_runs holds the exact "
-                "Actor inputs to run, so nothing has to be made up. Defaults to none. NOT a URL."))] = None
+                "Actor inputs to run, so nothing has to be made up. Defaults to none. NOT a URL."))] = None,
+            platforms: Annotated[Optional[list[str]], Field(max_length=10, description=(
+                "Only with project and pack 'ai_check' or 'ai_check_pilot': the AI engines to check, any of "
+                "'perplexity', 'chatgpt', 'gemini', 'claude', 'grok', 'deepseek', 'google-aio', 'google-aimode'. "
+                "Defaults to the engines of the project's first saved round, else ChatGPT, Perplexity, Gemini and "
+                "Google AI Overviews."))] = None
     ) -> m.QuoteResult:
-        return m.QuoteResult(**await runner.quote(dump(items), pack, project))
+        return m.QuoteResult(**await runner.quote(dump(items), pack, project, platforms))
 
     @tool("measure_recommendation_share", READ_ONLY)
     @friendly
