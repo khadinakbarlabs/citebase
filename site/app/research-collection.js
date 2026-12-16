@@ -4,7 +4,7 @@
   const h = (...args) => CB.h(...args);
   const serpActor = 'khadinakbar/scrape-google-serp';
   const aiActor = 'khadinakbar/ai-search-brand-monitor';
-  const rankedActor = 'khadinakbar/ahrefs-alternative';
+  const rankedActor = 'khadinakbar/semrush-alternative';
   const engines = {chatgpt:'ChatGPT', claude:'Claude', gemini:'Gemini'};
   const domain = /^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/;
   const providers = new Map([

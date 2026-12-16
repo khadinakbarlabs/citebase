@@ -24,9 +24,9 @@ SERP = "khadinakbar/scrape-google-serp"
 BING = "khadinakbar/bing-rank-tracker"
 BACKLINKS = "khadinakbar/website-backlink-checker"
 TRAFFIC = "khadinakbar/similarweb-traffic-rank-scraper"
-RANKED = "khadinakbar/ahrefs-alternative"
+RANKED = "khadinakbar/semrush-alternative"
 ACTOR_IDS = {SERP: "z0r97dqhtUQk2AXd8", BING: "rV7Dz9RPs9hkomoGm", BACKLINKS: "rCohK9eJbjiovPN6s",
-             TRAFFIC: "tvDjWpBPQWhkckScI", RANKED: "O74WOHAXf6JYTeQIq"}
+             TRAFFIC: "tvDjWpBPQWhkckScI", RANKED: "Xgrnb0FF7Jn8g7WrL"}
 KINDS = {"ranks": SERP, "bing_ranks": BING, "backlink_summary": BACKLINKS, "referring_domains": BACKLINKS,
          "rival_traffic": TRAFFIC, "rival_pages": RANKED, "rival_links": BACKLINKS}
 LINK_KINDS = {"backlink_summary", "referring_domains"}
@@ -40,16 +40,19 @@ DEFAULT_RIVAL_ROWS = 10
 BING_DEPTH = 20
 DROP_PLACES = 3  # a fall of this many places or more is an alert
 MAX_CAP_USD = 25.0
+NOT_STARTED = "not-started"  # receipt mark for a child Apify refused to start (nothing ran, nothing charged)
 CHILD_TIMEOUT = 240
 DOMAIN = re.compile(r"^(?=.{3,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$")
 HOST = re.compile(r"^https?://([^/:?#]+)", re.I)
 
 
-def _cap(job, units):
-    caps = tools.quote_cost([{"job": job, "units": units, "requests": 1}])["run_caps"]
-    if not caps:
+def _cap(job, units, requests=1):
+    """Spending cap for ONE child run that makes `requests` paid lookups (for example one per site)."""
+    quote = tools.quote_cost([{"job": job, "units": units, "requests": requests}])
+    if not quote["run_caps"]:
         raise ValueError("This tracking check has no price yet. Try again after its price starts.")
-    return caps[0]["max_cost_per_run_usd"]
+    # quote_cost splits a multi-request job over several runs; here every request happens in the same run
+    return quote["run_caps"][0]["max_cost_per_run_usd"] if requests == 1 else quote["suggested_cap_usd"]
 
 
 def clean_terms(terms):
@@ -125,14 +128,15 @@ def plan_jobs(terms, domain, market, *, ranks=False, backlinks=False, backlink_r
                      "cap": _cap("traffic_rank", len(sites)),
                      "input": {"domains": sites, "mode": "free_tier", "countryName": location,
                                "languageCode": language, "includeSimilarweb": False}})
-        jobs.append({"kind": "rival_links", "actor": BACKLINKS, "max_items": len(sites), "cap": _cap("backlinks", len(sites)),
+        jobs.append({"kind": "rival_links", "actor": BACKLINKS, "max_items": len(sites), "cap": _cap("backlinks", len(sites), requests=len(sites)),  # one link-index request per site
                      "input": {"targets": sites, "excludeLost": False, "excludeInternalBacklinks": True,
                                "mode": "summary", "maxResults": len(sites)}})
         for rival in rivals:
             jobs.append({"kind": "rival_pages", "actor": RANKED, "max_items": rival_rows,
                          "cap": _cap("domain_ranked_keywords", rival_rows),
                          "input": {"mode": "organic_keywords", "target": rival, "locationName": location,
-                                   "languageCode": language, "maxResults": rival_rows}})
+                                   "languageCode": language, "maxResults": rival_rows,
+                                   "sortBy": "estimatedTraffic"}})
         plan["rivals"] = rivals
     return plan
 
@@ -213,8 +217,8 @@ def valid_input(job, tracking):
         return (set(inp) == {"targets", "excludeLost", "excludeInternalBacklinks", "mode", "maxResults"}
                 and inp.get("targets") == sites and inp.get("mode") == "summary" and inp.get("excludeLost") is False
                 and inp.get("excludeInternalBacklinks") is True and inp.get("maxResults") == items == len(sites))
-    return (kind == "rival_pages" and set(inp) == {"mode", "target", "locationName", "languageCode", "maxResults"}
-            and inp.get("mode") == "organic_keywords" and inp.get("target") in sites[1:]
+    return (kind == "rival_pages" and set(inp) == {"mode", "target", "locationName", "languageCode", "maxResults", "sortBy"}
+            and inp.get("mode") == "organic_keywords" and inp.get("sortBy") == "estimatedTraffic" and inp.get("target") in sites[1:]
             and RIVAL_ROWS[0] <= items <= RIVAL_ROWS[1] and inp.get("maxResults") == items
             and isinstance(inp.get("locationName"), str) and isinstance(inp.get("languageCode"), str))
 
@@ -241,7 +245,8 @@ async def start_and_wait(backend, project, jobs):
     if receipt.get("authorization") != authorization:
         raise ValueError("The approved tracking checks changed. Review the started runs in Activity.")
     ids = list(receipt["runs"])
-    if len(ids) > len(jobs) or any(rid is None for rid in ids) or len(ids) != len(set(ids)):
+    real = [rid for rid in ids if rid != NOT_STARTED]
+    if len(ids) > len(jobs) or any(rid is None for rid in ids) or len(real) != len(set(real)):
         raise ValueError("A previous tracking start could not be confirmed. Review Activity before starting it again.")
     try:
         async with asyncio.timeout(si.WAIT_SECONDS):
@@ -253,24 +258,32 @@ async def start_and_wait(backend, project, jobs):
                     if not claimed:
                         raise ValueError("This tracking check was already reserved. Review Activity.")
                     await backend.set(receipt_key, {**receipt, "runs": [*ids, None]})
-                    run = await backend.child_client.actor(ACTOR_IDS[job["actor"]]).start(
-                        run_input=job["input"], max_total_charge_usd=Decimal(str(job["cap"])),
-                        max_items=job["max_items"], run_timeout=dt.timedelta(seconds=CHILD_TIMEOUT),
-                        restart_on_error=False, force_permission_level="LIMITED_PERMISSIONS",
-                    )
-                    ids.append(run.id)
+                    try:
+                        run = await backend.child_client.actor(ACTOR_IDS[job["actor"]]).start(
+                            run_input=job["input"], max_total_charge_usd=Decimal(str(job["cap"])),
+                            max_items=job["max_items"], run_timeout=dt.timedelta(seconds=CHILD_TIMEOUT),
+                            restart_on_error=False, force_permission_level="LIMITED_PERMISSIONS",
+                        )
+                    except Exception as err:
+                        status = getattr(err, "status_code", None)
+                        if not (isinstance(status, int) and 400 <= status < 500):
+                            break  # unknown whether it started: keep the None so no retry can start it twice
+                        ids.append(NOT_STARTED)  # Apify refused it, so nothing ran or was charged; the rest go on
+                    else:
+                        ids.append(run.id)
                     await backend.set(receipt_key, {**receipt, "runs": list(ids)})
+            started = [(job, rid) for job, rid in zip(jobs, ids) if rid and rid != NOT_STARTED]
             runs = await asyncio.gather(*(client.run(rid).wait_for_finish(
-                wait_duration=dt.timedelta(seconds=si.WAIT_SECONDS)) for rid in ids))
+                wait_duration=dt.timedelta(seconds=si.WAIT_SECONDS)) for _, rid in started))
     except ValueError:
         raise
     except Exception:
         raise ValueError("Citebase could not confirm the tracking runs. Review Activity before retrying.") from None
     if any(r is None or r.id != rid or r.act_id != ACTOR_IDS[j["actor"]]
-           or getattr(r.meta, "actor_run_id", None) != run_id for r, rid, j in zip(runs, ids, jobs)):
+           or getattr(r.meta, "actor_run_id", None) != run_id for r, (j, rid) in zip(runs, started)):
         raise ValueError("A tracking run could not be linked to this Citebase run. Nothing was saved.")
-    found = {}
-    for job, run in zip(jobs, runs):
+    found = {job_key(job): None for job in jobs}  # a job that never started is shown as not measured
+    for (job, _), run in zip(started, runs):
         if run.status != "SUCCEEDED" or not run.default_dataset_id:
             found[job_key(job)] = None
             continue

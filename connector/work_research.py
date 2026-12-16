@@ -23,7 +23,8 @@ from work_focus import source_url
 ACTOR = "khadinakbar/dataforseo-keyword-research"
 SERP = "khadinakbar/scrape-google-serp"
 AI_ACTOR = "khadinakbar/ai-search-brand-monitor"
-RANKED = "khadinakbar/ahrefs-alternative"
+RANKED = "khadinakbar/semrush-alternative"
+RANKED_SAVED = (RANKED, "khadinakbar/ahrefs-alternative")  # rows saved before the route moved stay valid
 TRAFFIC = "khadinakbar/similarweb-traffic-rank-scraper"
 MARKETS = {"us": (2840, "United States"), "gb": (2826, "United Kingdom"), "ca": (2124, "Canada"), "au": (2036, "Australia"), "de": (2276, "Germany"), "fr": (2250, "France"), "in": (2356, "India")}
 FIELDS = {
@@ -223,10 +224,10 @@ def plan(view):
     domains = [d for d in view["rival_domains"] if d not in measured_domains][:5]
     if domains and geo:
         add("traffic_rank", len(domains), {"domains": domains, "mode": "free_tier", "countryName": geo[1], "languageCode": language, "includeSimilarweb": False}, "Estimate monthly competitor organic search traffic", "DataForSEO organic estimated traffic volume")
-    measured_pages = {r["target"] for r in view["pages"] if r.get("actor") == RANKED and r.get("country") == country and r.get("language") == language and r.get("target")}
+    measured_pages = {r["target"] for r in view["pages"] if r.get("actor") in RANKED_SAVED and r.get("country") == country and r.get("language") == language and r.get("target")}
     if geo and "domain_ranked_keywords" in tools.PRICES["jobs"]:
         for domain in [d for d in view["rival_domains"] if d not in measured_pages][:5]:
-            add("domain_ranked_keywords", 10, {"mode": "organic_keywords", "target": domain, "locationName": geo[1], "languageCode": language, "maxResults": 10}, f"Find ranking pages, keywords, and estimated organic visits for {domain}", "DataForSEO ranked keywords")
+            add("domain_ranked_keywords", 10, {"mode": "organic_keywords", "target": domain, "locationName": geo[1], "languageCode": language, "maxResults": 10, "sortBy": "estimatedTraffic"}, f"Find ranking pages, keywords, and estimated organic visits for {domain}", "DataForSEO ranked keywords")
     brand = view["brand"]
     if brand.get("name") and view["questions"]:
         observed = {(r["term"], r["engine"], r["brand"]) for r in view["ai"] if r.get("answers") and r.get("coverage_known", True)}
@@ -559,7 +560,7 @@ async def execute(project, operation, data):
             # This elected record is inside the signed-in account's project store.
             # Export imports cannot supply provenance, Actor, dataset or run IDs.
             if any(r.get("run_id") == data["run_id"] and r.get("dataset_id") and
-                   r.get("actor") in (ACTOR, RANKED, SERP, TRAFFIC, AI_ACTOR) and
+                   r.get("actor") in (ACTOR, *RANKED_SAVED, SERP, TRAFFIC, AI_ACTOR) and
                    r.get("provenance") == "verified_actor_run"
                    for k in FIELDS for r in (current or {}).get(k, [])):
                 return view

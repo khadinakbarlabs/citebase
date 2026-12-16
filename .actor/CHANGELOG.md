@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.8
+- Competitor ranking pages and the rival snapshot's top searches now come from `khadinakbar/semrush-alternative` (organic keywords, sorted by estimated traffic). The earlier route was rebuilt into a different tool and refused these checks.
+- Backlink checks are capped at the link index's current fee ($0.126 per site looked up); the rival snapshot's links part pays one lookup per site, so it no longer stops early with no rows.
+- Scheduled tracking keeps what came back when one paid part could not start: Apify refusing one check no longer throws away the others' results, and an unclear start is never retried, so nothing is bought twice.
+
 ## 0.5.7
 - Scheduled tracking adds three paid parts, all off until the user turns them on, each with its own cap shown before the schedule is confirmed: Bing positions (`track_bing`, through `khadinakbar/bing-rank-tracker`), up to 30 tracked search terms (was 10), and a monthly rival snapshot (`track_rivals`, up to 3 rivals): estimated search visits and linking sites for the site and each rival, and each rival's top searches and pages. The snapshot runs on the first check of each month only; later checks that month skip it and spend nothing on it.
 - `get_history` returns `ranks.history` (position per search and engine over the last 8 checks) and `rival_snapshot` (latest snapshot and up to 13 months of trend). Missing values stay unmeasured, never zero.

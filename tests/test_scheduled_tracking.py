@@ -158,7 +158,7 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 await ws.execute("acme", "schedule_preview", {"frequency": "weekly", **extra})
 
-    async def run_occurrence(self, pid, args, items_by_kind, when, run_id):
+    async def run_occurrence(self, pid, args, items_by_kind, when, run_id, refuse=None):
         parent = NS(id=run_id, act_id="actorId", user_id="owner", stats=NS(migration_count=0),
                     meta=NS(origin="SCHEDULER", schedule_id="id001", scheduled_at=when))
         jobs = args["tracking"]["jobs"]
@@ -168,6 +168,10 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
         def start_for(actor_id):
             async def start(**kw):
                 job = next(j for j in jobs if st.ACTOR_IDS[j["actor"]] == actor_id and j["input"] == kw["run_input"])
+                if st.job_key(job) in (refuse or {}):
+                    err = RuntimeError("refused")
+                    err.status_code = refuse[st.job_key(job)]
+                    raise err
                 rid = f"{run_id}-{len(started)}"
                 started.append(st.job_key(job))
                 self.be.datasets["ds-" + rid] = items_by_kind[st.job_key(job)]
@@ -284,6 +288,85 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
             result, started = await self.run_occurrence(pid, args, items, day1 + dt.timedelta(days=1), "parentB")
         self.assertEqual(started, ["ranks"])  # this month's paid attempt was already made
         self.assertEqual(result["tracking"]["rivals"]["status"], "skipped")
+
+    async def rival_plan(self):
+        plan = await ws.execute("acme", "schedule_preview", {
+            "frequency": "daily", "track_ranks": True, "track_bing": True, "rank_terms": ["crm"],
+            "track_rivals": True, "rival_domains": ["rival.com"], "rival_rows": 5, "monthly_allowance": 40})
+        pid = plan["plan_id"]
+        await ws.execute("acme", "schedule_apply", {"plan_id": pid, "confirmed": True})
+        args = (await ws.load_plan(self.be, "acme", pid))["input"]["arguments"]
+        items = {"ranks": [serp("crm", "https://example.com/crm")],
+                 "bing_ranks": [{"keyword": "crm", "targetDomain": "example.com", "position": 7, "serpQuality": "ok",
+                                 "rankingUrl": "https://example.com/crm", "checkStatus": "ranked"}],
+                 "rival_traffic": [{"domain": "rival.com", "status": "OK", "organicEtv": 900, "countryName": "United States"}],
+                 "rival_links": [{"target": "rival.com", "referringDomains": 80}],
+                 "rival_pages:rival.com": []}
+        return pid, args, items
+
+    async def test_a_refused_child_start_keeps_and_saves_what_the_other_checks_found(self):
+        pid, args, items = await self.rival_plan()
+        day1 = dt.datetime.now(dt.timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+        with patch.object(st.history, "today", return_value="2026-12-01"):
+            result, started = await self.run_occurrence(pid, args, items, day1, "parentA",
+                                                        refuse={"rival_pages:rival.com": 400})
+        self.assertEqual(started, ["ranks", "bing_ranks", "rival_traffic", "rival_links"])
+        self.assertEqual(result["tracking"]["status"], "partial")
+        self.assertEqual(result["tracking"]["rivals"], {"status": "saved", "rivals": 1})
+        self.assertIsNotNone(result["tracking"]["ranks"])
+        receipt = await self.be.get(st.storage.key("acme", "scheduled-runs", "tracking-parentA"))
+        self.assertEqual(receipt["runs"][-1], st.NOT_STARTED)
+        snap = (await runner.run_tool("get_history", {"project": "acme"}))["rival_snapshot"]
+        self.assertEqual(snap["rivals"][0]["traffic"], 900)
+        self.assertEqual(snap["rivals"][0]["top_searches"], [])
+
+    async def test_an_unclear_child_start_stops_new_starts_but_saves_finished_checks(self):
+        pid, args, items = await self.rival_plan()
+        day1 = dt.datetime.now(dt.timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+        with patch.object(st.history, "today", return_value="2026-12-01"):
+            result, started = await self.run_occurrence(pid, args, items, day1, "parentA",
+                                                        refuse={"rival_traffic": None})
+        self.assertEqual(started, ["ranks", "bing_ranks"])  # nothing after the unclear start was started
+        self.assertEqual(result["tracking"]["status"], "partial")
+        self.assertIsNotNone(result["tracking"]["ranks"])
+        receipt = await self.be.get(st.storage.key("acme", "scheduled-runs", "tracking-parentA"))
+        self.assertIsNone(receipt["runs"][-1])  # a retry must not start that check a second time
+
+    async def test_a_retry_skips_a_refused_check_and_refuses_after_an_unclear_start(self):
+        pid, args, items = await self.rival_plan()
+        day1 = dt.datetime.now(dt.timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+        key = st.storage.key("acme", "scheduled-runs", "tracking-parentA")
+        jobs = args["tracking"]["jobs"]
+        await self.be.set(key, {"authorization": st.si.fingerprint(jobs), "runs": [st.NOT_STARTED]})
+        with patch.object(st.history, "today", return_value="2026-12-01"):
+            result, started = await self.run_occurrence(pid, args, items, day1, "parentA")
+        self.assertEqual(started, ["bing_ranks", "rival_traffic", "rival_links", "rival_pages:rival.com"])
+        self.assertEqual(result["tracking"]["status"], "partial")
+        await self.be.set(st.storage.key("acme", "scheduled-runs", "tracking-parentB"),
+                          {"authorization": st.si.fingerprint(jobs), "runs": [None]})
+        with patch.object(st.history, "today", return_value="2026-12-02"):
+            result, started = await self.run_occurrence(pid, args, items, day1 + dt.timedelta(days=1), "parentB")
+        self.assertEqual(started, [])  # an unclear earlier start is never repeated
+
+    async def test_every_check_refused_marks_tracking_failed(self):
+        pid, args, items = await self.rival_plan()
+        day1 = dt.datetime.now(dt.timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+        refuse = {k: 403 for k in items}
+        with patch.object(st.history, "today", return_value="2026-12-01"):
+            result, started = await self.run_occurrence(pid, args, items, day1, "parentA", refuse=refuse)
+        self.assertEqual(started, [])
+        self.assertEqual(result["tracking"]["status"], "failed")
+
+    def test_rival_links_cap_pays_one_request_per_site_and_rival_searches_sort_by_traffic(self):
+        plan = st.plan_jobs(["crm"], "example.com", MARKET, ranks=True, rivals=["a.com", "b.com"], rival_rows=5,
+                            location="United States")
+        links = next(j for j in plan["jobs"] if j["kind"] == "rival_links")
+        self.assertEqual(links["cap"], st._cap("backlinks", 3, requests=3))
+        self.assertGreater(links["cap"], st._cap("backlinks", 3))
+        pages = [j for j in plan["jobs"] if j["kind"] == "rival_pages"]
+        self.assertEqual({j["input"]["sortBy"] for j in pages}, {"estimatedTraffic"})
+        self.assertEqual({j["actor"] for j in pages}, {"khadinakbar/semrush-alternative"})
+        self.assertEqual(st.validate(plan), plan["jobs"])
 
     async def test_tracking_refuses_runs_outside_a_schedule_and_never_starts_twice(self):
         plan = st.plan_jobs(["crm"], "example.com", MARKET, ranks=True)
