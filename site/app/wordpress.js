@@ -14,13 +14,14 @@
     if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect WordPress.' };
     if (state.notice && !state.connected) return { tone: 'action', label: 'Needs action', detail: state.notice };
     if (!state.connected) return { tone: 'off', label: 'Not set up',
-      detail: 'Sign in with WordPress.com to send drafts and approved fixes to ' + (state.website || 'your site') +
-        '. Works for WordPress.com sites, and for your own WordPress site when Jetpack is connected.' };
+      detail: 'Connect ' + (state.website || 'your site') + ' to send drafts and approved fixes. You approve Citebase on your own ' +
+        'WordPress site; there is nothing to install or paste. Needs WordPress 5.6 or newer and an https address.' };
     var site = state.site || {};
     if (site.matches === false) return { tone: 'action', label: 'Needs action', account: CB.host(site.url),
       detail: 'This connection is for a different website than the project. Choose Reconnect WordPress.' };
     var last = (state.recent || [])[0];
-    return { tone: 'good', label: 'Connected', account: site.name ? site.name + ' (' + CB.host(site.url) + ')' : CB.host(site.url),
+    var where = site.name ? site.name + ' (' + CB.host(site.url) + ')' : CB.host(site.url);
+    return { tone: 'good', label: 'Connected', account: site.user ? where + ' · ' + site.user : where,
       sync: last ? 'Last sent ' + CB.day(last.at) + ' · ' + KIND[last.kind] + ': ' + last.title : 'Nothing sent yet.',
       detail: 'New pages arrive as drafts. Nothing goes live until you choose Publish.' };
   }
@@ -84,6 +85,20 @@
     });
   }
 
+  // Asks for the site address (prefilled with the project website), then opens WordPress' own approval screen.
+  function connectDialog(project, state) {
+    var address = h('input', { type: 'text', value: state.address || state.website || '', placeholder: 'https://example.com', autocomplete: 'url' });
+    ask('Connect your WordPress site', [
+      h('p', { text: 'Next, your WordPress site asks you to approve Citebase. Sign in there if asked, then choose Yes, I approve of this connection.' }),
+      field('WordPress site address', address, 'The address of ' + (state.website || 'this project') + '. If WordPress lives in a folder, include it, for example example.com/blog.'),
+      h('p', { class: 'muted', text: 'Citebase can then save drafts and change titles and descriptions you approve. You can disconnect any time.' })
+    ], 'Continue to WordPress', async function () {
+      var account = CB.sessionId(), r = await call(project, 'connect', { site: address.value });
+      if (!/^https:\/\//.test(r.url || '')) throw Error('WordPress is unavailable.');
+      if (account === CB.sessionId()) location.assign(r.url);
+    });
+  }
+
   /* ---------- Connections card ---------- */
   function manage(card, project) {
     var actions = h('div', { class: 'actions' }), recent = h('ul', { class: 'cn-recent' }), msg = h('p', { 'aria-live': 'polite' });
@@ -103,7 +118,7 @@
       if (!actions.isConnected) return;
       card.set(status(state)); actions.replaceChildren(); recent.replaceChildren();
       if (state.configured === false) return;
-      var connect = async function () { var account = CB.sessionId(), r = await call(project, 'connect'); if (account === CB.sessionId()) location.assign(r.url); };
+      var connect = function () { connectDialog(project, state); };
       if (!state.connected) { actions.append(button(state.notice || state.error ? 'Reconnect WordPress' : 'Connect WordPress', connect)); return; }
       if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
         draftForm(project, state.website, function (sent) { msg.textContent = sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.'; load(); });
@@ -154,5 +169,5 @@
     } });
   }
 
-  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, list: list };
+  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, list: list, connectDialog: connectDialog };
 })();
