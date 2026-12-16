@@ -133,6 +133,11 @@
       text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. Free, no sign-in.' });
     if (live && CB.indexNow) CB.indexNow.manage(indexnow, slug); else offline(indexnow, 'site to IndexNow');
 
+    var mailLive = Boolean(CB.outlookUI && CB.hasProjectWork && !CB.demo);
+    var outlook = card({ key: 'outlook', name: 'Outlook', icon: 'outreach', manage: mailLive, accountLabel: 'Mailbox',
+      text: 'Sends the outreach emails you approve from your own Outlook or Microsoft 365 address, and shows replies to them.' });
+    if (mailLive) CB.outlookUI.manage(outlook, slug); else offline(outlook, 'Outlook');
+
     var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
     bots.set(savedStatus('bots', d && d.ai_bot_visits));
     var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
@@ -159,7 +164,7 @@
     body.appendChild(h('div', { class: 'cn-page' },
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
         h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
-      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, gbp, gmail, sheets, docs, indexnow]),
+      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, gbp, gmail, outlook, sheets, docs, indexnow]),
       group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
       group('Coming soon', null, soon)));

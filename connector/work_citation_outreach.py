@@ -317,15 +317,16 @@ async def execute(project, operation, data):
         if operation == 'outreach_status':
             if not current:
                 return {'status': 'unclaimed'}
-            # The Google endpoint writes this record in the caller's selected Restricted
-            # project KVS only after Gmail returns an actual message ID.
-            receipt = await backend.get(storage.key(project, 'gmail-receipt', current['claimId']))
-            expected = {'provider': 'gmail', 'prospectId': pid, 'claimId': current['claimId'],
-                        'version': version, 'status': 'provider_accepted'}
-            if (isinstance(receipt, dict) and all(receipt.get(k) == v for k, v in expected.items())
-                    and isinstance(receipt.get('messageId'), str)
-                    and re.fullmatch('[A-Za-z0-9_-]{1,160}', receipt['messageId'])):
-                return {'status': 'provider_accepted', 'messageId': receipt['messageId']}
+            # The Google and Microsoft endpoints write this record in the caller's selected Restricted
+            # project KVS only after Gmail or Outlook accepts the message.
+            for provider in ('gmail', 'outlook'):
+                receipt = await backend.get(storage.key(project, provider + '-receipt', current['claimId']))
+                expected = {'provider': provider, 'prospectId': pid, 'claimId': current['claimId'],
+                            'version': version, 'status': 'provider_accepted'}
+                if (isinstance(receipt, dict) and all(receipt.get(k) == v for k, v in expected.items())
+                        and isinstance(receipt.get('messageId'), str)
+                        and re.fullmatch('[A-Za-z0-9_-]{1,160}', receipt['messageId'])):
+                    return {'status': 'provider_accepted', 'messageId': receipt['messageId']}
             if current.get('status') == 'provider_accepted' and current.get('messageId'):
                 return {'status': 'provider_accepted', 'messageId': current['messageId']}
             return {'status': 'claimed'}

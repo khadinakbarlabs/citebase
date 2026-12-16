@@ -39,14 +39,14 @@
       const controls = h('div');
       main.replaceChildren(preview,controls);
       function accepted(result) {
-        controls.replaceChildren(h('p',{text:'Gmail accepted this message. Message ID ' + result.messageId +
+        controls.replaceChildren(h('p',{text:'Your email account accepted this message. Message ID ' + result.messageId +
           (result.receiptSaved === false ? '. Save this ID because the project receipt could not be stored.' : '.')}));
       }
       async function reconcile() {
         const state = await call('outreach_status',selector);
         if (state.status === 'provider_accepted') { accepted(state); return true; }
         if (state.status === 'claimed') {
-          controls.replaceChildren(h('p',{text:'This draft already has a handoff. Check your Gmail Sent folder before following up.'}),
+          controls.replaceChildren(h('p',{text:'This draft already has a handoff. Check your Sent folder in Gmail or Outlook before following up.'}),
             action('Check for a receipt',reconcile));
           return true;
         }
@@ -61,16 +61,22 @@
         try { state = await guarded(() => gmail.status(project)); }
         catch { status.textContent = 'Gmail connection status is unavailable.'; }
       }
+      const outlook = CB.outlookUI;
+      let outlookState;
+      if (outlook) {
+        try { outlookState = await guarded(() => outlook.state(project)); }
+        catch { outlookState = null; }
+      }
       if (!active()) return;
-      async function attempt(send) {
-        controls.replaceChildren(h('p',{text:'Preparing your Gmail handoff…'}));
+      async function attempt(send, provider = 'Gmail') {
+        controls.replaceChildren(h('p',{text:'Preparing your ' + provider + ' handoff…'}));
         try { await send(); }
         catch (err) {
-          controls.replaceChildren(h('p',{text:'Check Gmail Sent and the project receipt before taking further action.'}),
+          controls.replaceChildren(h('p',{text:'Check ' + (provider === 'Outlook' ? 'Outlook Sent Items' : 'Gmail Sent') + ' and the project receipt before taking further action.'}),
             action('Check handoff status',async () => {
               if (!await reconcile()) status.textContent = 'No saved handoff was found. Reopen the draft to review it again.';
             }));
-          status.textContent = err.message || 'The Gmail response could not be verified.';
+          status.textContent = err.message || 'The ' + provider + ' response could not be verified.';
         }
       }
       if (state?.connected) {
@@ -81,6 +87,16 @@
         })));
       } else if (state?.configured) {
         controls.append(action('Connect Gmail for this project',() => gmail.connect(project,active)));
+      }
+      if (outlookState?.connected) {
+        controls.append(action('Send from Outlook to ' + prepared.to,() => attempt(async () => {
+          const result = await guarded(() => outlook.send(project,exact));
+          if (result.status !== 'provider_accepted' || !result.messageId) throw Error('Outlook acceptance could not be verified.');
+          controls.replaceChildren(h('p',{text:'Outlook accepted this message. You can find it in your Sent Items.' +
+            (result.receiptSaved === false ? ' Save this ID because the project receipt could not be stored: ' + result.messageId + '.' : '')}));
+        },'Outlook')));
+      } else if (outlookState?.configured) {
+        controls.append(action('Connect Outlook for this project',() => outlook.connect(project,active,'outreach')));
       }
       controls.append(action('Review in Gmail compose',() => attempt(async () => {
         const message = await call('outreach_claim',exact);

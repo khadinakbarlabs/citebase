@@ -990,7 +990,7 @@
     const draft = p.draft, consumed = draft && p.closedDraftVersion === draft.version, stopped = p.suppressed || p.outcome === 'declined';
     const buttons = actions(button('Update prospect',()=>prospectEditor(project,p,options,refresh)));
     if (p.citationVerified && draft?.approved && CB.citationOutreach) {
-      buttons.appendChild(button('Review Gmail handoff',()=>CB.citationOutreach.review(project,p)));
+      buttons.appendChild(button('Review and send',()=>CB.citationOutreach.review(project,p)));
     }
     if (!stopped) buttons.appendChild(button(draft ? 'Edit draft' : 'Write draft',()=>draftEditor(project,p,refresh)));
     const preview = draft ? group('Saved draft',details([['To',draft.to],['Subject',draft.subject]]),h('p',{class:'work-preview',text:draft.body})) : null;
@@ -1060,7 +1060,7 @@
   };
   UI.outreach = function (body,d,project) {
     const approvals = h('div',{}), box = card('Prospects and drafts');
-    body.append(approvals,box,digestBox(project),UI.weeklyTask(project));
+    body.append(approvals,box,...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),digestBox(project),UI.weeklyTask(project));
     // The approval list is extra: if the queue cannot load, the prospect list still works.
     reader(box,()=>Promise.all([get(project,'prospects_list'),get(project,'outreach_queue').catch(()=>null),
       CB.googleDocs && !CB.demo ? get(project,'content_drafts_list').catch(()=>null) : null]),(el,[data,queue,docs],refresh) => {
