@@ -398,7 +398,8 @@
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.appendChild(h('div',{class:'record-toolbar'},field('Search actions',search),field('Show actions',filter),
-      button('New action', () => actionEditor(project, {}, refresh), true),sectionLink(project,'evidence','Find an opportunity')));
+      button('New action', () => actionEditor(project, {}, refresh), true),sectionLink(project,'evidence','Find an opportunity'),
+      CB.githubUI ? CB.githubUI.publishButton(project) : null));
     search.oninput = draw; filter.onchange = draw;
     refresh = reader(box, load, (content,data) => {items = data; content.append(kinds, summary, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
