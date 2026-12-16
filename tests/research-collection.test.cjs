@@ -160,7 +160,7 @@ const aiActor = 'khadinakbar/ai-search-brand-monitor';
 const aiJob = (engine, purpose) => ({actor:aiActor,purpose,source:purpose,maxTotalChargeUsd:0.4,
   input:{platforms:[engine],brandName:'Chairs',brandDomain:'chairs.com',competitors:['Other chairs'],
     customQueries:['What chair should I buy?'],querySelectionMode:'custom_only',maxQueriesPerPlatform:1}});
-const keywordsActor = 'khadinakbar/ahrefs-alternative';
+const keywordsActor = 'khadinakbar/semrush-alternative';
 const rankedJob = (target, purpose) => ({actor:keywordsActor,purpose,maxTotalChargeUsd:0.25,
   input:{mode:'organic_keywords',target,locationName:'United States',languageCode:'en',maxResults:10}});
 

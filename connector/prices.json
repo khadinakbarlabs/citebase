@@ -84,21 +84,21 @@
       "effective_note": "The per-request fee is not live until this date and the Actor refuses to run before then."
     },
     "domain_ranked_keywords": {
-      "actor": "khadinakbar/ahrefs-alternative",
+      "actor": "khadinakbar/semrush-alternative",
       "unit": "ranked keyword and page",
-      "per_unit": 0.01,
-      "per_request": 0.04,
+      "per_unit": 0.004,
+      "per_request": 0.05,
       "unit_event": "seo-record",
       "request_event": "seo-api-request",
       "start_events": 1,
       "usage_paid_by_caller": false,
-      "verified_on": "2026-11-20"
+      "verified_on": "2026-12-16"
     },
     "backlinks": {
       "actor": "khadinakbar/website-backlink-checker",
       "unit": "backlink or domain row",
       "per_unit": 0.01,
-      "per_request": 0.05,
+      "per_request": 0.126,
       "unit_event": "backlink-found",
       "request_event": "backlink-api-request",
       "start_events": 1,
