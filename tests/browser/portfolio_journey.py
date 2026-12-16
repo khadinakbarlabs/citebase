@@ -78,6 +78,8 @@ def check_portfolio(page, base, call, ops):
     offset = len(ops)
     form.get_by_label("Website", exact=True).fill("harbor.example")
     form.get_by_label("Website", exact=True).press("Enter")
+    expect(form.get_by_text("Step 2 of 5", exact=True)).to_be_visible()
+    form.get_by_role("button", name="Create and check the site").click()
     existing = form.get_by_role("link", name="Open existing project")
     expect(existing).to_have_attribute("href", "#/p/harbor-example/overview")
     assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[offset:])

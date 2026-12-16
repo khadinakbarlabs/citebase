@@ -122,7 +122,7 @@
     var otherMarket = field('Country code',customCountry,'Use the two-letter code, such as DK for Denmark.');
     otherMarket.hidden = true;
     country.onchange = function () { otherMarket.hidden = country.value !== 'other'; if (!otherMarket.hidden) customCountry.focus(); };
-    var qs = h('textarea', { rows: '4', placeholder: 'Which payroll software works for a ten-person company?' });
+    var qs = h('textarea', { rows: '3', placeholder: 'Which payroll software works for a ten-person company?' });
     var touched = false, named = false;
     name.addEventListener('input', function () { named = true; });
     slug.addEventListener('input', function () { touched = true; });
@@ -133,19 +133,64 @@
       if (!touched) slug.value = slugify(host);
     });
     var err = h('div', { class: 'form-err', role: 'alert' });
-    var details = h('details', { class: 'work-details project-options' }, h('summary', { text: 'Project details and buying questions' }),
-      h('div', { class: 'project-options-fields' },
-        h('div', { class: 'two' }, field('Brand name', name), field('Project name', slug, '3 to 40 letters, numbers or dashes.')),
-        field('Competitors', rivals, 'Separate brand names with commas.'),
-        h('div', { class: 'two' }, field('Country', country), field('Language code', language, 'For example, en or fr.')), otherMarket,
-        field('Buying questions', qs, 'One per line, as a customer would ask an AI. You can add these later.')));
-    var fields = h('fieldset', { class: 'project-form-fields' }, field('Website', site), details);
+    // One question per screen (CB.setupWizard). Only the website is required; "Create" works from any screen.
+    var W = CB.setupWizard, role = 'brand', at = 0;
+    var nameField = field('Brand name', name);
+    function countryName() {
+      var code = country.value === 'other' ? customCountry.value.trim() : country.value;
+      if (!/^[a-z]{2}$/i.test(code)) return '';
+      try { return regions ? regions.of(code.toUpperCase()) : code.toUpperCase(); } catch (_) { return ''; }
+    }
+    function rivalNames() { return rivals.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+    var picker = W.topicPicker(function () { return { country: countryName(), rivals: rivalNames() }; });
+    var content = {
+      website: [field('Website', site), h('details', { class: 'work-details project-options' }, h('summary', { text: 'Brand and project name' }),
+        h('div', { class: 'project-options-fields' }, h('div', { class: 'two' }, nameField, field('Project name', slug, '3 to 40 letters, numbers or dashes.'))))],
+      role: [W.roleChoice(role, function (r) { role = r; wording(); })],
+      market: [h('div', { class: 'two' }, field('Country', country), field('Language code', language, 'For example, en or fr.')), otherMarket],
+      rivals: [field('Competitors', rivals, 'Separate brand names with commas. Optional: you can add them later.')],
+      topics: [picker.el, h('details', { class: 'work-details project-options' }, h('summary', { text: 'Write your own questions' }),
+        h('div', { class: 'project-options-fields' }, field('Buying questions', qs, 'One per line, as a customer would ask an AI.')))]
+    };
+    var screens = W.steps.map(function (s) { return h('section', { class: 'wiz-screen', 'data-step': s.key }, h('h3', { text: s.title }), content[s.key]); });
+    var tipText = h('p', {}), stepBar = h('div', {});
+    var fields = h('fieldset', { class: 'project-form-fields wiz' }, stepBar,
+      h('div', { class: 'wiz-grid' }, h('div', { class: 'wiz-body' }, screens), h('aside', { class: 'wiz-tip' }, h('b', { text: 'Tip' }), tipText)));
+    function wording() {
+      var w = W.words(role);
+      nameField.firstChild.textContent = w.brandLabel;
+      screens[0].firstChild.textContent = w.website;
+      screens[3].firstChild.textContent = w.rivals;
+      screens[4].firstChild.textContent = w.topics;
+    }
     var status = h('div', { class: 'project-create-status', hidden: true });
     var form = h('form', { class: 'form project-create', novalidate: true },
       h('p', { class: 'audit-intro', text: 'Save your website and audit up to 15 public pages. Apify platform usage applies.' }),
       fields, status, err, h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Create and check the site' }));
-    var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true }, { label: 'Create and check the site', onclick: submit }], { wide: true });
+    var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true }, { label: 'Back', ghost: true, onclick: function () { show(at - 1); } },
+      { label: 'Next', onclick: function () { next(); } }, { label: 'Create and check the site', onclick: submit }], { wide: true });
     var primary = d.foot.lastElementChild, savedProject = '', directoryChanged = false;
+    var backBtn = d.foot.children[1], nextBtn = d.foot.children[2];
+    function show(i) {
+      at = Math.max(0, Math.min(screens.length - 1, i));
+      screens.forEach(function (s, n) { s.hidden = n !== at; });
+      CB.clear(stepBar).appendChild(W.progress(at, screens.length));
+      tipText.textContent = W.steps[at].tip;
+      backBtn.hidden = at === 0; nextBtn.hidden = at === screens.length - 1;
+      primary.classList.toggle('ghost', at < screens.length - 1);
+      if (W.steps[at].key === 'topics') picker.redraw();
+      var first = screens[at].querySelector('input:not([type=radio]):not([type=checkbox]), select, input:checked');
+      if (first) first.focus();
+    }
+    function next() {
+      CB.clear(err);
+      if (at === 0) { try { projectWebsite(site.value); } catch (error) { invalid(site, error.message); return; } }
+      if (W.steps[at].key === 'market' && country.value === 'other' && !/^[a-z]{2}$/i.test(customCountry.value.trim())) {
+        invalid(customCountry, 'Enter the two-letter country code or choose a market.'); return;
+      }
+      show(at + 1);
+    }
+    wording(); show(0);
     function active() { return account === CB.sessionId() && d.el.isConnected; }
     function refreshDirectory() {
       if (directoryChanged && account === CB.sessionId() && !d.el.isConnected && onDirectoryChange) {
@@ -154,8 +199,11 @@
     }
     d.el.addEventListener('close', refreshDirectory);
     function invalid(input, message) {
+      var i = screens.findIndex(function (sc) { return sc.contains(input); });
+      if (i >= 0 && i !== at) show(i);
+      var box = input.closest('details');
+      if (box) box.open = true;
       err.textContent = message;
-      if (details.contains(input)) details.open = true;
       input.focus();
     }
     function existing(p) {
@@ -185,8 +233,11 @@
       if (competitors.length > 20) { invalid(rivals, 'Enter up to 20 competitors.'); return; }
       var brand = { name: name.value.trim(), domain: parsed.hostname.replace(/^www\./, ''), site: url,
         competitors: competitors };
-      var questions = lines(qs.value);
-      if (questions.length > 60) { invalid(qs, 'Enter up to 60 buying questions.'); return; }
+      var own = lines(qs.value);
+      if (own.length > 60) { invalid(qs, 'Enter up to 60 buying questions.'); return; }
+      // Topic questions keep their type and topic; own questions stay "consideration". Same wording is saved once.
+      var seen = new Set(), questions = picker.questions().concat(own.map(function (q) { return { prompt: q, type: 'consideration', topic: '' }; }))
+        .filter(function (q) { var k = q.prompt.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
       var payload = { project: p, brand: brand, settings: { country: market, language: language.value.trim().toLowerCase() } };
       if (CB.hasProjectWork) payload.create_only = true;
       fields.disabled = true;
@@ -206,6 +257,7 @@
       var auditStep = questions.length ? 2 : 1, step = 0, created = false;
       pr.el.setAttribute('aria-live', 'polite');
       fields.hidden = true; status.hidden = false; CB.clear(status).appendChild(pr.el);
+      backBtn.hidden = nextBtn.hidden = true; primary.classList.remove('ghost');
       pr.set(0, 'doing');
       try {
         await CB.tool('save_results', payload);
@@ -214,7 +266,7 @@
         pr.set(0, 'done', 'Project saved');
         if (questions.length) {
           step = 1; pr.set(step, 'doing');
-          var saved = await CB.tool('save_results', { project: p, panel: questions.map(function (q, i) { return { prompt_id: 'q' + (i + 1), prompt: q, type: 'consideration' }; }) });
+          var saved = await CB.tool('save_results', { project: p, panel: questions.map(function (q, i) { return { prompt_id: 'q' + (i + 1), prompt: q.prompt, type: q.type, topic: q.topic }; }) });
           if (!active()) return;
           pr.set(step, 'done', questions.length + (questions.length === 1 ? ' question saved' : ' questions saved'));
           if ((saved.warnings || []).length) status.appendChild(h('ul', { class: 'notes' }, saved.warnings.map(function (w) { return h('li', { text: w }); })));
@@ -236,12 +288,15 @@
           found = (latest.projects || []).some(function (item) { return item.project === p; });
         } catch (_) { /* The next submission checks the directory again before making any write. */ }
         if (!active()) return;
-        fields.hidden = false; fields.disabled = false; status.hidden = true;
+        fields.hidden = false; fields.disabled = false; status.hidden = true; show(at);
         busy(btn, false, 'Create and check the site');
         if (found) { directoryChanged = true; existing(p); }
       }
     }
-    form.addEventListener('submit', function (event) { event.preventDefault(); primary.click(); });
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (!savedProject && !fields.hidden && at < screens.length - 1) next(); else primary.click();
+    });
     site.focus();
     return d;
   };

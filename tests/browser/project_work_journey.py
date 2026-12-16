@@ -540,20 +540,38 @@ def main():
             wait("Use a website address without a username or password.")
             assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[new_project_op:])
             label("Website").fill("weblog.example")
-            page.get_by_text("Project details and buying questions", exact=True).click()
+            page.get_by_text("Brand and project name", exact=True).click()
             expect(label("Brand name")).to_have_value("weblog.example")
             expect(page.get_by_placeholder("yourbrand-com")).to_have_value(
                 "weblog-example"
             )
             new_project = page.get_by_role("dialog", name="New project")
+            btn("Next").click()
+            expect(new_project.get_by_text("Who is this project for?", exact=True)).to_be_visible()
+            new_project.get_by_text("A client (I am an agency)", exact=True).click()
+            btn("Next").click()
             new_project.get_by_role("combobox", name=re.compile("^Country")).select_option(label="Pakistan")
             page.get_by_label("Language code", exact=False).fill("en")
+            btn("Next").click()
+            expect(new_project.get_by_text("Who do buyers compare your client with?", exact=True)).to_be_visible()
+            btn("Next").click()
+            new_project.get_by_label("Add a topic").fill("blog hosting")
+            new_project.get_by_label("Add a topic").press("Enter")
+            expect(new_project.get_by_text("What is the best blog hosting in Pakistan?", exact=True)).to_be_visible()
+            new_project.get_by_text("Which blog hosting has the best reviews?", exact=True).click()
+            expect(new_project.get_by_text("4 buying questions ready from 1 topic.", exact=True)).to_be_visible()
             btn("Create and check the site").click()
             btn("Open the project").click()
             expect(
                 page.get_by_role("heading", name="weblog.example", exact=True)
             ).to_be_visible()
             created = call("get_history", {"project": "weblog-example"})
+            panels = [req["arguments"]["panel"] for req in ops[new_project_op:]
+                      if req["tool"] == "save_results" and req["arguments"].get("panel")]
+            assert len(panels) == 1 and len(panels[0]) == 4, panels
+            assert panels[0][0] == {"prompt_id": "q1", "prompt": "What is the best blog hosting in Pakistan?",
+                                    "type": "consideration", "topic": "blog hosting"}, panels[0][0]
+            assert "Which blog hosting has the best reviews?" not in [row["prompt"] for row in panels[0]]
             assert created["brand"]["site"] == "https://weblog.example/"
             assert (created["settings"]["country"], created["settings"]["language"]) == ("pk", "en")
             audit_urls = [req["arguments"].get("url") for req in ops[new_project_op:] if req["tool"] == "audit_site"]
