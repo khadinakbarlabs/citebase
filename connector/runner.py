@@ -740,6 +740,9 @@ async def guarded_check(args: dict) -> dict:
                                "expected_answers":ai.get("expected_answers"), "saved_datasets":ai.get("saved_datasets"),
                                "expected_datasets":ai.get("expected_datasets"), "snapshot":ai.get("snapshot"),
                                "tracking": tracked.get("status")})
+    if not readonly:
+        import slack_outbox
+        await slack_outbox.queue_after_check(project, result, status)
     return result
 
 
