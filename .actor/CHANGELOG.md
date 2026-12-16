@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.9
+- Price list re-read from every Actor's live price on 16 Dec 2026. About 25 checks were quoted above what they now cost (some 5 to 25 times too high, such as Google AI Overviews, keyword numbers and difficulty, and local rank checks), so quotes and spending caps now match the live prices.
+- Content briefs now use `khadinakbar/frase-alternative` (the earlier brief Actor was retired), and "what a site is built with" now uses `khadinakbar/website-tech-stack-sales-signals` (the earlier detector was retired).
+
 ## 0.5.8
 - Competitor ranking pages and the rival snapshot's top searches now come from `khadinakbar/semrush-alternative` (organic keywords, sorted by estimated traffic). The earlier route was rebuilt into a different tool and refused these checks.
 - Backlink checks are capped at the link index's current fee ($0.126 per site looked up); the rival snapshot's links part pays one lookup per site, so it no longer stops early with no rows.

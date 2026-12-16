@@ -198,7 +198,7 @@ For one-off checks, your assistant gets a spending cap, asks for your approval a
 | `longtail_keyword` | [Long-Tail Keyword Ideas](https://apify.com/khadinakbar/keyword-fanout-longtail) | Many specific long-tail phrases grown from a seed word |
 | `keyword_difficulty` | [Keyword Difficulty Checker](https://apify.com/khadinakbar/ahrefs-keyword-difficulty-checker) | How hard each keyword is to rank for, in batches |
 | `keyword_metrics` | [Keyword Metrics](https://apify.com/khadinakbar/ahrefs-keyword-explorer) | Search numbers, matching terms and related terms for keywords |
-| `content_brief` | [SEO Content Brief Generator](https://apify.com/khadinakbar/surfer-seo-alternative) | A page outline built from what the top results cover |
+| `content_brief` | [SEO Content Brief Generator](https://apify.com/khadinakbar/frase-alternative) | A page outline built from what the top results cover |
 | `quora_question` | [Quora Scraper](https://apify.com/khadinakbar/quora-scraper) | Real questions and answers people post on a topic |
 | `reddit_search` | [Reddit Search Scraper](https://apify.com/khadinakbar/reddit-search-scraper) | Reddit posts that match a search, in people's own words |
 | `forum_search` | [Google Forums Search](https://apify.com/khadinakbar/google-forums-search-scraper) | Public forum discussions Google shows for a question |
@@ -211,7 +211,7 @@ For one-off checks, your assistant gets a spending cap, asks for your approval a
 | `traffic_rank` | [Website Traffic and Rank](https://apify.com/khadinakbar/similarweb-traffic-rank-scraper) | Estimated traffic and rank of a website |
 | `page_speed` | [PageSpeed Insights Audits](https://apify.com/khadinakbar/google-pagespeed-insights) | Loading speed, Core Web Vitals and fixes for key pages |
 | `domain_ranked_keywords` | [SEO Competitor Analyzer](https://apify.com/khadinakbar/semrush-alternative) | Competitor ranking pages, search positions and estimated organic visits for individual keywords |
-| `tech_stack` | [Website Technology Detector](https://apify.com/khadinakbar/website-tech-stack-detector) | What a site is built with |
+| `tech_stack` | [Website Tech Stack Checker](https://apify.com/khadinakbar/website-tech-stack-sales-signals) | What a site is built with |
 | `bing_rank` | [Bing Rank Tracker](https://apify.com/khadinakbar/bing-rank-tracker) | Where a domain ranks on Bing for your keywords |
 | `crawl_page` | [Website SEO Crawler](https://apify.com/khadinakbar/website-seo-spider) | A full-site crawl, page by page |
 | `local_rank` | [Local Rank Tracker](https://apify.com/khadinakbar/local-rank-tracker) | Where a business shows on the map around a location |

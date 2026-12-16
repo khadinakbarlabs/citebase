@@ -2,9 +2,10 @@
 
 What the numbers are built from (a read-only audit of 197 real runs and the live pricing of every Actor):
 - start events scale with run memory (one per GB, at least one), three Actors have none, two charge $0.005 each;
-- the Google AI Overviews Actor used its $0.10 fallback event in every sampled run;
+- a job whose results can be billed at a higher rate is quoted at that rate (per_unit_worst);
 - some Actors bill Apify compute to the caller, which is not in the Actor's own price;
-- one Actor's per-request fees are not live yet and it refuses to run until then.
+- a job whose fees are not live yet is quoted but not capped until its date (effective_from).
+Prices were re-read from the live Actors on 16 Dec 2026.
 """
 import datetime as dt
 import json
@@ -12,6 +13,7 @@ import math
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "connector"))
@@ -38,14 +40,14 @@ class StartEvents(unittest.TestCase):
     def test_start_events_follow_run_memory_not_a_flat_fee(self):
         # complete-seo-audit defaults to 4 GB: four start events
         self.assertEqual(tools.PRICES["jobs"]["site_audit"]["start_events"], 4)
-        self.assertAlmostEqual(quote("site_audit", 1)["total_usd"], 0.1 + 4 * START, places=5)
+        self.assertAlmostEqual(quote("site_audit", 1)["total_usd"], 0.09 + 4 * START, places=5)
 
     def test_three_actors_have_no_start_event_at_all(self):
         for job in ("keyword_difficulty", "longtail_keyword", "youtube_transcript"):
             self.assertEqual(tools.PRICES["jobs"][job]["start_events"], 0, job)
-        # no start fee on top of 100 keywords at $0.0015 (compute is separate)
+        # no start fee on top of 100 keywords at $0.0012 (compute is separate)
         line = quote("longtail_keyword", 100)["lines"][0]
-        self.assertAlmostEqual(line["cost_usd"] - line.get("compute_usd", 0), 0.15, places=5)
+        self.assertAlmostEqual(line["cost_usd"] - line.get("compute_usd", 0), 0.12, places=5)
 
     def test_start_events_are_charged_once_per_run(self):
         one = quote("serp_page", 15, requests=1)["total_usd"]
@@ -60,7 +62,7 @@ class StartEvents(unittest.TestCase):
         self.assertAlmostEqual(empty, job["start_events"] * 0.005, places=5)  # a run that finds nothing still pays
         self.assertGreaterEqual(empty, 0.01)
         ten = quote("quora_question", 10)["total_usd"]
-        self.assertAlmostEqual(ten, empty + 10 * 0.003, places=5)
+        self.assertAlmostEqual(ten, empty + 10 * 0.0015, places=5)
 
     def test_software_reviews_with_no_reviews_still_cost_start_and_product_cards(self):
         job = tools.PRICES["jobs"]["review_site"]
@@ -75,30 +77,32 @@ class StartEvents(unittest.TestCase):
         self.assertAlmostEqual(quote("serp_page", 0)["total_usd"], START, delta=0.0001)
 
 
-class AiOverviewsFallback(unittest.TestCase):
-    def test_every_query_is_priced_at_the_fallback_rate(self):
+class WorstRateAndOptionalEvents(unittest.TestCase):
+    def test_ai_overviews_are_priced_at_the_live_rate_with_two_start_events(self):
         line = quote("ai_overview", 1)["lines"][0]
-        self.assertAlmostEqual(line["cost_usd"], 0.10 + 2 * START, places=5)  # 2 GB: two start events
-        self.assertEqual(tools.PRICES["jobs"]["ai_overview"]["per_unit"], 0.015)  # the list price stays on record
-        self.assertEqual(tools.PRICES["jobs"]["ai_overview"]["per_unit_worst"], 0.10)
+        self.assertAlmostEqual(line["cost_usd"], 0.004 + 2 * START, places=5)  # 2 GB: two start events
+        self.assertNotIn("per_unit_worst", tools.PRICES["jobs"]["ai_overview"])  # the $0.10 fallback event is gone
 
-    def test_the_line_says_why_in_plain_words(self):
-        note = quote("ai_overview", 1)["lines"][0]["note"]
-        self.assertIn("$0.10", note)
+    def test_a_higher_billed_rate_is_quoted_and_said_in_plain_words(self):
+        spec = tools.PRICES["jobs"]["backlinks"]
+        self.assertEqual((spec["per_unit"], spec["per_unit_worst"]), (0.00033, 0.00099))
+        line = quote("backlinks", 100)["lines"][0]
+        self.assertAlmostEqual(line["cost_usd"], 100 * 0.00099 + 0.126 + START, places=4)
+        self.assertIn("$0.00099", line["note"])
 
     def test_brand_match_event_is_covered_by_the_cap_but_not_added_to_the_total(self):
         q = quote("ai_overview", 20)
-        self.assertAlmostEqual(q["total_usd"], 20 * 0.10 + 2 * START, places=4)
-        self.assertGreaterEqual(q["suggested_cap_usd"], (q["total_usd"] + 20 * 0.005) * 1.3)
+        self.assertAlmostEqual(q["total_usd"], 20 * 0.004 + 2 * START, places=4)
+        self.assertGreaterEqual(q["suggested_cap_usd"], (q["total_usd"] + 20 * 0.002) * 1.3)
 
-    def test_ai_check_pack_is_about_twenty_three_sixty(self):
+    def test_ai_check_pack_is_about_twenty_one_sixty_eight(self):
         q = pack("ai_check")
-        self.assertAlmostEqual(q["total_usd"], 270 * 0.08 + 20 * 0.10, delta=0.01)
-        self.assertEqual(f"{q['total_usd']:.2f}", "23.60")
+        self.assertAlmostEqual(q["total_usd"], 270 * 0.08 + 20 * 0.004, delta=0.01)
+        self.assertEqual(f"{q['total_usd']:.2f}", "21.68")
 
 
 class ComputeIsInTheQuote(unittest.TestCase):
-    OBSERVED = {"serp_page": 0.0028, "youtube_transcript": 0.0039, "website_contact": 0.0021}
+    OBSERVED = {"serp_page": 0.0028, "youtube_transcript": 0.0039}
 
     def test_observed_compute_is_never_under_quoted(self):
         for job, seen in self.OBSERVED.items():
@@ -143,21 +147,23 @@ class ComputeIsInTheQuote(unittest.TestCase):
 
 
 class TheCapCoversTheWorstObservedRun(unittest.TestCase):
-    # (job, units, runs, real bill of the most expensive sampled run in dollars: events plus compute)
+    # (job, units, runs, real bill of the most expensive sampled run in dollars: events plus compute).
+    # Where an Actor's price changed, the sampled run's event counts are recounted at its live price of 16 Dec 2026;
+    # Actors whose compute moved to the owner keep no compute in the bill.
     OBSERVED = [
         ("youtube_transcript", 50, 1, 0.25 + 0.22708),
         ("youtube_transcript", 125, 1, 0.625 + 0.50948),
         ("serp_page", 25, 1, 0.04505 + 0.06924),
         ("serp_page", 1, 1, 0.0018 + 0.00005 + 0.00373),
-        ("website_contact", 25, 1, 0.12505 + 0.05175),
-        ("website_contact", 1, 1, 0.00505 + 0.00077),
-        ("ai_overview", 1, 1, 0.1051),  # fallback event, brand match and two start events
-        ("youtube_comment", 10, 1, 0.0101 + 0.00381),
-        ("ai_mode", 1, 1, 0.02505 + 0.00047),
-        ("ai_page_citation", 16, 1, 1.44005 + 0.00114),
-        ("quora_question", 2, 1, 0.016),
+        ("website_contact", 25, 1, 25 * 0.003),
+        ("website_contact", 1, 1, 0.003 + 0.00005),
+        ("ai_overview", 1, 1, 0.004 + 0.002 + 2 * 0.00005),  # query, brand match and two start events
+        ("youtube_comment", 10, 1, 10 * 0.0006 + 2 * 0.00005 + 0.00381),
+        ("ai_mode", 1, 1, 0.005 + 0.00005),
+        ("ai_page_citation", 16, 1, 16 * 0.08 + 0.00005 + 0.00114),
+        ("quora_question", 2, 1, 4 * 0.005 + 2 * 0.0015),
         ("review_site", 0, 1, 0.04 + 0.08864),
-        ("keyword_difficulty", 1, 1, 0.3 + 0.00052),
+        ("keyword_difficulty", 1, 1, 0.15 + 0.00052),
     ]
 
     def test_cap_is_at_least_what_the_worst_sampled_run_cost(self):
@@ -212,13 +218,19 @@ class TheHeadsUp(unittest.TestCase):
 
 
 class NotLiveYet(unittest.TestCase):
-    def test_both_dataforseo_jobs_carry_the_date(self):
-        for job in ("keyword_ideas", "keyword_volume"):
-            self.assertEqual(tools.PRICES["jobs"][job]["effective_from"], "2026-11-14", job)
+    # No live Actor has a fee waiting for its start date today, so the date is set on one job for these tests.
+    def setUp(self):
+        patcher = mock.patch.dict(tools.PRICES["jobs"]["keyword_ideas"], {"effective_from": "2026-11-14",
+                                  "effective_note": "The per-request fee is not live until this date."})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_dated_job_carries_the_date(self):
+        self.assertEqual(tools.PRICES["jobs"]["keyword_ideas"]["effective_from"], "2026-11-14")
 
     def test_still_quotes_the_job_and_warns_plainly(self):
         q = quote("keyword_ideas", 100)
-        self.assertAlmostEqual(q["total_usd"], 1.2 + START, delta=0.001)
+        self.assertAlmostEqual(q["total_usd"], 100 * 0.0007 + 0.065 + START, delta=0.001)
         self.assertEqual(q["lines"][0]["not_before"], "2026-11-14")
         text = " ".join(q["warnings"])
         self.assertIn("2026-11-14", text)
@@ -237,7 +249,7 @@ class NotLiveYet(unittest.TestCase):
         serp = quote("serp_page", 15)
         self.assertAlmostEqual(q["runnable_total_usd"], serp["total_usd"], places=4)
         self.assertEqual(q["suggested_cap_usd"], serp["suggested_cap_usd"])
-        self.assertGreater(q["total_usd"], 1.2)
+        self.assertGreater(q["total_usd"], serp["total_usd"] + 0.13)
         self.assertIn("maxTotalChargeUsd = %s" % serp["suggested_cap_usd"], q["how_to_run"])
 
     def test_nothing_is_flagged_on_or_after_the_date(self):
@@ -278,15 +290,20 @@ class PriceFileShape(unittest.TestCase):
                     self.assertIn(event["basis"], ("per_unit", "per_run"), job)
                     self.assertTrue(event["event"] and event["why"], job)
 
-    def test_the_usage_flag_is_set_on_the_eleven_measured_actors(self):
-        measured = {"serp_page", "youtube_transcript", "website_contact", "keyword_difficulty", "ai_page_citation",
-                    "email_verify", "ai_mode", "longtail_keyword", "review_site", "backlinks", "youtube_comment"}
+    def test_the_usage_flag_is_set_on_the_measured_actors(self):
+        # website_contact, ai_mode, longtail_keyword, backlinks and site_audit moved compute to the owner (16 Dec 2026)
+        measured = {"serp_page", "youtube_transcript", "keyword_difficulty", "ai_page_citation",
+                    "email_verify", "review_site", "youtube_comment"}
         for job in measured:
             self.assertTrue(tools.PRICES["jobs"][job]["usage_paid_by_caller"], job)
+        for job in ("website_contact", "ai_mode", "longtail_keyword", "backlinks", "site_audit"):
+            spec = tools.PRICES["jobs"][job]
+            self.assertFalse(spec["usage_paid_by_caller"], job)
+            self.assertNotIn("usage_allowance_per_unit", spec, job)
 
     def test_pack_totals_are_recomputed_not_remembered(self):
         # these figures are written into the README, the Store page and the reference table: change them together
-        expected = {"starter": 0.17, "ai_check": 23.60}
+        expected = {"starter": 0.16, "ai_check": 21.68}
         for name, total in expected.items():
             self.assertEqual(round(pack(name)["total_usd"], 2), total, name)
 

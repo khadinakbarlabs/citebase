@@ -61,7 +61,7 @@ class DefaultCeilingValueTests(unittest.TestCase):
 class BaselineFitsTests(unittest.TestCase):
     def test_the_ai_check_cap_fits_under_the_default_daily_ceiling(self):
         cap = tools.quote_cost(pack="ai_check")["suggested_cap_usd"]
-        self.assertGreater(cap, 30)  # the worst case really is this large
+        self.assertGreater(cap, 28)  # the worst case really is this large
         self.assertLessEqual(cap, approval_gate.DEFAULT_DAILY_SPEND_USD)
 
     def test_the_baseline_plus_two_other_first_look_packs_still_fits_one_day(self):

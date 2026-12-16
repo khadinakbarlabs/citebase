@@ -198,13 +198,13 @@ class CostTests(unittest.TestCase):
 
     def test_the_overview_run_is_priced_at_the_worst_case_not_the_headline_price(self):
         (entry,) = entries(plan_for(), "ai_overview")
-        self.assertGreaterEqual(entry["cost_per_run_usd"], 20 * 0.10)  # the $0.10 fallback every sampled run used
+        self.assertGreaterEqual(entry["cost_per_run_usd"], 20 * 0.004)  # live price of 16 Dec 2026, start events on top
 
     def test_a_round_costs_every_run_times_how_often_it_is_added(self):
         ai = plan_for(platforms=FIVE_ENGINES)["ai_checks"]
         expected = sum(e["cost_per_run_usd"] * e["times"] for e in ai["runs"])
         self.assertAlmostEqual(ai["cost_per_round_usd"], expected, places=2)
-        self.assertGreater(ai["cost_per_round_usd"], 23.6)  # at least what the ai_check pack quotes for a baseline
+        self.assertGreater(ai["cost_per_round_usd"], 21.68)  # at least what the ai_check pack quotes for a baseline
 
     def test_the_monthly_estimate_follows_the_frequency(self):
         for frequency, rounds in PER_MONTH.items():
