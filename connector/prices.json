@@ -1,5 +1,5 @@
 {
-  "read_on": "2026-11-08",
+  "read_on": "2026-12-16",
   "source": "Public pricing of the khadinakbar/* Actors on Apify. Prices change: re-check with fetch-actor-details before quoting.",
   "start_fee_usd": 5e-05,
   "usage_note": "usage_allowance_per_unit and usage_allowance_per_run are Apify compute billed to the caller on Actors where isPPEPlatformUsagePaidByUser is true, rounded up from sampled runs.",
@@ -31,18 +31,23 @@
       "start_events": 1,
       "usage_paid_by_caller": false,
       "usage_note": "Worst case per person: profile found plus email found. The quote uses both so the spending limit never runs short.",
-      "scheduled_update": {"from": "2026-12-19", "rates": {"per_unit": 0.10, "usage_paid_by_caller": false}}
+      "scheduled_update": {
+        "from": "2026-12-19",
+        "rates": {
+          "per_unit": 0.1,
+          "usage_paid_by_caller": false
+        }
+      }
     },
     "site_audit": {
       "actor": "khadinakbar/complete-seo-audit",
       "unit": "audit",
-      "per_unit": 0.1,
+      "per_unit": 0.09,
       "per_request": 0.0,
       "unit_event": "seo-audit-completed",
       "start_events": 4,
-      "usage_paid_by_caller": true,
-      "usage_allowance_per_unit": 0,
-      "usage_note": "Apify bills compute to the caller on this Actor but it has not been measured yet, so it is not in the quote."
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "serp_page": {
       "actor": "khadinakbar/scrape-google-serp",
@@ -56,32 +61,34 @@
       "usage_note": "Measured: about $0.0028 per results page across 8 runs.",
       "scheduled_update": {
         "from": "2026-11-29",
-        "rates": {"per_unit": 0.003, "usage_paid_by_caller": false, "usage_allowance_per_unit": 0}
+        "rates": {
+          "per_unit": 0.003,
+          "usage_paid_by_caller": false,
+          "usage_allowance_per_unit": 0
+        }
       }
     },
     "keyword_ideas": {
       "actor": "khadinakbar/dataforseo-keyword-research",
       "unit": "keyword row",
-      "per_unit": 0.01,
-      "per_request": 0.2,
+      "per_unit": 0.0007,
+      "per_request": 0.065,
       "unit_event": "keyword-research-result",
       "request_event": "keyword-ideas-request",
       "start_events": 1,
       "usage_paid_by_caller": false,
-      "effective_from": "2026-11-14",
-      "effective_note": "The per-request fee is not live until this date and the Actor refuses to run before then."
+      "verified_on": "2026-12-16"
     },
     "keyword_volume": {
       "actor": "khadinakbar/dataforseo-keyword-research",
       "unit": "keyword row",
-      "per_unit": 0.01,
-      "per_request": 1.0,
+      "per_unit": 0.0007,
+      "per_request": 0.065,
       "unit_event": "keyword-research-result",
       "request_event": "google-ads-request",
       "start_events": 1,
       "usage_paid_by_caller": false,
-      "effective_from": "2026-11-14",
-      "effective_note": "The per-request fee is not live until this date and the Actor refuses to run before then."
+      "verified_on": "2026-12-16"
     },
     "domain_ranked_keywords": {
       "actor": "khadinakbar/semrush-alternative",
@@ -97,14 +104,16 @@
     "backlinks": {
       "actor": "khadinakbar/website-backlink-checker",
       "unit": "backlink or domain row",
-      "per_unit": 0.01,
+      "per_unit": 0.00033,
       "per_request": 0.126,
       "unit_event": "backlink-found",
       "request_event": "backlink-api-request",
       "start_events": 1,
-      "usage_paid_by_caller": true,
-      "usage_allowance_per_unit": 0.0007,
-      "usage_note": "Measured on 2 runs of 1 row: about $0.0006. Larger runs not measured."
+      "usage_paid_by_caller": false,
+      "per_unit_worst": 0.00099,
+      "worst_event": "backlink-found-extra",
+      "worst_note": "Links past 200 per site may add $0.00066 on top of the $0.00033 link fee, so the quote uses $0.00099.",
+      "verified_on": "2026-12-16"
     },
     "backlink_prospects": {
       "actor": "khadinakbar/backlink-opportunity-finder",
@@ -127,65 +136,63 @@
     "ai_page_citation": {
       "actor": "khadinakbar/ai-search-visibility-tracker",
       "unit": "keyword x query x engine",
-      "per_unit": 0.09,
+      "per_unit": 0.08,
       "per_request": 0.0,
       "unit_event": "keyword-visibility-checked",
       "start_events": 1,
       "usage_paid_by_caller": true,
       "usage_allowance_per_unit": 0.0001,
       "usage_allowance_per_run": 0.0003,
-      "usage_note": "Measured on 2 runs: tiny."
+      "usage_note": "Measured on 2 runs: tiny.",
+      "verified_on": "2026-12-16"
     },
     "ai_citation_scan": {
       "actor": "khadinakbar/ai-citations-tracker",
       "unit": "Perplexity prompt",
-      "per_unit": 0.12,
+      "per_unit": 0.06,
       "per_request": 0.0,
       "unit_event": "citation-scan",
       "start_events": 4,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "ai_overview": {
       "actor": "khadinakbar/google-ai-overviews-scraper",
       "unit": "query",
-      "per_unit": 0.015,
+      "per_unit": 0.004,
       "per_request": 0.0,
       "unit_event": "ai-overview-query",
       "start_events": 2,
       "usage_paid_by_caller": false,
-      "per_unit_worst": 0.1,
-      "worst_event": "ai-overview-query-serpapi",
-      "worst_note": "Every sampled run used the managed fallback rate of $0.10 per query instead of $0.015, so the quote uses $0.10.",
       "optional_events": [
         {
           "event": "brand-match-detected",
-          "price_usd": 0.005,
+          "price_usd": 0.002,
           "basis": "per_unit",
           "why": "Charged when your domain is cited in an answer."
         }
-      ]
+      ],
+      "verified_on": "2026-12-16"
     },
     "ai_mode": {
       "actor": "khadinakbar/google-ai-mode-scraper",
       "unit": "query",
-      "per_unit": 0.025,
+      "per_unit": 0.005,
       "per_request": 0.0,
       "unit_event": "ai-mode-query",
       "start_events": 1,
-      "usage_paid_by_caller": true,
-      "usage_allowance_per_unit": 0.0005,
-      "usage_note": "Measured on 8 runs: about $0.0004 per query."
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "website_contact": {
       "actor": "khadinakbar/bulk-website-contact-extractor",
       "unit": "domain",
-      "per_unit": 0.005,
+      "per_unit": 0.003,
       "per_request": 0.0,
       "unit_event": "result-found",
       "start_events": 1,
-      "usage_paid_by_caller": true,
-      "usage_allowance_per_unit": 0.0025,
-      "usage_note": "Measured: $0.0021 to $0.0023 per domain result across 3 runs."
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "email_verify": {
       "actor": "khadinakbar/email-address-validator",
@@ -218,16 +225,17 @@
     "reddit_result": {
       "actor": "khadinakbar/reddit-posts-comments-scraper",
       "unit": "result",
-      "per_unit": 0.003,
+      "per_unit": 0.0015,
       "per_request": 0.0,
       "unit_event": "result-found",
       "start_events": 2,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "youtube_result": {
       "actor": "khadinakbar/youtube-search-scraper",
       "unit": "result",
-      "per_unit": 0.003,
+      "per_unit": 0.002,
       "per_request": 0.0,
       "unit_event": "result",
       "start_events": 1,
@@ -238,7 +246,8 @@
           "price_usd": 0.01,
           "why": "Only when the managed fallback is used."
         }
-      ]
+      ],
+      "verified_on": "2026-12-16"
     },
     "review_site": {
       "actor": "khadinakbar/software-reviews-all-in-one-scraper",
@@ -266,99 +275,107 @@
     "trustpilot_review": {
       "actor": "khadinakbar/trustpilot-reviews-scraper",
       "unit": "review",
-      "per_unit": 0.0025,
+      "per_unit": 0.0005,
       "per_request": 0.0,
       "unit_event": "review-scraped",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "google_trend": {
       "actor": "khadinakbar/google-trends-scraper",
       "unit": "trend item",
-      "per_unit": 0.005,
+      "per_unit": 0.003,
       "per_request": 0.0,
       "unit_event": "result-item",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "search_suggestion": {
       "actor": "khadinakbar/google-autocomplete-api",
       "unit": "lookup",
-      "per_unit": 0.005,
+      "per_unit": 0.0009,
       "per_request": 0.0,
       "unit_event": "autocomplete-lookup",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "longtail_keyword": {
       "actor": "khadinakbar/keyword-fanout-longtail",
       "unit": "keyword",
-      "per_unit": 0.0015,
+      "per_unit": 0.0012,
       "per_request": 0.0,
       "unit_event": "keyword-discovered",
       "start_events": 0,
-      "usage_paid_by_caller": true,
-      "usage_allowance_per_unit": 0.0005,
-      "usage_note": "Measured on 10 runs: about $0.0003 to $0.0005 per keyword."
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "keyword_difficulty": {
       "actor": "khadinakbar/ahrefs-keyword-difficulty-checker",
       "unit": "batch of keywords",
-      "per_unit": 0.3,
+      "per_unit": 0.15,
       "per_request": 0.0,
       "unit_event": "difficulty-batch",
       "start_events": 0,
       "usage_paid_by_caller": true,
       "usage_allowance_per_unit": 0.0006,
-      "usage_note": "Measured: about $0.0005 per batch."
+      "usage_note": "Measured: about $0.0005 per batch.",
+      "verified_on": "2026-12-16"
     },
     "keyword_metrics": {
       "actor": "khadinakbar/ahrefs-keyword-explorer",
       "unit": "result",
-      "per_unit": 0.01,
+      "per_unit": 0.003,
       "per_request": 0.0,
       "unit_event": "keyword-explorer-result",
       "start_events": 4,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "content_brief": {
-      "actor": "khadinakbar/surfer-seo-alternative",
+      "actor": "khadinakbar/frase-alternative",
       "unit": "brief",
-      "per_unit": 0.005,
-      "per_request": 0.02,
-      "unit_event": "content-brief",
-      "request_event": "serp-request",
+      "per_unit": 0.0499,
+      "per_request": 0.0,
+      "unit_event": "content-outline-brief",
       "start_events": 4,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16",
+      "note": "Input: keywords (list), maxCompetitorPages. Set writeDraft false: the user's own assistant writes."
     },
     "quora_question": {
       "actor": "khadinakbar/quora-scraper",
       "unit": "item",
-      "per_unit": 0.003,
+      "per_unit": 0.0015,
       "per_request": 0.0,
       "unit_event": "content-item",
       "start_events": 4,
       "start_fee_usd": 0.005,
       "usage_paid_by_caller": false,
-      "note": "Start fee is $0.005 per GB of run memory, so a run that finds nothing still costs about $0.02 at the default memory."
+      "note": "Start fee is $0.005 per GB of run memory, so a run that finds nothing still costs about $0.02 at the default memory.",
+      "verified_on": "2026-12-16"
     },
     "reddit_search": {
       "actor": "khadinakbar/reddit-search-scraper",
       "unit": "result",
-      "per_unit": 0.003,
+      "per_unit": 0.00099,
       "per_request": 0.0,
       "unit_event": "search-result-found",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "forum_search": {
       "actor": "khadinakbar/google-forums-search-scraper",
       "unit": "search page",
-      "per_unit": 0.065,
+      "per_unit": 0.01,
       "per_request": 0.0,
       "unit_event": "forum-search-page",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "youtube_trending": {
       "actor": "khadinakbar/youtube-trending-videos-scraper",
@@ -397,32 +414,35 @@
     "youtube_comment": {
       "actor": "khadinakbar/youtube-comments-scraper",
       "unit": "comment",
-      "per_unit": 0.001,
+      "per_unit": 0.0006,
       "per_request": 0.0,
       "unit_event": "scraped-comment",
       "start_events": 2,
       "usage_paid_by_caller": true,
       "usage_allowance_per_unit": 0.0004,
       "usage_allowance_per_run": 0.0025,
-      "usage_note": "Measured on 8 runs: about $0.0004 per comment plus about $0.0025 per run."
+      "usage_note": "Measured on 8 runs: about $0.0004 per comment plus about $0.0025 per run.",
+      "verified_on": "2026-12-16"
     },
     "creator_report": {
       "actor": "khadinakbar/influencer-marketing-intelligence-scraper",
       "unit": "creator report",
-      "per_unit": 0.05,
+      "per_unit": 0.04,
       "per_request": 0.0,
       "unit_event": "creator-intelligence-report",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "newsletter_post": {
       "actor": "khadinakbar/substack-posts-scraper",
       "unit": "post",
-      "per_unit": 0.005,
+      "per_unit": 0.0015,
       "per_request": 0.0,
       "unit_event": "post-scraped",
       "start_events": 4,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "traffic_rank": {
       "actor": "khadinakbar/similarweb-traffic-rank-scraper",
@@ -445,16 +465,38 @@
       "usage_allowance_per_unit": 0,
       "usage_note": "Until 16 Dec 2026 Apify bills compute to the caller on this Actor; it has not been measured, so it is not in the quote. From 16 Dec usage is included in the audit price.",
       "verified_on": "2026-12-15",
-      "scheduled_update": {"from": "2026-12-16", "rates": {"per_unit": 0.0035, "usage_paid_by_caller": false}}
+      "scheduled_update": {
+        "from": "2026-12-16",
+        "rates": {
+          "per_unit": 0.0035,
+          "usage_paid_by_caller": false
+        }
+      }
     },
     "tech_stack": {
-      "actor": "khadinakbar/website-tech-stack-detector",
+      "actor": "khadinakbar/website-tech-stack-sales-signals",
       "unit": "site",
-      "per_unit": 0.01,
+      "per_unit": 0.0025,
       "per_request": 0.0,
-      "unit_event": "tech-stack-detected",
+      "unit_event": "site-analyzed",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16",
+      "optional_events": [
+        {
+          "event": "site-rendered",
+          "price_usd": 0.006,
+          "basis": "per_unit",
+          "why": "Charged when a site needs a full browser to read."
+        },
+        {
+          "event": "blocked-site-unlocked",
+          "price_usd": 0.003,
+          "basis": "per_unit",
+          "why": "Charged when a blocked site is unlocked."
+        }
+      ],
+      "note": "Input: urls (list). Keep useDatabase off ($0.08 per site)."
     },
     "bing_rank": {
       "actor": "khadinakbar/bing-rank-tracker",
@@ -479,20 +521,22 @@
     "local_rank": {
       "actor": "khadinakbar/local-rank-tracker",
       "unit": "local check",
-      "per_unit": 0.06,
+      "per_unit": 0.02,
       "per_request": 0.0,
       "unit_event": "local-rank-check",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "local_pack": {
       "actor": "khadinakbar/google-local-pack-api",
       "unit": "snapshot",
-      "per_unit": 0.03,
+      "per_unit": 0.025,
       "per_request": 0.0,
       "unit_event": "local-pack-snapshot",
       "start_events": 1,
-      "usage_paid_by_caller": false
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-16"
     },
     "agency_listing": {
       "actor": "khadinakbar/clutch-scraper",

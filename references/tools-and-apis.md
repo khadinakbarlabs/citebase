@@ -66,7 +66,7 @@ Never ask for an API key or token in chat.
 | Long-tail keyword ideas | `khadinakbar/keyword-fanout-longtail` (`seedKeywords`, `maxResults`, `maxDepth`) | — |
 | Keyword difficulty | `khadinakbar/ahrefs-keyword-difficulty-checker` (`keywords`, `country`) | — |
 | Keyword numbers, matching and related terms | `khadinakbar/ahrefs-keyword-explorer` (`report`, `keywords`, `maxResults`) | `khadinakbar/dataforseo-keyword-research` |
-| Content brief from the top results | `khadinakbar/surfer-seo-alternative` (`keyword`, `maxCompetitors`) | — |
+| Content brief from the top results | `khadinakbar/frase-alternative` (`keywords`, `maxCompetitorPages`; `writeDraft` false) | — |
 | Questions on Quora | `khadinakbar/quora-scraper` (`startUrls`, `maxItemsPerTarget`) | — |
 | Reddit search (voice of customer) | `khadinakbar/reddit-search-scraper` (`searchQuery`, `timeFilter`, `maxResults`) | `khadinakbar/reddit-posts-comments-scraper` |
 | Forum threads Google shows | `khadinakbar/google-forums-search-scraper` (`queries`, `maxResultsPerQuery`) | — |
@@ -79,7 +79,7 @@ Never ask for an API key or token in chat.
 | Website traffic and rank | `khadinakbar/similarweb-traffic-rank-scraper` (`domains`) | — |
 | Page speed and Core Web Vitals (key pages) | `khadinakbar/google-pagespeed-insights` (`urls`, `strategies`; via `project_work speed_plan`) | — |
 | Competitor ranking pages and estimated organic visits per keyword | `khadinakbar/semrush-alternative` (organic keywords for a confirmed domain) | Dated ranking export |
-| What a site is built with | `khadinakbar/website-tech-stack-detector` (`websiteUrls`) | — |
+| What a site is built with | `khadinakbar/website-tech-stack-sales-signals` (`urls`; `useDatabase` off) | — |
 | Bing rank tracking | `khadinakbar/bing-rank-tracker` (`targetDomain`, `keywords`) | — |
 | Full-site crawl | `khadinakbar/website-seo-spider` (`startUrls`, `maxPages`) | — |
 | Local map ranking | `khadinakbar/local-rank-tracker` (`businessName`, `keywords`, `locations`) | `khadinakbar/google-local-pack-api` |

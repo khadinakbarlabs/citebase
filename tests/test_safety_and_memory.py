@@ -97,7 +97,8 @@ class RunCapTests(unittest.TestCase):
 
     def test_a_job_that_cannot_run_yet_has_no_cap(self):
         future = dt.date(2000, 1, 1)
-        q = tools.quote_cost([{"job": "keyword_ideas", "units": 10}], today=future)
+        with mock.patch.dict(tools.PRICES["jobs"]["keyword_ideas"], {"effective_from": "2026-11-14"}):
+            q = tools.quote_cost([{"job": "keyword_ideas", "units": 10}], today=future)
         self.assertEqual(q["run_caps"], [])
 
 

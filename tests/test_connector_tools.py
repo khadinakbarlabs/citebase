@@ -97,9 +97,9 @@ class QuoteTests(unittest.TestCase):
 
     def test_request_fee_is_counted_once_per_request(self):
         q = tools.quote_cost([{"job": "keyword_ideas", "units": 100, "requests": 1}])
-        self.assertAlmostEqual(q["total_usd"], 1.2001, places=3)
+        self.assertAlmostEqual(q["total_usd"], 0.1351, places=3)  # 100 x $0.0007 + one $0.065 request + start fee
         two = tools.quote_cost([{"job": "keyword_ideas", "units": 100, "requests": 2}])
-        self.assertGreater(two["total_usd"], q["total_usd"] + 0.19)
+        self.assertGreater(two["total_usd"], q["total_usd"] + 0.064)
 
     def test_zero_units_cost_only_the_start_fee(self):
         self.assertLess(tools.quote_cost([{"job": "keyword_volume", "units": 0}])["total_usd"], 0.001)
@@ -107,7 +107,7 @@ class QuoteTests(unittest.TestCase):
     def test_cap_is_at_least_thirty_percent_above_total(self):
         q = tools.quote_cost([{"job": "ai_brand_check", "units": 180}, {"job": "ai_overview", "units": 20}])
         self.assertGreaterEqual(q["suggested_cap_usd"], q["total_usd"] * 1.3)
-        self.assertAlmostEqual(q["total_usd"], 16.4002, places=3)  # 180 x $0.08 + 20 x $0.10 fallback rate + start fees
+        self.assertAlmostEqual(q["total_usd"], 14.4802, places=3)  # 180 x $0.08 + 20 x $0.004 + start fees
 
     def test_ai_check_pack_is_big_enough_for_the_measurement_minimums(self):
         """A user who buys the pack must not get 'fewer than 20 buying questions' on the first report."""
