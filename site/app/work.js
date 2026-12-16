@@ -292,9 +292,36 @@
     return card('Page review',actions(button('Review a page',()=>actionEditor(project,{page_url:website || ''},
       ()=>{location.hash='#/p/'+encodeURIComponent(project)+'/todo';}),true),sectionLink(project,'evidence','See saved findings')));
   };
+  // One click sets Done or Dismissed; the toast offers Undo, which puts the old status back.
+  async function quickStatus(project, item, status, refresh) {
+    const before = item.status || 'open';
+    try {
+      const saved = await write(project, 'action_save', {id:item.id, expected_revision:item.revision, status});
+      refresh();
+      CB.toast(status === 'done' ? 'Marked as done' : 'Dismissed', {action:{label:'Undo', run: async () => {
+        try {
+          await write(project, 'action_save', {id:item.id, expected_revision:saved.action.revision, status:before});
+          refresh(); CB.toast('Back on the list', {tone:'info'});
+        } catch (err) { CB.toast(err.message, true); }
+      }}});
+    } catch (err) { CB.toast(err.message, true); }
+  }
+  function actionTagLine(tags) {
+    const chip = (cls, label, title) => h('span', {class:'action-tag ' + cls, text:label, title:title || ''});
+    return h('div', {class:'action-tags'},
+      tags.priority ? chip('prio prio-' + tags.priority.key, tags.priority.label + ' priority', tags.priority.why) : null,
+      chip('kind kind-' + tags.kind, tags.kindLabel),
+      chip('owner', 'Who: ' + tags.who),
+      tags.size ? chip('size', tags.size) : null);
+  }
   function actionRow(project, item, refresh) {
-    const checked = item.recheck;
-    const buttons = actions(button('Review or edit', () => actionEditor(project,item,refresh)));
+    const checked = item.recheck, tags = item._tags;
+    const buttons = actions();
+    if (tags && CB.actionTags.isOpen(item)) {
+      buttons.append(button('Mark done', () => quickStatus(project,item,'done',refresh), true),
+        button('Dismiss', () => quickStatus(project,item,'skipped',refresh)));
+    }
+    buttons.appendChild(button('Review or edit', () => actionEditor(project,item,refresh)));
     if (item.technical_ticket) buttons.appendChild(button('Copy ticket', e => F.copy(item.technical_ticket, e.currentTarget)));
     if (item.after_title || item.after_description) {
       if (item.after_title) buttons.appendChild(button('Copy proposed title',e=>F.copy(item.after_title,e.currentTarget)));
@@ -324,6 +351,8 @@
       item.owner ? h('span',{text:'Owner · '+item.owner}) : null,
       item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null),
       heading(item.title),
+      tags ? actionTagLine(tags) : null,
+      tags && tags.evidence ? h('p',{class:'action-proof'},h('b',{text:'Why: '}),tags.evidence) : null,
       checked ? h('p',{class:'record-verification',text:'Page check: '+words(checked.status)+' · '+CB.day(checked.checked_at)}) : null,
       facts || finding ? group('Evidence and expected change',facts,finding) : null,
       item.history && item.history.length ? group('Revision history', h('ol',{},item.history.map(v=> h('li',{text:'Revision '+v.revision+' · '+v.title+' · '+words(v.status)})))) : null, buttons);
@@ -333,27 +362,44 @@
     body.appendChild(box);
     if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
-    let items = [], refresh, enter = true;
-    const results = h('div', {}), summary = h('div', {});
+    let items = [], refresh, enter = true, kind = 'all';
+    const results = h('div', {}), summary = h('div', {}), kinds = h('div', {});
     const stateTone = {open:'brand', in_progress:'spark', approved:'e1', done:'good', skipped:'muted'};
+    const kindTone = {on_page:'brand', off_page:'spark', technical:'e1', general:'muted'};
+    const rank = item => CB.actionTags.isOpen(item) ? ({high:0, medium:1, low:2}[(item._tags.priority || {}).key] ?? 3) : 4;
     function draw() {
       const bar = CB.summaryBar(states.map(([key,label]) => ({key,label,tone:stateTone[key] || 'muted',
         count:items.filter(item => item.status === key).length})), filter.value, key => { filter.value = key; draw(); }, 'Filter actions by status');
-      summary.replaceChildren(...(bar ? [bar] : []));
+      summary.replaceChildren(...(bar ? [h('p',{class:'sumbar-label',text:'Status'}), bar] : []));
+      const kindBar = CB.summaryBar(CB.actionTags.KINDS.map(([key,label]) => ({key,label,tone:kindTone[key],
+        count:items.filter(item => item._tags.kind === key).length})), kind, key => { kind = key; draw(); }, 'Filter actions by kind of work');
+      kinds.replaceChildren(...(kindBar ? [h('p',{class:'sumbar-label',text:'Kind of work'}), kindBar] : []));
       const term = search.value.trim().toLowerCase();
-      const filtered = !!term || filter.value !== 'all';
+      const filtered = !!term || filter.value !== 'all' || kind !== 'all';
       const shown = items.filter(item => (filter.value === 'all' || item.status === filter.value)
+        && (kind === 'all' || item._tags.kind === kind)
         && (!term || [item.title,item.owner,item.page_url,item.question].some(v => String(v || '').toLowerCase().includes(term))));
       recordList(results,shown,{project,tab:'todo',id:!filtered && selectedRecord(project,'todo'),focus:enter,noun:'action',
         empty:filtered ? 'No actions match your search or status.' : 'There are no saved actions yet. Start with a finding or add an action for this project.',
         row:item=>actionRow(project,item,refresh)});
       enter = false;
-      if (!shown.length && filtered) results.appendChild(button('Clear filters',()=>{search.value='';filter.value='all';draw();search.focus();}));
+      if (!shown.length && filtered) results.appendChild(button('Clear filters',()=>{search.value='';filter.value='all';kind='all';draw();search.focus();}));
+    }
+    // Findings tell each action what kind of work it is and how strong its proof is.
+    // The list still loads when findings cannot be read; tags then come from the action alone.
+    async function load() {
+      const [list, found] = await Promise.all([get(project,'actions_list'),
+        Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[]}))]);
+      const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
+      const today = new Date().toISOString().slice(0, 10);
+      return (list.actions || []).map((item, order) => ({...item, _order:order,
+        _tags:CB.actionTags.describe(item, byId.get(item.finding_id), today)}))
+        .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.appendChild(h('div',{class:'record-toolbar'},field('Search actions',search),field('Show actions',filter),
       button('New action', () => actionEditor(project, {}, refresh), true),sectionLink(project,'evidence','Find an opportunity')));
     search.oninput = draw; filter.onchange = draw;
-    refresh = reader(box, () => get(project,'actions_list'), (content,data) => {items = data.actions; content.append(summary, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; content.append(kinds, summary, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
