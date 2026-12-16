@@ -1,4 +1,4 @@
-"""WordPress.com publishing: the serverless function, its helpers and the dashboard card (node suites)."""
+"""WordPress publishing with Application Passwords: the function, its helpers and the dashboard card (node suites)."""
 import subprocess
 import sys
 import tempfile
@@ -27,19 +27,27 @@ class WordPressPublishTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             build_site.build("https://citebase.example/", out)
-            for rel in ("api/wordpress.js", "api/_lib/wordpress-publish.js", "app/wordpress.js"):
+            for rel in ("api/wordpress.js", "api/_lib/wordpress-publish.js", "api/_lib/wordpress-site.js", "app/wordpress.js"):
                 self.assertTrue((out / rel).is_file(), rel)
             page = (out / "app/index.html").read_text()
             self.assertLess(page.index('src="wordpress.js"'), page.index('src="connections.js"'))
             functions = list((out / "api").glob("*.js"))
             self.assertLessEqual(len(functions), 12, "Vercel Hobby allows 12 functions")
 
-    def test_no_pasted_keys_or_global_scope(self):
-        source = (ROOT / "site/api/wordpress.js").read_text() + (ROOT / "site/api/_lib/wordpress-publish.js").read_text()
-        self.assertNotIn("application_password", source.lower().replace("-", "_"))
-        self.assertIn("const SCOPE='posts';", source)
-        self.assertNotIn("global", source)
+    def test_application_passwords_replace_wordpress_com(self):
+        api = ROOT / "site/api"
+        source = "".join((api / name).read_text() for name in ("wordpress.js", "_lib/wordpress-publish.js", "_lib/wordpress-site.js"))
+        self.assertNotIn("public-api.wordpress.com", source)
+        self.assertNotIn("CITEBASE_WPCOM", source)
+        self.assertIn("CITEBASE_WP_TOKEN_KEY", source)
+        self.assertIn("authorize-application", (ROOT / "tests/api/wordpress.test.cjs").read_text())
         self.assertIn("status:'draft'", source)
+        # The callback URL carries the new password: only one short-code log line exists.
+        self.assertEqual(source.count("console."), 1)
+
+    def test_no_wordpress_com_settings_left_anywhere(self):
+        for path in list((ROOT / "site").rglob("*.js")) + [ROOT / "scripts/build_site.py"]:
+            self.assertNotIn("CITEBASE_WPCOM", path.read_text(), str(path))
 
 
 if __name__ == "__main__":

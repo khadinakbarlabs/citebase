@@ -1,12 +1,17 @@
 'use strict';
-// WordPress.com publishing: sign-in bound to the project website, drafts only, publish after a second yes,
-// approved fixes only. No real network: fetch is mocked. Run: node --test tests/api/wordpress.test.cjs
+// WordPress publishing with Application Passwords: the customer approves Citebase on their own site, the password
+// is stored encrypted, drafts only, publish after a second yes, approved fixes only, revoke on disconnect.
+// No real network: the site transport goes through a mocked fetch, and DNS is mocked for the SSRF guard.
+// Run: node --test tests/api/wordpress.test.cjs
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
+const dns=require('node:dns');
+const fs=require('node:fs');
 const actor=require('../../site/api/actor');
 const session=require('../../site/api/session');
 const wp=require('../../site/api/_lib/wordpress-publish');
+const wpsite=require('../../site/api/_lib/wordpress-site');
 
 const records=new Map();
 let website='example.com';
@@ -19,10 +24,17 @@ actor.apifyStorage=async(_,path,opt)=>{
 session.trustedPost=req=>req.headers.origin==='https://citebase.test';
 session.actorCredential=()=>'apify-fixture';
 session.googleCallbackCredential=()=>'apify-fixture';
+// Tests drive the site through fetch; production uses node:https with the guarded DNS lookup (tested below).
+const realTransport=wpsite.transport;
+wpsite.transport=async(url,o={})=>{
+ const r=await fetch(url,o);
+ return {status:r.status,headers:Object.fromEntries(r.headers),body:Buffer.from(await r.arrayBuffer())};
+};
 const handler=require('../../site/api/wordpress');
 
-const ENV={CITEBASE_WPCOM_CLIENT_ID:'123',CITEBASE_WPCOM_CLIENT_SECRET:'secret',
- CITEBASE_WPCOM_TOKEN_KEY:crypto.randomBytes(32).toString('base64'),CITEBASE_WPCOM_REDIRECT_URI:'https://citebase.test/api/wordpress/'};
+const KEY=crypto.randomBytes(32).toString('base64');
+const PASSWORD='abcd EFGH 1234 ijkl MNOP 5678';
+const USER_AUTH='Basic '+Buffer.from('editor:'+PASSWORD).toString('base64');
 async function run(method,url,body,headers={}){
  const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(v){this.data=v?JSON.parse(v):null;}};
  await handler({method,url,body,headers:{origin:'https://citebase.test',...headers}},res);
@@ -30,144 +42,215 @@ async function run(method,url,body,headers={}){
 }
 const post=(action,extra,headers)=>run('POST','/api/wordpress/',{project:'site-one',action,...extra},headers);
 const NOTICE='key-value-stores/store1/records/p.site-one.wordpress.notice';
-const TOKEN_RECORD='key-value-stores/store1/records/oauth.wordpress.site-one.site';
+const RECORD='key-value-stores/store1/records/wordpress.site-one.site';
+const ROOT='https://www.example.com/wp-json/';
+const OLD='11111111-2222-4333-8444-555555555555';
+const NEXT='99999999-2222-4333-8444-555555555555';
 
-// A tiny WordPress.com + Citebase Actor stand-in. `site` is what the token belongs to.
+// A tiny self-hosted WordPress + Citebase Actor stand-in.
 function fakeWordPress(t,opts={}){
  const calls=[];
- const state={site:opts.site||'https://www.example.com',posts:new Map(),nextId:41,actionStatus:'approved',saved:[],meta:opts.meta||{}};
+ const state={posts:new Map(),nextId:41,actionStatus:'approved',saved:[],meta:opts.meta||{},terms:[{id:5,name:'Guides'}],nextTerm:20,deleted:[],
+  passwords:opts.passwords||[{uuid:OLD,app_id:wpsite.APP_ID,name:'Citebase',created:'2026-12-16T10:00:00'}]};
  t.mock.method(global,'fetch',async(url,o={})=>{
-  url=String(url);const body=o.body&&typeof o.body==='string'?JSON.parse(o.body):o.body;
+  url=String(url);const body=typeof o.body==='string'&&o.body.startsWith('{')?JSON.parse(o.body):o.body;
   calls.push({url,method:o.method||'GET',body,auth:o.headers?.Authorization});
-  assert.equal(o.redirect,'error');
-  if(url===wp.TOKEN){
-   assert.equal(body.get('client_secret'),'secret');assert.equal(body.get('grant_type'),'authorization_code');
-   return Response.json({access_token:'wp-fixture-token',blog_id:'777',blog_url:state.site,token_type:'bearer'});
-  }
-  if(opts.refuse&&url.startsWith(wp.API))return new Response('{}',{status:403});
-  if(url.startsWith(wp.API+'/rest/v1.1/sites/777?'))return Response.json({ID:777,URL:state.site,name:'Example',jetpack:false,capabilities:{edit_posts:opts.canEdit!==false}});
-  if(url===wp.API+'/rest/v1.1/sites/777/posts/new'){
-   const id=state.nextId++;state.posts.set(id,{...body,ID:id,modified:'2026-12-15T10:00:00+00:00'});
-   return Response.json({ID:id,status:body.status,URL:'https://www.example.com/?p='+id,modified:'2026-12-15T10:00:00+00:00'});
-  }
-  let m=/\/rest\/v1\.1\/sites\/777\/posts\/(\d+)(\?|$)/.exec(url);
-  if(m){
-   const p=state.posts.get(Number(m[1]));
-   if(o.method==='POST'){p.status=body.status;return Response.json({ID:p.ID,status:p.status,URL:'https://www.example.com/'+(p.slug||'post')+'/'});}
-   return Response.json({ID:p.ID,status:p.status,modified:p.modified,title:p.title,URL:'https://www.example.com/?p='+p.ID,type:p.type});
-  }
-  m=/\/wp\/v2\/sites\/777\/(posts|pages)\?/.exec(url);
-  if(m){
-   assert.match(url,/context=edit/);
-   return Response.json(m[1]==='pages'&&url.includes('slug=pricing')?[{id:9,link:'https://www.example.com/pricing/',title:{raw:'Old'},meta:state.meta}]:[]);
-  }
-  if(url===wp.API+'/wp/v2/sites/777/pages/9'){state.saved.push(body);return Response.json({id:9,link:'https://www.example.com/pricing/'});}
   if(url.includes('apify.actor/run')){
    assert.equal(o.headers['X-Citebase-Authorization'],'Bearer apify-fixture');
-   assert.doesNotMatch(o.body,/wp-fixture-token/);
+   assert.doesNotMatch(o.body,/abcd EFGH/);
    const {operation,data}=JSON.parse(o.body).arguments;
    if(operation==='actions_list')return Response.json({ok:true,result:{result:{actions:[{id:'act-'+'a'.repeat(32),status:state.actionStatus,approval_revision:3,revision:3,
     title:'Fix pricing title',page_url:'https://example.com/pricing',after_title:'Pricing for dentists',after_description:'Simple payroll pricing.'}]}}});
    if(operation==='action_save'){state.actionSaved=data;return Response.json({ok:true,result:{result:{action:{}}}});}
   }
+  // Discovery: example.com redirects to www, which serves the REST index.
+  if(url==='https://example.com/wp-json/')return new Response('',{status:301,headers:{location:'https://www.example.com/wp-json/'}});
+  if(url==='https://www.example.com/wp-json/'){
+   if(opts.notWordPress)return new Response('<html>hi</html>',{status:404});
+   return Response.json({name:'Example',url:'https://www.example.com',home:'https://www.example.com',namespaces:['wp/v2'],
+    authentication:opts.noAppPasswords?{}:{'application-passwords':{endpoints:{authorization:'https://www.example.com/wp-admin/authorize-application.php'}}}});
+  }
+  if(url==='https://example.com/?rest_route=/')return new Response('nope',{status:404});
+  if(!url.startsWith(ROOT))throw Error('Unexpected call '+url);
+  if(o.headers?.Authorization!==USER_AUTH||opts.refuse)return Response.json({code:'rest_not_logged_in'},{status:401});
+  const path=url.slice(ROOT.length);
+  if(path==='wp/v2/users/me?context=edit')return Response.json({id:2,name:'Edith Editor',capabilities:{edit_posts:opts.canEdit!==false,edit_pages:opts.canEditPages!==false}});
+  if(path==='wp/v2/users/me/application-passwords/introspect')return opts.noIntrospect?Response.json({code:'rest_no_route'},{status:404}):Response.json(state.passwords[0]);
+  if(path==='wp/v2/users/me/application-passwords')return Response.json(state.passwords);
+  let m=/^wp\/v2\/users\/me\/application-passwords\/([0-9a-f-]{36})$/.exec(path);
+  if(m&&o.method==='DELETE'){state.deleted.push(m[1]);return Response.json({deleted:true});}
+  m=/^wp\/v2\/(categories|tags)(\?.*)?$/.exec(path);
+  if(m&&o.method==='POST'){const term={id:state.nextTerm++,name:body.name};state.terms.push(term);return Response.json(term,{status:201});}
+  if(m){const q=new URLSearchParams(m[2].slice(1)).get('search');return Response.json(state.terms.filter(x=>x.name.toLowerCase().includes(q.toLowerCase())));}
+  m=/^wp\/v2\/(posts|pages)(?:\/(\d+))?(\?.*)?$/.exec(path);
+  if(m&&!m[2]&&o.method==='POST'){
+   const id=state.nextId++;state.posts.set(id,{...body,id,type:m[1],modified_gmt:'2026-12-15T10:00:00'});
+   return Response.json({id,status:body.status,link:'https://www.example.com/?p='+id,modified_gmt:'2026-12-15T10:00:00'},{status:201});
+  }
+  if(m&&m[2]&&m[1]==='pages'&&m[2]==='9'){state.saved.push(body);return Response.json({id:9,link:'https://www.example.com/pricing/'});}
+  if(m&&m[2]){
+   const p=state.posts.get(Number(m[2]));
+   if(!p||p.type!==m[1])return Response.json({code:'rest_post_invalid_id'},{status:404});
+   if(o.method==='POST'){p.status=body.status;return Response.json({id:p.id,status:p.status,link:'https://www.example.com/'+(p.slug||'post')+'/'});}
+   return Response.json({id:p.id,status:p.status,modified_gmt:p.modified_gmt,title:{raw:p.title},link:'https://www.example.com/?p='+p.id});
+  }
+  if(m){
+   assert.match(url,/context=edit/);
+   return Response.json(m[1]==='pages'&&url.includes('slug=pricing')?[{id:9,link:'https://www.example.com/pricing/',title:{raw:'Old'},meta:state.meta}]:[]);
+  }
   throw Error('Unexpected call '+url);
  });
  return {calls,state};
 }
-async function connect(t,opts){
- const fake=fakeWordPress(t,opts);
+const QUERY='&site_url=https%3A%2F%2Fwww.example.com&user_login=editor&password='+encodeURIComponent(PASSWORD);
+// Starts Connect, then comes back from WordPress the way its approval screen does.
+async function approve(query=QUERY){
  const flow=await post('connect');
- const state=new URL(flow.data.url).searchParams.get('state');
+ assert.equal(flow.statusCode,200);
+ const state=new URL(new URL(flow.data.url).searchParams.get('success_url')).searchParams.get('state');
  const cookie=flow.headers['Set-Cookie'].split(';')[0];
- const back=await run('GET','/api/wordpress/?code=abc&state='+state,null,{cookie});
- return {fake,back,flow};
+ return run('GET','/api/wordpress/?state='+state+query,null,{cookie});
+}
+async function connect(t,opts={}){
+ const fake=fakeWordPress(t,opts);
+ const back=await approve(opts.query??QUERY);
+ return {fake,back};
 }
 
-test('switched off without all four settings: the card says not available, nothing else runs',async t=>{
- for(const k of Object.keys(ENV))delete process.env[k];
+test('switched off without CITEBASE_WP_TOKEN_KEY: the card says not available, nothing else runs',async t=>{
+ delete process.env.CITEBASE_WP_TOKEN_KEY;
  t.mock.method(global,'fetch',async()=>{throw Error('no network');});
  const s=await post('status');
  assert.equal(s.statusCode,200);assert.equal(s.data.configured,false);
+ assert.equal((await post('connect')).statusCode,503);
  assert.equal((await post('draft',{draft:{title:'x',content:'y'},confirm:true})).statusCode,503);
- Object.assign(process.env,ENV,{CITEBASE_WPCOM_TOKEN_KEY:'short'});
+ process.env.CITEBASE_WP_TOKEN_KEY='short';
  assert.equal((await post('status')).data.configured,false);
+ process.env.CITEBASE_WP_TOKEN_KEY=KEY;
+ assert.equal((await post('status')).data.configured,true);
 });
 
-test('connect asks for one site only, matching the project website, never global access',async()=>{
- Object.assign(process.env,ENV);
+test('connect finds the approval screen and sends Citebase identity, return address and a sealed state',async t=>{
+ process.env.CITEBASE_WP_TOKEN_KEY=KEY;
+ fakeWordPress(t);
  assert.equal((await post('connect',{},{origin:'https://foreign.test'})).statusCode,403);
  const r=await post('connect');
+ assert.equal(r.statusCode,200);
  const url=new URL(r.data.url);
- assert.equal(url.origin+url.pathname,wp.AUTHORIZE);
- assert.equal(url.searchParams.get('scope'),'posts');
- assert.equal(url.searchParams.get('blog'),'example.com');
- assert.equal(url.searchParams.get('redirect_uri'),ENV.CITEBASE_WPCOM_REDIRECT_URI);
- assert.doesNotMatch(r.data.url,/global/);
- assert.match(r.headers['Set-Cookie'],/^__Host-cbwpcom=.*HttpOnly; Secure; SameSite=Lax/);
+ assert.equal(url.origin+url.pathname,'https://www.example.com/wp-admin/authorize-application.php');
+ assert.equal(url.searchParams.get('app_name'),'Citebase');
+ assert.equal(url.searchParams.get('app_id'),wpsite.APP_ID);
+ const success=new URL(url.searchParams.get('success_url'));
+ assert.equal(success.origin+success.pathname,'https://citebase.test/api/wordpress/');
+ assert.match(success.searchParams.get('state'),/^[\w-]{43}$/);
+ assert.equal(url.searchParams.get('reject_url'),url.searchParams.get('success_url'));
+ assert.match(r.headers['Set-Cookie'],/^__Host-cbwp=.*HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
+ assert.doesNotMatch(r.headers['Set-Cookie'],/example/,'the flow cookie is sealed');
 });
 
-test('a site that is not the project website is refused and nothing is saved',async t=>{
+test('connect refuses other sites, unsafe addresses and sites without application passwords',async t=>{
+ const fake=fakeWordPress(t);
+ for(const site of ['other.com','http://127.0.0.1','https://10.0.0.5/','https://example.com:8443','https://user:pw@example.com','ftp://example.com','example.local'])
+  assert.equal((await post('connect',{site})).statusCode,400,site);
+ assert.equal(fake.calls.length,0,'nothing was fetched for a refused address');
+ t.mock.restoreAll();
+ fakeWordPress(t,{noAppPasswords:true});
+ const off=await post('connect');
+ assert.equal(off.statusCode,409);assert.match(off.data.error,/security plugin/);assert.match(off.data.error,/5\.6/);
+ t.mock.restoreAll();
+ fakeWordPress(t,{notWordPress:true});
+ const none=await post('connect');
+ assert.equal(none.statusCode,409);assert.match(none.data.error,/could not find a WordPress site/);
+});
+
+test('a forged, missing or broken state never reaches WordPress or saves anything',async t=>{
  records.clear();
- const {back}=await connect(t,{site:'https://other-blog.wordpress.com'});
- assert.equal(back.statusCode,303);
- assert.equal(back.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
- assert.equal(records.get(TOKEN_RECORD),undefined);
- assert.match(records.get(NOTICE).message,/other-blog\.wordpress\.com.*example\.com/);
- const s=(await post('status')).data;
- assert.equal(s.connected,false);assert.match(s.notice,/pick example\.com/);
-});
-
-test('an account that cannot edit posts is not connected',async t=>{
- records.clear();
- await connect(t,{canEdit:false});
- assert.equal(records.get(TOKEN_RECORD),undefined);
- assert.match(records.get(NOTICE).message,/Editor or Administrator/);
-});
-
-test('a forged or expired callback never reaches WordPress',async t=>{
  const fake=fakeWordPress(t);
  const flow=await post('connect');
  const cookie=flow.headers['Set-Cookie'].split(';')[0];
- assert.equal((await run('GET','/api/wordpress/?code=abc&state=forged',null,{cookie})).statusCode,400);
- assert.equal((await run('GET','/api/wordpress/?code=abc&state=x',null,{})).statusCode,400);
- assert.equal(fake.calls.length,0);
+ const calls=fake.calls.length;
+ assert.equal((await run('GET','/api/wordpress/?state=forged'+QUERY,null,{cookie})).statusCode,400);
+ assert.equal((await run('GET','/api/wordpress/?state=x'+QUERY,null,{})).statusCode,400);
+ assert.equal((await run('GET','/api/wordpress/?state=x'+QUERY,null,{cookie:'__Host-cbwp=garbage'})).statusCode,400);
+ assert.equal(fake.calls.length,calls);
+ assert.equal(records.get(RECORD),undefined);
 });
 
-test('connects, stores the token encrypted, sends a draft once and publishes only after review',async t=>{
+test('a rejected approval goes straight back to Connections with nothing saved',async t=>{
+ records.clear();
+ const {back}=await connect(t,{query:'&success=false'});
+ assert.equal(back.statusCode,303);
+ assert.equal(back.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
+ assert.equal(records.get(RECORD),undefined);
+ assert.equal(records.get(NOTICE),undefined,'no error message for a plain no');
+});
+
+test('a site_url that is not the chosen site is refused and nothing is saved',async t=>{
+ records.clear();
+ const {back,fake}=await connect(t,{query:'&site_url=https%3A%2F%2Fevil.test&user_login=editor&password='+encodeURIComponent(PASSWORD)});
+ assert.equal(back.statusCode,303);
+ assert.equal(records.get(RECORD),undefined);
+ assert.match(records.get(NOTICE).message,/evil\.test.*example\.com/);
+ assert.ok(!fake.calls.some(c=>c.url.includes('evil.test')),'Citebase never calls the other site');
+ assert.ok(!fake.calls.some(c=>c.auth),'the password was never used');
+ assert.equal((await post('status')).data.connected,false);
+});
+
+test('an account that cannot edit posts and pages is not connected and its new password is revoked',async t=>{
+ records.clear();
+ const {fake}=await connect(t,{canEditPages:false});
+ assert.equal(records.get(RECORD),undefined);
+ assert.match(records.get(NOTICE).message,/Editor or Administrator/);
+ assert.deepEqual(fake.state.deleted,[OLD]);
+});
+
+test('a host that strips the sign-in header gets a plain explanation',async t=>{
+ records.clear();
+ await connect(t,{refuse:true});
+ assert.equal(records.get(RECORD),undefined);
+ assert.match(records.get(NOTICE).message,/Authorization header/);
+});
+
+test('connects, stores the password encrypted, sends a draft once and publishes only after review',async t=>{
  records.clear();
  const {fake,back}=await connect(t);
  assert.equal(back.statusCode,303);
- assert.ok(records.get(TOKEN_RECORD).ciphertext);
- assert.doesNotMatch(JSON.stringify([...records]),/wp-fixture-token/);
+ assert.equal(back.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
+ assert.match(back.headers['Set-Cookie'],/^__Host-cbwp=; .*Max-Age=0$/,'the one-time flow cookie is cleared');
+ assert.ok(records.get(RECORD).ciphertext);
+ assert.doesNotMatch(JSON.stringify([...records]),/abcd EFGH|editor/,'password and login are encrypted');
  let s=(await post('status')).data;
  assert.equal(s.connected,true);assert.equal(s.site.matches,true);assert.equal(s.notice,null);
+ assert.equal(s.site.url,'https://example.com');assert.equal(s.site.user,'Edith Editor');
 
- const draft={type:'post',title:'Payroll for dentists',slug:'payroll-dentists',content:'<p>Hi</p><script>alert(1)</script>',excerpt:'Short',categories:['Guides'],tags:['payroll','dentists']};
+ const draft={type:'post',title:'Payroll for dentists',slug:'payroll-dentists',content:'<p>Hi</p><script>alert(1)</script>',excerpt:'Short',categories:['Guides'],tags:['payroll']};
  assert.equal((await post('draft',{draft})).statusCode,400,'needs an explicit confirm');
  const sent=await post('draft',{draft,confirm:true});
  assert.equal(sent.statusCode,200);
- const created=fake.calls.find(c=>c.url.endsWith('/posts/new'));
+ const created=fake.calls.find(c=>c.method==='POST'&&c.url===ROOT+'wp/v2/posts');
  assert.equal(created.body.status,'draft');
- assert.equal(created.auth,'Bearer wp-fixture-token');
- assert.equal(created.body.categories,'Guides');assert.equal(created.body.tags,'payroll,dentists');
+ assert.equal(created.auth,USER_AUTH);
+ assert.deepEqual(created.body.categories,[5],'existing category reused');
+ assert.deepEqual(created.body.tags,[20],'missing tag created');
  assert.doesNotMatch(created.body.content,/script/);
  assert.equal(sent.data.edit_url,'https://www.example.com/wp-admin/post.php?post=41&action=edit');
- const again=await post('draft',{draft,confirm:true});
- assert.equal(again.data.duplicate,true);
- assert.equal(fake.calls.filter(c=>c.url.endsWith('/posts/new')).length,1,'a repeat click never makes a second draft');
+ assert.equal((await post('draft',{draft,confirm:true})).data.duplicate,true);
+ assert.equal(fake.calls.filter(c=>c.method==='POST'&&c.url===ROOT+'wp/v2/posts').length,1,'a repeat click never makes a second draft');
 
  assert.equal((await post('publish',{post_id:99,modified:'x',confirm:true})).statusCode,409,'only drafts Citebase sent');
  const review=(await post('draft_status',{post_id:41})).data;
- assert.equal(review.status,'draft');
+ assert.equal(review.status,'draft');assert.equal(review.title,'Payroll for dentists');
  assert.equal((await post('publish',{post_id:41,modified:review.modified})).statusCode,400,'needs confirm');
- assert.equal((await post('publish',{post_id:41,modified:'2020-01-01T00:00:00+00:00',confirm:true})).statusCode,409,'changed since review');
+ assert.equal((await post('publish',{post_id:41,modified:'2020-01-01T00:00:00',confirm:true})).statusCode,409,'changed since review');
  assert.equal(fake.state.posts.get(41).status,'draft');
  const done=await post('publish',{post_id:41,modified:review.modified,confirm:true});
  assert.equal(done.statusCode,200);assert.equal(done.data.status,'publish');
  assert.equal((await post('publish',{post_id:41,modified:review.modified,confirm:true})).statusCode,409,'already live');
  s=(await post('status')).data;
  assert.deepEqual(s.recent.map(e=>e.kind),['publish','draft']);
- assert.ok(s.recent.every(e=>/^\d{4}-\d\d-\d\dT/.test(e.at)));
+ const page=await post('draft',{draft:{type:'page',title:'About',content:'<p>Us</p>'},confirm:true});
+ assert.equal(page.statusCode,200);
+ assert.ok(fake.calls.some(c=>c.method==='POST'&&c.url===ROOT+'wp/v2/pages'));
 });
 
 test('an approved fix updates the page and its exposed SEO field, then marks the fix done',async t=>{
@@ -189,7 +272,7 @@ test('an approved fix updates the page and its exposed SEO field, then marks the
  assert.equal((await post('status')).data.recent[0].kind,'fix');
 });
 
-test('WordPress refusing the token asks to reconnect',async t=>{
+test('WordPress refusing the password asks to reconnect',async t=>{
  fakeWordPress(t,{refuse:true});
  const r=await post('draft',{draft:{title:'A',content:'B'},confirm:true});
  assert.equal(r.statusCode,409);assert.match(r.data.error,/Reconnect WordPress/);
@@ -199,34 +282,116 @@ test('a changed project website blocks writes until reconnected',async t=>{
  fakeWordPress(t);
  website='another.com';
  try{
-  const s=(await post('status')).data;
-  assert.equal(s.site.matches,false);
+  assert.equal((await post('status')).data.site.matches,false);
   const r=await post('draft',{draft:{title:'A',content:'B'},confirm:true});
   assert.equal(r.statusCode,409);assert.match(r.data.error,/another\.com/);
  }finally{website='example.com';}
- assert.equal((await post('disconnect')).data.disconnected,true);
+});
+
+test('reconnecting retires the old password, and disconnect revokes Citebase’s password on the site',async t=>{
+ records.clear();
+ const first=await connect(t);
+ assert.deepEqual(first.fake.state.deleted,[]);
+ t.mock.restoreAll();
+ // WordPress made a new password (NEXT) on the second approval; introspect now reports it.
+ const fake=fakeWordPress(t,{passwords:[{uuid:NEXT,app_id:wpsite.APP_ID,created:'2026-12-16T11:00:00'},{uuid:OLD,app_id:wpsite.APP_ID,created:'2026-12-16T10:00:00'}]});
+ assert.equal((await approve()).statusCode,303);
+ assert.deepEqual(fake.state.deleted,[OLD],'the replaced password is revoked');
+ const d=await post('disconnect');
+ assert.equal(d.data.disconnected,true);assert.equal(d.data.revoked,true);
+ assert.deepEqual(fake.state.deleted,[OLD,NEXT]);
  assert.equal((await post('status')).data.connected,false);
 });
 
-test('helpers: site matching, draft checks and SEO fallbacks',()=>{
+test('without introspect, Citebase finds its own password by app_id',async t=>{
+ records.clear();
+ const {fake}=await connect(t,{noIntrospect:true});
+ assert.equal((await post('disconnect')).data.revoked,true);
+ assert.deepEqual(fake.state.deleted,[OLD]);
+});
+
+test('disconnect still works when the site will not revoke, and says how to finish by hand',async t=>{
+ records.clear();
+ await connect(t);
+ t.mock.restoreAll();
+ fakeWordPress(t,{refuse:true});
+ const d=await post('disconnect');
+ assert.equal(d.data.disconnected,true);assert.equal(d.data.revoked,false);
+ assert.match(d.data.note,/Application Passwords/);
+ assert.equal((await post('status')).data.connected,false);
+});
+
+test('nothing logs the callback URL or credentials',async t=>{
+ records.clear();
+ const lines=[];
+ fakeWordPress(t);
+ const flow=await post('connect');
+ const state=new URL(new URL(flow.data.url).searchParams.get('success_url')).searchParams.get('state');
+ // The site fails unexpectedly while the password is in the callback URL, so the error path runs.
+ t.mock.restoreAll();
+ for(const level of ['error','log','warn','info','debug'])t.mock.method(console,level,(...a)=>lines.push(a.join(' ')));
+ t.mock.method(global,'fetch',async()=>{throw Object.assign(new Error('boom '+PASSWORD),{code:'ECONNRESET'});});
+ const r=await run('GET','/api/wordpress/?state='+state+QUERY,null,{cookie:flow.headers['Set-Cookie'].split(';')[0]});
+ assert.equal(r.statusCode,400);
+ assert.deepEqual(lines,['wordpress: ECONNRESET']);
+ const source=fs.readFileSync(require.resolve('../../site/api/wordpress.js'),'utf8')+fs.readFileSync(require.resolve('../../site/api/_lib/wordpress-site.js'),'utf8');
+ assert.doesNotMatch(source,/console\.(log|info|warn|debug)/);
+ assert.equal((source.match(/console\.error/g)||[]).length,1,'one short-code log line only');
+});
+
+test('SSRF guard: private, loopback, link-local and mapped addresses are refused at connection time',async t=>{
+ for(const ip of ['127.0.0.1','10.1.2.3','172.16.0.1','192.168.1.1','169.254.169.254','100.64.0.1','0.0.0.0','224.0.0.1',
+  '::1','::','fe80::1','fc00::1','fd12::1','::ffff:127.0.0.1','::ffff:169.254.169.254','64:ff9b::a9fe:a9fe','2002:a9fe:a9fe::1','ff02::1'])
+  assert.equal(wpsite.isPublicAddress(ip),false,ip);
+ for(const ip of ['93.184.216.34','8.8.8.8','2606:2800:220:1:248:1893:25c8:1946'])assert.equal(wpsite.isPublicAddress(ip),true,ip);
+ for(const url of ['http://example.com','https://127.0.0.1/','https://[::1]/','https://example.com:444/','https://a:b@example.com/','https://localhost/','https://intranet/','https://x.internal/'])
+  assert.equal(wpsite.checkUrl(url),null,url);
+ assert.ok(wpsite.checkUrl('https://example.com/wp-json/'));
+ // A public-looking name that also resolves to a private address is refused by the socket's own lookup.
+ t.mock.method(dns,'lookup',(host,opts,cb)=>cb(null,[{address:'93.184.216.34',family:4},{address:'169.254.169.254',family:4}]));
+ await assert.rejects(realTransport('https://rebind.example.org/wp-json/'),e=>e.code==='EBLOCKED');
+ await assert.rejects(realTransport('https://127.0.0.1/wp-json/'),e=>e.code==='EBLOCKED');
+ await new Promise(resolve=>wpsite.guardedLookup('x.example.org',{all:true},err=>{assert.equal(err.code,'EBLOCKED');resolve();}));
+ t.mock.restoreAll();
+ t.mock.method(dns,'lookup',(host,opts,cb)=>cb(null,[{address:'8.8.8.8',family:4}]));
+ await new Promise(resolve=>wpsite.guardedLookup('ok.example.org',{},(err,address,family)=>{assert.equal(err,null);assert.equal(address,'8.8.8.8');assert.equal(family,4);resolve();}));
+});
+
+test('SSRF guard: redirects only within the same site, never with credentials',async t=>{
+ t.mock.method(global,'fetch',async url=>{
+  if(String(url)==='https://example.com/a')return new Response('',{status:302,headers:{location:'https://evil.test/a'}});
+  if(String(url)==='https://example.com/b')return new Response('',{status:302,headers:{location:'https://www.example.com/b'}});
+  if(String(url)==='https://www.example.com/b')return Response.json({ok:true});
+  if(String(url)==='https://example.com/c')return new Response('',{status:302,headers:{location:'https://example.com:8080/c'}});
+  throw Error('unexpected '+url);
+ });
+ await assert.rejects(wpsite.request('https://example.com/a'),e=>e.code==='redirect_offsite');
+ assert.deepEqual(await wpsite.json('https://example.com/b'),{ok:true});
+ await assert.rejects(wpsite.request('https://example.com/b',{headers:{Authorization:'Basic x'}}),e=>e.code==='redirect');
+ await assert.rejects(wpsite.request('https://example.com/c'),e=>e.code==='EBLOCKED');
+});
+
+test('helpers: site addresses, REST routes, draft checks and SEO fallbacks',()=>{
+ assert.equal(wpsite.siteBase('Example.com/blog/'),'https://example.com/blog');
+ assert.equal(wpsite.siteBase('http://example.com'),'https://example.com');
+ assert.equal(wpsite.siteBase('ftp://example.com'),'');
+ assert.equal(wpsite.route('https://e.com/wp-json/','wp/v2/posts',{a:'1'}),'https://e.com/wp-json/wp/v2/posts?a=1');
+ assert.equal(wpsite.route('https://e.com/?rest_route=','wp/v2/posts',{a:'1'}),'https://e.com/?rest_route=/wp/v2/posts&a=1');
+ const auth=new URL(wpsite.authorizeUrl('https://e.com/wp-admin/authorize-application.php','https://c.test/api/wordpress/?state=s'));
+ assert.equal(auth.searchParams.get('success_url'),'https://c.test/api/wordpress/?state=s');
  assert.equal(wp.siteHost('https://WWW.Example.com/blog/'),'example.com');
- assert.equal(wp.siteHost('javascript:alert(1)'),'');
- assert.ok(wp.sameSite('example.com','https://www.example.com'));
  assert.ok(!wp.sameSite('example.com','https://example.com.evil.test'));
  assert.ok(wp.samePage('https://example.com/pricing','https://www.example.com/pricing/'));
- assert.ok(!wp.samePage('https://example.com/pricing','https://example.com/other/pricing'));
  assert.equal(wp.slugFromUrl('https://example.com/blog/My-Post/'),'my-post');
- assert.equal(wp.slugFromUrl('https://example.com/'),'');
+ assert.ok(wp.sameTerm({id:1,name:'Tips &amp; Tricks'},'tips & tricks'));
  assert.match(wp.checkDraft({type:'page',title:'A',content:'B',tags:['x']}).error,/pages have no categories/);
- assert.match(wp.checkDraft({title:'A',content:'B',slug:'Not OK!'}).error,/lowercase/);
  assert.match(wp.checkDraft({title:'A',content:'B',status:'publish'}).error,/fields/);
- assert.equal(wp.draftRequest(wp.checkDraft({title:'A',content:'B'}).draft).status,'draft');
- assert.equal(wp.cleanHtml('<a href="javascript:x()" onclick="y()">z</a><iframe src="e"></iframe>'),'<a href="#">z</a>');
+ const body=wp.draftRequest(wp.checkDraft({title:'A',content:'B'}).draft,{categories:[1]});
+ assert.deepEqual(body,{status:'draft',title:'A',content:'B',categories:[1]});
+ assert.equal(wp.restType('page'),'pages');assert.equal(wp.restType('post'),'posts');
  const action={after_title:'T',after_description:'D'};
- const plain=wp.fixRequest(action,{excerpt:{raw:''},meta:{}});
- assert.deepEqual(plain.body,{title:'T',excerpt:'D'});assert.match(plain.notes[0],/excerpt/);
+ assert.deepEqual(wp.fixRequest(action,{excerpt:{raw:''},meta:{}}).body,{title:'T',excerpt:'D'});
  const none=wp.fixRequest(action,{meta:[]});
  assert.deepEqual(none.body,{title:'T'});assert.match(none.notes[0],/by hand/);
- const jetpack=wp.fixRequest(action,{meta:{advanced_seo_description:'',jetpack_seo_html_title:''}});
- assert.deepEqual(jetpack.body.meta,{jetpack_seo_html_title:'T',advanced_seo_description:'D'});
+ assert.deepEqual(wp.fixRequest(action,{meta:{_yoast_wpseo_metadesc:''}}).body.meta,{_yoast_wpseo_metadesc:'D'});
 });

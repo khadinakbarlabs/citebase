@@ -1,12 +1,8 @@
 'use strict';
-// Pure helpers for the WordPress.com connection (site/api/wordpress.js). No network here.
+// Pure helpers for the WordPress connection (site/api/wordpress.js). No network here.
+// Requests go to the customer's own site REST API (/wp-json/wp/v2/...), signed in with an application password.
 const crypto=require('node:crypto');
 
-const API='https://public-api.wordpress.com';
-const AUTHORIZE=API+'/oauth2/authorize';
-const TOKEN=API+'/oauth2/token';
-// Per-site consent: never the all-sites scope. 'posts' covers creating and editing posts and pages on the one chosen site.
-const SCOPE='posts';
 const LIMITS={title:300,slug:200,excerpt:2000,content:400000,term:80,terms:20};
 // Post meta that SEO tools expose through the REST API on some sites. Citebase writes only keys the site already returns.
 const SEO_TITLE_KEYS=['jetpack_seo_html_title','rank_math_title','_yoast_wpseo_title'];
@@ -77,14 +73,23 @@ function checkDraft(input){
  if(type==='page'&&(categories.length||tags.length))return {error:'WordPress pages have no categories or tags. Remove them or send this as a post.'};
  return {draft:{type,title,slug,content:cleanHtml(content),excerpt,categories,tags}};
 }
-// Fields for POST /rest/v1.1/sites/{site}/posts/new. Always a draft: nothing goes live here.
-function draftRequest(draft){
- const body={type:draft.type,status:'draft',title:draft.title,content:draft.content};
+// Fields for POST /wp/v2/posts or /wp/v2/pages. Always a draft: nothing goes live here.
+// `terms` holds the category and tag ids already looked up on the site ({categories:[1],tags:[2,3]}).
+function draftRequest(draft,terms={}){
+ const body={status:'draft',title:draft.title,content:draft.content};
  if(draft.slug)body.slug=draft.slug;
  if(draft.excerpt)body.excerpt=draft.excerpt;
- if(draft.categories.length)body.categories=draft.categories.join(',');
- if(draft.tags.length)body.tags=draft.tags.join(',');
+ if(draft.type==='post'&&terms.categories?.length)body.categories=terms.categories;
+ if(draft.type==='post'&&terms.tags?.length)body.tags=terms.tags;
  return body;
+}
+// The REST path for a draft type: 'post' -> 'posts', 'page' -> 'pages'.
+const restType=type=>type==='page'?'pages':'posts';
+// WordPress returns term names HTML-escaped ("Tips &amp; Tricks"). True when a term is the named one.
+function sameTerm(term,name){
+ if(!term||!Number.isInteger(term.id)||typeof term.name!=='string')return false;
+ const plain=term.name.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'");
+ return plain.trim().toLowerCase()===name.trim().toLowerCase();
 }
 const fingerprint=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,32);
 
@@ -118,4 +123,4 @@ function fixRequest(action,current){
  if(Object.keys(metaBody).length)body.meta=metaBody;
  return {body,notes,seo:{title:seoTitle||null,description:seoDescription||null}};
 }
-module.exports={API,AUTHORIZE,TOKEN,SCOPE,siteHost,sameSite,samePage,slugFromUrl,cleanHtml,checkDraft,draftRequest,fingerprint,checkFix,fixRequest};
+module.exports={siteHost,sameSite,samePage,slugFromUrl,cleanHtml,checkDraft,draftRequest,restType,sameTerm,fingerprint,checkFix,fixRequest};

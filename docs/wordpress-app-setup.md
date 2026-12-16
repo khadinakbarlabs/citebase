@@ -1,92 +1,90 @@
 # Switch on WordPress publishing
 
-This lets your customers press **Connect WordPress** on a project's Connections page, sign in with
-WordPress.com, and send drafts and approved fixes to their own site. Until you finish these steps the
-WordPress card says **Not available** and nothing else changes.
+This lets your customers press **Connect WordPress** on a project's Connections page and approve Citebase
+on their own WordPress site. Citebase can then send drafts and approved title and description fixes to that
+site. Until you finish the one step below, the WordPress card says **Not available** and nothing else changes.
 
-It works for:
+It uses **Application Passwords**, a feature built into WordPress itself (version 5.6 and newer). There is no
+plugin to install, no app to register with WordPress.com, and customers never type or paste a password or key.
 
-- sites hosted on WordPress.com, and
-- self-hosted WordPress sites that have the free **Jetpack** plugin connected to a WordPress.com account.
+Time needed: about 5 minutes.
 
-A self-hosted site without Jetpack cannot connect this way. Citebase never asks customers to paste a
-password or key. Those customers can install Jetpack (Plugins → Add New → "Jetpack" → Activate → Connect),
-then press Connect WordPress again.
+## What you (the Citebase owner) do: one setting in Vercel
 
-Time needed: about 10 minutes.
+1. Open the Terminal app on your Mac and run:
 
-## 1. Create the WordPress.com app
+   ```bash
+   openssl rand -base64 32
+   ```
 
-1. Sign in to WordPress.com with the account that should own the app (your business account).
-2. Open **https://developer.wordpress.com/apps/** and click **Create New Application**.
-3. Fill in the form:
-   - **Name:** `Citebase`
-   - **Description:** `Sends drafts and approved SEO fixes from Citebase to your WordPress site.`
-   - **Website URL:** your Citebase address, for example `https://citebase.example`
-   - **Redirect URLs:** your Citebase address followed by `/api/wordpress/`, for example
-     `https://citebase.example/api/wordpress/`
-     Type it exactly like this, with `https://` and the slash at the end. It must match step 2 letter for letter.
-   - **JavaScript Origins:** leave empty.
-   - **Type:** **Web**.
-4. Answer the anti-spam question and click **Create**.
-5. On the next page, click the app name, then find **OAuth Information**. Keep this page open. You need the
-   **Client ID** (a number) and the **Client Secret** (a long code) in step 2.
-   Treat the Client Secret like a password: do not email it or paste it into a chat.
+   It prints one line that ends with `=`. This is a new secret key. Do not email it or paste it into a chat.
+2. Open **https://vercel.com**, open the Citebase project, then **Settings → Environment Variables**.
+3. Add one variable for the **Production** environment:
 
-## 2. Add four settings in Vercel
+   | Name | Value |
+   | --- | --- |
+   | `CITEBASE_WP_TOKEN_KEY` | The line from step 1 |
 
-1. Open **https://vercel.com**, open the Citebase project, then **Settings → Environment Variables**.
-2. Add these four, each for the **Production** environment:
+   Keep it safe. If it is lost or changed, every customer has to press Connect WordPress again.
+4. Go to **Deployments**, open the menu (⋯) on the latest deployment and click **Redeploy**.
 
-| Name | Value |
-| --- | --- |
-| `CITEBASE_WPCOM_CLIENT_ID` | The Client ID from step 1 |
-| `CITEBASE_WPCOM_CLIENT_SECRET` | The Client Secret from step 1 |
-| `CITEBASE_WPCOM_REDIRECT_URI` | The same Redirect URL as step 1, for example `https://citebase.example/api/wordpress/` |
-| `CITEBASE_WPCOM_TOKEN_KEY` | A new random key (see below) |
+If you set up the older WordPress.com version before, delete these four variables: `CITEBASE_WPCOM_CLIENT_ID`,
+`CITEBASE_WPCOM_CLIENT_SECRET`, `CITEBASE_WPCOM_REDIRECT_URI` and `CITEBASE_WPCOM_TOKEN_KEY`. They are no longer used.
+You can also delete the Citebase app at https://developer.wordpress.com/apps/.
 
-To make the random key, open the Terminal app on your Mac and run:
+## Check it works
 
-```bash
-openssl rand -base64 32
-```
-
-Copy the line it prints (it ends with `=`) into `CITEBASE_WPCOM_TOKEN_KEY`. Use a new key, not the Google one.
-Keep it safe: if it is lost or changed, every customer has to press Connect WordPress again.
-
-3. Go to **Deployments**, open the menu (⋯) on the latest deployment and click **Redeploy**.
-
-## 3. Check it works
-
-1. Open your Citebase dashboard, choose a project whose website is a WordPress.com or Jetpack site you can edit,
-   and open **Connections**.
+1. Open your Citebase dashboard, choose a project whose website is a WordPress site you can edit, and open
+   **Connections**.
 2. The **WordPress** card should say **Not set up** with a **Connect WordPress** button.
-   If it still says **Not available**, one of the four settings is missing or mistyped. Fix it and redeploy.
-3. Click **Connect WordPress**, sign in, pick the site and click **Approve**.
-   You come back to Connections and the card says **Connected** with the site's name.
-4. Click **New WordPress draft**, type a title and a line of text, and click **Send as draft**.
+   If it still says **Not available**, the variable is missing or is not 32 bytes. Fix it and redeploy.
+3. Click **Connect WordPress**. Check the site address and click **Continue to WordPress**.
+4. Your WordPress site opens an **Authorize Application** screen that names Citebase. Sign in if asked, then
+   click **Yes, I approve of this connection**. You come back to Connections and the card says **Connected**.
+5. Click **New WordPress draft**, type a title and a line of text, and click **Send as draft**.
    It appears in WordPress under Posts → Drafts. Delete it there when you are done.
 
-## What customers see and what Citebase can do
+## What customers do
 
-- Citebase asks for access to **one site only** (the one matching the project's website), with permission
-  to manage posts. It does not ask for access to all of the customer's sites.
-- If a customer picks a different site from the project's website, nothing is connected and the card says which
-  site to pick.
+1. On the project's **Connections** page, click **Connect WordPress**.
+2. Check the site address (Citebase fills in the project's website) and click **Continue to WordPress**.
+3. On their own WordPress site, sign in if asked and click **Yes, I approve of this connection**.
+
+That is all. To disconnect, they click **Disconnect** on the WordPress card.
+
+## What Citebase can do, and the safety rules
+
+- The account that approves must be an **Editor** or **Administrator** (it must be able to edit posts and
+  pages). Otherwise nothing is connected and the card says why.
+- The site address must be the project's own website (the same domain, with or without `www`). If someone
+  approves on a different site, nothing is connected.
 - New posts and pages are always saved as **drafts**. A draft goes live only when the customer clicks
   **Publish**, reviews it and clicks **Publish now**.
 - Approved title and description fixes from **To do** show a **Send to WordPress** button. It changes the live
-  page right away, after the customer confirms. Search descriptions are written into Jetpack SEO, Yoast or
-  Rank Math only when the site lets apps change them; otherwise Citebase says to paste it in by hand.
-- Every draft, publish and fix is listed on the WordPress card under the project.
-- **Disconnect** removes the saved sign-in from the project. Customers can also remove Citebase from their
-  WordPress.com account under **Security → Connected applications**.
+  page right away, after the customer confirms. Search descriptions go into Yoast or Rank Math only when the site
+  lets apps change them; otherwise Citebase puts the text in the summary or says to paste it in by hand.
+- The WordPress password that Citebase receives is stored encrypted in the project's private (Restricted) Apify
+  storage. It is never shown, never written to logs and never sent anywhere except the customer's site.
+- **Disconnect** deletes the saved password and also asks the site to remove it. If the site does not allow
+  that, the card tells the customer to remove "Citebase" under **Users → Profile → Application Passwords**.
+
+## Limits
+
+- The site must open over **https**. WordPress only offers Application Passwords on https sites.
+- WordPress **5.6 or newer** is needed.
+- Some web hosts and security plugins (for example some Wordfence, iThemes or "disable REST API" settings)
+  switch Application Passwords off. The card then says so. The customer, their host or site admin must turn
+  the feature back on.
+- Some hosts (mostly older Apache setups) strip the sign-in header WordPress needs. The card then asks the
+  customer to have their host pass the `Authorization` header to WordPress.
+- Citebase only talks to public addresses on the normal https port. Sites on a private network, an IP address or
+  a custom port cannot connect.
+- WordPress.com sites on plans without plugins may not offer this approval screen. They cannot connect until it is available.
 
 ## If something goes wrong
 
-- **"Not available"** after setup: a Vercel setting is missing, the key is not 32 bytes, or the redirect URL
-  does not start with `https://` and end with `/api/wordpress/`.
-- **WordPress shows "redirect_uri mismatch"**: the Redirect URL in the WordPress.com app and in Vercel differ.
-  Make them identical and redeploy.
-- **"WordPress refused this request"**: the customer's account lost editing rights or removed the app. They
-  press Reconnect WordPress.
+- **"Not available"** after setup: `CITEBASE_WP_TOKEN_KEY` is missing or is not the line from `openssl rand -base64 32`.
+- **"does not offer WordPress Application Passwords"**: the feature is switched off on that site (see Limits).
+- **"could not find a WordPress site"**: the address is wrong, the site is down, or it does not open over https.
+- **"WordPress refused this request"**: the password was removed on the site, or the account lost editing
+  rights. The customer clicks Reconnect WordPress.

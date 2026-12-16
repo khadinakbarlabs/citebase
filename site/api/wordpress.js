@@ -1,203 +1,301 @@
 'use strict';
-// WordPress publishing through "Sign in with WordPress.com" (OAuth2, per-site consent).
-// Covers WordPress.com sites and self-hosted sites connected through Jetpack. No pasted keys or passwords.
-// Off until CITEBASE_WPCOM_CLIENT_ID, _CLIENT_SECRET, _REDIRECT_URI and _TOKEN_KEY are set.
-const crypto=require('node:crypto');
-const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
-const {projectStorage,apifyStorage}=require('./actor');
-const wp=require('./_lib/wordpress-publish');
+// WordPress publishing to the customer's own site, signed in with a WordPress Application Password that the customer
+// approves on their site's own "Authorize Application" screen (WordPress 5.6+). No plugin and no app registration.
+// The customer never types or pastes a password or key: WordPress hands the new password to the callback below.
+// Off until CITEBASE_WP_TOKEN_KEY (32 random bytes, base64) is set.
+//
+// Logging: the callback URL carries the new application password in its query string. Nothing in this file or in
+// _lib/wordpress-site.js logs req.url, query values, headers, bodies or credentials. The only log line is the short
+// error code in the catch at the end. The 303 back to Connections and Referrer-Policy: no-referrer keep the
+// callback URL out of the next page's Referer.
+const crypto = require('node:crypto');
+const session = require('./session');
+const storage = require('./actor');
+const wp = require('./_lib/wordpress-publish');
+const site = require('./_lib/wordpress-site');
 
-const cookie='__Host-cbwpcom';
-const MAX_BODY=600000;
-const LOG_SIZE=30;
-const nonce=()=>crypto.randomBytes(32).toString('base64url');
-const ACTION_ID=/^(?:act|legacy)-[0-9a-f]{32}$/;
-const POST_STATES='publish,future,draft,pending,private';
+const COOKIE = '__Host-cbwp';
+const FLOW_SECONDS = 600;
+const MAX_BODY = 600000;
+const LOG_SIZE = 30;
+const PROJECT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+const ACTION_ID = /^(?:act|legacy)-[0-9a-f]{32}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// WordPress user logins: up to 60 characters. A colon would break Basic auth, so it is refused.
+const USER = /^[^\u0000-\u001f\u007f:]{1,60}$/;
+// Application passwords are 24 letters and digits; WordPress may show them in groups separated by spaces.
+const PASSWORD = /^[A-Za-z0-9 ]{16,64}$/;
+const POST_STATES = 'publish,future,draft,pending,private';
+const OFF = 'WordPress publishing is not switched on for this Citebase website yet.';
+const nonce = () => crypto.randomBytes(32).toString('base64url');
 
-function crypt(key,binding,value,open=false){
- const buf=open?Buffer.from(value,'base64url'):null;
- const iv=open?buf.subarray(0,12):crypto.randomBytes(12);
- const c=open?crypto.createDecipheriv('aes-256-gcm',key,iv):crypto.createCipheriv('aes-256-gcm',key,iv);
- c.setAAD(Buffer.from(binding));
- if(open){c.setAuthTag(buf.subarray(12,28));return JSON.parse(Buffer.concat([c.update(buf.subarray(28)),c.final()]));}
- const encrypted=Buffer.concat([c.update(JSON.stringify(value)),c.final()]);
- return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64url');
+function crypt(key, binding, value, open = false) {
+  const buf = open ? Buffer.from(value, 'base64url') : null;
+  const iv = open ? buf.subarray(0, 12) : crypto.randomBytes(12);
+  const c = open ? crypto.createDecipheriv('aes-256-gcm', key, iv) : crypto.createCipheriv('aes-256-gcm', key, iv);
+  c.setAAD(Buffer.from(binding));
+  if (open) { c.setAuthTag(buf.subarray(12, 28)); return JSON.parse(Buffer.concat([c.update(buf.subarray(28)), c.final()])); }
+  const encrypted = Buffer.concat([c.update(JSON.stringify(value)), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), encrypted]).toString('base64url');
 }
-class Upstream extends Error{constructor(status){super('Upstream '+status);this.status=status;}}
-async function request(url,options){
- const res=await fetch(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
- if(!res.ok){await res.body?.cancel();throw new Upstream(res.status);}
- const chunks=[];let size=0;
- for await(const chunk of res.body){
-  size+=chunk.byteLength;
-  if(size>4*1024*1024)throw Error('Reply too large');
-  chunks.push(chunk);
- }
- return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+function readBody(req) {
+  if (Number(req.headers['content-length']) > MAX_BODY) return null;
+  const text = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+  if (Buffer.byteLength(text) > MAX_BODY) return null;
+  return typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
 }
-const failure=(status,message)=>Object.assign(new Error(message),{reply:status});
+function sameSecret(a, b) {
+  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
+  return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+const failure = (status, message) => Object.assign(new Error(message), {reply: status});
 
-module.exports=async function(req,res){
- res.setHeader('Cache-Control','private, no-store');
- res.setHeader('Referrer-Policy','no-referrer');
- const json=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
- try{
-  const callback=req.method==='GET';
-  if(!callback&&(req.method!=='POST'||!trustedPost(req)))return json(403,{error:'Open your Citebase dashboard.'});
-  const access=callback?googleCallbackCredential(req):actorCredential(req);
-  if(!access)return json(401,{error:'Sign in again.'});
-  const client_id=process.env.CITEBASE_WPCOM_CLIENT_ID,client_secret=process.env.CITEBASE_WPCOM_CLIENT_SECRET;
-  const redirect_uri=process.env.CITEBASE_WPCOM_REDIRECT_URI;
-  const key=Buffer.from(process.env.CITEBASE_WPCOM_TOKEN_KEY||'','base64');
-  if(!callback&&(Number(req.headers['content-length'])>MAX_BODY||Buffer.byteLength(typeof req.body==='string'?req.body:JSON.stringify(req.body||{}))>MAX_BODY))return json(413,{error:'This draft is too large to send.'});
-  const body=callback?{}:typeof req.body==='string'?JSON.parse(req.body):req.body||{};
-  if(!client_id||!client_secret||key.length!==32||!redirect_uri)
-   return json(body.action==='status'?200:503,{configured:false,error:'WordPress publishing is not switched on for this Citebase website yet.'});
-  const redirect=new URL(redirect_uri);
-  if(redirect.protocol!=='https:'||!['/api/wordpress','/api/wordpress/'].includes(redirect.pathname)||redirect.href!==redirect.origin+redirect.pathname)throw Error('Configuration');
-  const setFlow=(value,seconds)=>res.setHeader('Set-Cookie',cookie+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+seconds);
-  let flow,query;
-  if(callback){
-   query=new URL(req.url,redirect.origin).searchParams;
-   const raw=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1);
-   setFlow('',0);
-   flow=crypt(key,'wpcom-flow',raw,true);
-   if(flow.expires<Date.now()||flow.state!==query.get('state'))return json(400,{error:'WordPress connection cancelled or expired.'});
-  }
-  const {project}=flow||body;
-  if(typeof project!=='string'||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))return json(400,{error:'Choose a saved project.'});
-  const api=(path,opts)=>apifyStorage(access,path,opts);
-  const store=await projectStorage('dashboard_storage_review',{project},api);
-  if(store.access!=='RESTRICTED')return json(409,{error:'Set this project store to Restricted in Apify before connecting WordPress.'});
-  const base='key-value-stores/'+store.id+'/records/';
-  const meta=await api(base+'p.'+project+'.meta');
-  const site=meta?.brand?.site||meta?.brand?.domain;
-  if(!site)return json(409,{error:'Save the project website first.'});
-  const binding=store.id+'|'+project+'|wordpress';
-  const record=base+'oauth.wordpress.'+project+'.site';
-  const noticeKey=base+'p.'+project+'.wordpress.notice';
-  const logKey=base+'p.'+project+'.wordpress.log';
-  const save=value=>api(record,{method:'PUT',body:{ciphertext:crypt(key,binding,value)}});
-  const notice=message=>api(noticeKey,{method:'PUT',body:message?{message,at:new Date().toISOString()}:{}});
-  const wpcom=(token,path,payload)=>request(wp.API+path,{method:payload?'POST':'GET',
-   headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},body:payload?JSON.stringify(payload):undefined});
+// The uuid of the application password in `auth`. Asks WordPress directly (5.7+); otherwise looks among the
+// passwords Citebase made: the newest when `newest` (just created), else only when exactly one is Citebase's.
+async function ownPassword(root, auth, newest) {
+  const get = path => site.json(site.route(root, path), {headers: {Authorization: auth}});
+  try {
+    const self = await get('wp/v2/users/me/application-passwords/introspect');
+    if (UUID.test(self?.uuid || '') && self.app_id === site.APP_ID) return self.uuid;
+  } catch { /* older WordPress: fall back to the list */ }
+  try {
+    const list = await get('wp/v2/users/me/application-passwords');
+    const ours = (Array.isArray(list) ? list : []).filter(p => p?.app_id === site.APP_ID && UUID.test(p.uuid || ''))
+      .sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
+    return newest || ours.length === 1 ? ours[0]?.uuid || '' : '';
+  } catch { return ''; }
+}
+// Best effort: removes Citebase's application password from the site. Never throws.
+async function revoke(root, auth, uuid) {
+  try {
+    const id = UUID.test(uuid || '') ? uuid : await ownPassword(root, auth, false);
+    if (!id) return false;
+    await site.json(site.route(root, 'wp/v2/users/me/application-passwords/' + id), {method: 'DELETE', headers: {Authorization: auth}});
+    return true;
+  } catch { return false; }
+}
 
-  if(callback){
-   if(binding!==flow.binding)return json(403,{error:'The signed-in project changed.'});
-   const back=()=>{res.statusCode=303;res.setHeader('Location',redirect.origin+'/app/#/p/'+project+'/connections');return res.end();};
-   const code=query.get('code');
-   if(!code||code.length>4096){await notice(query.get('error')==='access_denied'?'WordPress sign-in was cancelled. Nothing was connected.':'WordPress did not finish the sign-in. Try Connect WordPress again.');return back();}
-   const reply=await request(wp.TOKEN,{method:'POST',body:new URLSearchParams({client_id,client_secret,code,grant_type:'authorization_code',redirect_uri})});
-   if(typeof reply.access_token!=='string'||!reply.access_token||!/^\d{1,20}$/.test(String(reply.blog_id||'')))throw Error('Missing grant');
-   const blog=String(reply.blog_id);
-   const info=await wpcom(reply.access_token,'/rest/v1.1/sites/'+blog+'?fields=ID,URL,name,jetpack,capabilities');
-   if(String(info.ID)!==blog)throw Error('Site mismatch');
-   if(!wp.sameSite(site,info.URL)){
-    await notice('You picked '+wp.siteHost(info.URL)+', but this project is for '+wp.siteHost(site)+'. Nothing was connected. Choose Connect WordPress again and pick '+wp.siteHost(site)+'.');
-    return back();
-   }
-   if(!info.capabilities?.edit_posts){await notice('Your WordPress.com account cannot write posts on '+wp.siteHost(site)+'. Ask the site owner to make you an Editor or Administrator, then connect again.');return back();}
-   await save({token:reply.access_token,blog_id:blog,blog_url:info.URL,name:typeof info.name==='string'?info.name.slice(0,200):'',jetpack:Boolean(info.jetpack)});
-   await notice(null);
-   return back();
-  }
-  if(body.action==='connect'){
-   const state=nonce();
-   setFlow(crypt(key,'wpcom-flow',{binding,project,state,expires:Date.now()+600000}),600);
-   const params=new URLSearchParams({client_id,redirect_uri,response_type:'code',scope:wp.SCOPE,state,blog:wp.siteHost(site)});
-   return json(200,{url:wp.AUTHORIZE+'?'+params});
-  }
-  const stored=await api(record);
-  const conn=stored?.ciphertext?crypt(key,binding,stored.ciphertext,true):null;
-  const readLog=async()=>{const log=await api(logKey);return Array.isArray(log?.items)?log.items:[];};
-  if(body.action==='status'){
-   const [note,items]=await Promise.all([api(noticeKey),readLog()]);
-   return json(200,{configured:true,connected:Boolean(conn?.token),website:wp.siteHost(site),
-    site:conn?.token?{name:conn.name,url:conn.blog_url,jetpack:conn.jetpack,matches:wp.sameSite(site,conn.blog_url)}:null,
-    notice:note?.message||null,recent:items.slice(0,5)});
-  }
-  if(body.action==='disconnect'){
-   await save({});
-   return json(200,{disconnected:true,note:'Disconnected from this project. To remove Citebase from your WordPress.com account too, open WordPress.com, then Security, then Connected applications.'});
-  }
-  if(!conn?.token)return json(409,{error:'Connect WordPress first.'});
-  if(!wp.sameSite(site,conn.blog_url))return json(409,{error:'This project’s website changed. Connect WordPress again for '+wp.siteHost(site)+'.'});
-  const blog=conn.blog_id,call=(path,payload)=>wpcom(conn.token,path,payload);
-  // A write happens only while the exact connection read above is still the saved one.
-  const requireActive=async()=>{if((await api(record))?.ciphertext!==stored.ciphertext)throw failure(409,'WordPress connection changed. Review the current connection.');};
-  const remember=async entry=>{
-   const items=[{...entry,at:new Date().toISOString()},...await readLog()].slice(0,LOG_SIZE);
-   await api(logKey,{method:'PUT',body:{items}});
-  };
-  const editUrl=id=>conn.blog_url.replace(/\/+$/,'')+'/wp-admin/post.php?post='+id+'&action=edit';
+module.exports = async function wordpressHandler(req, res) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const json = (status, data) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); };
+  try {
+    const callback = req.method === 'GET';
+    if (!callback && (req.method !== 'POST' || !session.trustedPost(req))) return json(403, {error: 'Open your Citebase dashboard.'});
+    // The callback comes from the customer's WordPress site, so it proves the owner with the sealed session cookie alone.
+    const access = callback ? session.googleCallbackCredential(req) : session.actorCredential(req);
+    if (!access) return json(401, {error: 'Sign in again.'});
+    const body = callback ? {} : readBody(req);
+    if (!body) return json(413, {error: 'This draft is too large to send.'});
+    const key = Buffer.from(process.env.CITEBASE_WP_TOKEN_KEY || '', 'base64');
+    if (key.length !== 32) return json(body.action === 'status' ? 200 : 503, {configured: false, error: OFF});
+    const setFlow = (value, seconds) => res.setHeader('Set-Cookie', COOKIE + '=' + value + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + seconds);
 
-  if(body.action==='draft'){
-   if(body.confirm!==true)return json(400,{error:'Check the draft and confirm sending it to WordPress.'});
-   const checked=wp.checkDraft(body.draft);
-   if(checked.error)return json(400,{error:checked.error});
-   const receiptKey=base+'p.'+project+'.wordpress.draft.'+wp.fingerprint({blog,draft:checked.draft});
-   const prior=await api(receiptKey);
-   if(Number.isInteger(prior?.post_id))return json(200,{...prior,duplicate:true});
-   await requireActive();
-   const post=await call('/rest/v1.1/sites/'+blog+'/posts/new',wp.draftRequest(checked.draft));
-   if(!Number.isInteger(post?.ID))throw Error('Missing post');
-   const receipt={kind:'draft',post_id:post.ID,type:checked.draft.type,title:checked.draft.title,status:post.status||'draft',
-    modified:typeof post.modified==='string'?post.modified:null,url:typeof post.URL==='string'?post.URL:null,edit_url:editUrl(post.ID)};
-   await api(receiptKey,{method:'PUT',body:receipt});
-   await remember(receipt);
-   return json(200,receipt);
+    let flow = null, query = null;
+    if (callback) {
+      // Parsed only; the URL and its values are never logged or stored as-is.
+      query = new URL(req.url, 'https://callback.invalid').searchParams;
+      const raw = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+      setFlow('', 0);
+      try { flow = raw ? crypt(key, 'wp-app-flow', raw, true) : null; } catch { flow = null; }
+      if (!flow || flow.expires < Date.now() || !sameSecret(flow.state, query.get('state')))
+        return json(400, {error: 'WordPress connection cancelled or expired. Open Connections and choose Connect WordPress again.'});
+    }
+    const project = (flow || body).project;
+    if (typeof project !== 'string' || !PROJECT.test(project)) return json(400, {error: 'Choose a saved project.'});
+    const api = (path, opts) => storage.apifyStorage(access, path, opts);
+    const store = await storage.projectStorage('dashboard_storage_review', {project}, api);
+    if (store.access !== 'RESTRICTED') return json(409, {error: 'Set this project store to Restricted in Apify before connecting WordPress.'});
+    const base = 'key-value-stores/' + store.id + '/records/';
+    const meta = await api(base + 'p.' + project + '.meta');
+    const projectSite = meta?.brand?.site || meta?.brand?.domain;
+    if (!projectSite) return json(409, {error: 'Save the project website first.'});
+    const binding = store.id + '|' + project + '|wordpress';
+    const record = base + 'wordpress.' + project + '.site';
+    const noticeKey = base + 'p.' + project + '.wordpress.notice';
+    const logKey = base + 'p.' + project + '.wordpress.log';
+    const save = value => api(record, {method: 'PUT', body: {ciphertext: crypt(key, binding, value)}});
+    const notice = message => api(noticeKey, {method: 'PUT', body: message ? {message, at: new Date().toISOString()} : {}});
+    const stored = await api(record);
+    let conn = null;
+    try { conn = stored?.ciphertext ? crypt(key, binding, stored.ciphertext, true) : null; } catch { conn = null; }
+    if (!conn?.password) conn = null;
+
+    if (callback) {
+      if (binding !== flow.binding) return json(403, {error: 'The signed-in project changed.'});
+      const back = () => { res.statusCode = 303; res.setHeader('Location', flow.origin + '/app/#/p/' + project + '/connections'); return res.end(); };
+      // Rejected on the WordPress screen: straight back to Connections, nothing saved and no error page.
+      if (query.get('success') === 'false' || !query.has('password')) return back();
+      const siteUrl = query.get('site_url') || '', user = query.get('user_login') || '', password = query.get('password') || '';
+      const host = wp.siteHost(flow.base);
+      if (!USER.test(user) || !PASSWORD.test(password) || siteUrl.length > 2000) {
+        await notice('WordPress did not finish the approval. Choose Connect WordPress again.');
+        return back();
+      }
+      if (!wp.sameSite(flow.base, siteUrl) || !wp.sameSite(projectSite, flow.base)) {
+        await notice('You approved Citebase on ' + (wp.siteHost(siteUrl) || 'another site') + ', but this project is for ' + wp.siteHost(projectSite) +
+          '. Nothing was connected. On that site, remove "Citebase" under Users → Profile → Application Passwords.');
+        return back();
+      }
+      const auth = site.basic(user, password);
+      let me;
+      try { me = await site.json(site.route(flow.root, 'wp/v2/users/me', {context: 'edit'}), {headers: {Authorization: auth}}); } catch (error) {
+        if (!(error instanceof site.Upstream) || ![401, 403].includes(error.status)) throw error;
+        await notice(host + ' did not accept the new application password. Some web hosts block the sign-in header WordPress needs. ' +
+          'Ask your host to pass the Authorization header to WordPress, then choose Connect WordPress again.');
+        return back();
+      }
+      // Fixes change posts and pages, so the account must be able to edit both (Editor or Administrator).
+      if (me?.capabilities?.edit_posts !== true || me?.capabilities?.edit_pages !== true) {
+        await revoke(flow.root, auth, '');
+        await notice('Your WordPress account ' + user + ' cannot edit posts and pages on ' + host +
+          '. Ask the site owner to make you an Editor or Administrator, then connect again.');
+        return back();
+      }
+      const uuid = await ownPassword(flow.root, auth, true);
+      await save({base: flow.base, root: flow.root, admin: flow.admin, name: flow.name, user, password, uuid,
+        display: typeof me.name === 'string' ? me.name.slice(0, 100) : user});
+      // A reconnect makes a new password: retire the one it replaces (best effort, with its own credentials).
+      if (conn && conn.uuid !== uuid) await revoke(conn.root, site.basic(conn.user, conn.password), conn.uuid);
+      await notice(null);
+      return back();
+    }
+
+    if (body.action === 'connect') {
+      // trustedPost() above checked that Origin is this Citebase website, so it is safe to send WordPress back here.
+      const origin = req.headers.origin;
+      if (typeof origin !== 'string' || !origin.startsWith('https://')) throw Error('Configuration');
+      const typed = typeof body.site === 'string' && body.site.trim() ? body.site : projectSite;
+      const address = site.siteBase(typed);
+      if (!address) return json(400, {error: 'Enter your WordPress site address, for example ' + (wp.siteHost(projectSite) || 'example.com') + '. It must open over https.'});
+      if (!wp.sameSite(projectSite, address)) return json(400, {error: 'Enter an address on ' + wp.siteHost(projectSite) + ', the website of this project.'});
+      const found = await site.discover(address);
+      if (found.problem) return json(409, {error: found.problem});
+      const state = nonce();
+      setFlow(crypt(key, 'wp-app-flow', {binding, project, state, origin, base: address, root: found.root, admin: found.admin, name: found.name,
+        expires: Date.now() + FLOW_SECONDS * 1000}), FLOW_SECONDS);
+      return json(200, {url: site.authorizeUrl(found.authorize, origin + '/api/wordpress/?' + new URLSearchParams({state}))});
+    }
+
+    const readLog = async () => { const log = await api(logKey); return Array.isArray(log?.items) ? log.items : []; };
+    if (body.action === 'status') {
+      const [note, items] = await Promise.all([api(noticeKey), readLog()]);
+      return json(200, {configured: true, connected: Boolean(conn), website: wp.siteHost(projectSite), address: site.siteBase(projectSite) || null,
+        site: conn ? {name: conn.name, url: conn.base, user: conn.display || conn.user, matches: wp.sameSite(projectSite, conn.base)} : null,
+        notice: note?.message || null, recent: items.slice(0, 5)});
+    }
+    if (body.action === 'disconnect') {
+      const revoked = conn ? await revoke(conn.root, site.basic(conn.user, conn.password), conn.uuid) : false;
+      await save({});
+      return json(200, {disconnected: true, revoked, note: revoked
+        ? 'Disconnected. Citebase also removed its application password from your WordPress site.'
+        : 'Disconnected from this project. To finish, open your WordPress admin, go to Users → Profile → Application Passwords and revoke "Citebase".'});
+    }
+    if (!conn) return json(409, {error: 'Connect WordPress first.'});
+    if (!wp.sameSite(projectSite, conn.base)) return json(409, {error: 'This project’s website changed. Connect WordPress again for ' + wp.siteHost(projectSite) + '.'});
+    const auth = site.basic(conn.user, conn.password);
+    const call = (method, path, params, payload) => site.json(site.route(conn.root, 'wp/v2/' + path, params), {method,
+      headers: {Authorization: auth, ...(payload ? {'Content-Type': 'application/json'} : {})}, body: payload ? JSON.stringify(payload) : undefined});
+    // A write happens only while the exact connection read above is still the saved one.
+    const requireActive = async () => { if ((await api(record))?.ciphertext !== stored.ciphertext) throw failure(409, 'WordPress connection changed. Review the current connection.'); };
+    const remember = async entry => {
+      const items = [{...entry, at: new Date().toISOString()}, ...await readLog()].slice(0, LOG_SIZE);
+      await api(logKey, {method: 'PUT', body: {items}});
+    };
+    const editUrl = id => conn.admin + '/wp-admin/post.php?post=' + id + '&action=edit';
+    const title = value => typeof value === 'string' ? value : typeof value?.raw === 'string' ? value.raw : typeof value?.rendered === 'string' ? value.rendered : '';
+    // Category and tag names to ids on this site, adding the ones that do not exist yet.
+    const termIds = async (taxonomy, names) => {
+      const ids = [];
+      for (const name of names) {
+        const list = await call('GET', taxonomy, {search: name, per_page: '100', _fields: 'id,name'});
+        const hit = (Array.isArray(list) ? list : []).find(t => wp.sameTerm(t, name));
+        const made = hit || await call('POST', taxonomy, null, {name});
+        if (!Number.isInteger(made?.id)) throw Error('Missing term');
+        ids.push(made.id);
+      }
+      return ids;
+    };
+
+    if (body.action === 'draft') {
+      if (body.confirm !== true) return json(400, {error: 'Check the draft and confirm sending it to WordPress.'});
+      const checked = wp.checkDraft(body.draft);
+      if (checked.error) return json(400, {error: checked.error});
+      const draft = checked.draft;
+      const receiptKey = base + 'p.' + project + '.wordpress.draft.' + wp.fingerprint({site: conn.base, user: conn.user, draft});
+      const prior = await api(receiptKey);
+      if (Number.isInteger(prior?.post_id)) return json(200, {...prior, duplicate: true});
+      await requireActive();
+      const terms = draft.type === 'post' ? {categories: await termIds('categories', draft.categories), tags: await termIds('tags', draft.tags)} : {};
+      const post = await call('POST', wp.restType(draft.type), null, wp.draftRequest(draft, terms));
+      if (!Number.isInteger(post?.id)) throw Error('Missing post');
+      const receipt = {kind: 'draft', post_id: post.id, type: draft.type, title: draft.title, status: post.status || 'draft',
+        modified: typeof post.modified_gmt === 'string' ? post.modified_gmt : null, url: typeof post.link === 'string' ? post.link : null, edit_url: editUrl(post.id)};
+      await api(receiptKey, {method: 'PUT', body: receipt});
+      await remember(receipt);
+      return json(200, receipt);
+    }
+    if (body.action === 'draft_status' || body.action === 'publish') {
+      if (!Number.isInteger(body.post_id)) return json(400, {error: 'Choose a draft Citebase sent.'});
+      const sent = (await readLog()).find(e => e.kind === 'draft' && e.post_id === body.post_id);
+      if (!sent) return json(409, {error: 'Citebase publishes only drafts it sent. Publish this one in WordPress.'});
+      const kind = wp.restType(sent.type);
+      const current = await call('GET', kind + '/' + body.post_id, {context: 'edit', _fields: 'id,status,modified_gmt,link,title'});
+      if (body.action === 'draft_status') return json(200, {post_id: body.post_id, status: current.status, modified: current.modified_gmt,
+        title: title(current.title), url: current.link, edit_url: editUrl(body.post_id)});
+      if (body.confirm !== true || typeof body.modified !== 'string') return json(400, {error: 'Review the draft in WordPress, then confirm publishing it.'});
+      if (!['draft', 'pending'].includes(current.status)) return json(409, {error: 'This post is no longer a draft. Check it in WordPress.'});
+      if (current.modified_gmt !== body.modified) return json(409, {error: 'This draft changed in WordPress since you reviewed it. Check it again, then publish.'});
+      await requireActive();
+      const done = await call('POST', kind + '/' + body.post_id, null, {status: 'publish'});
+      const receipt = {kind: 'publish', post_id: body.post_id, title: title(current.title), status: done.status || 'publish', url: typeof done.link === 'string' ? done.link : null};
+      await remember(receipt);
+      return json(200, receipt);
+    }
+    if (body.action === 'fix') {
+      if (typeof body.action_id !== 'string' || !ACTION_ID.test(body.action_id)) return json(400, {error: 'Choose an approved fix.'});
+      const credential = 'Bearer ' + access;
+      const work = async (operation, data) => {
+        const reply = await fetch('https://khadinakbar--citebase.apify.actor/run', {method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000),
+          headers: {'Content-Type': 'application/json', 'X-Apify-Authorization': credential, 'X-Citebase-Authorization': credential},
+          body: JSON.stringify({tool: 'project_work', arguments: {project, operation, data}})});
+        const response = reply.ok ? await reply.json() : null;
+        if (response?.ok !== true || !response.result?.result) throw Error('Work unavailable');
+        return response.result.result;
+      };
+      const item = ((await work('actions_list', {})).actions || []).find(a => a && a.id === body.action_id);
+      const problem = wp.checkFix(item, body);
+      if (problem) return json(409, {error: problem});
+      if (!wp.sameSite(projectSite, item.page_url)) return json(409, {error: 'This fix is for a page on another website.'});
+      const slug = wp.slugFromUrl(item.page_url);
+      if (!slug) return json(409, {error: 'Citebase cannot change the home page title this way. Change it in WordPress under Settings, or in your SEO plugin.'});
+      let found = null, kind = null;
+      for (const type of ['posts', 'pages']) {
+        const list = await call('GET', type, {context: 'edit', status: POST_STATES, slug, per_page: '20'});
+        found = (Array.isArray(list) ? list : []).find(p => Number.isInteger(p?.id) && wp.samePage(p.link, item.page_url));
+        if (found) { kind = type; break; }
+      }
+      if (!found) return json(409, {error: 'Citebase could not find ' + item.page_url + ' among this site’s WordPress posts and pages. It may be made by a theme or another plugin. Change it in WordPress by hand.'});
+      const {body: update, notes, seo} = wp.fixRequest(item, found);
+      await requireActive();
+      const saved = await call('POST', kind + '/' + found.id, null, update);
+      const receipt = {kind: 'fix', action_id: item.id, post_id: found.id, title: item.after_title || item.title, url: typeof saved.link === 'string' ? saved.link : item.page_url, notes, seo};
+      await remember(receipt);
+      let action_recorded = false;
+      try {
+        await work('action_save', {id: item.id, status: 'done', expected_revision: item.revision, outcome: 'Sent to WordPress on ' + new Date().toISOString().slice(0, 10) + '.'});
+        action_recorded = true;
+      } catch { /* The WordPress change is saved; the To do item stays approved until it is marked done. */ }
+      return json(200, {...receipt, action_recorded});
+    }
+    return json(400, {error: 'Unknown action.'});
+  } catch (error) {
+    if (error?.reply) return json(error.reply, {error: error.message});
+    // A short code only (HTTP status, WordPress error code or Node error code). Never req.url, headers, bodies or messages.
+    const code = error instanceof site.Upstream ? error.status + ' ' + error.code : error?.code || error?.name || 'error';
+    console.error('wordpress:', String(code).replace(/[^\w .-]/g, '').slice(0, 60));
+    if (error instanceof site.Upstream && [401, 403].includes(error.status))
+      return json(409, {error: 'WordPress refused this request. Choose Reconnect WordPress. If it keeps happening, check that your account can still edit this site.'});
+    return json(400, {error: 'Could not confirm this WordPress step. Check your WordPress drafts before trying again.'});
   }
-  if(body.action==='draft_status'||body.action==='publish'){
-   if(!Number.isInteger(body.post_id))return json(400,{error:'Choose a draft Citebase sent.'});
-   if(!(await readLog()).some(e=>e.kind==='draft'&&e.post_id===body.post_id))return json(409,{error:'Citebase publishes only drafts it sent. Publish this one in WordPress.'});
-   const current=await call('/rest/v1.1/sites/'+blog+'/posts/'+body.post_id+'?fields=ID,status,modified,URL,title,type');
-   if(body.action==='draft_status')return json(200,{post_id:body.post_id,status:current.status,modified:current.modified,title:current.title,url:current.URL,edit_url:editUrl(body.post_id)});
-   if(body.confirm!==true||typeof body.modified!=='string')return json(400,{error:'Review the draft in WordPress, then confirm publishing it.'});
-   if(!['draft','pending'].includes(current.status))return json(409,{error:'This post is no longer a draft. Check it in WordPress.'});
-   if(current.modified!==body.modified)return json(409,{error:'This draft changed in WordPress since you reviewed it. Check it again, then publish.'});
-   await requireActive();
-   const done=await call('/rest/v1.1/sites/'+blog+'/posts/'+body.post_id,{status:'publish'});
-   const receipt={kind:'publish',post_id:body.post_id,title:typeof current.title==='string'?current.title:'',status:done.status||'publish',url:typeof done.URL==='string'?done.URL:null};
-   await remember(receipt);
-   return json(200,receipt);
-  }
-  if(body.action==='fix'){
-   if(typeof body.action_id!=='string'||!ACTION_ID.test(body.action_id))return json(400,{error:'Choose an approved fix.'});
-   const credential='Bearer '+access;
-   const work=async(operation,data)=>{
-    const response=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool:'project_work',arguments:{project,operation,data}})});
-    if(response.ok!==true||!response.result?.result)throw Error('Work unavailable');
-    return response.result.result;
-   };
-   const item=((await work('actions_list',{})).actions||[]).find(a=>a&&a.id===body.action_id);
-   const problem=wp.checkFix(item,body);
-   if(problem)return json(409,{error:problem});
-   if(!wp.sameSite(site,item.page_url))return json(409,{error:'This fix is for a page on another website.'});
-   const slug=wp.slugFromUrl(item.page_url);
-   if(!slug)return json(409,{error:'Citebase cannot change the home page title this way. Change it in WordPress under Settings, or in your SEO plugin.'});
-   let found=null,kind=null;
-   for(const type of ['posts','pages']){
-    const list=await call('/wp/v2/sites/'+blog+'/'+type+'?context=edit&status='+POST_STATES+'&slug='+encodeURIComponent(slug));
-    found=(Array.isArray(list)?list:[]).find(p=>Number.isInteger(p?.id)&&wp.samePage(p.link,item.page_url));
-    if(found){kind=type;break;}
-   }
-   if(!found)return json(409,{error:'Citebase could not find '+item.page_url+' among this site’s WordPress posts and pages. It may be made by a theme or another plugin. Change it in WordPress by hand.'});
-   const {body:update,notes,seo}=wp.fixRequest(item,found);
-   await requireActive();
-   const saved=await call('/wp/v2/sites/'+blog+'/'+kind+'/'+found.id,update);
-   const receipt={kind:'fix',action_id:item.id,post_id:found.id,title:item.after_title||item.title,url:typeof saved.link==='string'?saved.link:item.page_url,notes,seo};
-   await remember(receipt);
-   let action_recorded=false;
-   try{
-    await work('action_save',{id:item.id,status:'done',expected_revision:item.revision,outcome:'Sent to WordPress on '+new Date().toISOString().slice(0,10)+'.'});
-    action_recorded=true;
-   }catch{/* The WordPress change is saved; the To do item stays approved until it is marked done. */}
-   return json(200,{...receipt,action_recorded});
-  }
-  return json(400,{error:'Unknown action.'});
- }catch(error){
-  if(error?.reply)return json(error.reply,{error:error.message});
-  if(error instanceof Upstream&&[401,403].includes(error.status))return json(409,{error:'WordPress refused this request. Choose Reconnect WordPress. If it keeps happening, check that your account can still edit this site.'});
-  return json(400,{error:'Could not confirm this WordPress step. Check your WordPress drafts before trying again.'});
- }
 };
