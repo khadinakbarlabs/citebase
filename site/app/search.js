@@ -272,6 +272,7 @@
         if (!holder.isConnected) return;
         holder.replaceChildren();
         if (hasData(report)) draw(holder, report, d || {}, slug); else empty(holder, slug);
+        if (CB.bingUI) holder.append(CB.bingUI.searchSection(slug));
       }).catch(function () {
         if (holder.isConnected) put(holder, h('p', { class: 'note', text: 'Your Google Search report could not be loaded. Try again in a moment.' }));
       });
