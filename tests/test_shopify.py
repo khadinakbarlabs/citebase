@@ -33,6 +33,8 @@ class ShopifyTests(unittest.TestCase):
                 self.assertTrue((out / name).exists(), name)
             functions = [p for p in (out / "api").glob("*.js")]
             self.assertLessEqual(len(functions), 12, "Vercel Hobby allows 12 functions")
+            hosting = json.loads((out / "vercel.json").read_text())
+            self.assertEqual(hosting["functions"]["api/shopify.js"]["maxDuration"], 300)
 
     def test_scopes_are_minimal_and_documented(self):
         code = (ROOT / "site/api/_lib/shopify-auth.js").read_text()

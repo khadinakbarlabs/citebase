@@ -44,7 +44,7 @@ test('send result notes are plain and honest about the activity record', () => {
 test('the Connections page has a Shopify card in Live connections', () => {
   const page = readFileSync(join(__dirname, '../../site/app/connections.js'), 'utf8');
   assert.match(page, /key: 'shopify', name: 'Shopify'/);
-  assert.match(page, /\[gsc, ga4, gmail, shopify\]/);
+  assert.match(page, /group\('Live connections'[^\n]*\[[^\]]*\bshopify\b[^\]]*\]/);
   const html = readFileSync(join(__dirname, '../../site/app/index.html'), 'utf8');
   assert.ok(html.indexOf('src="shopify.js"') > 0 && html.indexOf('src="shopify.js"') < html.indexOf('src="connections.js"'));
   assert.match(html, /href="shopify.css"/);
