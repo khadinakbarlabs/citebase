@@ -25,6 +25,7 @@ TOKEN = "https://console-backend.apify.com/oauth/apps/token"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
        "connect-src 'self' {api} {token_source}https://api.apify.com; base-uri 'none'; form-action 'none'")
 GITHUB_FILES = ("api/github.js", "api/_lib/github-auth.js", "api/_lib/github-changes.js", "api/_lib/github-publish.js")
+SHOPIFY_API = ("api/shopify.js", "api/_lib/shopify-auth.js", "api/_lib/shopify-admin.js")
 HEADERS = {"trailingSlash": True, "headers": [{"source": "/(.*)", "headers": [
     {"key": "X-Content-Type-Options", "value": "nosniff"}, {"key": "Referrer-Policy", "value": "no-referrer"},
     {"key": "X-Frame-Options", "value": "DENY"},
@@ -110,13 +111,13 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
         (out / "api" / "_lib").mkdir(parents=True, exist_ok=True)
         for name in ("api/_lib/balance.js", "api/_lib/google-reporting.js", "api/_lib/google-indexing.js", "api/_lib/google-mail.js",
                      "api/_lib/google-months.js", "api/_lib/google-sheets.js", "api/_lib/google-docs.js", "api/_lib/google-business.js", "api/_lib/outlook-mail.js", "api/actor.js", "api/google.js", "api/microsoft.js", "api/bing.js", "api/_lib/bing-webmaster.js", "api/_lib/slack-alerts.js", "api/slack.js",
-                     "api/webflow.js", "api/_lib/webflow-content.js", *GITHUB_FILES):
+                     "api/webflow.js", "api/_lib/webflow-content.js", *GITHUB_FILES, *SHOPIFY_API):
             copy(name)
-        hosting["functions"] = {name: {"maxDuration": 300} for name in ("api/actor.js", "api/google.js", "api/microsoft.js", "api/bing.js", "api/slack.js", "api/webflow.js", "api/github.js")}
+        hosting["functions"] = {name: {"maxDuration": 300} for name in ("api/actor.js", "api/google.js", "api/microsoft.js", "api/bing.js", "api/slack.js", "api/webflow.js", "api/github.js", "api/shopify.js")}
     else:
         for name in ("api/actor.js", "api/google.js", "api/microsoft.js", "api/_lib/balance.js", "api/_lib/google-reporting.js",
                      "api/_lib/google-indexing.js", "api/_lib/google-mail.js", "api/_lib/google-months.js", "api/_lib/google-sheets.js", "api/_lib/google-docs.js", "api/_lib/google-business.js", "api/_lib/outlook-mail.js", "api/bing.js", "api/_lib/bing-webmaster.js", "api/_lib/slack-alerts.js", "api/slack.js",
-                     "api/webflow.js", "api/_lib/webflow-content.js", *GITHUB_FILES):
+                     "api/webflow.js", "api/_lib/webflow-content.js", *GITHUB_FILES, *SHOPIFY_API):
             (out / name).unlink(missing_ok=True)
     write("oauth-client.json", json.dumps(client, indent=1) + "\n")
     write("vercel.json", json.dumps(hosting, indent=1) + "\n")
