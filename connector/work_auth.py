@@ -90,13 +90,15 @@ def batch_context():
 @asynccontextmanager
 async def legacy_scope(tool, args):
     """Use the verified bearer for every existing server operation that reads or writes saved data."""
-    protected = (tool in {"get_history", "save_results", "make_report", "import_ai_results", "schedule_checks", "scheduled_check"}
+    protected = (tool in {"get_history", "save_results", "make_report", "import_ai_results", "schedule_checks", "scheduled_check",
+                              "what_next"}
                  or (tool in {"audit_site", "next_steps", "measure_recommendation_share", "quote_cost"}
                      and isinstance(args, dict) and args.get("project")))
     if protected:
         from work_storage import for_caller
         options = args if isinstance(args, dict) else {}
-        read_only = (tool in {"get_history", "schedule_checks", "next_steps", "measure_recommendation_share", "quote_cost"}
+        read_only = (tool in {"get_history", "schedule_checks", "next_steps", "measure_recommendation_share", "quote_cost",
+                                  "what_next"}
                      or (tool == "import_ai_results" and options.get("save") is not True)
                      or (tool == "save_results" and options.get("check_only", False) is not False))
         async with for_caller(await require_caller(), read_only=read_only):

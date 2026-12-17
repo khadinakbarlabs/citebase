@@ -14,7 +14,7 @@ Read `../../references/checklist-ai-search.md` first; it holds the model, thresh
 
 **Which engines are measured:** ChatGPT, Perplexity, Gemini, Claude, Google AI Overviews and Google AI Mode. Nothing here measures Copilot; say so if asked. Lead every report with ChatGPT and Google (AI Overviews / AI Mode), one line per engine, because ChatGPT sends most AI referral visits (see `../../references/measurement.md`). Perplexity is optional.
 
-**Paid checks:** before any paid run, say it is a paid check billed to the user's own Apify account and wait for a clear yes. Do not state an amount. Give the amount only if the user asks what that task costs (then call `quote_cost` and tell them). Always call `quote_cost` anyway to get the spending cap for each run, and set it without comment.
+**Paid checks:** before any paid run, say it is a paid check billed to the user's own Apify account and wait for a clear yes. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?"). Always call `quote_cost` anyway to get the spending cap for each run, and set it without comment.
 
 ## Web connector mode
 No `seo-workspace/` here. Path: `audit_site` when you have a URL → `next_steps` → say the AI check is paid and wait for a yes → `quote_cost` for the per-run caps (`pack: "ai_check_pilot"` for repeat 1, every question asked once; `pack: "ai_check"` for the full baseline) → `call-actor`, each run with its own cap from `run_caps` (start each run once; if it is still running, check it with `get-actor-run` instead of starting it again) → hand the answers to `citation-loop` (`import_ai_results`, then `measure_recommendation_share`). Use this skill to decide *what to change* from those numbers. Auth is Apify OAuth/token only.

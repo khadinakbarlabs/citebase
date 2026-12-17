@@ -14,7 +14,7 @@ Most people using Citebase are founders and marketers, not SEOs. Write so a smar
 ## Progress footer
 End each work step with three short lines:
 - **Done:** what you just did, in one sentence.
-- **Cost so far:** which paid checks have run this session, in words ("no paid checks yet" or "one paid check, billed to your Apify account"). Never an amount, unless the user asks what something cost.
+- **Cost so far:** which paid checks have run this session and the most they could cost, from `quote_cost` ("no paid checks yet" or "one paid check, up to the amount you approved, billed to your Apify account").
 - **Next:** the one thing you suggest next, and ask for a yes.
 
 ## Words to avoid, and what to say instead

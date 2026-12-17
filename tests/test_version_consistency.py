@@ -1,4 +1,7 @@
-"""One release number everywhere: plugin manifests, MCP server, web description and Apify Actor.
+"""One release number everywhere: plugin manifests, MCP server, web description, README, changelog and Apify Actor.
+
+Source of truth: `.claude-plugin/plugin.json` "version". Bump it, then make every other place match (this test names
+any that drift).
 
 The Actor uses MAJOR.MINOR (Apify rejects a third number); everything else uses MAJOR.MINOR.PATCH. They must agree on
 MAJOR.MINOR and the full ones must agree exactly. The crawler's User-Agent is read from plugin.json at import time.
@@ -34,6 +37,7 @@ class VersionTests(unittest.TestCase):
         return {
             ".claude-plugin/plugin.json": load(".claude-plugin", "plugin.json")["version"],
             ".claude-plugin/marketplace.json": load(".claude-plugin", "marketplace.json")["metadata"]["version"],
+            ".cursor-plugin/plugin.json": load(".cursor-plugin", "plugin.json")["version"],
             "connector/server.py VERSION": server_version(),
             ".actor/web_server_openapi.json": load(".actor", "web_server_openapi.json")["info"]["version"],
         }
@@ -65,6 +69,39 @@ class VersionTests(unittest.TestCase):
         with open(os.path.join(ROOT, ".actor", "CHANGELOG.md"), encoding="utf-8") as fh:
             headings = re.findall(r"^## (\S+)", fh.read(), re.M)
         self.assertIn(actor, headings)
+
+    def test_changelog_top_entry_is_the_release(self):
+        release = load(".claude-plugin", "plugin.json")["version"]
+        with open(os.path.join(ROOT, ".actor", "CHANGELOG.md"), encoding="utf-8") as fh:
+            headings = re.findall(r"^## (\d+\.\d+\.\d+)\s*$", fh.read(), re.M)
+        self.assertTrue(headings, "CHANGELOG.md has no release headings")
+        self.assertEqual(headings[0], release, "add a changelog entry for the new release at the top")
+
+    def test_readme_update_steps_name_the_release(self):
+        release = load(".claude-plugin", "plugin.json")["version"]
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+            shown = re.findall(r"should now show citebase (\d+\.\d+\.\d+)", fh.read())
+        self.assertEqual(shown, [release])
+
+
+class SendCapTests(unittest.TestCase):
+    """The daily outreach send cap has one default everywhere: the plugin setting, the hook and the app."""
+
+    def test_send_cap_default_is_the_same_everywhere(self):
+        sys.path.insert(0, os.path.join(ROOT, "connector"))
+        import approval_gate  # noqa: E402
+        import work_offpage  # noqa: E402
+        import tools  # noqa: E402
+        import inspect
+        plugin = load(".claude-plugin", "plugin.json")["userConfig"]["daily_send_cap"]["default"]
+        found = {
+            "plugin.json daily_send_cap": plugin,
+            "approval_gate.DEFAULT_SEND_CAP": approval_gate.DEFAULT_SEND_CAP,
+            "work_offpage dailyCap": work_offpage.DEFAULT_SETTINGS["dailyCap"],
+            "tools.check_outreach_draft daily_cap": inspect.signature(tools.check_outreach_draft)
+            .parameters["daily_cap"].default,
+        }
+        self.assertEqual(set(found.values()), {25}, found)
 
 
 if __name__ == "__main__":

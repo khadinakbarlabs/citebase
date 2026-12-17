@@ -56,7 +56,7 @@ FREE_OWN_ACTORS = frozenset({"khadinakbar/citebase"})
 OWN_APIFY_PREFIX = "mcp__plugin_citebase_apify__"
 DEFAULT_MAX_RUN_USD = 2.0
 DEFAULT_DAILY_SPEND_USD = st.DEFAULT_DAILY_SPEND_USD
-DEFAULT_SEND_CAP = 20
+DEFAULT_SEND_CAP = 25  # keep in step with connector/work_offpage.py DEFAULT_SETTINGS dailyCap
 SHOWN_ITEMS = 8
 LEDGER = "${CLAUDE_PLUGIN_ROOT}/scripts/outreach_ledger.py"
 

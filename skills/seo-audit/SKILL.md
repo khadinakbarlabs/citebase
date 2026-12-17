@@ -10,7 +10,7 @@ Talk like `../../references/plain-language.md`: plain words, and end each step w
 
 Input: `$ARGUMENTS` (URL, optional page limit; default 50, max 500). Workspace: `seo-workspace/<domain>/` (see `start`). Load `context.md` if present.
 
-**Paid checks:** the crawl in Step 1 is not paid. Everything else that uses an Apify Actor is. Before any paid run, say it is a paid check billed to the user's own Apify account and wait for a clear yes. Do not state an amount; give it only if the user asks what that task costs (then call `quote_cost` and tell them). Always call `quote_cost` anyway to get the spending cap for each run, and set it without comment.
+**Paid checks:** the crawl in Step 1 is not paid. Everything else that uses an Apify Actor is. Before any paid run, say it is a paid check billed to the user's own Apify account and wait for a clear yes. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?"). Always call `quote_cost` anyway to get the spending cap for each run, and set it without comment.
 
 ## Web connector mode
 Call `audit_site` (not `site_audit.py`), then `next_steps` with that audit. Paid extras (packs `local`, `competitors`, `ai_check`): say it is paid → yes → `quote_cost` for the caps → `call-actor`. Keep findings in chat; offer `save_results` / `make_report` under a project name. Skip agent launches that need local workspace files.

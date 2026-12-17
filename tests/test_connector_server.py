@@ -65,10 +65,11 @@ class ServerTests(unittest.TestCase):
 
     def test_lists_the_tools_with_hints(self):
         tools = self.rpc("tools/list")["result"]["tools"]
-        writes = {"save_results", "make_report", "import_ai_results", "project_work"}
+        stages = {"project_setup", "project_research", "project_tracking", "project_content", "project_outreach"}
+        writes = {"save_results", "make_report", "import_ai_results", "project_work"} | stages
         self.assertEqual({t["name"] for t in tools}, {"get_playbook", "audit_site", "quote_cost",
                                                        "measure_recommendation_share", "next_steps",
-                                                       "check_outreach_draft", "check_ai_content",
+                                                       "check_outreach_draft", "check_ai_content", "what_next",
                                                        "get_history", "schedule_checks", "get_account_usage"} | writes)
         for t in tools:
             self.assertEqual(t["annotations"]["readOnlyHint"], t["name"] not in writes, t["name"])

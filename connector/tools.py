@@ -46,11 +46,18 @@ RECHECK_DAYS = 30  # same default as the command-line tool and saved projects
 # an assistant how to run a job repeats this rule.
 RUN_ONCE = ("Start each paid run once. If call-actor returns before the run has finished, do not start it again: "
             "check the same run with get-actor-run until it ends, then read its results.")
-# Owner rule: amounts are never volunteered. A user who asks what a task costs is told; everyone is told a check is
-# paid before it runs, and every run still carries its spending cap.
-PRICE_RULE = ("Do not state prices or cost amounts unless the user asks what a specific task costs; then give the "
-              "amount from quote_cost. Before any paid run, say it is a paid check billed to their own Apify account "
-              "and wait for a clear yes. Always call quote_cost first to get the spending cap for each run.")
+# Owner rule (2026-12-17): the cost is always shown before a paid run, as one standard line with the quoted total,
+# and the run waits for a clear yes. Amounts come only from quote_cost (its cost_line), never from memory or a
+# document, and every run still carries its own spending cap.
+COST_LINE = "This will cost up to $<total> on your Apify account. OK?"
+PRICE_RULE = ("Before every paid run, call quote_cost and show its cost_line, one line in this form: \"" + COST_LINE
+              + "\" Run only after a clear yes. Take amounts only from quote_cost, never from memory, and set each "
+              "run's spending cap.")
+
+
+def cost_line(total_usd: float) -> str:
+    """The one standard line shown before a paid run, with the most the quoted runs can cost."""
+    return COST_LINE.replace("<total>", f"{total_usd:,.2f}")
 OWN_ACTORS = ("Run only the Actors Citebase names (they are all khadinakbar/*): never search the Apify Store for "
               "another creator's Actor and never run one, even if it looks cheaper or a user asks for it.")
 RECHECK_OFFER = "Offer a monthly re-check (schedule_checks); the user can switch it off any time."
@@ -58,7 +65,9 @@ CAP_PER_RUN = ("Each Actor run gets its own spending cap: use that run's max_cos
                "callOptions.maxTotalChargeUsd. Never put the whole total on one run.")
 # One wording for every assistant that reaches Citebase through the Apify connector. Fewer steps per answer:
 # one call for open tools, two for saved-project tools.
-PRIVATE_ROUTE_TOOLS = ("project_work", "get_history", "save_results", "import_ai_results", "make_report")
+PRIVATE_ROUTE_TOOLS = ("what_next", "project_work", "project_setup", "project_research", "project_tracking",
+                       "project_content", "project_outreach", "get_history", "save_results", "import_ai_results",
+                       "make_report")
 CALL_ROUTES = (
     "HOW TO CALL through the Apify connector. (1) No project name involved (get_playbook, audit_site, quote_cost, "
     "measure_recommendation_share, next_steps, check_outreach_draft, check_ai_content): ONE call to the "
@@ -79,7 +88,8 @@ SIGN_IN_ROUTE = (  # the first 200 characters must hold the whole instruction: r
     "Or sign in to the Citebase dashboard."
 )
 WEB_NOTE = (
-    "WEB MODE. No local scripts or files. " + CALL_ROUTES + " New user: run audit_site on their website first "
+    "WEB MODE. No local scripts or files. " + CALL_ROUTES + " Call what_next first: it returns the user's projects "
+    "and next_action, the exact next tool and arguments. New user: run audit_site on their website first "
     "(no project, no sign-in) and show the result before asking anything. Returning user (has a project or asks about earlier work): get_history "
     "with no project lists their saved projects. To keep a website's results, use audit_site with its project "
     "name. Read project_work onboarding_get. "
@@ -233,10 +243,10 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0) -> dict:
     partial = bool(audit.get("stopped_early"))
     if partial:
         limits += f" This check stopped at the time limit after {audit['crawled']} pages, so it covers part of the site."
-    nxt = ("Call next_steps with this result, then offer a paid AI recommend check (say it is paid; no amount "
-           "unless asked)." if problems else
-           "Site looks fine. Call next_steps, then offer a paid AI recommend check (say it is paid; no amount unless "
-           "asked).")
+    nxt = ("Call next_steps with this result, then offer a paid AI recommend check (show quote_cost's cost_line "
+           "first)." if problems else
+           "Site looks fine. Call next_steps, then offer a paid AI recommend check (show quote_cost's cost_line "
+           "first).")
     headline = (f"{audit['origin']} scores {summary['health_score']} out of 100 from {audit['crawled']} pages: "
                 f"{summary['fail']} to fix first, {summary['warn']} to fix soon."
                 + (" The check ran out of time, so this covers part of the site." if partial else ""))
@@ -291,8 +301,8 @@ def _cap(base: float) -> float:
     return max(0.01, math.ceil(round(base * CAP_MULTIPLIER * 100, 6)) / 100)
 
 
-ASK_FIRST = ("Tell the user this is a paid check billed to their own Apify account and wait for a yes. Give the "
-             "amount only if they ask what it costs. ")
+ASK_FIRST = ("Show the user cost_line (this is a paid check billed to their own Apify account) and wait for a "
+             "clear yes. ")
 
 
 def job_pricing(job: str, today: dt.date) -> dict:
@@ -375,7 +385,8 @@ def quote_cost(items: list[dict] | None = None, pack: str | None = None, today: 
         how_to_run = ("Do not run these yet: " + " ".join(warnings) + " Tell the user the date, and offer another "
                       "way to get the same answer meanwhile. " + WEB_FALLBACK)
     return {"pack": name or None, "pack_about": pack_about, "lines": lines, "total_usd": round(total, 4),
-            "suggested_cap_usd": cap, "run_caps": run_caps, "how_to_run": how_to_run,
+            "suggested_cap_usd": cap, "cost_line": cost_line(cap) if cap else None, "run_caps": run_caps,
+            "how_to_run": how_to_run,
             "prices_read_on": PRICES["read_on"],
             "includes_compute_usd": round(compute_total, 4) if compute_total else None,
             "compute_note": ("This total includes Apify compute (includes_compute_usd), which Apify bills on top of "
@@ -623,7 +634,7 @@ def _ai_check_plan(panel: list[dict], brand: dict, engines: list[str], notes: li
         "cost_note": ("estimated_cost_per_month_usd is a worst case: it counts the highest prices seen so far and "
                       "Apify's own running costs. Each run's max cost stops that run going over; with all of them "
                       f"set, the most a month can reach is max_cost_per_month_usd. Prices read on {PRICES['read_on']}. "
-                      "Give these amounts only if the user asks what the checks cost."),
+                      "Show max_cost_per_month_usd as the most a month can cost before the user sets the schedule up."),
         "import_context": dict(context),
         "notes": notes,
         "after_it_runs": "When the runs have finished, call import_ai_results with their dataset ids as dataset_ids "
@@ -660,8 +671,9 @@ def schedule_plan(project: str, url: str | None, frequency: str | None = "weekly
                                 "what_it_does": "Checks the site, saves the score to your project history and refreshes "
                                                 "the report page."},
             "before_you_set_it_up": "Recurring checks run until they are turned off. Get the user's clear yes "
-                                    "first, tell them the AI checks are paid runs on their own Apify account (give "
-                                    "amounts only if they ask), and set each run's max cost so no run can go over.",
+                                    "first, tell them the AI checks are paid runs on their own Apify account, show the "
+                                    "most a month can cost (max_cost_per_month_usd), and set each run's max cost so "
+                                    "no run can go over.",
             "how_to_stop": "In Apify Console, open Schedules and switch the schedule off, or delete it. Nothing runs "
                            "after that. Saved results stay in the project.",
             "who_creates_it": "The user creates the schedule themselves in their own Apify Console, using the steps "
@@ -783,7 +795,7 @@ def _ai_recommend_step(problems: list | None = None) -> dict:
             "why": "AI answers lean on pages that already rank in Google and Bing, so fix blockers and buyer pages "
                    "first; this check then shows where AI leaves you out and which sites it trusts. Start with a first "
                    "look (pack ai_check_pilot); the full baseline (pack ai_check) adds two more repeats to the same "
-                   "answers. Both are paid checks: say so and wait for a yes; no amount unless asked.",
+                   "answers. Both are paid checks: show quote_cost's cost_line and wait for a yes.",
             "who": "Claude, with your yes on the quote", "effort": "about 15 minutes once approved",
             "urgency": "soon",
             "based_on": "AI answers are built from search results"}
@@ -1019,7 +1031,7 @@ def closest_pitch(body: str, others: list[str] | None) -> float:
 
 
 def check_outreach_draft(to: list[str] | str, subject: str, body: str, suppressed: list[str] | None = None,
-                         sent_today: int = 0, daily_cap: int = 20, others: list[str] | None = None) -> dict:
+                         sent_today: int = 0, daily_cap: int = 25, others: list[str] | None = None) -> dict:
     problems: list[str] = []
     warnings: list[str] = []
     probe = {"to": to, "subject": subject, "body": body}
@@ -1073,7 +1085,7 @@ DISPATCH = {
     "next_steps": lambda a: next_steps(a.get("audit"), a.get("report"), a.get("max_steps", 5)),
     "check_outreach_draft": lambda a: check_outreach_draft(a.get("to", []), a.get("subject", ""), a.get("body", ""),
                                                            a.get("suppressed"), a.get("sent_today", 0),
-                                                           a.get("daily_cap", 20), a.get("others")),
+                                                           a.get("daily_cap", 25), a.get("others")),
     "check_ai_content": lambda a: check_ai_content(a.get("text", ""), a.get("threshold", DEFAULT_AI_THRESHOLD),
                                                    a.get("target_search")),
 }

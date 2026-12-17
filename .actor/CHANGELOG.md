@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.11
+- New start tool `what_next {project?}`. One call (no Citebase fee) returns the saved projects, the chosen project's state (setup stage, last site check, AI rounds, what is due, high alerts, open inbox items) and `next_action`: the single best next step with the exact tool and arguments, and whether it is paid. Assistants are told to call it first in every chat and after each finished step.
+- Five stage tools make `project_work` easier to find: `project_setup`, `project_research`, `project_tracking`, `project_content` and `project_outreach`. Each takes `{project, operation, data?}` with only its own operations listed, and runs exactly like `project_work`, which still works unchanged for every operation.
+- Cost is always shown before a paid run. `quote_cost` now returns `cost_line`, one standard sentence ("This will cost up to $<total> on your Apify account. OK?"), and the price rule, tool texts and playbooks all say to show it and wait for a clear yes.
+- The daily outreach send cap defaults to 25 everywhere (plugin setting, send hook, `check_outreach_draft` and the app).
+- One release number everywhere: `.claude-plugin/plugin.json` is the source of truth, and a test fails if the other manifests, the server, the web description, the README or this changelog drift.
+
 ## 0.5.10
 - A one-off AI check can now be asked of any of the 8 engines: `quote_cost` with a project takes `platforms` (Perplexity, ChatGPT, Gemini, Claude, Grok, DeepSeek, Google AI Overviews, Google AI Mode), as `schedule_checks` already did. Adding an engine the last round did not have starts a full new round instead of topping up, and says the overall numbers will not be fully comparable with the first round.
 - `get_history` returns `engine_report`: per engine for the latest round, how often it recommends the brand (with range), the change since the round before, the sites it cites most (your own marked) and the price per answer, plus the engines not checked yet with their price.

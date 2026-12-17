@@ -1,6 +1,6 @@
 {
   "name": "citebase",
-  "version": "0.5.3",
+  "version": "0.5.11",
   "displayName": "Citebase — Get Cited by AI",
   "description": "Citebase — Get Cited by AI (GEO & AEO). Measure brand visibility on ChatGPT, Claude, Gemini & Perplexity; find citation gaps on live data; plan SEO, PR and outreach that close them. Price shown before every run; spending caps and a measurement loop re-check whether AI recommendations moved.",
   "author": {
@@ -21,7 +21,7 @@
       "type": "number",
       "title": "Daily outreach send cap",
       "description": "Maximum outreach emails the agent may send per day after your approval.",
-      "default": 20,
+      "default": 25,
       "min": 1,
       "max": 100
     },

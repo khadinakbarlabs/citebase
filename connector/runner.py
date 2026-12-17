@@ -13,6 +13,7 @@ from collections import Counter
 from contextlib import nullcontext
 from typing import Any
 
+import agent_front
 import fact_checks
 import history as hist
 import importer
@@ -26,12 +27,14 @@ import tools
 import work_schedules
 
 SAVED = {"save_results", "get_history", "make_report", "import_ai_results", "schedule_checks"}
-SERVER_ONLY = {"project_work", "get_account_usage"}
+SERVER_ONLY = {"project_work", "get_account_usage", *agent_front.FRONT_TOOLS}
 ONE_SHOT_ONLY = {"scheduled_check"}  # meant for Apify Schedules; not offered as an MCP tool
 ALLOWED_ARGS = {
     **tools.ALLOWED_ARGS,
     "project_work": {"project", "operation", "data"},
     "get_account_usage": set(),
+    "what_next": {"project"},
+    **{name: {"project", "operation", "data"} for name in agent_front.STAGE_TOOLS},
     "audit_site": {"url", "max_pages", "project"},
     "quote_cost": {"items", "pack", "project", "platforms"},
     "next_steps": {"audit", "report", "max_steps", "project"},
@@ -177,7 +180,7 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
             f" Since {changes['since']}: {len(changes['fixed'])} fixed, {len(changes['new'])} new, "
             f"{len(changes['still_open'])} still open.")
     result["next"] = (f"Saved to project '{slug}'. Call next_steps with project='{slug}' (no need to pass this result "
-                      "back). Then offer a paid AI recommend check (say it is paid; no amount unless asked). "
+                      "back). Then offer a paid AI recommend check (show quote_cost's cost_line first). "
                       "For real loading speed of the key pages, project_work speed_plan lists a paid check; ask first. "
                       + tools.RECHECK_OFFER)
     return result
@@ -763,6 +766,10 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
         if tool == "project_work":
             from project_work import execute
             return await execute(args.get("project"), args.get("operation"), args.get("data"))
+        if tool == "what_next":
+            return await agent_front.what_next(args.get("project"))
+        if tool in agent_front.STAGE_TOOLS:
+            return await agent_front.run_stage(tool, args)
         if tool == "audit_site":
             return await audit(args.get("url"), args.get("max_pages", 15), args.get("project"))
         if tool == "next_steps" and str(args.get("project") or "").strip():
