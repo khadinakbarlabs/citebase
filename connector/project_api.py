@@ -37,6 +37,8 @@ ROUTES = (
     ("PATCH", "outreach-settings", "outreach_settings", None), ("POST", "link-checks", "link_check", None),
     ("POST", "do-not-contact", "dnc_save", None), ("POST", "plays/plan", "plays_plan", None),
     ("POST", "plays/imports", "plays_import", None),
+    ("POST", "people/plan", "people_plan", None), ("GET", "people", "people_list", None),
+    ("POST", "people/messages", "people_message", None),
     ("POST", "outreach-drafts/{item}/finish", "outreach_finish", "prospectId"),
     ("GET", "alerts", "alerts_list", None), ("POST", "assistant-tasks", "assistant_tasks", None),
     ("GET", "drop-diagnosis", "drop_diagnosis", None),

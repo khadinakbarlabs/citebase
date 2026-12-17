@@ -16,6 +16,7 @@ import tools
 import work_actions
 import work_offpage as offpage
 import work_outreach as outreach
+import work_people
 import work_research
 from work_focus import source_url
 
@@ -26,7 +27,8 @@ BROKEN = "khadinakbar/broken-link-checker"
 SITE = "khadinakbar/contact-details-scraper"
 WORK = "khadinakbar/linkedin-email-finder"
 CHECK = "khadinakbar/email-address-validator"
-ACTORS = (SERP, PROSPECTS, BACKLINKS, BROKEN, SITE, WORK, CHECK)
+PEOPLE = work_people.PEOPLE  # decision makers on LinkedIn (people_plan)
+ACTORS = (SERP, PROSPECTS, BACKLINKS, BROKEN, SITE, WORK, CHECK, PEOPLE)
 OPPORTUNITY = {
     "resource_page": ("resource", "email", "Suggest your most useful guide for their resource list."),
     "guest_post": ("guest_post", "email", "Pitch one guest-post idea that fits their readers; follow their guidelines."),
@@ -123,6 +125,7 @@ PLAN_KEYS = {
     SITE: {"startUrls", "maxPagesPerDomain", "maxDepth", "maxResults"},
     WORK: {"directLeads", "maxResults", "includeUnverified"},
     CHECK: {"emails"},
+    PEOPLE: work_people.PLAN_KEYS,
 }
 
 
@@ -271,8 +274,9 @@ def already_run(job, done):
                and all(k in d["input"] and d["input"][k] == v for k, v in planned.items()) for d in done)
 
 
-def merged(current, rows, contacts, checks, run_id, day, done=None):
+def merged(current, rows, contacts, checks, run_id, day, done=None, people=()):
     out = {k: list(current.get(k, [])) for k in ("rows", "contacts", "runs")}
+    out["people"] = work_people.merge_people(current, people, run_id, day)
     out["checks"] = dict(current.get("checks", {}))
     seen = {(r["url"], r["play"]) for r in out["rows"]}
     for r in rows:
@@ -329,7 +333,13 @@ async def execute(project, operation, data):
     if data.get("run_id") in plays.get("runs", []):
         return {"imported": 0, "already": True, "next": "This run was already imported."}
     actor, actual, items, day = await verified_items(be, data.get("run_id"), ACTORS)
-    if not in_scope(actor, actual, view, sources, plays, prospects):
+    people = []
+    if actor == PEOPLE:
+        site = work_people.scope(actual, sources, offpage.brand_site(view), slug)
+        if not site:
+            raise ValueError("This run's input is outside this project's plan. Start it from people_plan.")
+        people = work_people.people_rows(items, site, actual["currentCompany"])
+    elif not in_scope(actor, actual, view, sources, plays, prospects):
         raise ValueError("This run's input is outside this project's plan (brand, rivals, source pages or saved contacts).")
     skip = [offpage.brand_site(view), *(view.get("rival_domains") or {})]
     rows = page_rows(actor, items, skip)
@@ -338,7 +348,11 @@ async def execute(project, operation, data):
         current = await load(store, base)
         if data["run_id"] in current.get("runs", []):
             return {"imported": 0, "already": True, "next": "This run was already imported."}
-        updated = merged(current, rows, contacts, checks, data["run_id"], day, done_entry(actor, actual, day))
+        updated = merged(current, rows, contacts, checks, data["run_id"], day, done_entry(actor, actual, day), people)
         await store.write(base + ".plays", {"expected_revision": current.get("revision", 0)}, current or None, updated)
+    if actor == PEOPLE:
+        return {"imported": len(people), "people": len(people), "rows": 0, "contacts": 0, "checks": 0,
+                "found_in_run": len(items), "next": "Read people_list for the decision makers and their messages."
+                if people else "No public profile at this company had a fitting role. Try another site."}
     return {"imported": len(rows) + len(contacts) + len(checks), "rows": len(rows), "contacts": len(contacts),
             "checks": len(checks), "next": "Read sources_list and outreach_queue for the new targets and contacts."}

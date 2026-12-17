@@ -29,7 +29,8 @@ STAGES: dict[str, tuple[str, ...]] = {
     "project_outreach": ("sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save",
                          "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim",
                          "outreach_finish", "outreach_status", "prospects_list", "prospect_save", "draft_save",
-                         "draft_approve", "replies_to_check", "replies_import", "outlook_replies_save"),
+                         "draft_approve", "replies_to_check", "replies_import", "outlook_replies_save",
+                         "people_plan", "people_list", "people_message"),
 }
 STAGE_TOOLS = tuple(STAGES)
 FRONT_TOOLS = ("what_next", *STAGE_TOOLS)  # all are saved-project tools: private route through the connector

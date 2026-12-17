@@ -1063,7 +1063,8 @@
   };
   UI.outreach = function (body,d,project) {
     const approvals = h('div',{}), box = card('Prospects and drafts');
-    body.append(approvals,box,...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),digestBox(project),UI.weeklyTask(project));
+    body.append(approvals,box,...(CB.linkedinPeople ? [CB.linkedinPeople.card(project)] : []),
+      ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),digestBox(project),UI.weeklyTask(project));
     // The approval list is extra: if the queue cannot load, the prospect list still works.
     reader(box,()=>Promise.all([get(project,'prospects_list'),get(project,'outreach_queue').catch(()=>null),
       CB.googleDocs && !CB.demo ? get(project,'content_drafts_list').catch(()=>null) : null]),(el,[data,queue,docs],refresh) => {
