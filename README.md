@@ -54,7 +54,7 @@ Menu names and file names can differ a little by app version. Apps that cannot s
 
 ## How to update
 
-- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.3.
+- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.11.
 - **ChatGPT, Claude app, Cursor, Codex, Gemini and other apps (and Claude Code connector only):** remove the Citebase connector, then add it again with the setup address above and sign in. Your assistant then sees the newest tool text.
 
 Your saved projects stay in your Apify account when you update.
@@ -155,7 +155,7 @@ The MCP server in `connector/` is published as the Apify Actor `khadinakbar/cite
 |---|---|---|
 | `max_run_usd` | 2 | A run whose cap is higher asks you first |
 | `daily_spend_usd` | 40 | New runs are denied once today's caps add up to this |
-| `daily_send_cap` | 20 | Maximum recipients per day (to + cc + bcc) |
+| `daily_send_cap` | 25 | Maximum recipients per day (to + cc + bcc) |
 | `allowed_actors` | empty | Extra `owner/name` Actors besides `khadinakbar/*` |
 
 Workspace files go to `seo-workspace/<domain>/` (audit, checklists, question list, prospects, drafts, outreach log, a ledger of every paid run). Add `seo-workspace/` to `.gitignore` in public projects: it holds contact lists.

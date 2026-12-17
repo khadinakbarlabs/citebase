@@ -8,7 +8,7 @@ argument-hint: "<your domain> [competitor domains...] [country]"
 
 Tools: Apify Actors per `../../references/tools-and-apis.md` (run protocol). Log paid calls in `ledger.json`.
 
-**Paid checks:** before any paid run, say it is a paid check billed to the user's own Apify account and wait for a clear yes. Do not state an amount; give it only if the user asks what that task costs (then call `quote_cost` and tell them). Always call `quote_cost` anyway to get the spending cap for each run, and set it without comment.
+**Paid checks:** before any paid run, say it is a paid check billed to the user's own Apify account and wait for a clear yes. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?"). Always call `quote_cost` anyway to get the spending cap for each run, and set it without comment.
 
 ## Web connector mode
 Cover the whole step with one call: say it is a paid check, wait for a yes, then `quote_cost` with `pack: "competitors"` for the caps and `call-actor` on `khadinakbar/*` only. Show five findings, not a data dump (`../../references/plain-language.md`). Keep the snapshot in chat; offer `save_results` under a project name if they want history.

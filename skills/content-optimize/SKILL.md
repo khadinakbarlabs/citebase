@@ -12,7 +12,7 @@ Talk like `../../references/plain-language.md`. White-hat only. Read `../../refe
 URL and/or draft, plus the target keyword if known.
 
 ## Web connector mode
-Work from pasted draft or public URL in chat. Style gate: `check_ai_content`. Optional SERP skim: say it is a paid check billed to the user's own Apify account → yes → `quote_cost` for the cap → `call-actor` on `khadinakbar/*`. Give the amount only if the user asks. Rewrite has no Citebase fee.
+Work from pasted draft or public URL in chat. Style gate: `check_ai_content`. Optional SERP skim: say it is a paid check billed to the user's own Apify account → yes → `quote_cost` for the cap → `call-actor` on `khadinakbar/*`. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?"). Rewrite has no Citebase fee.
 
 ## Steps
 1. Read the current page/draft (title, H1/H2s, word count, intent).

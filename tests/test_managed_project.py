@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "connector"))
+import agent_front
 import history
 import main
 import storage
@@ -394,7 +395,8 @@ class ManagedProjectTests(unittest.IsolatedAsyncioTestCase):
         import managed_project
         properties = json.loads((ROOT / ".actor/input_schema.json").read_text())["properties"]
         self.assertEqual(managed_project.PRIVATE_TOOLS,
-                         {"project_work", "get_history", "save_results", "import_ai_results", "make_report"})
+                         {"project_work", "get_history", "save_results", "import_ai_results", "make_report",
+                          *agent_front.FRONT_TOOLS})
         for tool in managed_project.PRIVATE_TOOLS:
             self.assertIn(tool, properties["private_request"]["description"])
         grant = properties["source_dataset_ids"]

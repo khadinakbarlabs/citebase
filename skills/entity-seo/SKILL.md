@@ -15,7 +15,7 @@ Help search engines and AI assistants understand **who you are** and **how your 
 - Only true relationships. Never invent partnerships, awards, or "as seen in".
 - Schema must match visible text. No claims in JSON-LD that the page does not say.
 - Real, owned profiles only in `sameAs`. No fake directories.
-- Paid live data: say it is a paid check billed to the user's own Apify account, wait for a clear yes, get the cap from `quote_cost`, then only `khadinakbar/*` Actors. Give the amount only if the user asks. Auth is Apify OAuth/token via the Citebase setup address — never ask for keys in chat.
+- Paid live data: say it is a paid check billed to the user's own Apify account, wait for a clear yes, get the cap from `quote_cost`, then only `khadinakbar/*` Actors. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?"). Auth is Apify OAuth/token via the Citebase setup address — never ask for keys in chat.
 - White-hat only. No PBNs, fake profiles, or rented "parasite" folders on unrelated domains.
 
 ## Web connector mode

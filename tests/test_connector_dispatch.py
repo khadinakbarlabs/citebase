@@ -6,6 +6,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "connector"))
+import agent_front  # noqa: E402
 import runner  # noqa: E402
 import tools  # noqa: E402
 
@@ -57,7 +58,8 @@ class InputSchemaTests(unittest.TestCase):
             self.schema = json.load(fh)
 
     def test_enum_matches_dispatch(self):
-        self.assertEqual(set(self.schema["properties"]["tool"]["enum"]), (set(runner.TOOL_NAMES) - runner.SERVER_ONLY) | {"project_work"})
+        self.assertEqual(set(self.schema["properties"]["tool"]["enum"]), (set(runner.TOOL_NAMES) - runner.SERVER_ONLY) | {"project_work"}
+                         | set(agent_front.FRONT_TOOLS))
 
     def test_required_and_defaults(self):
         self.assertEqual(self.schema["required"], ["tool"])

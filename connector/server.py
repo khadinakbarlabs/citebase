@@ -29,16 +29,21 @@ from starlette.responses import JSONResponse, PlainTextResponse  # noqa: E402
 import history as hist  # noqa: E402
 import models as m  # noqa: E402
 import project_api
+import agent_front as front
 import project_work as work
 import work_auth
 import runner  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.3"
+VERSION = "0.5.11"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
     "Citebase helps a brand get recommended and cited by AI assistants such as ChatGPT, Claude, Gemini and Perplexity. "
+    "Call what_next first in every chat and after each finished step: it lists saved projects, reads the chosen "
+    "project's state and returns next_action with the exact tool and arguments, and whether it is paid. Saved-project "
+    "operations are grouped in project_setup, project_research, project_tracking, project_content and "
+    "project_outreach (the same operations as project_work). "
     "New user: run audit_site on their website first and show the result before asking anything. When the user "
     "already has a project (they say so or ask about earlier work), call get_history with no project to see it, and continue "
     "there instead of starting over. Reuse saved country, language and site; do not ask again. "
@@ -80,9 +85,55 @@ TOOL_TEXT = {
     "get_account_usage": (
         "Check Apify credits and spending limit",
         "Read the signed-in account's monthly Apify usage, included plan allowance and remaining room under its spending limit. Use this before planning paid checks or when a run is declined. Not a total wallet balance or a change to billing. Returns amounts and the current limit status, with unavailable values left empty. No Citebase fee."),
+    "what_next": (
+        "Start here: what to do next",
+        "Call this first in every chat. Lists the user's saved projects, reads the chosen project's state (site check, "
+        "setup step, AI rounds, alerts, open work, what is due) and picks the single best next step. Use it again "
+        "after each finished step. Not a paid check and it changes nothing. Returns projects, state and next_action "
+        "with the exact tool and arguments to call, whether it is paid, plus the rules to follow. "
+        "No Citebase fee."),
     "project_work": (
-        "Manage project work",
-        "Guide a saved project through website setup, competitors, tracked searches and research. Use onboarding_get to resume and research_get for evidence. Use sources_list and outreach_queue for off-page work, outreach_prepare to review an approved draft and outreach_status for its handoff receipt. Not a paid data collection tool. Confirm changes before writing. Apify managed MCP accepts private_request. Returns the project, operation and result. No Citebase fee."),
+        "Manage project work (all operations)",
+        "Run any saved-project operation by name. The same operations are grouped by stage in project_setup, "
+        "project_research, project_tracking, project_content and project_outreach, which are easier to pick from. "
+        "Use this when a client already calls it, or for an operation you know by name. Not a paid data collection "
+        "tool. Confirm changes before writing. Apify managed MCP accepts private_request. Returns the project, "
+        "operation and result. No Citebase fee."),
+    "project_setup": (
+        "Project setup and focus",
+        "Set up a saved project and see what to work on: project_focus (ranked open work), onboarding_get (resume "
+        "setup), onboarding_suggest (suggest competitors, searches and questions), onboarding_save (save a setup "
+        "step), questions_update (add or remove tracked questions), seo_plan (on-page, off-page and technical plan). "
+        "Use after a site check. Not for paid checks. Confirm changes before saving. Returns the project, operation "
+        "and result. No Citebase fee."),
+    "project_research": (
+        "Project research and findings",
+        "Read and add evidence for a saved project: research_get (measured results), research_plan and "
+        "research_import (paid research runs and their results), plays_plan and plays_import, opportunities_list, "
+        "drop_diagnosis (why search traffic fell), speed_plan, speed_import and speed_get (page speed). Use before "
+        "choosing fixes. Not a runner: paid runs go through quote_cost and the user's yes. Returns the project, "
+        "operation and result. No Citebase fee."),
+    "project_tracking": (
+        "Project tracking, schedules and alerts",
+        "Keep a saved project moving: alerts_list (start each session here), schedule_preview, schedule_list, "
+        "schedule_apply, schedule_pause, schedule_resume, runs_list, changes_list, assistant_tasks (a weekly task "
+        "for the user's own assistant), digest_get, digest_save, digest_handoff, and indexnow_status, setup, "
+        "verify and submit. Use for weekly upkeep. Not for one-off checks. Returns the project, operation and "
+        "result. No Citebase fee."),
+    "project_content": (
+        "Project pages, briefs and actions",
+        "Work on pages and to-dos for a saved project: actions_list, action_save, action_recheck, brief_get, "
+        "brief_save, page_inspect, content_drafts_list, content_draft_save, doc_draft_get, doc_link_save, "
+        "doc_import_save, offers_list, offer_dismiss and offer_measure_record. Use when fixing or writing a page. "
+        "Not a publisher: nothing goes live without the user's yes. Returns the project, operation and result. "
+        "No Citebase fee."),
+    "project_outreach": (
+        "Project links, mentions and outreach",
+        "Off-page work for a saved project: sources_list, outreach_queue (each session), outreach_settings, "
+        "link_check, dnc_save, citation_contact, citation_prospect_save, prospects_list, prospect_save, draft_save, "
+        "draft_approve, outreach_prepare, outreach_claim, outreach_finish, outreach_status, replies_to_check, "
+        "replies_import, outlook_replies_save. Use for links and mentions. Not a sender: the user's mail app sends "
+        "after a yes. Returns the project, operation and result. No Citebase fee."),
     "get_playbook": (
         "Read guidelines",
         "Read Citebase's step-by-step guidelines for getting a brand recommended by AI assistants: workflows (start, "
@@ -101,9 +152,9 @@ TOOL_TEXT = {
         "Quote costs",
         "Get the spending cap for paid Apify data jobs, and the amount when the user asks what a task costs. Use "
         "before every call-actor run: pass a pack name (for example ai_check_pilot, ai_check, starter, keywords) or "
-        "custom items; add project to get ready-to-run inputs for the AI check. Not for running jobs, and do not "
-        "read amounts out unless asked. Returns run_caps (the cap for each Actor run as "
-        "callOptions.maxTotalChargeUsd), ready_runs and the totals. No Citebase fee."),
+        "custom items; add project to get ready-to-run inputs for the AI check. Not for running jobs. Returns "
+        "cost_line (show it word for word and wait for a yes), run_caps (each run's "
+        "callOptions.maxTotalChargeUsd), ready_runs and totals. No Citebase fee."),
     "measure_recommendation_share": (
         "Measure AI recommendations",
         "Turn AI-answer test results into Recommendation Share: how often ChatGPT, Perplexity, Gemini and others "
@@ -150,7 +201,7 @@ TOOL_TEXT = {
         "schedule (daily, weekly or monthly) in Apify Schedules, so each round can be compared with the last. Use "
         "when the user wants tracking to happen by itself, and offer it after a check. Not a scheduler: the user "
         "creates the schedule and can switch it off any time. Returns cron, the Actor runs to add with their max "
-        "costs, how to stop, and a monthly estimate to share only if asked. No Citebase fee."),
+        "costs, how to stop, and a monthly estimate to show before the user confirms. No Citebase fee."),
     "check_outreach_draft": (
         "Check an outreach email",
         "Check one outreach email before sending: valid recipients, do-not-contact list, daily limit, leftover "
@@ -257,6 +308,40 @@ def build_server() -> MCPServer:
             data: Annotated[Optional[dict[str, Any]], Field(description="Operation-specific fields. Defaults to an empty object. Use the current revision when choosing competitors or tracked terms.")]=None
     ) -> work.WorkResult:
         return work.WorkResult(**await work.execute(project, operation, data))
+
+    @tool("what_next", READ_ONLY)
+    @friendly
+    async def what_next(
+            project: Annotated[Optional[str], Field(description=(
+                "Saved project name, for example 'acme-site'. Leave empty in a new chat: with one saved project it is "
+                "picked for you, with several the answer asks which. Defaults to none. NOT a URL."))] = None
+    ) -> front.WhatNextResult:
+        return front.WhatNextResult(**await front.what_next(project))
+
+    def stage_tool(name: str, example: str):
+        operation_type = front.STAGE_OPERATION_TYPES[name]
+
+        async def stage(project, operation, data=None):
+            return work.WorkResult(**await front.run_stage(name, {"project": project, "operation": operation,
+                                                                  "data": data}))
+        # Real objects, not strings: each stage tool has its own operation list, built at run time.
+        stage.__annotations__ = {
+            "project": Annotated[str, Field(description="Exact saved project name, for example 'acme-payroll'.")],
+            "operation": Annotated[operation_type, Field(description=(
+                f"Which {name.split('_')[1]} operation to run, for example '{example}'. One of the listed values."))],
+            "data": Annotated[Optional[dict[str, Any]], Field(description=(
+                "Operation-specific fields, the same as project_work takes. Defaults to an empty object. Use the "
+                "current revision when saving a choice."))],
+            "return": work.WorkResult,
+        }
+        stage.__name__ = stage.__qualname__ = name
+        tool(name, ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False,
+                                   openWorldHint=True))(friendly(stage))
+
+    for stage_name, first_example in (("project_setup", "onboarding_get"), ("project_research", "research_get"),
+                                      ("project_tracking", "alerts_list"), ("project_content", "actions_list"),
+                                      ("project_outreach", "outreach_queue")):
+        stage_tool(stage_name, first_example)
 
     @tool("get_playbook", READ_ONLY)
     @friendly
@@ -514,7 +599,7 @@ def build_server() -> MCPServer:
             sent_today: Annotated[int, Field(ge=0, le=100000, description=(
                 "How many emails were already sent today, for example 4. Defaults to 0."))] = 0,
             daily_cap: Annotated[int, Field(ge=1, le=100000, description=(
-                "Most emails allowed per day, for example 20. Defaults to 20."))] = 20,
+                "Most emails allowed per day, for example 25. Defaults to 25."))] = 25,
             others: Annotated[Optional[list[str]], Field(max_length=300, description=(
                 "Bodies of the other pitches in this batch, so near-copies are caught (85% the same or more). "
                 "Defaults to none. NOT earlier emails to this same person."))] = None) -> m.OutreachResult:

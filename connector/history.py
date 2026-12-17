@@ -833,8 +833,8 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         lines += ["", "Open to-dos: " + "; ".join(open_items[:10]) + "."]
     due = due_lines({**meta, "last_audit": meta.get("last_audit") or ({"date": audits[-1]["date"]} if audits else {})})
     if due:
-        nxt = (" ".join(due) + " Offer to run it now. If it is a paid check, say so and wait for a yes; no amount "
-               "unless asked. " + tools.RECHECK_OFFER)
+        nxt = (" ".join(due) + " Offer to run it now. If it is a paid check, show quote_cost's cost_line "
+               "and wait for a yes. " + tools.RECHECK_OFFER)
     elif not snaps:
         nxt = ("No AI recommendation round saved yet. Offer a paid AI recommend check (say it is paid; quote_cost "
                "first for the caps).")

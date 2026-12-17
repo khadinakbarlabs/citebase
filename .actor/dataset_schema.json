@@ -23,7 +23,13 @@
           "import_ai_results",
           "schedule_checks",
           "scheduled_check",
-          "project_work"
+          "project_work",
+          "what_next",
+          "project_setup",
+          "project_research",
+          "project_tracking",
+          "project_content",
+          "project_outreach"
         ]
       },
       "ok": {
