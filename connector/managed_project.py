@@ -1,18 +1,20 @@
 """Account-bound project work for Apify's managed MCP input interface."""
 import re
 
+import agent_front
 import runner
 import storage
 import work_auth
 
-PRIVATE_TOOLS = {"project_work", "get_history", "save_results", "import_ai_results", "make_report"}
+PRIVATE_TOOLS = {"project_work", "get_history", "save_results", "import_ai_results", "make_report", *agent_front.FRONT_TOOLS}
 DATASET_GRANT = "source_dataset_ids"  # read-only grant: Apify widens this run's token to exactly these datasets
 SCHEDULE_WRITES = {"schedule_apply", "schedule_pause", "schedule_resume"}
 INTERACTIVE_ORIGINS = {"MCP", "API", "WEB", "CLI"}
 GRANTS = {"private_store_id": storage.PRIVATE_STORE, "revisions_queue_id": "citebase-work-revisions-v1"}
 INPUT_HELP = ("Use call-actor with the tool and its argument object in the encrypted private_request field. Leave "
-              "arguments empty. private_request works with project_work, get_history, save_results, "
-              "import_ai_results and make_report.")
+              "arguments empty. private_request works with what_next, project_work and its stage tools "
+              "(project_setup, project_research, project_tracking, project_content, project_outreach), get_history, "
+              "save_results, import_ai_results and make_report.")
 ACCOUNT_HELP = "Start this private request from your signed-in Apify account."
 STORAGE_HELP = "Citebase could not verify private result storage. Check access and set the dedicated result store to Restricted in Apify."
 GRANT_SHAPE_HELP = ("source_dataset_ids takes 1 to 20 dataset ids from finished runs (their defaultDatasetId), "
@@ -108,7 +110,7 @@ async def result_store(client, run):
 
 
 async def dispatch(client, tool, args, data, receipt_store):
-    if tool == "project_work" and args.get("operation") in SCHEDULE_WRITES:
+    if tool in ("project_work", *agent_front.STAGE_TOOLS) and args.get("operation") in SCHEDULE_WRITES:
         raise ValueError("Use the signed-in dashboard to apply, pause or resume this schedule with your schedule permissions.")
     args = with_granted_datasets(tool, args, data)
     grants = {name: data[field] for field, name in GRANTS.items() if data.get(field)}

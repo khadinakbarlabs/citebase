@@ -12,7 +12,7 @@ Talk like `../../references/plain-language.md`. Fabrication guard: never invent 
 Primary keyword / question, optional URL of a draft or competitor page, brand facts the user already confirmed.
 
 ## Web connector mode
-Deliver the brief in chat. Optional live SERP skim: say it is a paid check billed to the user's own Apify account → yes → `quote_cost` for the cap (pack `keywords` or `starter`) → `call-actor` on `khadinakbar/*`. Give the amount only if the user asks. Without live data, label assumptions.
+Deliver the brief in chat. Optional live SERP skim: say it is a paid check billed to the user's own Apify account → yes → `quote_cost` for the cap (pack `keywords` or `starter`) → `call-actor` on `khadinakbar/*`. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?"). Without live data, label assumptions.
 
 ## Steps
 1. Clarify intent (informational / commercial / comparison). If unclear, ask one question.

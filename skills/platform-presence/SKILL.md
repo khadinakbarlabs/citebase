@@ -28,4 +28,4 @@ Deliver the platform checklist and bios in chat. Optional live research on who A
 
 ## Rules
 - No fake reviews, bought "as seen in", or undisclosed paid posts.
-- Scraping/research jobs: Apify sign-in + `khadinakbar/*` only. Say it is a paid check billed to the user's own Apify account, wait for a clear yes, then `quote_cost` for the cap → `call-actor`. Give the amount only if the user asks.
+- Scraping/research jobs: Apify sign-in + `khadinakbar/*` only. Say it is a paid check billed to the user's own Apify account, wait for a clear yes, then `quote_cost` for the cap → `call-actor`. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?").

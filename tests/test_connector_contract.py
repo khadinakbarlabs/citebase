@@ -16,7 +16,10 @@ READ_TOOLS = {"get_playbook", "audit_site", "quote_cost", "measure_recommendatio
               "check_outreach_draft", "check_ai_content", "get_history", "schedule_checks"}
 WRITE_TOOLS = {"save_results", "make_report", "import_ai_results"}  # store things in the caller's own account
 TOOLS = READ_TOOLS | WRITE_TOOLS
-SERVER_ONLY = {"project_work", "get_account_usage"}
+# The start tool and the five stage tools (thin names over project_work) are signed-in, like project_work.
+STAGE_TOOLS = {"project_setup", "project_research", "project_tracking", "project_content", "project_outreach"}
+FRONT_TOOLS = {"what_next"} | STAGE_TOOLS
+SERVER_ONLY = {"project_work", "get_account_usage"} | FRONT_TOOLS
 ONE_SHOT_ONLY = {"scheduled_check"}  # for Apify Schedules; not an MCP tool
 
 
@@ -80,7 +83,7 @@ class ActorFilesTests(unittest.TestCase):
     def test_input_schema_enum_and_required(self):
         schema = load(".actor", "input_schema.json")
         self.assertEqual(schema["required"], ["tool"])
-        self.assertEqual(set(schema["properties"]["tool"]["enum"]), TOOLS | ONE_SHOT_ONLY | {"project_work"})
+        self.assertEqual(set(schema["properties"]["tool"]["enum"]), TOOLS | ONE_SHOT_ONLY | {"project_work"} | FRONT_TOOLS)
 
     def test_openapi_tool_list_matches_what_run_accepts(self):
         spec = load(".actor", "web_server_openapi.json")
@@ -302,7 +305,9 @@ class ServedSchemaTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exactly_the_published_tools(self):
         self.assertEqual(set(self.tools), TOOLS | SERVER_ONLY)
-        self.assertLessEqual(len(self.tools), 15)
+        # 14 core tools + what_next + 5 stage tools. The stage tools split project_work's long operation list so
+        # assistants find the right operation; raise this only with the same kind of reason.
+        self.assertLessEqual(len(self.tools), 20)
 
     async def test_descriptions_follow_the_five_part_formula(self):
         for name, tool in self.tools.items():
@@ -325,7 +330,8 @@ class ServedSchemaTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_front_stays_small_and_simple(self):
         # Data sources stay behind quote_cost. The account lookup is a separate signed-in read.
-        self.assertLessEqual(len(set(self.tools) - {"get_account_usage"}), 13)
+        # 13 before the start tool and the 5 stage tools (which only regroup project_work's operations).
+        self.assertLessEqual(len(set(self.tools) - {"get_account_usage"}), 19)
         self.assertEqual(self.dump(self.tools["get_account_usage"])["inputSchema"].get("properties", {}), {})
         quote = self.dump(self.tools["quote_cost"])["inputSchema"]
         self.assertEqual(quote.get("required", []), [])  # a beginner can say "starter" and nothing else
@@ -367,7 +373,7 @@ class ServedSchemaTests(unittest.IsolatedAsyncioTestCase):
     async def test_annotations_and_titles(self):
         for name, tool in self.tools.items():
             d = self.dump(tool)
-            self.assertEqual(d["annotations"]["readOnlyHint"], name in READ_TOOLS | {"get_account_usage"}, name)
+            self.assertEqual(d["annotations"]["readOnlyHint"], name in READ_TOOLS | {"get_account_usage", "what_next"}, name)
             if name in WRITE_TOOLS:
                 self.assertIn("destructiveHint", d["annotations"], name)
             self.assertIn("openWorldHint", d["annotations"], name)

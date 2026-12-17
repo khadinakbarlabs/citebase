@@ -1,4 +1,5 @@
-"""The guided journey: amounts are never volunteered, every result ends with a next step, recurring checks are
+"""The guided journey: guidance text carries no amounts (the one amount comes from quote_cost's cost_line, shown before
+every paid run), every result ends with a next step, recurring checks are
 offered with a clear yes and a way to stop, and the first AI check is built from the saved project."""
 import asyncio
 import os
@@ -42,7 +43,7 @@ class Base(unittest.TestCase):
         stg.set_backend(None)
 
 
-# ---------------------------------------------------------------- amounts are never volunteered
+# ---------------------------------------------------------------- amounts only come from quote_cost
 class NoVolunteeredAmountsTests(Base):
     def assert_no_amount(self, text, where):
         found = AMOUNT.search(text or "")
@@ -86,7 +87,8 @@ class NoVolunteeredAmountsTests(Base):
             self.assert_no_amount(plan[key], key)
         for step in plan["steps"]:
             self.assert_no_amount(step, "step")
-        self.assertIn("amounts only if they ask", plan["before_you_set_it_up"])
+        self.assertIn("max_cost_per_month_usd", plan["before_you_set_it_up"])
+        self.assertIn("clear yes", plan["before_you_set_it_up"])
 
     def test_no_text_field_of_a_quote_or_a_plan_carries_an_amount(self):
         run(hist.save_results("acme-site", rows("baseline"), PANEL, brand=BRAND))
@@ -104,16 +106,19 @@ class NoVolunteeredAmountsTests(Base):
             self.assert_no_amount(text, "ai_checks")
             self.assertIsNone(re.search(r"\b\d+\.\d{2}\b", text), text)
 
-    def test_the_price_is_still_there_for_a_user_who_asks(self):
+    def test_every_quote_carries_the_standard_cost_line(self):
         q = tools.quote_cost(pack="ai_check")
         self.assertGreater(q["total_usd"], 0)
-        self.assertIn("only if they ask", q["how_to_run"])
+        self.assertEqual(q["cost_line"], tools.cost_line(q["suggested_cap_usd"]))
+        self.assertRegex(q["cost_line"], r"^This will cost up to \$[\d,]+\.\d{2} on your Apify account\. OK\?$")
+        self.assertIn("cost_line", q["how_to_run"])
         self.assertIn("paid check", q["how_to_run"])
+        self.assertIn(tools.COST_LINE, tools.PRICE_RULE)
 
     def test_every_quote_says_to_ask_before_running(self):
         for q in (tools.quote_cost(pack="starter"), tools.quote_cost(pack="ai_check_pilot"),
                   tools.quote_cost([{"job": "serp_page", "units": 1}])):
-            self.assertIn("wait for a yes", q["how_to_run"])
+            self.assertIn("wait for a clear yes", q["how_to_run"])
 
 
 # ---------------------------------------------------------------- every result ends with a next step

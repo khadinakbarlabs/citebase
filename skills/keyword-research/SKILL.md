@@ -9,7 +9,7 @@ argument-hint: "<topic or site> [country]"
 Talk like `../../references/plain-language.md`. The user is usually a beginner: ask one question, do the work, show five results, ask for one yes. Actors: `../../references/tools-and-apis.md`.
 
 ## Web connector mode
-Say the keyword check is a paid check billed to the user's own Apify account and wait for a yes. Then `quote_cost` with `pack: "keywords"` for the spending caps, and `call-actor` on `khadinakbar/*` only. Give the amount only if the user asks what it costs. Unpaid warm-up: `audit_site` when a URL is available. Show five results, not a dump. Claude Code: follow the run protocol in `tools-and-apis.md`.
+Say the keyword check is a paid check billed to the user's own Apify account and wait for a yes. Then `quote_cost` with `pack: "keywords"` for the spending caps, and `call-actor` on `khadinakbar/*` only. Show `quote_cost`'s `cost_line` before the run ("This will cost up to $<total> on your Apify account. OK?"). Unpaid warm-up: `audit_site` when a URL is available. Show five results, not a dump. Claude Code: follow the run protocol in `tools-and-apis.md`.
 
 ## 1. One question
 Ask: "What do you sell, and who to?" Turn the answer into 3 to 5 seed phrases in the customers' own words (not the brand's marketing words). Add the country. Also list the buyer-intent pages the answer implies: each use case, "[product] for [segment]" (lawyers, agencies, schools…), "[rival] alternative", "[brand] vs [rival]", pricing and each integration.

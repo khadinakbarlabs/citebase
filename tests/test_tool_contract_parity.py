@@ -11,6 +11,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "connector"))
+import agent_front  # noqa: E402
 import runner  # noqa: E402
 
 
@@ -29,6 +30,10 @@ def declared_tools() -> dict[str, set[str]]:
                 args = fn.args
                 names = [a.arg for a in args.posonlyargs + args.args + args.kwonlyargs]
                 found[deco.args[0].value] = set(names)
+        if fn.name == "stage":  # the five stage tools share one function, registered in a loop over STAGE_TOOLS
+            args = fn.args
+            for name in agent_front.STAGE_TOOLS:
+                found[name] = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
     return found
 
 

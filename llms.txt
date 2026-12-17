@@ -1,0 +1,22 @@
+# AI search visibility and SEO tools for assistants
+
+> An Apify Actor and MCP server that checks a website, measures how often AI assistants recommend a brand, and guides
+> the follow-up work (content, listings, outreach). Saved data stays in the user's own Apify account.
+
+Start every chat with `what_next {project?}` (no fee). It returns the saved projects and `next_action`: the exact
+next tool, its arguments, and whether it is paid. Before any paid run, call `quote_cost` and show its
+`cost_line` ("This will cost up to $<total> on your Apify account. OK?"); run only after a clear yes.
+
+## Docs
+
+- [Agent guide](AGENTS.md): start tool, stage tools, cost rule, repository rules
+- [README](README.md): setup for each assistant app
+- [Tools and APIs](references/tools-and-apis.md): every tool and its arguments
+- [Plain-language rules](references/plain-language.md): how to talk to the user
+- [Changelog](.actor/CHANGELOG.md)
+
+## Playbooks
+
+- [Start](skills/start/SKILL.md): guided first run
+- [Playbooks folder](skills/): one folder per job (site audit, AI search visibility, keyword research, content brief,
+  link building, outreach, listings, press releases and more)
