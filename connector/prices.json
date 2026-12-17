@@ -39,6 +39,24 @@
         }
       }
     },
+    "linkedin_people": {
+      "actor": "khadinakbar/linkedin-profile-search-scraper",
+      "unit": "person found",
+      "per_unit": 0.0065,
+      "per_request": 0.0,
+      "unit_event": "profile-found",
+      "start_events": 1,
+      "usage_paid_by_caller": false,
+      "verified_on": "2026-12-17",
+      "usage_note": "Free-plan price per public profile found (lower on paid Apify plans). Searches public profiles through Google; never signs in to LinkedIn.",
+      "other_events": [
+        {
+          "event": "profile-enriched",
+          "price_usd": 0.02,
+          "why": "Full profile details. Citebase never turns this on (enrich stays false)."
+        }
+      ]
+    },
     "site_audit": {
       "actor": "khadinakbar/complete-seo-audit",
       "unit": "audit",

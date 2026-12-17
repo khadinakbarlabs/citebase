@@ -56,6 +56,7 @@ Never ask for an API key or token in chat.
 | Website contacts (emails, socials) | `khadinakbar/bulk-website-contact-extractor` | `khadinakbar/contact-details-scraper` |
 | Email verification | `khadinakbar/email-address-validator` | — |
 | Work email of a named author (confirmed only) | `khadinakbar/linkedin-email-finder` | — |
+| Decision makers at a target site (public LinkedIn profiles, `people_plan`) | `khadinakbar/linkedin-profile-search-scraper` | — |
 | Journalists / news coverage | `khadinakbar/google-news-scraper` | — |
 | Reddit threads (GEO, prospects, voice of customer) | `khadinakbar/reddit-posts-comments-scraper` | — |
 | YouTube (mentions, creators) | `khadinakbar/youtube-search-scraper` | — |
