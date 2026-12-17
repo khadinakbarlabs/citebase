@@ -138,17 +138,19 @@
     }
     return 'Check the schedule frequency and monthly allowance before confirming.';
   }
-  function guard(cap, schedule) {
+  // options.usageIncluded: the Actor's price already covers platform usage (no separate compute bill).
+  function guard(cap, schedule, options = {}) {
     const recurring = !!schedule;
+    const included = options.usageIncluded === true && !recurring;
     const session = CB.sessionId();
     const detail = h('p',{class:'billing-guard-detail',text:'Checking Apify usage…'});
     const ack = h('input',{type:'checkbox'});
     const label = h('label',{class:'check'},ack,recurring
       ? 'I approve recurring paid checks, including future overage if my credits run out, plus separate Apify compute and platform charges.'
-      : 'I approve possible Apify overage within the displayed data charge cap, plus platform usage.');
+      : 'I approve possible Apify overage within the displayed data charge cap' + (included ? '.' : ', plus platform usage.'));
     const actions = h('div',{class:'billing-links'},billingLink(),h('button',{type:'button',class:'btn tiny ghost',text:'Refresh usage',onclick:()=>update(true).catch(()=>{})}));
     label.hidden = true;
-    const node = h('div',{class:'billing-guard'},h('p',{class:'billing-cap',text:'Data charge cap ' + (amount(cap) == null ? unavailable : dollars.format(cap)) + (recurring ? ' per scheduled check' : ' for this check') + '. Apify bills platform usage separately.'}),
+    const node = h('div',{class:'billing-guard'},h('p',{class:'billing-cap',text:'Data charge cap ' + (amount(cap) == null ? unavailable : dollars.format(cap)) + (recurring ? ' per scheduled check' : ' for this check') + (included ? '. Platform usage is included in this price.' : '. Apify bills platform usage separately.')}),
       recurring ? h('p',{text:scheduleTerms(schedule)}) : null,detail,label,actions);
     let state, control = null;
     function allow() { return state && state.kind !== 'blocked' && ((!recurring && state.kind === 'covered') || ack.checked); }

@@ -30,7 +30,7 @@ const job = {actor:'khadinakbar/linkedin-profile-search-scraper', domain:'list.c
   input:{keywords:'(editor)', currentCompany:'List Media', maxResults:5, enrich:false}};
 
 function fixture({sites = [], jobs = [job], badUrl = false} = {}) {
-  const calls = [], posts = [], copies = [], values = new Map();
+  const calls = [], posts = [], copies = [], guards = [], values = new Map();
   let dialog;
   const CB = {
     h:(tag, attrs, ...children) => new Node(tag, attrs || {}, children),
@@ -49,7 +49,7 @@ function fixture({sites = [], jobs = [job], badUrl = false} = {}) {
     },
     flows:{copy:(text) => copies.push(text),
       dialog:(_, body) => dialog = {body, el:{open:true}, foot:new Node('div', {}, []), close() { this.el.open = false; }}},
-    usage:{guard:() => ({node:new Node('div', {}, []), bind(b) { b.disabled = false; }, verify:async () => {}}),
+    usage:{guard:(cap, schedule, options) => (guards.push(JSON.stringify(options || {})), {node:new Node('div', {}, []), bind(b) { b.disabled = false; }, verify:async () => {}}),
       usd:n => '$' + n, errorDetails:() => null}
   };
   const reader = (section, load, render) => {
@@ -64,7 +64,7 @@ function fixture({sites = [], jobs = [job], badUrl = false} = {}) {
     navigator:{locks:{request:(_, fn) => fn()}}};
   vm.runInNewContext(fs.readFileSync('site/app/session.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('site/app/linkedin-people.js', 'utf8'), context);
-  return {card:CB.linkedinPeople.card('alpha'), calls, posts, copies, get dialog() { return dialog; }};
+  return {card:CB.linkedinPeople.card('alpha'), calls, posts, copies, guards, get dialog() { return dialog; }};
 }
 
 test('saved people show the message, copy, save and a safe LinkedIn link', async () => {
@@ -97,6 +97,7 @@ test('a paid search starts only after review, then imports the finished run once
   assert.equal(f.posts.length, 0);
   await find(f.card, 'Find people (up to $0.05)').onclick();
   assert.equal(f.posts.length, 0);
+  assert.deepEqual(f.guards, ['{"usageIncluded":true}']);
   const approve = find(f.dialog.foot, 'Approve and start paid search');
   await Promise.all([approve.onclick(), approve.onclick()]);
   assert.equal(f.posts.length, 1);

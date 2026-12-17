@@ -18,7 +18,7 @@
   function personRow(project, site, person, active) {
     const message = h('textarea', {rows:4, 'aria-label':'Message to ' + person.name});
     message.value = person.message;
-    const count = h('span', {class:'muted', 'aria-live':'polite'});
+    const count = h('p', {class:'muted', 'aria-live':'polite'});
     const counted = () => {
       const n = message.value.length;
       count.textContent = n + ' characters' + (n > noteLimit ? ' · too long for a connection note, fine for a message' : '');
@@ -43,7 +43,8 @@
       h('h5', {text:person.name + ' · ' + person.role}),
       person.headline ? note(person.headline) : null,
       person.location ? note(person.location) : null,
-      message, count, h('div', {class:'actions'}, copy, open, save));
+      h('label', {class:'field'}, h('span', {text:'Message'}), message), count,
+      h('div', {class:'actions'}, copy, open, save));
   }
 
   function siteBlock(project, site, active) {
@@ -91,14 +92,12 @@
 
     function review() {
       const cap = job.maxTotalChargeUsd;
-      const usage = CB.usage.guard(cap);
+      const usage = CB.usage.guard(cap, undefined, {usageIncluded:job.platform_usage_separate === false});
       const status = h('div', {'aria-live':'polite'});
       const body = h('div', {}, note(job.purpose),
         note('Company searched: ' + job.company + '. Up to ' + job.input.maxResults + ' public profiles.'),
         note('This searches public profiles through Google. It never signs in to LinkedIn and never sends messages.'),
-        note(job.platform_usage_separate === false
-          ? 'Apify will bill your account up to ' + CB.usage.usd(cap) + '. Platform usage is included.'
-          : 'Apify will bill your account up to ' + CB.usage.usd(cap) + ' plus platform usage.'),
+        note('This is a paid search on your own Apify account.'),
         usage.node, status);
       const dialog = CB.flows.dialog('Find people at ' + job.domain, body, [{label:'Cancel', ghost:true}]);
       let submitting = false;
