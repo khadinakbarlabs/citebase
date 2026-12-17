@@ -27,7 +27,7 @@ class PriceListIsOwnActorsOnly(unittest.TestCase):
             self.assertTrue(spec["actor"].startswith("khadinakbar/"), f"{job}: {spec['actor']}")
 
     def test_no_document_or_playbook_names_another_creators_actor(self):
-        pattern = re.compile(r"apify\.com/(?!v2|storage|docs|store|api|contact|change-log|about|pricing|console)"
+        pattern = re.compile(r"(?<!docs\.)(?<!api\.)apify\.com/(?!v2|storage|docs|store|api|contact|change-log|about|pricing|console)"
                              r"([a-z0-9_.-]+)/[a-z0-9_.-]+")
         for rel in ("skills", "agents", "references", ".actor", "docs"):
             for base, _d, names in os.walk(os.path.join(ROOT, rel)):
