@@ -101,7 +101,14 @@ async def legacy_scope(tool, args):
                                   "what_next"}
                      or (tool == "import_ai_results" and options.get("save") is not True)
                      or (tool == "save_results" and options.get("check_only", False) is not False))
-        async with for_caller(await require_caller(), read_only=read_only):
+        import tools
+        try:
+            caller = await require_caller()
+        except CallerError as error:
+            if str(error) == tools.SIGN_IN_ROUTE and tool not in tools.PRIVATE_ROUTE_TOOLS:
+                raise CallerError(tools.RUN_ROUTE) from None  # the private route refuses these: name the one that works
+            raise
+        async with for_caller(caller, read_only=read_only):
             yield
     else:
         yield

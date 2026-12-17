@@ -80,6 +80,11 @@ CALL_ROUTES = (
     "schedule_checks): call-actor with input {\"tool\": \"<name>\", \"arguments\": {...}}, then get-dataset-items. "
     "If a run is still going after the wait, check the same run with get-actor-run; never start it twice."
 )
+RUN_ROUTE = (  # first 200 characters hold the whole instruction, like SIGN_IN_ROUTE
+    "Project tool run. Use call-actor on khadinakbar/citebase with {\"tool\": \"<this tool>\", "
+    "\"arguments\": {<its arguments>}} (not private_request), then read get-dataset-items. "
+    "Or sign in to the Citebase dashboard."
+)
 IMPORT_ROUTE = ("Through the Apify connector instead, send import_ai_results with call-actor: put the dataset ids in "
                 "source_dataset_ids (not inside private_request) and every other argument in private_request.")
 SIGN_IN_ROUTE = (  # the first 200 characters must hold the whole instruction: run status messages are cut there
