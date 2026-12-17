@@ -44,6 +44,7 @@ const post=(action,extra,headers)=>run('POST','/api/wordpress/',{project:'site-o
 const NOTICE='key-value-stores/store1/records/p.site-one.wordpress.notice';
 const RECORD='key-value-stores/store1/records/wordpress.site-one.site';
 const ROOT='https://www.example.com/wp-json/';
+const PLAIN='https://www.example.com/?rest_route=/';
 const OLD='11111111-2222-4333-8444-555555555555';
 const NEXT='99999999-2222-4333-8444-555555555555';
 
@@ -71,9 +72,17 @@ function fakeWordPress(t,opts={}){
     authentication:opts.noAppPasswords?{}:{'application-passwords':{endpoints:{authorization:'https://www.example.com/wp-admin/authorize-application.php'}}}});
   }
   if(url==='https://example.com/?rest_route=/')return new Response('nope',{status:404});
-  if(!url.startsWith(ROOT))throw Error('Unexpected call '+url);
-  if(o.headers?.Authorization!==USER_AUTH||opts.refuse)return Response.json({code:'rest_not_logged_in'},{status:401});
-  const path=url.slice(ROOT.length);
+  // The same API through index.php: https://www.example.com/?rest_route=/wp/v2/...&a=1 reads as wp/v2/...?a=1.
+  const plain=url.startsWith(PLAIN);
+  if(!url.startsWith(ROOT)&&!plain)throw Error('Unexpected call '+url);
+  // WordPress checks Basic auth: a missing header reads as not logged in, else it names the wrong part.
+  const sent=/^Basic (.+)$/.exec(o.headers?.Authorization||'');
+  const [login,...rest]=sent?Buffer.from(sent[1],'base64').toString().split(':'):[];
+  if(!sent||opts.refuse||(opts.stripsJsonAuth&&!plain))return Response.json({code:'rest_not_logged_in'},{status:401});
+  if(login!=='editor'&&login!=='edith@example.com')return Response.json({code:'invalid_username'},{status:401});
+  if(rest.join(':').replace(/ /g,'')!==PASSWORD.replace(/ /g,''))return Response.json({code:'incorrect_password'},{status:401});
+  calls.at(-1).root=plain?'plain':'json';
+  const path=plain?url.slice(PLAIN.length).replace('&','?'):url.slice(ROOT.length);
   if(path==='wp/v2/users/me?context=edit')return Response.json({id:2,name:'Edith Editor',capabilities:{edit_posts:opts.canEdit!==false,edit_pages:opts.canEditPages!==false}});
   if(path==='wp/v2/users/me/application-passwords/introspect')return opts.noIntrospect?Response.json({code:'rest_no_route'},{status:404}):Response.json(state.passwords[0]);
   if(path==='wp/v2/users/me/application-passwords')return Response.json(state.passwords);
@@ -339,6 +348,151 @@ test('nothing logs the callback URL or credentials',async t=>{
  assert.equal((source.match(/console\.error/g)||[]).length,1,'one short-code log line only');
 });
 
+/* ---------- copy-code fallback (hosts whose firewall blocks the approval POST) ---------- */
+const TRIES='key-value-stores/store1/records/p.site-one.wordpress.attempts';
+async function startCode(extra){
+ const r=await post('code_start',extra);
+ return {r,cookie:(r.headers['Set-Cookie']||'').split(';')[0]};
+}
+const finish=(cookie,user,code)=>post('code_finish',{user,code},cookie?{cookie}:{});
+
+test('copy code: the approval link has Citebase identity and no return address, so no off-site URL is posted',async t=>{
+ process.env.CITEBASE_WP_TOKEN_KEY=KEY;
+ fakeWordPress(t);
+ assert.equal((await post('code_start',{},{origin:'https://foreign.test'})).statusCode,403);
+ const {r}=await startCode();
+ assert.equal(r.statusCode,200);
+ const url=new URL(r.data.url);
+ assert.equal(url.origin+url.pathname,'https://www.example.com/wp-admin/authorize-application.php');
+ assert.deepEqual([...url.searchParams.keys()].sort(),['app_id','app_name']);
+ assert.equal(url.searchParams.get('app_name'),'Citebase');assert.equal(url.searchParams.get('app_id'),wpsite.APP_ID);
+ assert.doesNotMatch(r.data.url,/citebase\.test|success_url|reject_url/);
+ assert.equal(r.data.site,'example.com');
+ assert.match(r.headers['Set-Cookie'],/^__Host-cbwp=.*HttpOnly; Secure; SameSite=Lax; Max-Age=1800$/);
+});
+
+test('copy code: connects with a pasted code (spaces trimmed), stores it encrypted and works like the normal route',async t=>{
+ records.clear();
+ const fake=fakeWordPress(t);
+ const {cookie}=await startCode();
+ const r=await finish(cookie,'  editor ','  '+PASSWORD+'  ');
+ assert.equal(r.statusCode,200);assert.equal(r.data.connected,true);
+ assert.match(r.headers['Set-Cookie'],/^__Host-cbwp=; .*Max-Age=0$/,'the one-time flow cookie is cleared');
+ const me=fake.calls.find(c=>c.url===ROOT+'wp/v2/users/me?context=edit');
+ assert.equal(me.auth,'Basic '+Buffer.from('editor:'+PASSWORD.replace(/ /g,'')).toString('base64'),'Basic auth with the spaces removed');
+ assert.ok(records.get(RECORD).ciphertext);
+ assert.doesNotMatch(JSON.stringify([...records]),/abcd|EFGH|editor/,'code and login are encrypted');
+ assert.ok(!fake.calls.some(c=>/abcd|EFGH|1234/i.test(c.url)),'the code is never put in a URL');
+ const s=(await post('status')).data;
+ assert.equal(s.connected,true);assert.equal(s.site.user,'Edith Editor');assert.equal(s.notice,null);
+ assert.equal((await post('draft',{draft:{title:'A',content:'B'},confirm:true})).statusCode,200);
+ const d=await post('disconnect');
+ assert.equal(d.data.revoked,true);assert.deepEqual(fake.state.deleted,[OLD],'revoked by its Citebase app_id');
+});
+
+test('copy code: wrong code and wrong user get plain messages, nothing is saved, and a retry can still connect',async t=>{
+ records.clear();
+ const fake=fakeWordPress(t);
+ const {cookie}=await startCode();
+ const code=await finish(cookie,'editor','zzzz zzzz zzzz zzzz zzzz zzzz');
+ assert.equal(code.statusCode,400);assert.match(code.data.error,/does not match the WordPress user “editor”/);
+ const user=await finish(cookie,'nobody',PASSWORD);
+ assert.equal(user.statusCode,400);assert.match(user.data.error,/no user “nobody”/);
+ assert.equal((await finish(cookie,'editor','short')).statusCode,400);
+ assert.equal((await finish(cookie,'',PASSWORD)).statusCode,400);
+ assert.equal((await finish(cookie,'a:b',PASSWORD)).statusCode,400,'a colon would break Basic auth');
+ assert.equal(records.get(RECORD),undefined);
+ assert.equal(fake.state.deleted.length,0,'a wrong guess revokes nothing');
+ assert.equal((await finish(cookie,'edith@example.com',PASSWORD)).statusCode,200,'an email address works as the username');
+ assert.equal(records.get(TRIES).count,undefined,'tries reset after connecting');
+});
+
+test('copy code: an account without editing rights is refused and its new password revoked',async t=>{
+ records.clear();
+ const fake=fakeWordPress(t,{canEdit:false});
+ const {cookie}=await startCode();
+ const r=await finish(cookie,'editor',PASSWORD);
+ assert.equal(r.statusCode,403);assert.match(r.data.error,/Editor or Administrator/);
+ assert.equal(records.get(RECORD),undefined);
+ assert.deepEqual(fake.state.deleted,[OLD]);
+});
+
+test('copy code: a password not made for Citebase is refused and left alone',async t=>{
+ records.clear();
+ const fake=fakeWordPress(t,{passwords:[{uuid:NEXT,app_id:'',name:'My laptop',created:'2026-12-16T11:00:00'}]});
+ const {cookie}=await startCode();
+ const r=await finish(cookie,'editor',PASSWORD);
+ assert.equal(r.statusCode,400);assert.match(r.data.error,/not made for Citebase/);
+ assert.equal(records.get(RECORD),undefined);assert.deepEqual(fake.state.deleted,[]);
+});
+
+test('copy code: other sites, unsafe addresses, a changed project website and stale or wrong flows are refused',async t=>{
+ records.clear();
+ const fake=fakeWordPress(t);
+ for(const site of ['other.com','https://10.0.0.5/','https://example.com:8443','example.local'])
+  assert.equal((await post('code_start',{site})).statusCode,400,site);
+ assert.equal(fake.calls.length,0);
+ assert.equal((await finish('','editor',PASSWORD)).statusCode,400,'no flow cookie');
+ assert.equal((await finish('__Host-cbwp=garbage','editor',PASSWORD)).statusCode,400);
+ const normal=(await post('connect')).headers['Set-Cookie'].split(';')[0];
+ assert.equal((await finish(normal,'editor',PASSWORD)).statusCode,400,'a normal Connect flow cannot finish with a code');
+ const {cookie}=await startCode();
+ assert.equal((await run('GET','/api/wordpress/?state=x'+QUERY,null,{cookie})).statusCode,400,'a code flow cannot finish through the callback');
+ website='another.com';
+ try{
+  const r=await finish(cookie,'editor',PASSWORD);
+  assert.equal(r.statusCode,409);assert.match(r.data.error,/another\.com/);
+ }finally{website='example.com';}
+ assert.equal(records.get(RECORD),undefined);
+ assert.ok(!fake.calls.some(c=>c.auth),'the code was never sent anywhere');
+});
+
+test('copy code: five tries per project, then a pause even for the right code',async t=>{
+ records.clear();
+ const fake=fakeWordPress(t);
+ const {cookie}=await startCode();
+ for(let i=0;i<5;i++)assert.equal((await finish(cookie,'editor','yyyy yyyy yyyy yyyy yyyy yyyy')).statusCode,400);
+ const sent=fake.calls.filter(c=>c.auth).length;
+ const r=await finish(cookie,'editor',PASSWORD);
+ assert.equal(r.statusCode,429);assert.match(r.data.error,/15 minutes/);
+ assert.equal(fake.calls.filter(c=>c.auth).length,sent,'no more sign-ins are tried');
+ records.set(TRIES,{count:5,since:Date.now()-16*60*1000});
+ assert.equal((await finish(cookie,'editor',PASSWORD)).statusCode,200,'the pause ends');
+});
+
+test('a host that drops the sign-in header on /wp-json/ connects through ?rest_route= instead',async t=>{
+ records.clear();
+ const fake=fakeWordPress(t,{stripsJsonAuth:true});
+ const {cookie}=await startCode();
+ assert.equal((await finish(cookie,'editor',PASSWORD)).statusCode,200);
+ assert.equal((await post('draft',{draft:{title:'A',content:'B'},confirm:true})).statusCode,200);
+ assert.ok(fake.calls.some(c=>c.method==='POST'&&c.url===PLAIN+'wp/v2/posts'&&c.root==='plain'),'later calls use the working root');
+ t.mock.restoreAll();
+ records.clear();
+ const normal=await connect(t,{stripsJsonAuth:true});
+ assert.equal(normal.back.statusCode,303);assert.ok(records.get(RECORD).ciphertext,'the approval callback uses the same fallback');
+ t.mock.restoreAll();
+ records.clear();
+ fakeWordPress(t,{refuse:true});
+ const blocked=await startCode();
+ const r=await finish(blocked.cookie,'editor',PASSWORD);
+ assert.equal(r.statusCode,409);assert.match(r.data.error,/Authorization header/);
+});
+
+test('copy code: the pasted code is never logged',async t=>{
+ records.clear();
+ const lines=[];
+ fakeWordPress(t);
+ const {cookie}=await startCode();
+ t.mock.restoreAll();
+ for(const level of ['error','log','warn','info','debug'])t.mock.method(console,level,(...a)=>lines.push(a.join(' ')));
+ t.mock.method(global,'fetch',async()=>{throw Object.assign(new Error('boom '+PASSWORD),{code:'ECONNRESET'});});
+ const r=await finish(cookie,'editor',PASSWORD);
+ assert.equal(r.statusCode,400);
+ assert.deepEqual(lines,['wordpress: ECONNRESET']);
+ assert.doesNotMatch(JSON.stringify(r.data),/abcd/i);
+});
+
 test('SSRF guard: private, loopback, link-local and mapped addresses are refused at connection time',async t=>{
  for(const ip of ['127.0.0.1','10.1.2.3','172.16.0.1','192.168.1.1','169.254.169.254','100.64.0.1','0.0.0.0','224.0.0.1',
   '::1','::','fe80::1','fc00::1','fd12::1','::ffff:127.0.0.1','::ffff:169.254.169.254','64:ff9b::a9fe:a9fe','2002:a9fe:a9fe::1','3fff::1','ff02::1'])
@@ -379,6 +533,9 @@ test('helpers: site addresses, REST routes, draft checks and SEO fallbacks',()=>
  assert.equal(wpsite.route('https://e.com/?rest_route=','wp/v2/posts',{a:'1'}),'https://e.com/?rest_route=/wp/v2/posts&a=1');
  const auth=new URL(wpsite.authorizeUrl('https://e.com/wp-admin/authorize-application.php','https://c.test/api/wordpress/?state=s'));
  assert.equal(auth.searchParams.get('success_url'),'https://c.test/api/wordpress/?state=s');
+ assert.equal(new URL(wpsite.authorizeUrl('https://e.com/wp-admin/authorize-application.php')).search,'?app_name=Citebase&app_id='+wpsite.APP_ID);
+ assert.equal(wpsite.plainRoot('https://e.com/blog/wp-json/'),'https://e.com/blog/?rest_route=');
+ assert.equal(wpsite.plainRoot('https://e.com/?rest_route='),'');
  assert.equal(wp.siteHost('https://WWW.Example.com/blog/'),'example.com');
  assert.ok(!wp.sameSite('example.com','https://example.com.evil.test'));
  assert.ok(wp.samePage('https://example.com/pricing','https://www.example.com/pricing/'));

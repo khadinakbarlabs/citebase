@@ -5,7 +5,8 @@ on their own WordPress site. Citebase can then send drafts and approved title an
 site. Until you finish the one step below, the WordPress card says **Not available** and nothing else changes.
 
 It uses **Application Passwords**, a feature built into WordPress itself (version 5.6 and newer). There is no
-plugin to install, no app to register with WordPress.com, and customers never type or paste a password or key.
+plugin to install and no app to register with WordPress.com. Normally customers never type or paste a password or
+key. Only when their web host blocks the normal approval do they paste one code, once (see "Connect with a code" below).
 
 Time needed: about 5 minutes.
 
@@ -52,6 +53,28 @@ You can also delete the Citebase app at https://developer.wordpress.com/apps/.
 
 That is all. To disconnect, they click **Disconnect** on the WordPress card.
 
+### Connect with a code (when the web host blocks the approval)
+
+Some web hosts run a firewall that blocks the approval click. Hostinger does this: after **Yes, I approve of this
+connection**, the customer sees a blank page that only says **Forbidden**. The firewall blocks any form that
+sends an address on another website, and the normal approval sends Citebase's return address. Nothing was
+connected, and nothing harmful happened.
+
+For these sites the WordPress card and the Connect box have a second link:
+**Blocked by your host? Connect with a code instead**. The customer:
+
+1. Clicks that link, checks the site address and clicks **Next**.
+2. Clicks **Open the approval page**. Their WordPress site opens the same **Authorize Application** screen in a
+   new tab, this time without a return address, so the firewall lets it through.
+3. Clicks **Yes, I approve of this connection**. WordPress shows **Your new password for Citebase is:** and a code
+   in groups of four letters and numbers. They copy all of it.
+4. Back in Citebase, they type their WordPress username (or email address), paste the code and click **Connect**.
+
+Citebase checks the code with their site right away, with the same rules as the normal route (same website,
+Editor or Administrator, made for Citebase). Wrong username, wrong code or too few rights each get a plain
+message. After 5 wrong tries the form pauses for 15 minutes. The code is stored encrypted, like the normal route,
+and **Disconnect** removes it from the site in the same way.
+
 ## What Citebase can do, and the safety rules
 
 - The account that approves must be an **Editor** or **Administrator** (it must be able to edit posts and
@@ -75,13 +98,25 @@ That is all. To disconnect, they click **Disconnect** on the WordPress card.
 - Some web hosts and security plugins (for example some Wordfence, iThemes or "disable REST API" settings)
   switch Application Passwords off. The card then says so. The customer, their host or site admin must turn
   the feature back on.
-- Some hosts (mostly older Apache setups) strip the sign-in header WordPress needs. The card then asks the
-  customer to have their host pass the `Authorization` header to WordPress.
+- Some hosts (mostly older Apache setups) strip the sign-in header WordPress needs on `/wp-json/` addresses.
+  Citebase then tries the same request through `?rest_route=`, which many of these hosts leave alone. If both are
+  blocked, the card asks the customer to have their host pass the `Authorization` header to WordPress.
+- Some host firewalls (for example Hostinger's) block the approval click itself. The customer then uses
+  **Connect with a code** (see above).
 - Citebase only talks to public addresses on the normal https port. Sites on a private network, an IP address or
   a custom port cannot connect.
 - WordPress.com sites on plans without plugins may not offer this approval screen. They cannot connect until it is available.
 
 ## If something goes wrong
+
+- **A blank "Forbidden" page after clicking Yes, I approve**: the web host's firewall blocked it. Go back to
+  Citebase and use **Blocked by your host? Connect with a code instead**.
+- **"That password does not match"** or **"WordPress has no user"**: the code was not copied whole, or the
+  username is not the one that approved. WordPress only shows a new password once, so if it is lost, start again
+  from **Connect with a code**.
+- **"not made for Citebase"**: the pasted password was made somewhere else (for example by hand in the profile).
+  Use the approval page Citebase links.
+- **"Too many tries"**: wait 15 minutes.
 
 - **"Not available"** after setup: `CITEBASE_WP_TOKEN_KEY` is missing or is not the line from `openssl rand -base64 32`.
 - **"does not offer WordPress Application Passwords"**: the feature is switched off on that site (see Limits).

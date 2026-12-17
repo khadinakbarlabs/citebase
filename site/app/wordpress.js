@@ -15,7 +15,7 @@
     if (state.notice && !state.connected) return { tone: 'action', label: 'Needs action', detail: state.notice };
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect ' + (state.website || 'your site') + ' to send drafts and approved fixes. You approve Citebase on your own ' +
-        'WordPress site; there is nothing to install or paste. Needs WordPress 5.6 or newer and an https address.' };
+        'WordPress site; usually there is nothing to install or paste. Needs WordPress 5.6 or newer and an https address.' };
     var site = state.site || {};
     if (site.matches === false) return { tone: 'action', label: 'Needs action', account: CB.host(site.url),
       detail: 'This connection is for a different website than the project. Choose Reconnect WordPress.' };
@@ -43,7 +43,7 @@
   function field(label, input, hint) { return h('label', { class: 'field' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null); }
   function ask(title, nodes, label, run) {
     var error = h('div', { class: 'form-err', role: 'alert' });
-    CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [
+    return CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [
       { label: 'Cancel', ghost: true },
       { label: label, onclick: async function (close, btn) {
         if (btn.disabled) return;
@@ -85,13 +85,27 @@
     });
   }
 
+  var BLOCKED = 'Blocked by your host? Connect with a code instead';
+  var FORBIDDEN = 'If WordPress shows a blank “Forbidden” page after you approve, your web host blocked the way back to Citebase. ' +
+    'Come back here and choose “' + BLOCKED + '”.';
+  function siteField(state) {
+    return h('input', { type: 'text', value: state.address || state.website || '', placeholder: 'https://example.com', autocomplete: 'url' });
+  }
+  function siteHint(state) { return 'The address of ' + (state.website || 'this project') + '. If WordPress lives in a folder, include it, for example example.com/blog.'; }
+  // The secondary route for hosts that block the approval: a link that swaps the open dialog for the code dialog.
+  function codeLink(project, state, before) {
+    return h('button', { type: 'button', class: 'btn link', text: BLOCKED, onclick: function () { if (before) before(); codeDialog(project, state); } });
+  }
+
   // Asks for the site address (prefilled with the project website), then opens WordPress' own approval screen.
   function connectDialog(project, state) {
-    var address = h('input', { type: 'text', value: state.address || state.website || '', placeholder: 'https://example.com', autocomplete: 'url' });
-    ask('Connect your WordPress site', [
+    var address = siteField(state), dialog = null;
+    dialog = ask('Connect your WordPress site', [
       h('p', { text: 'Next, your WordPress site asks you to approve Citebase. Sign in there if asked, then choose Yes, I approve of this connection.' }),
-      field('WordPress site address', address, 'The address of ' + (state.website || 'this project') + '. If WordPress lives in a folder, include it, for example example.com/blog.'),
-      h('p', { class: 'muted', text: 'Citebase can then save drafts and change titles and descriptions you approve. You can disconnect any time.' })
+      field('WordPress site address', address, siteHint(state)),
+      h('p', { class: 'muted', text: 'Citebase can then save drafts and change titles and descriptions you approve. You can disconnect any time.' }),
+      h('p', { class: 'muted', text: FORBIDDEN }),
+      h('p', {}, codeLink(project, state, function () { if (dialog) dialog.close(); }))
     ], 'Continue to WordPress', async function () {
       var account = CB.sessionId(), r = await call(project, 'connect', { site: address.value });
       if (!/^https:\/\//.test(r.url || '')) throw Error('WordPress is unavailable.');
@@ -99,10 +113,46 @@
     });
   }
 
+  // Copy-code fallback: Citebase links WordPress' approval screen without a return address; WordPress then shows
+  // the new application password, and the customer pastes it here once. The code goes only in a POST body.
+  function codeDialog(project, state, onDone) {
+    var address = siteField(state);
+    ask('Connect with a code', [
+      h('p', { text: 'Use this if your web host blocks the normal approval. Your WordPress site shows Citebase a one-time password, and you paste it here.' }),
+      field('WordPress site address', address, siteHint(state))
+    ], 'Next', async function (close) {
+      var r = await call(project, 'code_start', { site: address.value });
+      if (!/^https:\/\//.test(r.url || '')) throw Error('WordPress is unavailable.');
+      close(); pasteDialog(project, r, onDone);
+    });
+  }
+  function pasteDialog(project, started, onDone) {
+    var user = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    var code = h('input', { type: 'password', maxlength: '80', autocomplete: 'off', spellcheck: 'false' });
+    ask('Connect with a code', [
+      h('ol', {},
+        h('li', {}, h('a', { href: CB.safeUrl(started.url), target: '_blank', rel: 'noopener noreferrer',
+          text: 'Open the approval page on ' + (started.site || 'your site') }), ' (it opens in a new tab). Sign in if asked.'),
+        h('li', { text: 'Choose Yes, I approve of this connection.' }),
+        h('li', { text: 'WordPress shows “Your new password for Citebase is:” and a code in groups of four. Copy all of it.' }),
+        h('li', { text: 'Come back here, enter your WordPress username and paste the code.' })),
+      field('WordPress username', user, 'The username you were signed in with when you approved. Your email address also works.'),
+      field('New password from WordPress', code, 'Spaces are fine. Citebase stores it encrypted and never shows it again.')
+    ], 'Connect', async function (close) {
+      var account = CB.sessionId();
+      await call(project, 'code_finish', { user: user.value, code: code.value });
+      code.value = '';
+      if (account !== CB.sessionId()) return;
+      close();
+      if (onDone) onDone(); else location.reload();
+    });
+  }
+
   /* ---------- Connections card ---------- */
   function manage(card, project) {
     var actions = h('div', { class: 'actions' }), recent = h('ul', { class: 'cn-recent' }), msg = h('p', { 'aria-live': 'polite' });
-    card.slot.append(actions, msg, recent);
+    var hint = h('p', { class: 'muted' });
+    card.slot.append(actions, hint, msg, recent);
     card.set(status(null));
     function button(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
@@ -116,10 +166,15 @@
       var state;
       try { state = await call(project, 'status'); } catch (e) { state = { error: e.message }; }
       if (!actions.isConnected) return;
-      card.set(status(state)); actions.replaceChildren(); recent.replaceChildren();
+      card.set(status(state)); actions.replaceChildren(); recent.replaceChildren(); hint.textContent = '';
       if (state.configured === false) return;
       var connect = function () { connectDialog(project, state); };
-      if (!state.connected) { actions.append(button(state.notice || state.error ? 'Reconnect WordPress' : 'Connect WordPress', connect)); return; }
+      if (!state.connected) {
+        actions.append(button(state.notice || state.error ? 'Reconnect WordPress' : 'Connect WordPress', connect),
+          h('button', { type: 'button', class: 'btn link', text: BLOCKED, onclick: function () { codeDialog(project, state, load); } }));
+        hint.textContent = FORBIDDEN;
+        return;
+      }
       if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
         draftForm(project, state.website, function (sent) { msg.textContent = sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.'; load(); });
       }));
@@ -169,5 +224,5 @@
     } });
   }
 
-  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, list: list, connectDialog: connectDialog };
+  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, list: list, connectDialog: connectDialog, codeDialog: codeDialog, BLOCKED: BLOCKED };
 })();

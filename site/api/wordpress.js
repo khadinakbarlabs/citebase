@@ -1,10 +1,15 @@
 'use strict';
 // WordPress publishing to the customer's own site, signed in with a WordPress Application Password that the customer
 // approves on their site's own "Authorize Application" screen (WordPress 5.6+). No plugin and no app registration.
-// The customer never types or pastes a password or key: WordPress hands the new password to the callback below.
+// Normally the customer never types or pastes a password or key: WordPress hands the new password to the callback below.
+// Copy-code fallback (code_start / code_finish), for hosts whose firewall blocks the approval POST because it carries
+// an off-site return address: Citebase opens the same approval screen without one, WordPress shows the new password,
+// and the customer pastes it once into Citebase. It is sent only in a trusted POST body, checked exactly like the
+// callback's (link() below) and stored the same way.
 // Off until CITEBASE_WP_TOKEN_KEY (32 random bytes, base64) is set.
 //
-// Logging: the callback URL carries the new application password in its query string. Nothing in this file or in
+// Logging: the callback URL carries the new application password in its query string, and code_finish carries it
+// in the POST body. Nothing in this file or in
 // _lib/wordpress-site.js logs req.url, query values, headers, bodies or credentials. The only log line is the short
 // error code in the catch at the end. The 303 back to Connections and Referrer-Policy: no-referrer keep the
 // callback URL out of the next page's Referer.
@@ -26,6 +31,12 @@ const USER = /^[^\u0000-\u001f\u007f:]{1,60}$/;
 // Application passwords are 24 letters and digits; WordPress may show them in groups separated by spaces.
 const PASSWORD = /^[A-Za-z0-9 ]{16,64}$/;
 const POST_STATES = 'publish,future,draft,pending,private';
+// The copy-code route: the customer has time to approve and copy; a few tries per project, then a pause.
+const CODE_FLOW_SECONDS = 1800;
+const CODE_TRIES = 5;
+const CODE_PAUSE_MS = 15 * 60 * 1000;
+const WRONG_USER = ['invalid_username', 'invalid_email'];
+const WRONG_CODE = ['incorrect_password'];
 const OFF = 'WordPress publishing is not switched on for this Citebase website yet.';
 const nonce = () => crypto.randomBytes(32).toString('base64url');
 
@@ -65,6 +76,29 @@ async function ownPassword(root, auth, newest) {
     return newest || ours.length === 1 ? ours[0]?.uuid || '' : '';
   } catch { return ''; }
 }
+// Signs in with a new application password and reads the account. When /wp-json/ answers "not logged in" (the host
+// dropped the Authorization header), the ?rest_route= form of the same API is tried once.
+// Returns {me, root} or {refused: 'user' | 'code' | 'header'}.
+async function signIn(root, auth) {
+  for (const r of [root, site.plainRoot(root)].filter(Boolean)) {
+    try {
+      return {me: await site.json(site.route(r, 'wp/v2/users/me', {context: 'edit'}), {headers: {Authorization: auth}}), root: r};
+    } catch (error) {
+      if (!(error instanceof site.Upstream) || ![401, 403].includes(error.status)) throw error;
+      // WordPress names the failed part: no such user, or a password that does not belong to that user.
+      if (WRONG_USER.includes(error.code)) return {refused: 'user'};
+      if (WRONG_CODE.includes(error.code)) return {refused: 'code'};
+    }
+  }
+  return {refused: 'header'};
+}
+// The app_id WordPress stored with the password in `auth`, or null when the site cannot say (before WordPress 5.7).
+async function passwordAppId(root, auth) {
+  try {
+    const self = await site.json(site.route(root, 'wp/v2/users/me/application-passwords/introspect'), {headers: {Authorization: auth}});
+    return UUID.test(self?.uuid || '') ? String(self.app_id || '') : null;
+  } catch { return null; }
+}
 // Best effort: removes Citebase's application password from the site. Never throws.
 async function revoke(root, auth, uuid) {
   try {
@@ -91,14 +125,18 @@ module.exports = async function wordpressHandler(req, res) {
     if (key.length !== 32) return json(body.action === 'status' ? 200 : 503, {configured: false, error: OFF});
     const setFlow = (value, seconds) => res.setHeader('Set-Cookie', COOKIE + '=' + value + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + seconds);
 
+    const readFlow = () => {
+      const raw = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+      try { const f = raw ? crypt(key, 'wp-app-flow', raw, true) : null; return f && f.expires >= Date.now() ? f : null; } catch { return null; }
+    };
     let flow = null, query = null;
     if (callback) {
       // Parsed only; the URL and its values are never logged or stored as-is.
       query = new URL(req.url, 'https://callback.invalid').searchParams;
-      const raw = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+      flow = readFlow();
       setFlow('', 0);
-      try { flow = raw ? crypt(key, 'wp-app-flow', raw, true) : null; } catch { flow = null; }
-      if (!flow || flow.expires < Date.now() || !sameSecret(flow.state, query.get('state')))
+      // A copy-code flow has no state, so it can never finish here.
+      if (!flow || flow.mode === 'code' || !sameSecret(flow.state, query.get('state')))
         return json(400, {error: 'WordPress connection cancelled or expired. Open Connections and choose Connect WordPress again.'});
     }
     const project = (flow || body).project;
@@ -120,6 +158,38 @@ module.exports = async function wordpressHandler(req, res) {
     let conn = null;
     try { conn = stored?.ciphertext ? crypt(key, binding, stored.ciphertext, true) : null; } catch { conn = null; }
     if (!conn?.password) conn = null;
+    const triesKey = base + 'p.' + project + '.wordpress.attempts';
+
+    // Checks a new application password and saves the connection: shared by the approval callback and the copy-code
+    // route. Returns null when connected, else {status, error} with a plain sentence for the customer.
+    const link = async (from, user, password, pasted) => {
+      const host = wp.siteHost(from.base);
+      if (!wp.sameSite(projectSite, from.base)) return {status: 409, error: 'This project’s website changed. Connect WordPress again for ' + wp.siteHost(projectSite) + '.'};
+      const auth = site.basic(user, password);
+      const signed = await signIn(from.root, auth);
+      if (pasted && signed.refused === 'user') return {status: 400, error: 'WordPress has no user “' + user + '” on ' + host + '. Enter the username you were signed in with when you approved Citebase.'};
+      if (pasted && signed.refused === 'code') return {status: 400, error: 'That password does not match the WordPress user “' + user + '” on ' + host +
+        '. Copy the whole new password WordPress showed, and use the username you were signed in with.'};
+      if (signed.refused) return {status: 409, error: host + ' did not accept the new application password. Some web hosts block the sign-in header WordPress needs. ' +
+        'Ask your host to pass the Authorization header to WordPress, then connect again.'};
+      const {me, root} = signed;
+      // A pasted password must be the one WordPress made for Citebase, so Disconnect can find and revoke it later.
+      const appId = pasted ? await passwordAppId(root, auth) : null;
+      if (appId !== null && appId !== site.APP_ID) return {status: 400, error: 'That password was not made for Citebase. Open the approval page Citebase linked, approve, and paste the new password it shows.'};
+      // Fixes change posts and pages, so the account must be able to edit both (Editor or Administrator).
+      if (me?.capabilities?.edit_posts !== true || me?.capabilities?.edit_pages !== true) {
+        await revoke(root, auth, '');
+        return {status: 403, error: 'Your WordPress account ' + user + ' cannot edit posts and pages on ' + host +
+          '. Ask the site owner to make you an Editor or Administrator, then connect again.'};
+      }
+      const uuid = await ownPassword(root, auth, true);
+      await save({base: from.base, root, admin: from.admin, name: from.name, user, password, uuid,
+        display: typeof me.name === 'string' ? me.name.slice(0, 100) : user});
+      // A reconnect makes a new password: retire the one it replaces (best effort, with its own credentials).
+      if (conn && conn.uuid !== uuid) await revoke(conn.root, site.basic(conn.user, conn.password), conn.uuid);
+      await notice(null);
+      return null;
+    };
 
     if (callback) {
       if (binding !== flow.binding) return json(403, {error: 'The signed-in project changed.'});
@@ -127,7 +197,6 @@ module.exports = async function wordpressHandler(req, res) {
       // Rejected on the WordPress screen: straight back to Connections, nothing saved and no error page.
       if (query.get('success') === 'false' || !query.has('password')) return back();
       const siteUrl = query.get('site_url') || '', user = query.get('user_login') || '', password = query.get('password') || '';
-      const host = wp.siteHost(flow.base);
       if (!USER.test(user) || !PASSWORD.test(password) || siteUrl.length > 2000) {
         await notice('WordPress did not finish the approval. Choose Connect WordPress again.');
         return back();
@@ -137,31 +206,13 @@ module.exports = async function wordpressHandler(req, res) {
           '. Nothing was connected. On that site, remove "Citebase" under Users → Profile → Application Passwords.');
         return back();
       }
-      const auth = site.basic(user, password);
-      let me;
-      try { me = await site.json(site.route(flow.root, 'wp/v2/users/me', {context: 'edit'}), {headers: {Authorization: auth}}); } catch (error) {
-        if (!(error instanceof site.Upstream) || ![401, 403].includes(error.status)) throw error;
-        await notice(host + ' did not accept the new application password. Some web hosts block the sign-in header WordPress needs. ' +
-          'Ask your host to pass the Authorization header to WordPress, then choose Connect WordPress again.');
-        return back();
-      }
-      // Fixes change posts and pages, so the account must be able to edit both (Editor or Administrator).
-      if (me?.capabilities?.edit_posts !== true || me?.capabilities?.edit_pages !== true) {
-        await revoke(flow.root, auth, '');
-        await notice('Your WordPress account ' + user + ' cannot edit posts and pages on ' + host +
-          '. Ask the site owner to make you an Editor or Administrator, then connect again.');
-        return back();
-      }
-      const uuid = await ownPassword(flow.root, auth, true);
-      await save({base: flow.base, root: flow.root, admin: flow.admin, name: flow.name, user, password, uuid,
-        display: typeof me.name === 'string' ? me.name.slice(0, 100) : user});
-      // A reconnect makes a new password: retire the one it replaces (best effort, with its own credentials).
-      if (conn && conn.uuid !== uuid) await revoke(conn.root, site.basic(conn.user, conn.password), conn.uuid);
-      await notice(null);
+      const problem = await link(flow, user, password, false);
+      if (problem) await notice(problem.error);
       return back();
     }
 
-    if (body.action === 'connect') {
+    if (body.action === 'connect' || body.action === 'code_start') {
+      const code = body.action === 'code_start';
       // trustedPost() above checked that Origin is this Citebase website, so it is safe to send WordPress back here.
       const origin = req.headers.origin;
       if (typeof origin !== 'string' || !origin.startsWith('https://')) throw Error('Configuration');
@@ -171,10 +222,36 @@ module.exports = async function wordpressHandler(req, res) {
       if (!wp.sameSite(projectSite, address)) return json(400, {error: 'Enter an address on ' + wp.siteHost(projectSite) + ', the website of this project.'});
       const found = await site.discover(address);
       if (found.problem) return json(409, {error: found.problem});
+      const sealed = {binding, project, origin, base: address, root: found.root, admin: found.admin, name: found.name};
+      // Copy-code route: no state and no return address. WordPress shows the new password and the customer pastes it.
+      if (code) {
+        setFlow(crypt(key, 'wp-app-flow', {...sealed, mode: 'code', expires: Date.now() + CODE_FLOW_SECONDS * 1000}), CODE_FLOW_SECONDS);
+        return json(200, {url: site.authorizeUrl(found.authorize), site: wp.siteHost(address)});
+      }
       const state = nonce();
-      setFlow(crypt(key, 'wp-app-flow', {binding, project, state, origin, base: address, root: found.root, admin: found.admin, name: found.name,
-        expires: Date.now() + FLOW_SECONDS * 1000}), FLOW_SECONDS);
+      setFlow(crypt(key, 'wp-app-flow', {...sealed, state, expires: Date.now() + FLOW_SECONDS * 1000}), FLOW_SECONDS);
       return json(200, {url: site.authorizeUrl(found.authorize, origin + '/api/wordpress/?' + new URLSearchParams({state}))});
+    }
+
+    if (body.action === 'code_finish') {
+      flow = readFlow();
+      if (!flow || flow.mode !== 'code') return json(400, {error: 'This step expired. Choose Connect with a code again.'});
+      if (binding !== flow.binding) return json(403, {error: 'The signed-in project changed.'});
+      const user = typeof body.user === 'string' ? body.user.trim() : '';
+      // WordPress shows the password in groups of four; it ignores the spaces, so they are dropped here.
+      const password = typeof body.code === 'string' ? body.code.replace(/\s+/g, '') : '';
+      if (!USER.test(user)) return json(400, {error: 'Enter the username you sign in to WordPress with.'});
+      if (!PASSWORD.test(password)) return json(400, {error: 'Paste the whole new password WordPress showed, for example abcd EFGH 1234 ijkl MNOP 5678.'});
+      // A few tries per project, then a pause, so the form cannot be used to guess passwords on the site.
+      const tries = await api(triesKey);
+      const recent = tries && Date.now() - tries.since < CODE_PAUSE_MS ? tries : {count: 0, since: Date.now()};
+      if (recent.count >= CODE_TRIES) return json(429, {error: 'Too many tries. Wait 15 minutes, then choose Connect with a code again.'});
+      await api(triesKey, {method: 'PUT', body: {count: recent.count + 1, since: recent.since}});
+      const problem = await link(flow, user, password, true);
+      if (problem) return json(problem.status, {error: problem.error});
+      setFlow('', 0);
+      await api(triesKey, {method: 'PUT', body: {}});
+      return json(200, {connected: true});
     }
 
     const readLog = async () => { const log = await api(logKey); return Array.isArray(log?.items) ? log.items : []; };
