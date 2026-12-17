@@ -172,11 +172,19 @@ async function discover(base) {
 }
 // The address of WordPress' approval screen for Citebase. After the customer approves, WordPress sends the browser
 // to success_url with site_url, user_login and password added; after a rejection, to reject_url with success=false.
+// Without returnUrl (the copy-code route) there is no success_url or reject_url, so the approval POST carries no
+// off-site address (some host firewalls block that) and WordPress shows the new password on screen instead.
 function authorizeUrl(authorize, returnUrl) {
   const url = new URL(authorize);
-  for (const [k, v] of Object.entries({app_name: APP_NAME, app_id: APP_ID, success_url: returnUrl, reject_url: returnUrl})) url.searchParams.set(k, v);
+  const params = returnUrl ? {app_name: APP_NAME, app_id: APP_ID, success_url: returnUrl, reject_url: returnUrl} : {app_name: APP_NAME, app_id: APP_ID};
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   return url.href;
+}
+// The ?rest_route= form of a /wp-json/ root. Some hosts drop the Authorization header on the /wp-json/ rewrite
+// but keep it when index.php is called directly. Returns '' when the root is already the ?rest_route= form.
+function plainRoot(root) {
+  return root.endsWith('/wp-json/') ? root.slice(0, -'wp-json/'.length) + '?rest_route=' : '';
 }
 
 module.exports = {APP_ID, APP_NAME, MAX_REPLY, Upstream, isPublicAddress, guardedLookup, checkUrl, siteBase, transport, request, json,
-  route, basic, discover, authorizeUrl};
+  route, basic, discover, authorizeUrl, plainRoot};

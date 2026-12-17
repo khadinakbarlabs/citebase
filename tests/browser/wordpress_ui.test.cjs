@@ -57,3 +57,67 @@ test('Connect asks for the site address, prefilled with the project website, the
  assert.equal(seen.request.action,'connect');assert.equal(seen.request.site,'https://example.com');
  assert.match(seen.went,/^https:\/\/www\.example\.com\/wp-admin\/authorize-application\.php/);
 });
+
+/* ---------- copy-code fallback ---------- */
+// A tiny DOM stand-in: enough for dialogs and the Connections card.
+function fakeUI(replies){
+ const seen={dialogs:[],requests:[]};
+ const el=(tag,attrs,...kids)=>({tag,attrs:attrs||{},kids:kids.flat(),isConnected:true,textContent:attrs&&attrs.text||'',
+  get value(){return this.attrs.value??'';},set value(v){this.attrs.value=v;},
+  append(...k){this.kids.push(...k);},replaceChildren(){this.kids=[];},addEventListener(){}});
+ const ctx={CB:{h:el,sessionId:()=>'s1',token:'t',safeUrl:u=>u,day:d=>d,host:u=>u,
+  flows:{dialog:(title,body,buttons)=>{const d={title,body,buttons,closed:false,close(){d.closed=true;}};seen.dialogs.push(d);return d;}}},
+  location:{assign:u=>{seen.went=u;},reload:()=>{seen.reloaded=true;}},
+  fetch:async(url,o)=>{const body=JSON.parse(o.body);seen.requests.push({url,method:o.method,body});
+   return {ok:true,json:async()=>replies[body.action]};}};
+ ctx.window=ctx;
+ runInNewContext(readFileSync(join(__dirname,'../../site/app/wordpress.js'),'utf8'),ctx);
+ return {ctx,seen,ui:ctx.CB.wordpressUI};
+}
+const walk=(node,fn,out=[])=>{if(!node||typeof node!=='object')return out;if(node.tag&&fn(node))out.push(node);
+ [].concat(Array.isArray(node)?node:node.kids||[]).forEach(k=>walk(k,fn,out));return out;};
+const text=node=>walk(node,()=>true).map(n=>n.textContent).join(' ');
+
+test('the Connect dialog explains a blank Forbidden page and links the code route',()=>{
+ const {seen,ui}=fakeUI({});
+ ui.connectDialog('site-one',{website:'example.com'});
+ const body=seen.dialogs[0].body;
+ assert.match(text(body),/blank “Forbidden” page/);
+ const link=walk(body,n=>n.textContent===ui.BLOCKED)[0];
+ assert.equal(link.attrs.class,'btn link','a secondary link, not the main button');
+ link.attrs.onclick();
+ assert.equal(seen.dialogs[0].closed,true);assert.equal(seen.dialogs[1].title,'Connect with a code');
+});
+
+test('the WordPress card shows the code link while not connected, and hides it once connected',async()=>{
+ for(const [state,shows] of [[{configured:true,connected:false,website:'example.com'},true],
+  [{configured:true,connected:false,notice:'Blocked.'},true],
+  [{configured:true,connected:true,site:{url:'https://example.com',matches:true},recent:[]},false]]){
+  const {ctx,ui}=fakeUI({status:state});
+  const card={slot:ctx.CB.h('div'),set(){}};
+  ui.manage(card,'site-one');
+  await new Promise(r=>setTimeout(r,0));
+  assert.equal(walk(card.slot,n=>n.textContent===ui.BLOCKED).length,shows?1:0,JSON.stringify(state));
+  assert.equal(/Forbidden/.test(text(card.slot)),shows);
+ }
+});
+
+test('the code route opens WordPress in a new tab and sends the username and code only in a POST body',async()=>{
+ const {seen,ui}=fakeUI({code_start:{url:'https://www.example.com/wp-admin/authorize-application.php?app_name=Citebase&app_id=x',site:'example.com'},code_finish:{connected:true}});
+ let done=false;
+ ui.codeDialog('site-one',{website:'example.com',address:'https://example.com'},()=>{done=true;});
+ await seen.dialogs[0].buttons[1].onclick(()=>{seen.dialogs[0].closed=true;},{disabled:false});
+ assert.deepEqual(seen.requests[0].body,{action:'code_start',project:'site-one',site:'https://example.com'});
+ const paste=seen.dialogs[1];
+ const link=walk(paste.body,n=>n.tag==='a')[0];
+ assert.equal(link.attrs.target,'_blank');assert.equal(link.attrs.rel,'noopener noreferrer');assert.match(link.attrs.href,/authorize-application\.php/);
+ const [user,code]=walk(paste.body,n=>n.tag==='input');
+ assert.equal(code.attrs.type,'password');assert.equal(code.attrs.autocomplete,'off');
+ user.value='editor';code.value='abcd EFGH 1234 ijkl MNOP 5678';
+ await paste.buttons[1].onclick(()=>{},{disabled:false});
+ const sent=seen.requests[1];
+ assert.equal(sent.url,'/api/wordpress/');assert.equal(sent.method,'POST');
+ assert.deepEqual(sent.body,{action:'code_finish',project:'site-one',user:'editor',code:'abcd EFGH 1234 ijkl MNOP 5678'});
+ assert.equal(code.value,'','the code is cleared from the form');
+ assert.equal(done,true);
+});
