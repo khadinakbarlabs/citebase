@@ -13,8 +13,9 @@
   const card = (title, ...content) => h('section', {class: 'card work-card'}, h('h3', {text: title}), ...content);
   const row = (...content) => h('article', {class: 'work-row'}, ...content);
   const heading = title => h('h4', {text: title});
-  const sectionLink = (project, tab, label) => h('a', {class: 'ext', href: '#/p/' + encodeURIComponent(project) + '/' + tab, text: label});
-  const recordRoute = (project, tab, id) => '#/p/' + encodeURIComponent(project) + '/' + tab + (id ? '?record=' + encodeURIComponent(id) : '');
+  // Links use the new menu addresses (nav-map.js), so a record link opens without a redirect.
+  const sectionLink = (project, tab, label) => h('a', {class: 'ext', href: CB.nav.href(project, tab), text: label});
+  const recordRoute = (project, tab, id) => CB.nav.href(project, tab, id ? 'record=' + encodeURIComponent(id) : '');
   function selectedRecord(project, tab) {
     const [path, query] = location.hash.split('?');
     return path === recordRoute(project, tab) ? new URLSearchParams(query || '').get('record') : null;
@@ -342,7 +343,7 @@
     const linkedFinding = /^[0-9a-f]{24}$/.test(item.finding_id) || (CB.demo && (item.finding_id || '').startsWith('sample/'));
     const finding = linkedFinding ?
       h('a',{class:'ext',href:recordRoute(project,'evidence',item.finding_id),text:'Open original finding'}) : null;
-    const facts = details([['Page',source(item.page_url)], ['Question',item.question], ['Evidence',item.evidence],
+    const facts = details([['Page',source(item.page_url)], ['Question',item.question], ['Proof',item.evidence],
       ['Source',source(item.evidence_url)], ['Reason for the edit',item.rationale], ['Recorded outcome',item.outcome], ['Acceptance',item.acceptance_condition],
       ['Current title',item.before_title], ['Proposed title',item.after_title],
       ['Current description',item.before_description], ['Proposed description',item.after_description],
@@ -356,11 +357,11 @@
       tags ? actionTagLine(tags) : null,
       tags && tags.evidence ? h('p',{class:'action-proof'},h('b',{text:'Why: '}),tags.evidence) : null,
       checked ? h('p',{class:'record-verification',text:'Page check: '+words(checked.status)+' · '+CB.day(checked.checked_at)}) : null,
-      facts || finding ? group('Evidence and expected change',facts,finding) : null,
+      facts || finding ? group('Proof and expected change',facts,finding) : null,
       item.history && item.history.length ? group('Revision history', h('ol',{},item.history.map(v=> h('li',{text:'Revision '+v.revision+' · '+v.title+' · '+words(v.status)})))) : null, buttons);
   }
   UI.actions = function (body, d, project) {
-    const box = card('Actions'), filter = select([['all','All statuses'], ...states], 'all');
+    const box = card('To-do'), filter = select([['all','All statuses'], ...states], 'all');
     body.appendChild(box);
     if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
@@ -398,7 +399,7 @@
         _tags:CB.actionTags.describe(item, byId.get(item.finding_id), today)}))
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
-    box.appendChild(h('div',{class:'record-toolbar'},field('Search actions',search),field('Show actions',filter),
+    box.appendChild(h('div',{class:'record-toolbar'},field('Search to-dos',search),field('Show to-dos',filter),
       button('New action', () => actionEditor(project, {}, refresh), true),sectionLink(project,'evidence','Find an opportunity'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null));
     search.oninput = draw; filter.onchange = draw;
@@ -571,7 +572,7 @@
     controls.max_pages.min = 1; controls.max_pages.max = 30; controls.max_pages.required = true;
     controls.monthly_allowance.min = 1; controls.monthly_allowance.max = 100000;
     controls.monthly_allowance.placeholder = 'One full round per UTC month';
-    const engines = scheduleSelection('AI engines','Use project engines',CB.ENGINES,initial.engines);
+    const engines = scheduleSelection('AI tools','Use project AI tools',CB.ENGINES,initial.engines);
     const qOptions = new Map((questions || []).filter(q=>q.prompt_id).map(q=>[q.prompt_id,q.question || q.prompt || q.prompt_id]));
     (initial.prompt_ids || []).forEach(id=>{if (!qOptions.has(id)) qOptions.set(id,id);});
     const prompts = scheduleSelection('Questions','All saved questions',[...qOptions],initial.prompt_ids);
@@ -823,7 +824,7 @@
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),
-      projectEvidence(project,o.evidence_url,'Open evidence')));
+      projectEvidence(project,o.evidence_url,'Open proof')));
   }
   function score(sample) {
     if (!sample || !sample.answers) return 'No sample';
@@ -880,7 +881,7 @@
       const questions = r.questions || [], changed = r.changes || [];
       el.appendChild(h('p',{class:'record-signal',text:r.from_date && r.to_date ?
         'Comparing '+CB.day(r.from_date)+' with '+CB.day(r.to_date)+'.' : r.current_round ?
-          'One round is available for this comparison.' : 'No saved AI round in this period.'}));
+          'One round is available for this comparison.' : 'No saved AI check in this period.'}));
       if (c.stale) el.appendChild(note('The latest observation is over two weeks old.'));
       el.appendChild(group('Dates and coverage',details([['Previous round',r.previous_round],['Current round',r.current_round],
         ['Days apart',r.interval_days], ['Question set',words(c.panel)], ['Engines',(c.engines || []).map(CB.engine).join(', ')],
@@ -889,17 +890,17 @@
         changed.map(v=>row(heading(v.title),note(v.detail),details([['Source',v.source],['Observed',v.observed_on]])))));
       if (!questions.length) { if (!changed.length) el.appendChild(note('No comparable change for this period.')); return; }
       const engines = Array.from(new Set(questions.map(q=>q.engine))).sort().map(key=>[key,CB.engine(key)]);
-      const engine = select([['','All engines'],...engines],'');
+      const engine = select([['','All AI tools'],...engines],'');
       const movement = select([['','All comparisons'],['changed','Recommendation changed'],['unchanged','No change'],['coverage','Coverage to review']],'');
       const results = h('div',{});
       const draw = () => {
         const list = questions.filter(q=>(!engine.value || q.engine === engine.value) &&
           (!movement.value || (movement.value === 'changed' ? movements.has(q.status) :
             movement.value === 'coverage' ? !movements.has(q.status) && q.status !== 'unchanged' : q.status === 'unchanged')));
-        recordList(results,list,{noun:'comparison',row:q=>questionChange(project,q),empty:'No question and engine pairs match this selection.'});
+        recordList(results,list,{noun:'comparison',row:q=>questionChange(project,q),empty:'No question and AI tool pairs match this selection.'});
       };
       engine.onchange = movement.onchange = draw;
-      el.append(h('div',{class:'record-toolbar'},field('AI engine',engine),field('What changed',movement)),results);
+      el.append(h('div',{class:'record-toolbar'},field('AI tool',engine),field('What changed',movement)),results);
       draw();
     });
     date.onchange = reloadChanges;
@@ -910,7 +911,7 @@
     reader(runs,()=>get(project,'runs_list'),(el,data) => {
       recordList(el,data.runs || [],{noun:'run',empty:'No saved run attributed to this project.',
         row:v=>row(heading(v.snapshot || v.id),details([['Status',words(v.status)], ['Date',v.observed_on],
-          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'Open evidence')]]))});
+          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'Open proof')]]))});
     });
     return runs;
   }
@@ -918,7 +919,7 @@
     const views = [['findings','Findings',findingsPanel],['changes','Changes',changesPanel],['runs','Run history',runsPanel]];
     const options = new URLSearchParams(location.hash.split('?')[1] || '');
     const active = !options.has('record') && views.some(([key])=>key === options.get('view')) ? options.get('view') : 'findings';
-    const controls = h('div',{class:'record-switch',role:'group','aria-label':'Evidence view'});
+    const controls = h('div',{class:'record-switch',role:'group','aria-label':'Proof view'});
     const panels = new Map();
     body.appendChild(controls);
     function show(key) {

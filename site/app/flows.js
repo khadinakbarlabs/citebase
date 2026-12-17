@@ -399,7 +399,7 @@
       var snaps = d.snapshots || [], now = new Date();
       var round = snaps.length ? now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') : 'baseline';
       var exists = snaps.some(function (s) { return s.snapshot === round; });
-      body.appendChild(h('p', { class: 'lead-s', text: 'This is a paid check billed to your own Apify account. It asks the AI engines your questions and saves the answers as round "' + round + '".' }));
+      body.appendChild(h('p', { class: 'lead-s', text: 'This is a paid check billed to your own Apify account. It asks the AI tools your questions and saves the answers as AI check "' + round + '".' }));
       body.appendChild(h('ul', { class: 'runlist' }, runs.map(function (r) { return h('li', {}, h('b', { text: r.name }), h('span', { text: r.actor })); })));
       body.appendChild(usage.node);
       var costLine = h('div', { class: 'cost', 'aria-live':'polite' });
@@ -600,7 +600,7 @@
 
   F.report = function (project, prospect) {
     var body = h('div', {});
-    var title = prospect ? 'Prospect audit' : 'Shareable report';
+    var title = prospect ? 'Check a site' : 'Shareable report';
     var closeBtn = { label: 'Close', ghost: true };
     function create(btn) {
       busy(btn, true, 'Creating…');

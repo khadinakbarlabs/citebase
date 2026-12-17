@@ -22,7 +22,7 @@
       actions.append(h('button', {type:'button', class:'btn small', text:'Find the author and draft a pitch',
         onclick:() => CB.citationOutreach.open(slug, {url:link, term:item.title})}));
     } else if (done.has(item.id)) {
-      actions.append(h('span', {class:'plan-tracked', text:'✓ Tracked in Actions'}));
+      actions.append(h('span', {class:'plan-tracked', text:'✓ Tracked in To-do'}));
     } else {
       const track = h('button', {type:'button', class:'btn small', text:'Track as an action', onclick:async () => {
         track.disabled = true;
@@ -32,7 +32,7 @@
           if (area !== 'off_page' && item.pages && item.pages[0]) payload.page_url = item.pages[0];
           await CB.work(slug, 'action_save', payload);
           done.add(item.id);
-          track.replaceWith(h('span', {class:'plan-tracked', text:'✓ Tracked in Actions'}));
+          track.replaceWith(h('span', {class:'plan-tracked', text:'✓ Tracked in To-do'}));
         } catch (e) { track.disabled = false; track.textContent = e.message || 'Could not save. Try again.'; }
       }});
       actions.append(track);
