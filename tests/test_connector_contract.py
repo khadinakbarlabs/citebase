@@ -111,11 +111,14 @@ class ReadmeTests(unittest.TestCase):
 
     def test_store_readme_shape(self):
         self.assertFalse(re.search(r"(?m)^# ", self.text), "no H1: the Store shows the title")
-        for heading in ("What is", "Choose Citebase when", "do not use", "How a session works", "Tools",
-                        "What one result contains", "Quick start", "Actors Citebase uses", "Pricing and cost example",
-                        "Use with an AI agent", "Limits", "Evidence and freshness", "Frequently asked", "Related",
-                        "Legal"):
+        # Builder README standard (12 Dec 2026): search-phrase first heading, data table, cost and agent sections early.
+        for heading in ("What does Citebase", "What data does Citebase return", "Why use Citebase", "Use cases",
+                        "How much does it cost", "For AI agents", "How to use Citebase", "20 Citebase tools",
+                        "Output example", "Integrations and API", "How Citebase compares", "Tips and limits", "FAQ",
+                        "Related Actors", "Support", "Legal"):
             self.assertRegex(self.text, rf"(?mi)^## .*{heading}", heading)
+        for banned in ("What is", "do not use", "Evidence and freshness"):
+            self.assertNotRegex(self.text, rf"(?mi)^#+ .*{banned}", banned)
 
     def test_first_quarter_covers_what_when_output_price(self):
         head = self.text[: max(1200, len(self.text) // 4)].lower()
@@ -131,6 +134,7 @@ class ReadmeTests(unittest.TestCase):
             self.assertNotIn(bad, self.text.lower())
 
 
+PROVIDER_NAMED = re.compile(r"(?i)dataforseo|scrappa")
 ON_PLATFORM = ("apify.com", "mcp.apify.com", "docs.apify.com", "console.apify.com", "api.apify.com")
 EXAMPLE_HOSTS = ("example.com", "example.org", "json-schema.org")  # IANA example domains used as sample input, not promotion
 
@@ -168,11 +172,14 @@ class ComplianceTests(unittest.TestCase):
 
     def test_every_used_actor_is_listed_with_link_and_no_price(self):
         """The Store page links every Actor Citebase prices, and states no amounts (owner decision 2026-11-15)."""
-        self.assertIsNone(re.search(r"[$€£]\s?\d", self.readme))
+        # Amounts are allowed only where test_prices_doc_sync recomputes them from prices.json (owner, 17 Dec 2026).
         for job, spec in self.prices["jobs"].items():
             slug = spec["actor"].split("/")[1]
-            self.assertIn(f"https://apify.com/khadinakbar/{slug})", self.readme, f"{job}: link to {slug}")
             self.assertIn(f"`{job}`", self.readme, f"{job}: listed")
+            if PROVIDER_NAMED.search(slug):
+                continue  # the Actor's slug carries a provider name, which the Store page never shows
+            self.assertIn(f"https://apify.com/khadinakbar/{slug})", self.readme, f"{job}: link to {slug}")
+        self.assertNotRegex(self.readme, PROVIDER_NAMED)
 
     def test_only_own_actors_are_linked(self):
         for slug_owner in re.findall(r"https://apify\.com/([a-z0-9_.-]+)/[a-z0-9_.-]+\)", self.readme):

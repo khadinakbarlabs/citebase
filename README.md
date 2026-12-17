@@ -88,7 +88,7 @@ A web dashboard for everything Citebase saves, built on the same tools: sign in 
 
 Sign in with Apify once to open your saved projects. Citebase remembers the browser for up to 90 days. Open **Account** to see monthly usage, estimated credits remaining and room before your spending limit. Apify Billing shows your full balance, including annual and promotional credits. Citebase checks usage again before a paid start and asks for approval before enabling recurring paid checks.
 
-The enhanced dashboard sends project requests through its own `/api/actor/` endpoint to the Citebase Actor. The Actor reads and writes the signed-in account's Apify project. The `--history-only` build option keeps the dashboard compatible with earlier Actors such as 0.5.13 during a rollout.
+The enhanced dashboard sends project requests through its own `/api/actor/` endpoint to the Citebase Actor. The Actor reads and writes the signed-in account's Apify project.
 
 - **Fact checks.** Open AI answers to read saved wording and reviews. Your assistant can check claims against public sources and save evidence. Older rounds may have no text and some engines only provide part of an answer.
 - **Scheduled AI results.** New AI schedules run one Citebase action, which starts the capped AI checks and saves their results automatically. A drop alert appears when comparable rounds lose recommendations. Use Activity to review runs that could not be imported.
@@ -128,10 +128,11 @@ Actor input to grant read and write access for that run. Existing data stays in 
 
 The signed-in dashboard can also import answers, review private evidence and create report links.
 
-The MCP server in `connector/` is published as the Apify Actor `khadinakbar/citebase`. All fourteen tools add no fee of their own, have typed inputs and outputs, and save nothing unless you give a project name (then it goes into Citebase storage in your own Apify account). A fifteenth name, `scheduled_check`, is only for Apify Schedules.
+The MCP server in `connector/` is published as the Apify Actor `khadinakbar/citebase`. All 20 tools add no fee of their own, have typed inputs and outputs, and save nothing unless you give a project name (then it goes into Citebase storage in your own Apify account). One more name, `scheduled_check`, is only for Apify Schedules.
 
 | Tool | Returns |
 |---|---|
+| `what_next` | Start here: saved projects, the chosen project's state and the single best next call with its exact arguments |
 | `get_playbook` | The skills and references of this plugin, as text |
 | `audit_site` | Health score, scores per area, top problems; with a project name it is saved, with what was fixed since last time |
 | `quote_cost` | Paid jobs, run plans and the spending cap per run |
@@ -144,7 +145,12 @@ The MCP server in `connector/` is published as the Apify Actor `khadinakbar/cite
 | `make_report` | A one-page shareable report with a trend chart |
 | `import_ai_results` | Turns finished AI-check runs (by dataset id) into a saved round |
 | `schedule_checks` | The plan for automatic re-checks in Apify Schedules |
-| `project_work` | One of 38 saved-project operations: setup, research, priorities, page fixes, outreach drafts, schedules, digests |
+| `project_setup` | Setup stage: priorities, competitors, tracked questions and the search plan |
+| `project_research` | Research stage: measured results, paid research plans and imports, traffic drop checks, speed checks |
+| `project_tracking` | Tracking stage: alerts, schedules, runs, changes, digests and search engine submissions |
+| `project_content` | Content stage: page fixes, briefs, page checks, content drafts and offers |
+| `project_outreach` | Outreach stage: cited sources, outreach queue, prospects, drafts, replies and the people steps `people_plan`, `people_list` and `people_message` (daily send cap 25) |
+| `project_work` | Any saved-project operation by name; the five stage tools run the same operations |
 | `get_account_usage` | This month's Apify usage, credits left and spending limit (signed-in server and dashboard only) |
 
 ## Claude Code settings

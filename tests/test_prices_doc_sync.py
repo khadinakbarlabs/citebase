@@ -33,10 +33,46 @@ def load_prices() -> dict:
 
 
 class NoDocumentStatesAPrice(unittest.TestCase):
-    def test_store_page_and_readme_state_no_amounts(self):
-        for parts in ((".actor", "ACTOR_README.md"), ("README.md",)):
-            self.assertIsNone(AMOUNT.search(read(*parts)), "/".join(parts))
+    def test_readme_states_no_amounts(self):
+        self.assertIsNone(AMOUNT.search(read("README.md")), "README.md")
         self.assertIn("Each job is priced before it runs", read(".actor", "ACTOR_README.md"))
+
+    def test_every_amount_on_the_store_page_matches_quote_cost(self):
+        """The Store page may show example prices (owner, 17 Dec 2026), but only ones quote_cost gives today.
+
+        Every amount must sit in a checked place: a job row (100 / 1,000 / 10,000 units), a pack row (total and
+        cap) or a "$X per 1,000 <thing>" line. Each is recomputed from prices.json on the page's own checked date.
+        """
+        import datetime as dt
+        sys.path.insert(0, os.path.join(ROOT, "connector"))
+        import tools
+        store = read(".actor", "ACTOR_README.md")
+        day = dt.date.fromisoformat(re.search(r"checked on (\d{4}-\d{2}-\d{2})", store).group(1))
+        money = lambda x: f"${x:,.2f}"
+        per_1000 = {"Google results pages": "serp_page", "Google AI Overview checks": "ai_overview"}
+        checked = 0
+        for line in store.splitlines():
+            if not AMOUNT.search(line):
+                continue
+            job_row = re.match(r"\| `(\w+)` \([^)]*\) \| (.+) \|$", line)
+            pack_row = re.match(r"\| `(\w+)` \| [^|]+ \| (\$[\d.,]+) \| (\$[\d.,]+) \|$", line)
+            if job_row:
+                cells = [c.strip() for c in job_row.group(2).split("|")]
+                for units, cell in zip((100, 1000, 10000), cells):
+                    total = tools.quote_cost([{"job": job_row.group(1), "units": units}], None, day)["total_usd"]
+                    self.assertEqual(cell, money(total), f"{job_row.group(1)} x {units}")
+            elif pack_row:
+                q = tools.quote_cost(None, pack_row.group(1), day)
+                self.assertEqual(pack_row.group(2), money(q["total_usd"]), pack_row.group(1))
+                self.assertEqual(pack_row.group(3), money(q["suggested_cap_usd"]), pack_row.group(1))
+            else:
+                found = re.findall(r"(\$[\d.,]+) per 1,000 ([A-Za-z ]+?)(?= or |[.,;]|$)", line)
+                self.assertEqual(len(found), len(AMOUNT.findall(line)), f"unchecked amount: {line[:120]}")
+                for amount, thing in found:
+                    total = tools.quote_cost([{"job": per_1000[thing], "units": 1000}], None, day)["total_usd"]
+                    self.assertEqual(amount, money(total), thing)
+            checked += 1
+        self.assertGreater(checked, 5)
 
     def test_readme_examples_show_no_cost_fields(self):
         for parts in ((".actor", "ACTOR_README.md"), ("README.md",)):
@@ -68,6 +104,9 @@ class EveryPricedJobIsListed(unittest.TestCase):
         for job, spec in load_prices()["jobs"].items():
             slug = spec["actor"].split("/")[1]
             self.assertIn(spec["actor"], reference, f"{job}: {spec['actor']} missing from the reference")
+            if re.search(r"(?i)dataforseo|scrappa", slug):
+                self.assertIn(f"`{job}`", store, f"{job}: not listed on the Store page")
+                continue  # the slug names a provider, which the Store page never shows; the job is listed in plain text
             self.assertIn(f"https://apify.com/khadinakbar/{slug})", store, f"{job}: not linked on the Store page")
 
     def test_the_date_stamps_of_jobs_that_cannot_run_yet_are_in_the_reference(self):
