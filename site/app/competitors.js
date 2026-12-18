@@ -17,9 +17,10 @@
     if (row.source === 'project') return 'Saved';
     return 'Suggested';
   }
-  function stat(label, value, hint, tone) {
-    return h('div', { class: 'cx-stat' + (tone ? ' is-' + tone : '') }, h('span', { class: 'cx-k', text: label }),
-      h('b', { class: 'cx-v', text: value }), hint ? h('span', { class: 'cx-hint', text: hint }) : null);
+  // The hint is a hover tip and stays for screen readers; it shows on screen only when the box needs the person to act (loud).
+  function stat(label, value, hint, tone, loud) {
+    return h('div', { class: 'cx-stat' + (tone ? ' is-' + tone : ''), title: hint && !loud ? hint : null }, h('span', { class: 'cx-k', text: label }),
+      h('b', { class: 'cx-v', text: value }), hint ? h('span', { class: loud ? 'cx-hint' : 'sr-only', text: hint }) : null);
   }
   // Competitor rows from setup, with the names the project already tracks as a fallback.
   function rowsFrom(state, d) {
@@ -47,28 +48,29 @@
         ['Add competitors', tracked.length ? tracked.length + ' tracked' : 'Who buyers compare you with', tracked.length > 0],
         ['Add their websites', tracked.length ? withSite + ' of ' + tracked.length + ' have a website' : 'Lets Citebase match citations', tracked.length > 0 && withSite === tracked.length],
         ['Compare in AI', rivals.length ? 'Latest AI check compared you' : 'Run an AI check to compare', rivals.length > 0]];
+      // Only the step you are on says more than its name; the others keep the words for screen readers and a hover tip.
       var firstOpen = stepList.findIndex(function (x) { return !x[2]; });
       steps.replaceChildren.apply(steps, stepList.map(function (x, i) {
         var li = h('li', { class: 'cx-step' + (x[2] ? ' is-done' : i === firstOpen ? ' is-now' : '') },
           h('span', { class: 'cx-step-dot', 'aria-hidden': 'true' }, x[2] ? J().icon('check', 'jr-icon sm') : String(i + 1)),
-          h('span', { class: 'cx-step-text' }, h('b', { text: x[0] }), h('span', { text: x[1] })),
+          h('span', { class: 'cx-step-text', title: x[1] }, h('b', { text: x[0] }), h('span', { class: i === firstOpen ? null : 'sr-only', text: x[1] })),
           h('span', { class: 'jr-sr', text: x[2] ? ', done' : ', not done' }));
         if (i === firstOpen) li.setAttribute('aria-current', 'step');
         return li;
       }));
       if (head.childElementCount) head.classList.add('is-static');
-      var trackedStat = stat('Competitors tracked', String(tracked.length), tracked.length ? 'Looked for in every AI check' : 'Add the rivals buyers compare you with', tracked.length ? '' : 'warn');
+      var trackedStat = stat('Competitors tracked', String(tracked.length), tracked.length ? 'Looked for in every AI check' : 'Add the rivals buyers compare you with', tracked.length ? '' : 'warn', !tracked.length);
       // Before the first comparison, one box says what an AI check fills in instead of three boxes saying "Needs an AI check".
       if (!you && !top) {
-        var waiting = stat('AI comparison', 'Not run yet', 'One AI check fills in how often AI names you, your top rival and the sites that cite rivals but not you.');
+        var waiting = stat('AI comparison', 'Not run yet', 'One AI check fills in how often AI names you, your top rival and the sites that cite rivals but not you.', '', true);
         waiting.classList.add('is-wide');
         head.replaceChildren(trackedStat, waiting);
         return;
       }
       head.replaceChildren(trackedStat,
-        stat('You in AI answers', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check'),
-        stat('Top rival in AI', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && top.share > you.share ? 'bad' : ''),
-        stat('Sites citing rivals, not you', gap == null ? '–' : String(gap), gap ? 'Your outreach list' : 'Needs an AI check'));
+        stat('You in AI answers', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check', '', !you),
+        stat('Top rival in AI', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && top.share > you.share ? 'bad' : '', !top),
+        stat('Sites citing rivals, not you', gap == null ? '–' : String(gap), gap ? 'Your outreach list' : 'Needs an AI check', '', !gap));
     }
 
     function save(names, domains, done) {
@@ -93,7 +95,8 @@
       var ahead = theirs > yours;
       return h('div', { class: 'cx-vs', role: 'img', 'aria-label': 'AI names ' + name + ' in ' + CB.pct(theirs) + ' of buying answers and you in ' + CB.pct(yours) },
         bar('Them', theirs, ahead ? 'is-ahead' : 'is-them'), bar('You', yours, 'is-you'),
-        h('span', { class: 'cx-vs-note' + (ahead ? ' is-bad' : ' is-good'), text: ahead ? 'AI picks them more often' : 'AI picks you as often or more' }));
+        h('span', { class: 'cx-vs-note' + (ahead ? ' is-bad' : ' is-good'), title: ahead ? 'AI picks them more often' : 'AI picks you as often or more' },
+          h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : 'You lead' }), h('span', { class: 'sr-only', text: ahead ? 'AI picks them more often' : 'AI picks you as often or more' })));
     }
     function tile(row) {
       var domain = domainOf(row), key = String(row.name).toLowerCase();
@@ -105,7 +108,7 @@
         save(names, null, toggle.checked ? row.name + ' is tracked again' : row.name + ' paused').catch(function (e) { toggle.checked = !toggle.checked; status.textContent = e.message; });
       });
       var site = domain ? h('a', { class: 'cx-domain', href: 'https://' + domain, target: '_blank', rel: 'noopener noreferrer' }, domain, h('span', { 'aria-hidden': 'true', text: ' ↗' }))
-        : h('span', { class: 'cx-domain is-missing', text: 'No website saved' });
+        : h('span', { class: 'cx-domain is-missing', title: 'No website saved' }, h('span', { 'aria-hidden': 'true', text: 'No website' }), h('span', { class: 'sr-only', text: ' saved' }));
       return h('li', { class: 'cx-tile' + (row.selected ? '' : ' is-paused') },
         h('div', { class: 'cx-tile-top' }, J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name }), site),
           h('label', { class: 'cx-switch', title: row.selected ? 'Tracked in AI checks' : 'Paused' }, toggle, h('i', { class: 'cx-track', 'aria-hidden': 'true' }))),
@@ -114,7 +117,7 @@
           ai && !you ? h('span', { class: 'cx-chip is-ai', text: 'In ' + CB.pct(ai.share) + ' of AI answers' }) : null,
           est && est.estimated_organic_traffic != null ? h('span', { class: 'cx-chip', text: CB.num(est.estimated_organic_traffic) + ' est. monthly visits' }) : null),
         ai && you ? versus(row.name, ai.share, you.share) : null,
-        row.reason ? h('p', { class: 'cx-reason', text: row.reason }) : null);
+        row.reason ? h('span', { class: 'sr-only', text: row.reason }) : null);
     }
 
     function addForm() {

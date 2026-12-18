@@ -19,11 +19,15 @@
 a.src-name:hover,a.src-name:focus-visible{text-decoration:underline}
 .src-tag{font-size:var(--fs-micro);font-weight:600;letter-spacing:.01em;padding:.15rem .5rem;border-radius:var(--r-pill);
   background:color-mix(in srgb,var(--t) 15%,var(--card));color:color-mix(in srgb,var(--t) 72%,var(--ink));border:1px solid color-mix(in srgb,var(--t) 30%,transparent)}
-.src-facts{margin:.3rem 0 0;font-size:var(--fs-md);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.src-n{font-size:var(--fs-sm);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.src-n b{font-weight:600;color:var(--ink)}
+.src-tools{display:inline-flex;align-items:center;gap:.25rem}
+.src-head > .src-add,.src-head > .src-done{margin-left:auto}
+.src-more{margin-top:.3rem}
+.src-more > summary{display:inline-flex;align-items:center;min-height:28px;font-size:var(--fs-xs);font-weight:500;color:var(--muted);cursor:pointer}
+.src-more > summary:hover{color:var(--ink)}
 .src-q{margin:.15rem 0 0;font-size:var(--fs-sm);color:var(--muted);font-style:italic}
-.src-foot{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin-top:.45rem}
-.src-how{margin:0;font-size:var(--fs-sm);color:var(--ink-2)}
-.src-how::before{content:"How to get in: ";font-weight:600;color:var(--ink)}
+.src-how{margin:.15rem 0 0;font-size:var(--fs-sm);color:var(--ink-2)}
 .src-add{flex:none}
 .src-done{flex:none;font-size:var(--fs-sm);font-weight:600;color:var(--good)}
 
@@ -48,7 +52,8 @@ a.src-name:hover,a.src-name:focus-visible{text-decoration:underline}
 .ans-next{margin-top:.85rem}
 
 @media (max-width:640px){
-  .src-foot{flex-direction:column;align-items:flex-start}
+  .src-more > summary{min-height:40px}
+  .src-head > .src-add,.src-head > .src-done{margin-left:0}
   .ans-badge{margin-left:0}
   .ans-top{flex-wrap:wrap}
 }

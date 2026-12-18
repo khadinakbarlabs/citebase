@@ -73,8 +73,9 @@
     });
     const bar = h('div', {class: 'src-mix', role: 'img', 'aria-label': 'Answers by type of site: ' +
       groups.map(g => g.label + ' ' + g.answers).join(', ')}, segs);
-    const key = h('ul', {class: 'src-key'}, groups.map(g => h('li', {}, h('i', {class: 'src-' + g.key}), h('b', {text: g.label}),
-      h('span', {text: g.answers + (g.answers === 1 ? ' answer' : ' answers') + ' · ' + g.sites + (g.sites === 1 ? ' site' : ' sites')}))));
+    const key = h('ul', {class: 'src-key'}, groups.map(g => h('li', {title: g.answers + (g.answers === 1 ? ' answer' : ' answers') + ' · ' + g.sites + (g.sites === 1 ? ' site' : ' sites')},
+      h('i', {class: 'src-' + g.key}), h('b', {text: g.label}),
+      h('span', {text: String(g.answers)}), h('span', {class: 'sr-only', text: (g.answers === 1 ? ' answer' : ' answers') + ' · ' + g.sites + (g.sites === 1 ? ' site' : ' sites')}))));
     return h('div', {class: 'src-mixbox'}, bar, key);
   }
 
@@ -113,26 +114,32 @@
     const link = CB.safeUrl('https://' + hostOf(s.site));
     const name = link ? h('a', {class: 'src-name', href: link, target: '_blank', rel: 'noopener noreferrer', text: s.site})
       : h('b', {class: 'src-name', text: s.site});
+    const engines = (s.engines || []).map(CB.engine).join(', ');
+    const rivalsNamed = (s.rivals_named || []).join(', ');
     const facts = [n + (n === 1 ? ' answer' : ' answers') + ' named a rival, not you']
-      .concat((s.engines || []).length ? [(s.engines || []).map(CB.engine).join(', ')] : [])
-      .concat((s.rivals_named || []).length ? ['Rivals: ' + s.rivals_named.join(', ')] : []);
+      .concat(engines ? [engines] : []).concat(rivalsNamed ? ['Rivals: ' + rivalsNamed] : []);
+    const tools = (s.engines || []).map(k => (CB.logoTile && CB.logoTile(k, 'sm')) || h('i', {class: 'dot ' + CB.ecls(k), title: CB.engine(k)}));
     const btn = h('button', {type: 'button', class: 'btn small ghost src-add', text: type.key === 'rival' ? 'Add as action' : 'Add to outreach'});
     btn.onclick = () => {
       if (ctx.demo) { if (CB.toast) CB.toast('This is sample data, so nothing is saved. Signed in, this adds the site to your To-do list.'); return; }
       addAction(ctx, s, type, btn);
     };
     return h('li', {class: 'src-row'},
-      h('div', {class: 'src-head'}, name, h('span', {class: 'src-tag src-' + type.key, text: type.label})),
-      h('p', {class: 'src-facts', text: facts.join(' · ')}),
-      (s.example_questions || [])[0] ? h('p', {class: 'src-q', text: 'e.g. “' + s.example_questions[0] + '”'}) : null,
-      h('div', {class: 'src-foot'}, h('p', {class: 'src-how', text: type.how}), ctx.canSave === false ? null : btn));
+      h('div', {class: 'src-head'}, name, h('span', {class: 'src-tag src-' + type.key, text: type.label}),
+        h('span', {class: 'src-n', title: facts.join(' · ')}, h('b', {text: String(n)}), h('span', {text: n === 1 ? ' answer' : ' answers'}),
+          h('span', {class: 'sr-only', text: ' named a rival, not you' + (engines ? ' · ' + engines : '') + (rivalsNamed ? ' · Rivals: ' + rivalsNamed : '')})),
+        tools.length ? h('span', {class: 'src-tools', 'aria-hidden': 'true'}, tools) : null,
+        ctx.canSave === false ? null : btn),
+      h('details', {class: 'src-more'}, h('summary', {text: 'How to get in'}),
+        (s.example_questions || [])[0] ? h('p', {class: 'src-q', text: 'e.g. “' + s.example_questions[0] + '”'}) : null,
+        h('p', {class: 'src-how', text: type.how})));
   }
 
   function gapBody(gap, ctx) {
     const sites = (gap && gap.sites) || [];
     return h('div', {class: 'src'}, mix(breakdown(sites, ctx.rivals)),
       h('ul', {class: 'src-list'}, sites.map(s => siteRow(s, ctx))),
-      gap && gap.note ? h('p', {class: 'note', text: gap.note}) : null);
+      gap && gap.note ? h('details', {class: 'src-more src-note'}, h('summary', {text: 'About this list'}), h('p', {class: 'note', text: gap.note})) : null);
   }
 
   /* ---------- 2. latest answers ---------- */

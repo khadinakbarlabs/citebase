@@ -85,7 +85,17 @@
     var shared = placed.filter(function (o) { return o.where === 'chart' && o.gap === m.gap && o !== m; }).length;
     return fmt(a) + ' → ' + fmt(b) + ' by the next check' + (shared ? ' (' + shared + ' other change' + (shared > 1 ? 's' : '') + ' in the same gap)' : '');
   }
+  // On screen only the numbers; the rest stays for screen readers and a hover tip.
+  function effectShort(text) {
+    var cut = text.indexOf(' by the next check');
+    return cut > 0 ? text.slice(0, cut) : text;
+  }
 
+  function proofEffect(tone, text) {
+    var short = effectShort(text);
+    if (short === text) return h('span', { class: 'proof-effect' + tone, text: text });
+    return h('span', { class: 'proof-effect' + tone, title: text }, short, h('span', { class: 'sr-only', text: text.slice(short.length) }));
+  }
   function changeList(placed, vals, fmt, delta) {
     if (!placed.length) return null;
     return h('div', { class: 'proof-list' },
@@ -99,9 +109,10 @@
         return h('li', { class: 'proof-item' + (m.where === 'chart' ? '' : ' off') },
           h('span', { class: 'proof-num', text: m.where === 'chart' ? String(m.n) : '·' }),
           h('span', { class: 'proof-what' }, h('b', { text: m.text }), h('small', { text: label(m.date) })),
-          h('span', { class: 'proof-effect' + tone, text: effect(m, vals, fmt, placed) }));
+          proofEffect(tone, effect(m, vals, fmt, placed)));
       })),
-      h('p', { class: 'proof-note', text: 'A line moving after a change does not prove the change caused it. Other changes and normal swings also move it.' }));
+      h('details', { class: 'proof-why' }, h('summary', { text: 'Is this proof?' }),
+        h('p', { class: 'proof-note', text: 'A line moving after a change does not prove the change caused it. Other changes and normal swings also move it.' })));
   }
 
   /* ---------- brand leaderboard ---------- */
