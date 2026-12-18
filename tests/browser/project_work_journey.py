@@ -723,6 +723,7 @@ def main():
             wait("Approved for this version")
             page.get_by_role("dialog").get_by_role("button", name="Close", exact=True).click()
             expect(page.get_by_role("dialog")).to_have_count(0)
+            page.locator("summary", has_text="Weekly client summary").click()  # folded behind one tap on Outreach
             btn("Summary settings").click()
             label("Enable the weekly summary").check()
             label("Mute unchanged weeks").uncheck()

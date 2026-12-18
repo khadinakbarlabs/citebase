@@ -724,10 +724,10 @@
   function factChecksCard(project, facts) {
     var reviewed = facts['true'] + facts['false'] + facts.unverified;
     var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' unverified'
-      : (facts.answers_with_text ? 'Ask your assistant to fact-check what AI said about this brand.' : 'This AI check has no saved answer wording.');
+      : (facts.answers_with_text ? 'None reviewed yet' : 'No saved answers');
     var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Review answers',
       onclick: function () { CB.flows.factChecks(project, facts.snapshot); } }) : null;
-    return card('Fact checks', 'Reviewed claims in the latest AI check', h('p', { text: message }), open);
+    return card('Fact checks', 'Reviewed claims in the latest AI check. ' + (reviewed ? '' : facts.answers_with_text ? 'Ask your assistant to fact-check what AI said about this brand.' : 'This AI check has no saved answer wording.'), h('p', { text: message }), open);
   }
   function rivalsCard(rv) {
     if (!rv || !rv.brands || rv.brands.length < 2) return empty('You vs rivals', rv ? rv.note : 'Shown after the first AI check. Add competitors to the project so the checks look for them.');
@@ -739,11 +739,11 @@
     var t = tableToggle(board, chart);
     t.button.textContent = 'Bar chart';
     var s = rv.sentiment || {}, total = ['positive', 'neutral', 'mixed', 'negative'].reduce(function (n, k) { return n + (s[k] || 0); }, 0);
-    var mood = total ? h('div', { class: 'mood' }, h('span', { class: 'k', text: 'How AI talks about you' }),
+    var mood = total ? h('div', { class: 'mood' }, h('span', { class: 'k', text: 'Tone' }),
       h('div', { class: 'moodbar', role: 'img', 'aria-label': 'Sentiment of answers that name you' }, ['positive', 'neutral', 'mixed', 'negative'].filter(function (k) { return s[k]; }).map(function (k) {
         var seg = h('span', { class: 'm-' + k, title: k + ': ' + s[k] + ' answers' }); seg.style.width = (s[k] / total * 100) + '%'; return seg; })),
       h('div', { class: 'legend' }, ['positive', 'neutral', 'mixed', 'negative'].filter(function (k) { return s[k]; }).map(function (k) { return h('span', {}, h('i', { class: 'm-' + k }), k + ' ' + Math.round(s[k] / total * 100) + '%'); }))) : null;
-    var pos = rv.avg_position != null ? h('div', { class: 'posbox' }, h('span', { class: 'k', text: 'Average position when named' }), h('b', { text: '#' + rv.avg_position }), h('small', { text: '1 means named first' })) : null;
+    var pos = rv.avg_position != null ? h('div', { class: 'posbox', title: 'Average position when named. 1 means named first.' }, h('span', { class: 'k' }, 'Position', h('span', { class: 'sr-only', text: ' when named' })), h('b', { text: '#' + rv.avg_position }), h('small', { class: 'sr-only', text: '1 means named first' })) : null;
     return card('You vs rivals', 'Share of buying answers that name each brand (' + (rv.round === 'baseline' ? 'starting point' : 'AI check ' + rv.round) + '). ' + rv.note,
       h('div', {}, t.body, (mood || pos) ? h('div', { class: 'rivalfacts' }, pos, mood) : null), t.button);
   }
@@ -773,14 +773,15 @@
       var sameMethod = !A.older_metric && !B.older_metric && A.metric_version === B.metric_version;
       var sameCoverage = roundCoverage(A) === roundCoverage(B);
       if (A === B) verdict = ['info', 'Pick two different AI checks.'];
-      else if (!sameMethod) verdict = ['warn', 'These AI checks use an earlier or different counting method. Their rates are shown separately.'];
-      else if (!sameCoverage) verdict = ['warn', 'Question, AI tool or answer coverage differs between these checks. Their rates are shown separately.'];
+      else if (!sameMethod) verdict = ['warn', 'Different counting method. Rates shown separately.'];
+      else if (!sameCoverage) verdict = ['warn', 'Different questions or AI tools. Rates shown separately.'];
       else if ([A.rs_low, A.rs_high, B.rs_low, B.rs_high].every(rate)) {
         verdict = ['info', 'The recommendation range was ' + pct(A.rs_low) + '–' + pct(A.rs_high) + ' in ' + CB.roundName(A) +
           ' and ' + pct(B.rs_low) + '–' + pct(B.rs_high) + ' in ' + CB.roundName(B) + '.'];
       } else verdict = ['info', 'The table shows the saved rates. The probable range is missing from one or both AI checks.'];
-      out.appendChild(h('p', { class: 'verdict ' + verdict[0] }, verdict[1],
-        CB.hasProjectWork && project && A !== B ? h('a', { class: 'comparison-evidence', href: projectUrl(project, 'evidence') + '?view=changes', text: 'See the latest matched questions →' }) : null));
+      // The range is also in the table and the chart, so on screen it is a hover tip. Cautions stay in view.
+      out.appendChild(h('p', { class: 'verdict ' + verdict[0] }, verdict[0] === 'info' ? h('span', { class: 'sr-only', text: verdict[1] + ' ' }) : verdict[1],
+        CB.hasProjectWork && project && A !== B ? h('a', { class: 'comparison-evidence', href: projectUrl(project, 'evidence') + '?view=changes', title: 'See the latest matched questions', text: 'Matched questions →' }) : null));
       var rows = [{ name: 'All AI tools', a: A.recommendation_share, b: B.recommendation_share, am: A.mentioned_rate, bm: B.mentioned_rate }];
       engines.forEach(function (k) {
         var ea = (A.by_engine || {})[k], eb = (B.by_engine || {})[k];
@@ -790,8 +791,8 @@
       out.appendChild(CB.table([{ key: 'name', label: 'AI tool' },
         { key: 'a', label: CB.roundName(A), num: true, render: function (r) { return pct(r.a); } },
         { key: 'b', label: CB.roundName(B), num: true, render: function (r) { return pct(r.b); } },
-        { key: 'chg', label: 'Recommended', num: true, sortValue: function (r) { return chg(r.a, r.b); }, render: function (r) { var c = chg(r.a, r.b); return c == null ? '–' : arrow(c * 100, ' pts'); } },
-        { key: 'mchg', label: 'Mentioned', num: true, sortValue: function (r) { return chg(r.am, r.bm); }, render: function (r) { var c = chg(r.am, r.bm); return c == null ? '–' : arrow(c * 100, ' pts'); } }], rows, { plain: true }));
+        { key: 'chg', label: 'Recommended (pts)', num: true, sortValue: function (r) { return chg(r.a, r.b); }, render: function (r) { var c = chg(r.a, r.b); return c == null ? '–' : arrow(c * 100, ''); } },
+        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r.am, r.bm); }, render: function (r) { var c = chg(r.am, r.bm); return c == null ? '–' : arrow(c * 100, ''); } }], rows, { plain: true }));
     }
     a.addEventListener('change', draw); b.addEventListener('change', draw); draw();
     return card('Compare two AI checks', 'Pick any two AI checks to see what moved, overall and per AI tool.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));

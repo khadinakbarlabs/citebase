@@ -8,11 +8,15 @@
   var PAGE = 6;   // answers shown per "Show more"
   var FILTERS = [['all', 'All'], ['yes', 'Names you'], ['no', 'Leaves you out']];
 
-  function change(n, unit, after) {
+  // quiet: the unit and the "since" words stay for screen readers and a hover tip, not on screen.
+  function change(n, unit, after, quiet) {
     if (n == null) return null;
     var tone = !n ? 'flat' : n > 0 ? 'up' : 'down';
+    if (quiet) return h('span', { class: 'c4-chg', title: !n ? 'No change' : Math.abs(n) + (unit || '') + (after ? ' ' + after : '') },
+      h('span', { class: tone === 'flat' ? 'flat' : 'delta ' + tone }, !n ? '–' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n),
+        h('span', { class: 'sr-only', text: (n > 0 ? ' up' : n < 0 ? ' down' : ' no change') + (unit || '') + (after ? ' ' + after : '') })));
     return h('span', { class: 'c4-chg' }, h('span', { class: tone === 'flat' ? 'flat' : 'delta ' + tone, text: !n ? 'No change' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + (unit || '') }),
-      after ? ' ' + after : null);
+      after ? h('span', { class: 'sr-only', text: ' ' + after }) : null);
   }
   function toolMark(key) { return (CB.logoTile && CB.logoTile(key, 'sm')) || h('i', { class: 'dot ' + CB.ecls(key), 'aria-hidden': 'true' }); }
   function avatar(name, you) {
@@ -38,17 +42,20 @@
         onclick: function () { view.engines = only(bar.key) ? null : [bar.key]; onPick(); } },
         h('span', { class: 'c4-bar-name' }, toolMark(bar.key), h('span', { text: name })),
         h('span', { class: 'c4-bar-track', 'aria-hidden': 'true' }, fill),
-        h('span', { class: 'c4-bar-val' }, h('b', { text: bar.pct + '%' }), bar.change == null ? null : change(bar.change, ' pts'))));
+        h('span', { class: 'c4-bar-val' }, h('b', { text: bar.pct + '%' }), bar.change == null ? null : change(bar.change, ' pts', null, true))));
     });
     var card = h('section', { class: 'card c4-hero c4-lead', 'aria-label': 'Recommended by AI' },
       h('div', { class: 'c4-hero-grid' },
         h('div', { class: 'c4-lead-score' },
-          h('p', { class: 'c4-k', text: 'Recommended by AI · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') }),
+          h('p', { class: 'c4-k', title: (top.snapshot === 'baseline' ? 'Starting point' : 'Latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') },
+            'Recommended by AI', h('span', { class: 'sr-only', text: ' · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') })),
           h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big', text: top.pct + '%' }), change(top.change, ' pts', 'since the check before')),
-          top.low != null && top.high != null ? h('p', { class: 'c4-range', text: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) + '.' }) : null,
-          yard ? h('p', { class: 'c4-yard', text: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text }) : null),
+          top.low != null && top.high != null ? h('p', { class: 'c4-range', title: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) },
+            h('span', { 'aria-hidden': 'true', text: CB.pct(top.low) + ' to ' + CB.pct(top.high) }), h('span', { class: 'sr-only', text: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) + '.' })) : null,
+          yard ? h('p', { class: 'c4-yard', title: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text },
+            h('span', { 'aria-hidden': 'true', text: 'Named in ' + yard.you + '%' }), h('span', { class: 'sr-only', text: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text })) : null),
         bars.length ? h('div', { class: 'c4-lead-tools' },
-          h('p', { class: 'c4-k', text: 'By AI tool · choose one to filter this page' }), group) : null));
+          h('p', { class: 'c4-k' }, 'By AI tool', h('span', { class: 'sr-only', text: ' · choose one to filter this page' })), group) : null));
     return { node: card, sync: function () {
       Array.from(group.children).forEach(function (b) { b.setAttribute('aria-pressed', String(only(b.dataset.engine))); });
     } };
@@ -68,13 +75,13 @@
           r.you ? h('span', { class: 'you-tag', text: 'You' }) : null)),
         h('td', { class: 'board-share' }, h('span', { class: 'board-track' }, bar), h('span', { class: 'board-val', text: CB.pct(r.share) })),
         h('td', { class: 'n', text: r.answers == null ? '–' : String(r.answers) }),
-        h('td', { class: 'n' }, r.change == null ? h('span', { class: 'flat', text: '–' }) : change(r.change, ' pts')));
+        h('td', { class: 'n' }, r.change == null ? h('span', { class: 'flat', text: '–' }) : change(r.change, ' pts', null, true)));
     });
     return h('div', { class: 'leaderboard c4-board' },
-      h('p', { class: 'c4-place' }, h('b', { text: spot.head }), ' ' + spot.text.slice(spot.head.length + 1)),
+      h('p', { class: 'c4-place' }, h('b', { text: spot.head }), h('span', { class: 'sr-only', text: ' ' + spot.text.slice(spot.head.length + 1) })),
       h('div', { class: 'scroll' }, h('table', { class: 'board' },
-        h('thead', {}, h('tr', {}, ['Place', 'Brand', 'Named in answers', 'Answers', 'Named, since last check'].map(function (t, i) {
-          return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, text: t });
+        h('thead', {}, h('tr', {}, [['Place'], ['Brand'], ['Named', ' in answers'], ['Answers'], ['Change', ' in named, since last check']].map(function (t, i) {
+          return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, title: t[1] ? t[0] + t[1] : null }, t[0], t[1] ? h('span', { class: 'sr-only', text: t[1] }) : null);
         }))), h('tbody', {}, rows))));
   }
 
@@ -134,7 +141,7 @@
         onclick: function () { openAnswer(a, ctx); } },
         toolMark(a.engine),
         h('span', { class: 'c4-ans-text' }, h('span', { class: 'c4-ans-q', text: question }),
-          h('span', { class: 'c4-ans-sub', text: tool + ' · ' + (names ? 'names you' : 'leaves you out') })),
+          h('span', { class: 'sr-only', text: tool + ' · ' + (names ? 'names you' : 'leaves you out') })),
         h('span', { class: 'c4-pill ' + (names ? 'ok' : 'wait'), text: names ? 'Named' : 'Not named' }),
         CB.icon('chev', 'ic c4-chev')));
     }
@@ -168,8 +175,9 @@
       if (rows.length > state.shown - PAGE) draw(); else load();
     });
     box.append(h('div', { class: 'ans-controls' }, seg), list, status, more,
-      h('p', { class: 'note c4-ans-note', text: 'Exact wording saved by your AI checks (' + (facts.snapshot === 'baseline' ? 'starting point' : facts.snapshot) +
-        '). “Named” means your brand name or website appears in the wording.' }));
+      h('details', { class: 'c4-ans-note' }, h('summary', { text: 'About this list' }),
+        h('p', { class: 'note', text: 'Exact wording saved by your AI checks (' + (facts.snapshot === 'baseline' ? 'starting point' : facts.snapshot) +
+          '). “Named” means your brand name or website appears in the wording.' })));
     load();
     return { node: box, sync: function () { state.shown = PAGE; draw(); } };
   }
