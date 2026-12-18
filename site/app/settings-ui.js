@@ -28,7 +28,7 @@
 
   /* ---------- Automatic checks ---------- */
   function checkCard(c, actions) {
-    var fx = [fact('How often', c.how), fact('Next run', stamp(c.next)), fact('Last run', stamp(c.last) + (c.last && c.lastStatus ? ' · ' + c.lastStatus.replace(/_/g, ' ') : ''))].filter(Boolean);
+    var fx = [fact('How often', c.how), fact('Next run', stamp(c.next)), fact('Last run', stamp(c.last)), c.last && c.lastStatus ? fact('Result', c.lastStatus.replace(/_/g, ' ')) : null].filter(Boolean);
     return h('article', { class: 'c6-card', 'data-check': c.key, 'data-state': c.state, 'aria-label': c.title },
       h('div', { class: 'c6-card-top' }, tile(c.icon), h('h3', { text: c.title }), h('span', { class: 'c6-state', text: c.stateLabel })),
       h('p', { class: 'c6-what', text: c.what }), c.detail ? h('p', { class: 'c6-detail', text: c.detail }) : null,
@@ -72,7 +72,7 @@
       host.appendChild(h('div', { class: 'c6-grid' }, cards.map(function (c) {
         var act = null;
         if (c.action === 'turn_on') act = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Turn on',
-          'aria-label': 'Turn on ' + c.title.toLowerCase(), onclick: function () { T.editor(slug, reload, entry, questions); } });
+          'aria-label': 'Turn on ' + c.title.toLowerCase(), onclick: function () { T.editor(slug, reload, entry, questions, undefined, c.key); } });
         if (c.action === 'summary' && CB.hasProjectWork) act = h('a', { class: 'btn tiny ghost', href: CB.nav.href(slug, 'outreach'),
           text: c.included ? 'Change in Outreach' : 'Set up in Outreach' });
         return checkCard(c, act);
@@ -157,7 +157,7 @@
       top.appendChild(spendCard(a)); top.appendChild(whoCard(a));
       var rest = h('div', { class: 'grid2 even' });
       if (CB.prepaid.available()) rest.appendChild(CB.prepaid.card(a));
-      rest.appendChild(card('Apify usage and credits', 'Monthly figures from your Apify account, in USD.', CB.usage.summary(a)));
+      rest.appendChild(card('Apify usage and credits', 'Monthly figures from your Apify account, in USD.', CB.usage.summary(a, { short: true })));
       rest.appendChild(card('Where your projects live', null, h('div', {},
         h('p', { text: 'Citebase saves projects, private answers and shareable reports in your Apify account.' }),
         h('p', {}, h('a', { class: 'ext', href: 'https://console.apify.com/storage/key-value-stores', target: '_blank', rel: 'noopener noreferrer', text: 'Open storage in Apify Console ↗' })))));

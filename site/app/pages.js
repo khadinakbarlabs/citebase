@@ -18,11 +18,12 @@
   P.ago = function (iso) {
     if (!iso) return '–';
     var s = (Date.now() - new Date(iso).getTime()) / 1000, f = Math.abs(s);
-    var t = f < 90 ? 'a minute' : f < 3600 ? Math.round(f / 60) + ' min' : f < 86400 ? Math.round(f / 3600) + ' h' : Math.round(f / 86400) + ' days';
+    var t = f < 90 ? 'a minute' : f < 3600 ? Math.round(f / 60) + ' min' : f < 86400 ? Math.round(f / 3600) + ' h' : (Math.round(f / 86400) === 1 ? '1 day' : Math.round(f / 86400) + ' days');
     return s < 0 ? 'in ' + t : (f < 90 ? 'just now' : t + ' ago');
   };
   function dur(r) {
     if (!r.startedAt) return '–';
+    if (!r.finishedAt) return 'Running…';
     var s = ((r.finishedAt ? new Date(r.finishedAt) : new Date()) - new Date(r.startedAt)) / 1000;
     return s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
   }
@@ -117,7 +118,7 @@
           var s = P.importState(r, projects);
           if (s.status === 'imported') return 'Imported · ' + s.projects.join(', ');
           if (s.status === 'awaiting_import') return 'Awaiting import · ' + s.projects[0];
-          return s.status === 'unassigned' ? 'Unassigned' : '–';
+          return s.status === 'unassigned' ? h('span', { text: 'Unassigned', title: 'Finished, but not saved to a project yet' }) : '–';
         } },
         { key: 'status', label: 'Status', render: function (r) { return P.badge(r.status); } },
         { key: 'startedAt', label: 'Started', render: function (r) { return P.ago(r.startedAt); } },
@@ -125,7 +126,7 @@
         { key: 'open', label: '', sortable: false, render: function (r) {
           return h('a', { class: 'ext', href: 'https://console.apify.com/view/runs/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener noreferrer', text: 'Open ↗' }); } }],
         runs, { sort: 'startedAt', dir: -1 });
-      body.appendChild(card('Recent runs', 'Tick finished AI-answer runs to import them into a project.', tbl, importBtn));
+      body.appendChild(card('Recent runs', 'Tick finished AI-answer runs to import them into a project. “Unassigned” means a run is not saved to a project yet.', tbl, importBtn));
     }, function (e) { failBox(body, e); });
   };
 

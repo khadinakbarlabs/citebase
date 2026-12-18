@@ -174,6 +174,11 @@
         }
       }}
     ], {wide: true});
+    // Enter inside a one-line field does the same as the save button.
+    if (dialog.el && dialog.el.addEventListener) dialog.el.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || !e.target.matches || !e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=button])')) return;
+      e.preventDefault(); dialog.foot.lastElementChild.click();
+    });
     if (usage) usage.bind(dialog.foot.lastElementChild);
     return dialog;
   }
@@ -227,7 +232,7 @@
     return box;
   };
   const states = [['open','Open'], ['in_progress','In progress'], ['approved','Approved'], ['done','Change recorded'], ['skipped','Dismissed']];
-  function actionEditor(project, action, refresh) {
+  function actionEditor(project, action, refresh, windowTitle) {
     const origin = action.finding_id || (!action.id ? 'manual/' + crypto.randomUUID() : undefined);
     const main = fields([
       ['title','Action'], ['page_url','Affected page URL','url'], ['question','Target customer question'],
@@ -283,15 +288,19 @@
       h('div',{class:'record-form-pair'}, ...page.nodes.slice(2,4)), ...page.nodes.slice(4));
     const context = group('Question and supporting evidence',...main.nodes.slice(2,5));
     context.open = !!action.finding_id && !action.id;
-    formDialog(action.id ? 'Review action' : 'New action', [...main.nodes.slice(0,2),actions(inspect),inspected,
-      h('div',{class:'record-form-pair'},main.nodes[5],main.nodes[6]),main.nodes[7],context,proposed,
-      group('Record an outcome',main.nodes[8])],
+    const rest = [h('div',{class:'record-form-pair'},main.nodes[5],main.nodes[6]),main.nodes[7],context,proposed,
+      group('Record an outcome',main.nodes[8])];
+    // A new to-do starts short: what to do and which page. Everything else waits under "More details".
+    const more = group('More details',...rest);
+    more.open = !!action.finding_id;
+    formDialog(action.id ? 'Review action' : windowTitle || 'New action', [...main.nodes.slice(0,2),actions(inspect),inspected,
+      ...(action.id ? rest : [more])],
       'Save action', () => write(project, 'action_save', {...main.data(), ...page.data(), id: action.id || undefined,
         finding_id: origin, expected_revision: action.revision || 0}), refresh);
   }
   UI.pageReview = function (project, website) {
     return card('Page check',actions(button('Review a page',()=>actionEditor(project,{page_url:website || ''},
-      ()=>{location.hash=recordRoute(project,'todo');}),true),sectionLink(project,'evidence','See saved findings')));
+      ()=>{location.hash=recordRoute(project,'todo');},'Review a page'),true),sectionLink(project,'evidence','See saved findings')));
   };
   // One click sets Done or Dismissed; the toast offers Undo, which puts the old status back.
   async function quickStatus(project, item, status, refresh) {
@@ -383,7 +392,7 @@
     if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
     let items = [], refresh, enter = true, kind = 'all', who = 'all';
-    const results = h('div', {}), summary = h('div', {}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
+    const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
     // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
     function whoTabs() {
@@ -411,6 +420,7 @@
         count:items.filter(item => item._tags.kind === key).length})), kind, key => { kind = key; draw(); }, 'Filter actions by kind of work');
       kinds.replaceChildren(...(kindBar ? [h('p',{class:'sumbar-label',text:'Kind of work'}), kindBar] : []));
       whos.replaceChildren(...whoTabs());
+      tally.textContent = PM ? PM.todoTally(items).text : '';
       const term = search.value.trim().toLowerCase();
       const filtered = !!term || filter.value !== 'all' || kind !== 'all' || who !== 'all';
       const shown = items.filter(item => (filter.value === 'all' || item.status === filter.value)
@@ -443,7 +453,7 @@
       button('New action', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null));
     search.oninput = draw; filter.onchange = draw;
-    refresh = reader(box, load, (content,data) => {items = data; content.append(whos, kinds, summary, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; content.append(tally, whos, kinds, summary, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
@@ -593,12 +603,22 @@
       return out;
     }};
   }
-  function scheduleEditor(project, done, current, questions, targetPage) {
+  // The time zones a person can pick from. The one already saved is always in the list.
+  function zoneList(saved) {
+    let zones = [];
+    try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = []; }
+    if (!zones.length) zones = ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Paris','Europe/Berlin','Asia/Dubai','Asia/Karachi','Asia/Kolkata','Asia/Singapore','Asia/Tokyo','Australia/Sydney'];
+    const all = new Set(['UTC', ...zones]); if (saved) all.add(saved);
+    return [...all].map(zone => [zone, zone === 'UTC' ? 'UTC (no daylight saving)' : zone.replace(/_/g,' ')]);
+  }
+  // Which check "Turn on" was pressed for: the window opens with that check ticked and says what is being turned on.
+  const TURN_ON_TITLES = {ai:'Turn on AI check',positions:'Turn on search positions',links:'Turn on backlinks',rivals:'Turn on rival snapshot'};
+  function scheduleEditor(project, done, current, questions, targetPage, turnOn) {
     const initial = current || {};
     const form = fields([
       ['frequency','Frequency','select',[['monthly','Monthly'],['weekly','Weekly'],['daily','Daily']]],
       ['weekday','Day of the week','select',weekdays.map((day,i)=>[String(i),day])],
-      ['month_day','Day of the month (1–28)','number'], ['local_time','Local start time','time'], ['timezone','Time zone'],
+      ['month_day','Day of the month (1–28)','number'], ['local_time','Local start time','time'], ['timezone','Time zone','select',zoneList(initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')],
       ['url','Starting page (defaults to the project website)','url'], ['max_pages','Maximum pages per site check','number'],
       ['include_ai','Include paid AI question checks','checkbox'],
       ['monthly_allowance','Monthly allowance in checks','number'], ['stop_date','Last date for site and AI checks (optional)','date']
@@ -628,7 +648,11 @@
         dayFields[name].hidden = controls[name].disabled;
       }
     }
-    controls.frequency.onchange = toggle; controls.include_ai.onchange = toggle; toggle();
+    controls.frequency.onchange = toggle; controls.include_ai.onchange = toggle;
+    // "Turn on" for one check: tick it here so the button keeps its promise. Nothing is saved until the person confirms.
+    const tc = tracking.controls, ticks = {ai:controls.include_ai,positions:tc.track_ranks,links:tc.track_backlinks,rivals:tc.track_rivals};
+    if (turnOn && ticks[turnOn]) { ticks[turnOn].checked = true; if (ticks[turnOn].onchange) ticks[turnOn].onchange(); }
+    toggle();
     // A spending limit sets the number of checks, so the allowance is not used with it.
     const limit = tracking.controls.monthly_budget_usd;
     const allowanceUse = () => { controls.monthly_allowance.disabled = !!String(limit.value || '').trim(); };
@@ -640,7 +664,7 @@
       aiFields,heading('Track over time'),...tracking.track,note('Each tracked check is a small paid check. You see the most it can cost before you confirm.'),
       heading('Limits'),tracking.budget,note('With a spending limit, Citebase works out how many checks fit in it each month.'),
       form.nodes[8],stopHelp,form.nodes[9]];
-    formDialog(current ? 'Revise schedule' : 'Plan a check', parts, 'Preview schedule', async () => {
+    formDialog(TURN_ON_TITLES[turnOn] || (current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
       const data = form.data();
       for (const name of ['stop_date','url','monthly_allowance']) if (!controls[name].value.trim()) delete data[name];
       Object.assign(data, tracking.data());
@@ -888,12 +912,19 @@
     reset.hidden = true;
     const filterForm = h('form',{class:'work-filters'}, filter.nodes, h('button',{class:'btn small',type:'submit',text:'Apply filters'}),reset);
     opportunities.appendChild(filterForm);
-    const reload = reader(opportunities,()=>get(project,'opportunities_list', query),(el,result) => {
+    // The kind chips count the whole list (all kinds, same other filters), so picking one never hides the others.
+    const reload = reader(opportunities,async()=>{
+      const result = await get(project,'opportunities_list', query);
+      if (!query.channel) return {...result, everyKind: result.opportunities || []};
+      const {channel, ...others} = query;
+      const all = await get(project,'opportunities_list', others).catch(() => null);
+      return {...result, everyKind: all ? all.opportunities || [] : result.opportunities || []};
+    },(el,result) => {
       const filtered = Object.keys(query).length > 0;
       reset.hidden = !filtered;
       const found = result.opportunities || [];
       const channels = [['answers','AI answers','brand'],['technical','Site audit','e1'],['off_page','Cited publishers','e2'],['search','Google search','e3']];
-      const bar = CB.summaryBar(channels.map(([key,label,tone]) => ({key,label,tone,count:found.filter(o => o.channel === key).length})),
+      const bar = CB.summaryBar(channels.map(([key,label,tone]) => ({key,label,tone,count:(result.everyKind || found).filter(o => o.channel === key).length})),
         query.channel || 'all', key => { filter.controls.channel.value = key === 'all' ? '' : key; filterForm.requestSubmit(); }, 'Filter findings by type');
       const list = h('div',{});
       el.append(...(bar ? [bar] : []), list);
@@ -994,19 +1025,31 @@
     show(active);
   };
 
+  // Plain words for the saved values, so nobody reads "hard_bounce" or "opted out".
+  const OUTCOME_LABELS = {new:'Not contacted yet',contacted:'Email sent',sent:'Email sent',replied:'Replied',declined:'Said no',
+    opted_out:'Asked us to stop',hard_bounce:'Email bounced',complaint:'Marked as spam',placement_verified:'Link is live',paid_offer:'Asked for payment'};
+  const TYPE_LABELS = {customer:'Customer',editor:'Editor or writer',partner:'Partner',creator:'Creator',directory:'Directory or listing site'};
+  const sentence = value => { const t = words(value); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const outcomeLabel = value => OUTCOME_LABELS[value] || sentence(value);
+  const typeLabel = value => TYPE_LABELS[value] || sentence(value);
   function prospectEditor(project,p,options,refresh) {
+    const isNew = !p.id;
     const form = fields([
-      ['recipientType','Who is the recipient?','select',options.recipientTypes],
+      ['recipientType','Who is the recipient?','select',(options.recipientTypes || []).map(v=>[v,typeLabel(v)])],
       ['email','Recipient email','email'],['sourceUrl','Specific source page','url'],['readerFit','Why this fits their readers','textarea'],
       ['asset','What you can offer','textarea'],['contactProvenance','Where you found the contact'],
-      ['lastContact','Last contact','date'],['outcome','Outreach outcome','select',options.outcomes],
-      ['proofUrl','Published URL you have verified','url']
+      ['lastContact','Last contact','date'],['outcome','What happened','select',(options.outcomes || []).map(v=>[v,outcomeLabel(v)])],
+      ['proofUrl',isNew ? 'Link to the page that mentions you (once it is live)' : 'Published URL you have verified','url']
     ],p);
+    if (isNew) for (const name of ['email','sourceUrl','readerFit']) form.controls[name].required = true;
     form.controls.email.readOnly = !!p.id;
     const guidance = note('');
-    const update = () => {guidance.textContent = options.guidance[form.controls.recipientType.value] || '';};
+    const update = () => {guidance.textContent = (options.guidance || {})[form.controls.recipientType.value] || ''; guidance.hidden = !guidance.textContent;};
     form.controls.recipientType.onchange = update; update();
-    formDialog(p.id ? 'Update site to contact' : 'Add a site to contact', [form.nodes[0],guidance,...form.nodes.slice(1)],
+    // A new site needs three things: the contact, the page, and why it fits. The rest can wait.
+    const parts = isNew ? [form.nodes[1],form.nodes[2],form.nodes[3],group('More details',form.nodes[0],guidance,form.nodes[4],form.nodes[5],form.nodes[6],form.nodes[7],form.nodes[8])]
+      : [form.nodes[0],guidance,...form.nodes.slice(1)];
+    formDialog(p.id ? 'Update site to contact' : 'Add a site to contact', parts,
       'Save site',() => write(project,'prospect_save',{...form.data(),id:p.id || undefined,expected_revision:p.revision || 0}),refresh);
   }
   function draftEditor(project,p,refresh) {
@@ -1068,14 +1111,15 @@
       const task = result.task || '';
       const text = h('textarea',{class:'task-text',rows:12,readonly:true,'aria-label':'Weekly task text'}); text.value = task;
       el.appendChild(h('div',{},chosen ? heading('Set it up in '+chosen.name) : null, chosen ? h('p',{text:chosen.how}) : null,
-        chosen && chosen.mail_app ? note(chosen.mail_app) : null, heading('Task to paste'), text,
-        actions(button('Copy task',e=>F.copy(task,e.currentTarget),true))));
+        chosen && chosen.mail_app ? note(chosen.mail_app) : null,
+        actions(button('Copy task',e=>F.copy(task,e.currentTarget),true)),
+        group('Show task',heading('Task to paste'), text)));
     });
     who.onchange = refresh; day.onchange = refresh; time.onchange = refresh;
     return box;
   };
   // Shared with outreach-page.js, which draws the Outreach page (UI.outreach) from these same forms and saved operations.
-  UI.kit = {reader, get, write, card, row, button, note, actions, details, group, heading, source, words, shortText,
+  UI.kit = {reader, get, write, card, row, button, note, actions, details, group, heading, source, words, shortText, outcomeLabel, typeLabel,
     prospectEditor, draftEditor, approveDraft, digestBox};
   UI.overview = function (body,project,questions,done) {
     const projectChecks = schedulesBox(project,questions,done,false);

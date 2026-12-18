@@ -88,7 +88,7 @@
     return c;
   }
   function brandCard(model) {
-    var c = card('Brand and other searches', 'Clicks from people who searched your name, and from everyone else.');
+    var c = card('Brand and other searches', 'Clicks from people who searched your name, and from everyone else, last ' + days(model) + ' days.');
     if (!model.terms.length) { c.append(h('p', { class: 'note', text: 'Add your brand name in project setup to split brand searches from the rest.' })); return c; }
     var brand = model.rows.filter(function (r) { return D.isBranded(r.term, model.terms); });
     var other = model.rows.filter(function (r) { return !D.isBranded(r.term, model.terms); });
@@ -122,11 +122,13 @@
       var rows = model.pages.slice(0, shown).map(function (p) {
         var link = CB.safeUrl(p.page), b = model.prevByPage[p.page], path = D.pathOf(p.page);
         var name = link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: path, title: p.page }) : h('span', { text: path });
-        return h('tr', {}, h('td', { class: 'sr-path' }, name), h('td', { class: 'n', text: num(p.clicks) }),
-          hasPrev ? h('td', { class: 'n' }, b ? signed((p.clicks || 0) - (b.clicks || 0)) : h('span', { class: 'sr-new', text: 'new' })) : null,
-          h('td', { class: 'n', text: num(p.impressions) }), h('td', { class: 'n', text: rate(p.clicks, p.impressions) }), h('td', { class: 'n', text: place(p.position) }));
+        // data-label lets a phone show each number with its name (the row stacks, see search.css).
+        return h('tr', {}, h('td', { class: 'sr-path' }, name), h('td', { class: 'n', 'data-label': 'Clicks', text: num(p.clicks) }),
+          hasPrev ? h('td', { class: 'n', 'data-label': 'Change' }, b ? signed((p.clicks || 0) - (b.clicks || 0)) : h('span', { class: 'sr-new', text: 'new' })) : null,
+          h('td', { class: 'n', 'data-label': 'Impressions', text: num(p.impressions) }), h('td', { class: 'n', 'data-label': 'Click rate', text: rate(p.clicks, p.impressions) }),
+          h('td', { class: 'n', 'data-label': 'Position', text: place(p.position) }));
       });
-      put(slot, h('div', { class: 'scroll' }, h('table', { class: 'gr-table' },
+      put(slot, h('div', { class: 'scroll' }, h('table', { class: 'gr-table sr-stack' },
         h('thead', {}, h('tr', {}, head.map(function (t, i) { return h('th', { scope: 'col', class: i ? 'n' : null, text: t }); }))), h('tbody', {}, rows))),
         shown < model.pages.length ? moreButton(Math.min(PAGE_ROWS, model.pages.length - shown), function () { shown += PAGE_ROWS; draw(); }) : null);
     }
@@ -168,7 +170,7 @@
   var COLUMNS = [['term', 'Search'], ['clicks', 'Clicks'], ['impressions', 'Impressions'], ['ctr', 'Click rate'], ['position', 'Position'], ['move', 'Change']];
   function queriesCard(model, slug) {
     var hasPrev = !!(model.previous && model.previous.rows.length);
-    var c = card('All searches', num(model.rows.length) + ' searches showed your site.' + (hasPrev ? ' Change is the move in position against the period before.' : ''), 'sr-queries');
+    var c = card('All searches', num(model.rows.length) + ' searches showed your site.' + (hasPrev ? ' Change is the move in position against the period before: ▲ moved up toward the top, ▼ moved down.' : ''), 'sr-queries');
     var state = { filter: 'all', text: '', sort: 'clicks', dir: -1, shown: QUERY_ROWS }, slot = h('div', { class: 'gr-rows' });
     var cols = COLUMNS.filter(function (col) { return hasPrev || col[0] !== 'move'; });
     function move(r) { var b = model.prevByTerm[r.term]; return b && isNum(b.position) && isNum(r.position) ? b.position - r.position : null; }
@@ -204,7 +206,7 @@
     }
     function draw() {
       var list = matches();
-      put(slot, h('small', { class: 'sr-count', text: 'Showing ' + Math.min(state.shown, list.length) + ' of ' + num(list.length) + ' searches' }),
+      put(slot, h('small', { class: 'sr-count', text: 'Showing ' + Math.min(state.shown, list.length) + ' of ' + num(list.length ? list.length : model.rows.length) + ' searches' }),
         list.length ? h('div', { class: 'scroll' }, h('table', { class: 'gr-table sr-table' }, h('thead', {}, h('tr', {}, cols.map(header))),
           h('tbody', {}, list.slice(0, state.shown).map(line)))) : h('p', { class: 'note', text: 'No searches match.' }),
         state.shown < list.length ? moreButton(Math.min(QUERY_ROWS, list.length - state.shown), function () { state.shown += QUERY_ROWS; draw(); }) : null);
@@ -285,7 +287,7 @@
       h('ul', { class: 'c4-mini' }, MORE.map(function (m) {
         return h('li', { 'data-conn': m[0] }, (CB.logoTile && CB.logoTile(m[0])) || null,
           h('div', { class: 'c4-mini-text' }, h('b', { text: m[1] }), h('small', { text: m[2] })),
-          href ? h('a', { class: 'btn ghost small', href: href, 'aria-label': 'Set up ' + m[1] + ' in Connections', text: 'Set up' }) : null);
+          href ? h('a', { class: 'btn ghost small', href: href + (href.indexOf('?') < 0 ? '?' : '&') + 'item=' + m[0], 'aria-label': 'Set up ' + m[1] + ' in Connections', text: 'Set up' }) : null);
       }))));
   }
   function hasData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }

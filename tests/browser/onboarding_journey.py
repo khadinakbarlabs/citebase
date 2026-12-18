@@ -150,7 +150,7 @@ def full_dashboard(page, base, call, ops):
     expect(page.get_by_text('Fictional sample research.',exact=False)).to_be_visible()
     expect(page.get_by_text('Fictional Search Console export',exact=True).first).to_be_visible()
     for defaults in [True, False]:
-        page.get_by_role('button',name='Practice setup').click()
+        page.get_by_role('switch',name='Try changes in practice').check()
         page.get_by_role('checkbox').first.uncheck()
         page.get_by_role('button',name='Save and continue').click()
         if not defaults:page.get_by_label('Additional search terms').fill('Practice term')

@@ -512,13 +512,17 @@
     });
   }
 
-  function exportProject(slug, d) {
-    var file = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
-    var url = URL.createObjectURL(file), a = h('a', { href: url, download: slug + '-citebase.json' });
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions', 'Recommended', 'Low', 'High', 'Mentioned', 'Cited'],
-      (d.snapshots || []).map(function (x) { return [x.snapshot, x.saved_on, x.prompts, x.recommendation_share, x.rs_low, x.rs_high, x.mentioned_rate, x.cited_rate]; }));
-    CB.toast('Downloaded the project (JSON) and its AI checks (CSV)');
+  // which: 'json' (every saved check) or 'csv' (the AI checks as a spreadsheet). Without it, both, as before.
+  function exportProject(slug, d, which) {
+    var pctValue = function (v) { return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 10 : ''; };
+    if (which !== 'csv') {
+      var file = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(file), a = h('a', { href: url, download: slug + '-citebase.json' });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      if (which === 'json') CB.toast('Downloaded ' + slug + '-citebase.json');
+    }
+    if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)'],
+      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts, pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high), pctValue(x.mentioned_rate), pctValue(x.cited_rate)]; }));
   }
 
   /* ---------- project overview ---------- */
@@ -635,7 +639,10 @@
     var placed = log && log.length ? CB.proof.place(log, snaps.map(function (x) { return x.saved_on; })) : [];
     var marks = CB.proof.chartMarks(placed);
     if (marks.length) leg.appendChild(h('span', {}, h('i', { class: 'mark' }), 'Change logged'));
-    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
+    // Scale the axis to the data (12 to 41% is drawn on 0 to 60%, not 0 to 100%).
+    var tops = [].concat.apply([], series.map(function (se) { return se.vals; })).concat(band ? band.hi : []).filter(rate);
+    var ceiling = [0.2, 0.4, 0.6, 0.8].filter(function (v) { return v >= Math.max.apply(null, tops.concat([0])) * 1.05; })[0] || 1;
+    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, max: ceiling, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
       endLabels: !compact && series.length > 1,
       tipTitle: function (i) { return CB.roundName(snaps[i]) + ' · ' + day(snaps[i].saved_on); },
       tipExtra: function (i) { var x = snaps[i]; return (recommendation && !engines && hasRange(x) ? ['Probably between ' + pct(x.rs_low) + '–' + pct(x.rs_high)] : [])
@@ -707,7 +714,11 @@
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
     body.appendChild(holder); draw();
     body.appendChild(compareCard(snaps, engines, d.project));
-    body.appendChild(gapCard(d.citation_gap, d));
+    // The full list lives on Competitors. Here it is one line and a link, so the same list is not shown twice.
+    var gapSites = d.citation_gap && d.citation_gap.sites ? d.citation_gap.sites.length : 0;
+    if (CB.hasProjectWork && gapSites) body.appendChild(card('Cited for rivals, not you', gapSites + (gapSites === 1 ? ' site was' : ' sites were') + ' quoted in answers that named a rival and left you out.', h('p', {},
+      h('a', { class: 'btn ghost small', href: projectUrl(slug, 'competitors'), text: 'See the sites on Competitors' }))));
+    else body.appendChild(gapCard(d.citation_gap, d));
     if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
   }
   function factChecksCard(project, facts) {
@@ -751,8 +762,9 @@
     if (snaps.length < 2) return empty('Compare two AI checks', 'Needs two AI checks. Re-check in about a month to see what moved.');
     var a = h('select', { 'aria-label': 'First AI check' }), b = h('select', { 'aria-label': 'Second AI check' });
     snaps.forEach(function (x, i) {
-      a.appendChild(h('option', { value: String(i), selected: i === 0, text: CB.roundName(x) + ' (' + short(x.saved_on) + ')' }));
-      b.appendChild(h('option', { value: String(i), selected: i === snaps.length - 1, text: CB.roundName(x) + ' (' + short(x.saved_on) + ')' }));
+      var name = x.snapshot === 'baseline' ? 'Starting point (' + short(x.saved_on) + ')' : CB.roundName(x);
+      a.appendChild(h('option', { value: String(i), selected: i === 0, text: name }));
+      b.appendChild(h('option', { value: String(i), selected: i === snaps.length - 1, text: name }));
     });
     var out = h('div', {});
     function draw() {
@@ -882,6 +894,30 @@
     var text = String(key || '').replace(/[-_]/g,' ');
     return { 'ai search': 'AI search', 'on page': 'On-page', technical: 'Technical' }[text] || text.charAt(0).toUpperCase()+text.slice(1);
   }
+  // One audit finding becomes one to-do. Saved only when the person presses the button.
+  function addFixTodo(project, item, button, done) {
+    if (CB.demo) { CB.toast('Sign in with Apify to save to-dos. The sample is read-only.', { tone: 'info' }); return; }
+    var title = ('Fix: ' + item.check).slice(0, 200), url = (item.example_urls || []).map(CB.safeUrl).filter(Boolean)[0] || '';
+    button.disabled = true;
+    var save = CB.hasProjectWork
+      ? CB.work(project, 'action_save', { title: title, finding_id: 'audit/' + String(item.check).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 120),
+          page_url: url || undefined, evidence: item.detail || '', status: 'open' })
+      : CB.saveTodo(project, [{ step: title, status: 'open' }]);
+    save.then(function () { button.textContent = 'Added to your to-dos'; if (done) done(); },
+      function (e) { button.disabled = false; CB.toast(e.message, true); });
+  }
+  // "Plan fixes": only the fixes found by this site audit, never outreach or content ideas.
+  function planFixes(project, audit) {
+    var list = (audit.problems || []).slice().sort(function (a, b) { return Number(b.level === 'fail') - Number(a.level === 'fail'); });
+    var body = h('div', {}, h('p', { class: 'muted', text: 'These are the problems this site check found. Add the ones you want to work on to your to-dos.' }),
+      h('ol', { class: 'steplist' }, list.map(function (item) {
+        var add = h('button', { type: 'button', class: 'btn tiny', text: 'Add to my to-dos' });
+        add.addEventListener('click', function () { addFixTodo(project, item, add, route); });
+        return h('li', {}, h('div', {}, h('b', { text: item.check }), item.detail ? h('p', { text: item.detail }) : null,
+          h('small', { text: (item.level === 'fail' ? 'High priority' : 'Warning') + ' · ' + auditArea(item.area) })), add);
+      })));
+    CB.flows.dialog('Plan fixes', body, [{ label: 'Close', ghost: true }], { wide: true });
+  }
   function auditFindings(audit, project) {
     var problems = audit.problems || [], passed = audit.passed || [], counts = audit.counts || {};
     var filter = h('select', { 'aria-label': 'Filter findings' }, h('option', { value: 'all', text: 'All priorities' }),
@@ -893,11 +929,15 @@
         if (url.username || url.password) return null;
         return h('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer', text: url.host + url.pathname + url.search });
       }).filter(Boolean);
+      var addButton = h('button', { type: 'button', class: 'btn tiny', text: 'Add to my to-dos' });
+      addButton.addEventListener('click', function () { addFixTodo(project, item, addButton, route); });
       return h('details', { class: 'audit-finding' },
         h('summary', {}, h('span', { class: 'audit-level ' + (item.level === 'fail' ? 'high' : 'warn'), text: item.level === 'fail' ? 'High priority' : 'Warning' }),
           h('strong', {}, item.check, item.money ? h('span', { class: 'audit-money', text: 'Buyer page' }) : null), h('small', { text: auditArea(item.area) })),
         h('div', { class: 'audit-detail' }, item.detail ? h('p', { text: item.detail }) : null,
-          links.length ? h('div', { class: 'audit-urls' }, h('b', { text: links.length === 1 ? 'Example page' : 'Example pages' }), links) : null));
+          links.length ? h('div', { class: 'audit-urls' }, h('b', { text: links.length === 1 ? 'Example page' : 'Example pages' }), links) : null,
+          h('p', { class: 'note', text: 'This is what the check found. Add it to your to-dos to work on it, then run the audit again to see it clear.' }),
+          addButton));
     }
     function show() {
       var rows = problems.filter(function (item) { return filter.value === 'all' || filter.value === item.level; })
@@ -915,7 +955,7 @@
       h('header', { class: 'audit-findings-head' }, h('div', {}, h('h3', { text: 'Audit findings' }), description),
         h('div', { class: 'audit-finding-tools' }, problems.length ? filter : null,
           problems.length ? h('button', { class: 'btn ghost small', type: 'button', text: 'Plan fixes', onclick: function () {
-            CB.flows.nextSteps(project, route);
+            planFixes(project, audit);
           } }) : null)), list,
       passed.length ? h('details', { class: 'audit-passed' }, h('summary', { text: 'Passed checks (' + passed.length + ')' }),
         h('ul', {}, passed.map(function (check) { return h('li', { text: check }); }))) : null);
@@ -1047,6 +1087,8 @@
       var first = slot.querySelector('button, summary'); if (first) first.focus({ preventScroll: true });
     }
     var googleAction = CB.hasProjectWork && !CB.demo ? [{ label: 'Connect Google', icon: 'logo-google', run: toGoogle }] : [];
+    // Each empty block gets one way forward: the matching card in Settings › Connections.
+    function connectLink(item, label) { return [{ label: label, run: function () { location.hash = projectUrl(slug, 'connections') + '?item=' + item; } }]; }
     if (bots && bots.bots && bots.bots.length) {
       var chart = CB.barChart({ aria: 'AI bot requests', labelWidth: 140, items: bots.bots.slice(0, 10).map(function (b) {
         var refused = b.requests && b.blocked / b.requests >= .5;
@@ -1058,7 +1100,8 @@
         h('div', {}, legend([['Answers questions', 'cb'], ['Training only', 'dimk'], ['Mostly refused', 'badk']]), t.body,
           bots.findings && bots.findings.length ? h('ul', { class: 'story compact' }, bots.findings.slice(0, 4).map(function (f) { return h('li', { class: 'warn', text: f }); })) : null), t.button));
     } else row.appendChild(CB.journey.emptyState({ compact: true, icon: 'activity', title: 'AI bot visits',
-      text: 'See which AI crawlers read your site. Paste a few days of your website’s access log into a chat and ask Citebase to save it here.' }));
+      text: 'See which AI crawlers read your site. Paste a few days of your website’s access log into a chat and ask Citebase to save it here.',
+      actions: connectLink('bots', 'See how to add it') }));
     if (tr && ((tr.by_month && tr.by_month.length) || (tr.assistants && tr.assistants.length))) {
       var months = (tr.by_month || []).slice(-12);
       row.appendChild(card('Visits from AI assistants', 'From your analytics export.', h('div', {},
@@ -1069,19 +1112,19 @@
         tr.assistants && tr.assistants.length ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: tr.assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) }) : null,
         h('p', { class: 'note', text: 'A floor: people who read an AI answer without clicking are not counted.' }))));
     } else row.appendChild(aiEmpty = CB.journey.emptyState({ compact: true, icon: 'traffic', title: 'Visits from AI assistants',
-      text: 'People who click through from ChatGPT, Perplexity and others. Comes from Google Analytics.', actions: googleAction }));
+      text: 'People who click through from ChatGPT, Perplexity and others. Comes from Google Analytics.', actions: googleAction.length ? googleAction : connectLink('ga4', 'See how to connect') }));
     body.appendChild(row);
     var sd = d.search_demand;
     if (sd && (sd.gaps || sd.top_questions)) {
       var list = (sd.gaps && sd.gaps.length) ? sd.gaps : (sd.top_questions || []);
-      body.appendChild(card('What people search on Google', num(sd.clicks) + ' clicks from ' + num(sd.impressions) + ' views (Search Console).' + (sd.gaps && sd.gaps.length ? ' These searches see you but rarely pick you: write a page that answers each one.' : ''),
+      body.appendChild(card('What people search on Google', num(sd.clicks) + ' clicks from ' + num(sd.impressions) + ' views' + (sd.period ? ' (' + sd.period + ')' : ' in the Search Console report saved with this project. The Google page shows the latest 28 days, so its numbers can differ.') + (sd.gaps && sd.gaps.length ? ' These searches see you but rarely pick you: write a page that answers each one.' : ''),
         h('div', {}, CB.table([{ key: 'query', label: 'Search' }, { key: 'impressions', label: 'Views', num: true, render: function (x) { return num(x.impressions); } },
           { key: 'clicks', label: 'Clicks', num: true, render: function (x) { return num(x.clicks); } }, { key: 'ctr', label: 'Click rate', num: true, render: function (x) { return (x.ctr * 100).toFixed(1) + '%'; } },
           { key: 'position', label: 'Position', num: true }], list, { sort: 'impressions' }),
           sd.test_in_ai && sd.test_in_ai.length ? h('div', { class: 'testlist' }, h('p', { class: 'note', text: 'Worth adding to your AI test questions:' }),
             h('div', { class: 'chipline' }, sd.test_in_ai.slice(0, 12).map(function (t) { return h('span', { class: 'chip', text: t }); }))) : null)));
     } else body.appendChild(searchEmpty = CB.journey.emptyState({ compact: true, icon: 'search', title: 'What people search on Google',
-      text: 'The searches that show your site, with views and clicks. Comes from Search Console.', actions: googleAction }));
+      text: 'The searches that show your site, with views and clicks. Comes from Search Console.', actions: googleAction.length ? googleAction : connectLink('gsc', 'See how to connect') }));
     var rk = d.ranks;
     if (rk && rk.positions && rk.positions.length) {
       body.appendChild(card('Search positions', rk.top_10 + ' of ' + rk.keywords + ' keywords in the top 10 · ' + day(rk.saved_on) + (rk.previous_date ? ' vs ' + day(rk.previous_date) : ''),

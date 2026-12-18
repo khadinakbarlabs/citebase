@@ -79,15 +79,31 @@
         detail: isIn && !isSummary ? detail(k.key, entry) : '', cost: costOf(k.key, entry, isIn),
         how: '', next: '', last: '' };
       if (isIn && !isSummary) {
-        card.how = when(entry);
-        card.next = st.key === 'on' ? entry.planned_next_check || entry.next_run || '' : '';
-        card.last = (entry.last_occurrence && entry.last_occurrence.scheduled_at) || '';
-        card.lastStatus = (entry.last_occurrence && entry.last_occurrence.status) || '';
+        // The rival snapshot runs on the first check of each month, not on every schedule day. Its next and last
+        // dates are not known separately, so it shows only its own timing instead of the whole schedule's.
+        card.how = k.key === 'rivals' ? 'First check of each month' : when(entry);
+        if (k.key !== 'rivals') {
+          card.next = st.key === 'on' ? entry.planned_next_check || entry.next_run || '' : '';
+          card.last = (entry.last_occurrence && entry.last_occurrence.scheduled_at) || '';
+          card.lastStatus = (entry.last_occurrence && entry.last_occurrence.status) || '';
+        }
       }
       // The one button on a card. Pause and Resume belong to the whole schedule, so only the header carries them.
       card.action = isIn ? (isSummary ? 'summary' : null) : (isSummary ? 'summary' : 'turn_on');
       return card;
     });
+  }
+  // The most runs one schedule can start in a calendar month.
+  function runsPerMonth(entry) { return entry && entry.frequency === 'daily' ? 31 : entry && entry.frequency === 'weekly' ? 5 : 1; }
+  // One sentence for the month: the per-run price times the runs a month, or the owner's own limit when it is lower.
+  function monthLine(entry) {
+    var cap = entry && entry.cap_per_occurrence_usd, month = entry && entry.max_month_usd, runs = runsPerMonth(entry);
+    if (finite(month) && month > 0) {
+      if (finite(cap) && cap > 0 && cap * runs > month + 0.005) return 'Apify charges up to ' + usd(month) + ' in a month. That is your monthly limit; ' +
+        plural(runs, 'run', 'runs') + ' at up to ' + usd(cap) + ' each would cost more, so the limit stops it.';
+      return 'Apify charges up to ' + usd(month) + ' in a month for the paid checks.';
+    }
+    return finite(cap) && cap > 0 && runs > 1 ? 'With ' + plural(runs, 'run', 'runs') + ' a month, Apify charges up to ' + usd(Math.round(cap * runs * 100) / 100) + ' in a month for the paid checks.' : '';
   }
   /* The top line for the whole schedule: status, when, and what it can cost. null when there is no schedule. */
   function scheduleHeader(entry) {
@@ -97,7 +113,7 @@
       last: (entry.last_occurrence && entry.last_occurrence.scheduled_at) || '',
       action: entry.enabled ? 'pause' : (entry.check_status === 'ended' ? null : 'resume'),
       money: CB.money.line(finite(cap) && cap > 0 ? cap : undefined),
-      month: finite(month) && month > 0 ? 'With the schedule on, Apify charges up to ' + usd(month) + ' in a month for the paid checks.' : '' };
+      month: monthLine(entry) };
   }
 
   /* ---------- Account: this month's spend against the Apify limit ---------- */
@@ -164,5 +180,5 @@
   }
 
   CB.settingsModels = { checkCards: checkCards, scheduleHeader: scheduleHeader, spendMeter: spendMeter, asks: asks,
-    assistantCards: assistantCards, landing: landing, signInAllows: signInAllows, when: when, RULES: RULES };
+    assistantCards: assistantCards, runsPerMonth: runsPerMonth, monthLine: monthLine, landing: landing, signInAllows: signInAllows, when: when, RULES: RULES };
 })();

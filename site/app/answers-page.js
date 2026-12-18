@@ -46,7 +46,7 @@
           h('p', { class: 'c4-k', text: 'Recommended by AI · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') }),
           h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big', text: top.pct + '%' }), change(top.change, ' pts', 'since the check before')),
           top.low != null && top.high != null ? h('p', { class: 'c4-range', text: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) + '.' }) : null,
-          yard ? h('p', { class: 'c4-yard', text: yard.text }) : null),
+          yard ? h('p', { class: 'c4-yard', text: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text }) : null),
         bars.length ? h('div', { class: 'c4-lead-tools' },
           h('p', { class: 'c4-k', text: 'By AI tool · choose one to filter this page' }), group) : null));
     return { node: card, sync: function () {
@@ -73,7 +73,7 @@
     return h('div', { class: 'leaderboard c4-board' },
       h('p', { class: 'c4-place' }, h('b', { text: spot.head }), ' ' + spot.text.slice(spot.head.length + 1)),
       h('div', { class: 'scroll' }, h('table', { class: 'board' },
-        h('thead', {}, h('tr', {}, ['Place', 'Brand', 'Share of answers', 'Answers', 'Since last check'].map(function (t, i) {
+        h('thead', {}, h('tr', {}, ['Place', 'Brand', 'Named in answers', 'Answers', 'Named, since last check'].map(function (t, i) {
           return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, text: t });
         }))), h('tbody', {}, rows))));
   }
@@ -85,7 +85,7 @@
       return h('li', {}, avatar(s.host),
         h('div', { class: 'c4-site-text' }, link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: s.host }) : h('b', { text: s.host }),
           h('small', { text: s.note })),
-        s.getListed && outreachHref ? h('a', { class: 'btn ghost small c4-get', href: outreachHref, 'aria-label': 'Get listed on ' + s.host + '. Opens Outreach.', text: 'Get listed' }) : null);
+        s.getListed && outreachHref ? h('a', { class: 'btn ghost small c4-get', href: outreachHref + (outreachHref.indexOf('?') < 0 ? '?' : '&') + 'add=' + encodeURIComponent(s.host), 'aria-label': 'Get listed on ' + s.host + '. Opens Outreach with this site filled in.', text: 'Get listed' }) : null);
     })) : h('p', { class: 'note', text: 'This answer has no links in its saved wording.' });
     return [
       h('div', { class: 'c4-verdict' }, h('span', { class: 'c4-pill ' + (model.namesYou ? 'ok' : 'wait'), text: model.verdict }),
@@ -95,7 +95,7 @@
       model.truncated ? h('p', { class: 'note', text: 'Only part of this answer was saved.' }) : null,
       h('h3', { class: 'c4-h', text: 'Sites it quoted' }), sites,
       model.sites.some(function (s) { return s.getListed; }) && outreachHref
-        ? h('p', { class: 'note', text: '“Get listed” opens Outreach, where you save the site and write a draft. Nothing is sent from here.' }) : null];
+        ? h('p', { class: 'note', text: '“Get listed” opens Outreach with that site filled in, where you save it and write a draft. Nothing is sent from here.' }) : null];
   }
   function openAnswer(answer, ctx) {
     var check = CB.sources.checkAnswer(answer.text, ctx);
@@ -145,8 +145,11 @@
       status.textContent = state.failed || (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
         ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.');
       status.hidden = !status.textContent;
+      var hadFocus = document.activeElement === more;
       more.hidden = !(rows.length > state.shown || state.next != null);
-      more.disabled = state.busy;
+      // aria-disabled, not disabled: a disabled button drops keyboard focus while the answers load.
+      more.setAttribute('aria-disabled', String(state.busy));
+      if (hadFocus && more.hidden) { var last = list.querySelector('li:last-child button'); if (last) last.focus(); }
     }
     function load() {
       if (state.busy || state.next == null) return;
@@ -159,6 +162,7 @@
         .then(function () { state.busy = false; if (box.isConnected) draw(); });
     }
     more.addEventListener('click', function () {
+      if (state.busy) return;
       var rows = state.answers.filter(keep);
       state.shown += PAGE;
       if (rows.length > state.shown - PAGE) draw(); else load();

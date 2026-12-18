@@ -130,3 +130,14 @@ test('report summary shows only the numbers that are saved', () => {
   assert.deepEqual(plain(M.reportSummary({})), []);
   assert.deepEqual(plain(M.reportSummary({snapshots: [{recommendation_share: 0.2}]})).map(s => s.note), ['First saved AI check']);
 });
+
+test('one meaning of open to-do: open, in progress or approved; ideas are counted apart', () => {
+  const actions = [{status: 'open'}, {status: 'in_progress'}, {status: 'approved'}, {status: 'done'}, {status: 'skipped'}, {}];
+  assert.equal(M.openTodoCount(actions), 4);
+  assert.equal(M.openTodoCount(null), 0);
+  assert.equal(M.todoTally(actions).text, '4 open to-dos · 2 done or skipped');
+  assert.equal(M.todoTally([{status: 'open'}]).text, '1 open to-do');
+  assert.deepEqual(plain(M.queueSplit({review: 1, overdue: 1, open: 3, opportunity: 10})),
+    {todos: 5, ideas: 10, text: '5 to-dos and 10 ideas'});
+  assert.equal(M.queueSplit({review: 0, overdue: 0, open: 1, opportunity: 1}).text, '1 to-do and 1 idea');
+});
