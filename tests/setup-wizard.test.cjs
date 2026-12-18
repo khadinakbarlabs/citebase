@@ -63,11 +63,41 @@ test('questions from all topics skip unticked ones and stay within the limit', (
   assert.equal(W.questionsFrom(many, {}, new Set()).length, 50);
 });
 
-test('new project setup is 3 short steps: website, topics, rivals', () => {
-  assert.equal(W.steps.length, 3);
-  assert.deepEqual(plain(W.steps.map(s => s.key)), ['website', 'topics', 'rivals']);
-  assert.ok(W.steps.every(s => s.tip && s.title));
+test('new project setup is 5 short steps: website, topics, rivals, Google, review', () => {
+  assert.deepEqual(plain(W.steps.map(s => s.key)), ['website', 'topics', 'rivals', 'google', 'review']);
+  assert.ok(W.steps.every(s => s.tip && s.title && s.rail));
   // The topic tip carries the "about 5 questions per topic" rule of thumb.
   assert.match(W.steps[1].tip, /about 5 buying questions/);
   assert.match(W.steps[2].tip, /^Optional/);
+  assert.deepEqual(plain(W.steps.filter(s => s.optional).map(s => s.key)), ['rivals', 'google']);
+});
+
+test('the step label counts the 4 questions and names the optional ones', () => {
+  assert.equal(W.stepLabel(0), 'Step 1 of 4');
+  assert.equal(W.stepLabel(2), 'Step 3 of 4 \u00b7 Optional');
+  assert.equal(W.stepLabel(3), 'Step 4 of 4 \u00b7 Optional');
+  assert.equal(W.stepLabel(4), 'Last step');
+  assert.equal(W.percent(0), 20);
+  assert.equal(W.percent(4), 100);
+  assert.equal(W.percent(99), 100);
+});
+
+test('the website step shows only what the address itself tells', () => {
+  assert.deepEqual(plain(W.brandFrom('WWW.Bakery.example')), {host: 'bakery.example', name: 'bakery.example', letter: 'B'});
+  assert.equal(W.brandFrom(''), null);
+  assert.equal(W.brandFrom('bakery'), null);
+});
+
+test('the review lists what was entered and is honest about what was skipped', () => {
+  const rows = W.reviewRows({host: 'bakery.example', name: 'Bakery', topics: ['cakes', 'bread', 'pies'], questions: 15, rivals: [], google: 'skip'});
+  assert.deepEqual(plain(rows.map(r => r.key)), ['website', 'topics', 'rivals', 'google']);
+  assert.equal(rows[0].value, 'Bakery \u00b7 bakery.example');
+  assert.equal(rows[1].value, '15 buying questions from 3 topics: cakes, bread and 1 more');
+  assert.match(rows[2].value, /^None yet\. Citebase can suggest some/);
+  assert.equal(rows[3].value, 'Not now. You can connect it later.');
+  const full = W.reviewRows({host: 'bakery.example', name: 'bakery.example', topics: [], questions: 0, rivals: ['A', 'B'], google: 'after'});
+  assert.equal(full[0].value, 'bakery.example');
+  assert.equal(full[1].value, 'None yet. You can add them later.');
+  assert.equal(full[2].value, 'A, B');
+  assert.equal(full[3].value, 'Connect Search Console right after setup');
 });

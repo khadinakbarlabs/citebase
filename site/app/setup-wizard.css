@@ -1,20 +1,8 @@
-/* Sign-up steps in the New project dialog (setup-wizard.js). */
+/* Sign-up steps in the New project window (setup-wizard.js). The full-screen layout lives in first-run.css. */
 .dlg-foot .btn[hidden] { display: none; }
 .project-form-fields.wiz[hidden] { display: none; }
-.project-form-fields.wiz { display: grid; gap: .9rem; border: 0; padding: 0; margin: 0; min-width: 0; }
-.wiz-progress { display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-size: .82rem; color: var(--muted); font-weight: 600; }
-.wiz-dots { display: inline-flex; gap: .3rem; }
-.wiz-dots i { width: 1.6rem; height: .3rem; border-radius: 999px; background: var(--line); transition: background var(--duration-normal, .3s) ease; }
-.wiz-dots i.done { background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--wash); }
-.wiz-dots i.now { background: var(--brand); }
-.wiz-grid { display: grid; grid-template-columns: minmax(0, 1fr) 13.5rem; gap: 1.1rem; align-items: start; }
-.wiz-screen { display: grid; gap: .85rem; min-height: 11rem; align-content: start; }
+.project-form-fields.wiz { border: 0; padding: 0; margin: 0; min-width: 0; }
 .wiz-screen[hidden] { display: none; }
-.wiz-screen h3 { font-family: var(--display); font-size: 1.35rem; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
-.wiz-tip { background: var(--card-2); border: 1px solid var(--line); border-radius:var(--r); padding: .85rem .95rem; font-size: .86rem; color: var(--ink-2); line-height: 1.45; }
-.wiz-tip b { display: block; font-size: .72rem; letter-spacing:.01em; color: var(--brand); margin-bottom: .3rem; }
-.wiz-tip p { margin: 0; }
-
 .wiz-roles { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
 .wiz-role { position: relative; display: grid; gap: .25rem; padding: 1rem 1rem .95rem; border: 1.5px solid var(--line); border-radius:var(--r); cursor: pointer; background: var(--card);
   transition: border-color var(--duration-fast, .15s) ease, background var(--duration-fast, .15s) ease, transform var(--duration-fast, .15s) ease; }
@@ -45,14 +33,11 @@
 .wiz-topic label:has(input:not(:checked)) span { color: var(--muted); text-decoration: line-through; }
 
 @media (max-width: 640px) {
-  .wiz-grid { grid-template-columns: 1fr; }
-  .wiz-tip { order: 2; }
   .wiz-roles { grid-template-columns: 1fr; }
-  .wiz-screen { min-height: 0; }
   .wiz-questions { max-height: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wiz-role, .wiz-dots i { transition: none; }
+  .wiz-role { transition: none; }
   .wiz-chips li { animation: none; }
 }
 
@@ -62,9 +47,6 @@
 .wiz-money b { color: var(--ink); }
 .dlg-foot .btn.wiz-skip { border: 1.5px solid var(--brand); color: var(--brand); font-weight:600; }
 .project-options-fields { display: grid; gap: .8rem; padding-top: .6rem; }
-@media (max-width: 640px) {
-  .dlg-foot .btn.wiz-skip:not([hidden]), .dlg-foot .btn:last-child:not([hidden]) { flex: 1 1 45%; }
-}
 
 /* Waiting screen (waiting.js): a counter, the steps and a tip that changes. */
 .cb-wait { display: grid; gap: .55rem; padding: .3rem 0; }
@@ -80,7 +62,7 @@
 .livebox .cb-wait-tip { margin-top: .45rem; background: transparent; padding: 0; }
 @media (prefers-reduced-motion: reduce) { .cb-wait-spin { animation: none; } }
 
-/* Setup card (setup-card.js): sidebar on wide screens, top of Home on phones. */
+/* First-week card (setup-card.js): sidebar on wide screens, on Home after the queue on phones. See also first-run.css. */
 .cb-setup { display: grid; gap: .55rem; margin-top: 1.1rem; padding: .95rem .9rem; border: 1px solid var(--line); border-radius:var(--r);
   background: var(--card); box-shadow: var(--shadow); min-width: 0; }
 .cb-setup-top { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }

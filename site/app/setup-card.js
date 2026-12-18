@@ -1,9 +1,11 @@
-/* One setup card per project (the Intercom and Wix pattern): "2 of 5 done. Next: Add your rivals. Continue".
-   It shows in the project sidebar on wide screens and at the top of Home on phones, until all 5 steps are done
-   or the user hides it for that project. It replaces the older setup lists: the Projects page checklist, the
-   Home progress bar and the header "Resume setup" button. Each step opens in place (site check and AI check
-   open their own window with the price first) or links to the exact page.
-   state() has no DOM, so Node tests can run it. Load after journey.js and money.js. */
+/* "Your first week": one checklist card per project (the Intercom, Wix and Searchable pattern):
+   "2 of 9 done. Next: Add your rivals. Continue". It grew out of the setup card: the same 5 setup steps come
+   first, then the follow-on steps of a first week (approve an email, publish a fix, connect Search Console,
+   turn on automatic checks). Every step ticks from saved project data, never from a click on the card.
+   It shows in the project sidebar on wide screens and on Home after the "Needs your yes" queue on phones,
+   until every step is done or the user hides it for that project. Each step opens in place (site check and
+   AI check open their own window with the price first) or links to the exact page.
+   state() and week() have no DOM, so Node tests can run them. Load after journey.js and money.js. */
 (function () {
   'use strict';
   var CB = window.CB = window.CB || {};
@@ -15,6 +17,15 @@
     { key: 'site', label: 'Check your site', cost: 'usage' },
     { key: 'ai', label: 'Run your first AI check', cost: 'priced' }
   ];
+  // Follow-on steps. Each one shows only when the dashboard could read its state.
+  var WEEK = [
+    { key: 'email', label: 'Approve your first email', hint: 'Read one drafted email and say yes.', section: 'outreach' },
+    { key: 'fix', label: 'Publish your first fix', hint: 'Review one ready fix and put it live.', section: 'todo' },
+    { key: 'gsc', label: 'Connect Search Console', hint: 'See real Google clicks next to your AI results. Read-only.', section: 'connections' },
+    { key: 'schedule', label: 'Turn on automatic checks', hint: 'Citebase checks again by itself, for example every week.', section: 'schedules' }
+  ];
+  // Outreach lists that only hold emails the person already approved.
+  var APPROVED_LISTS = ['to_send', 'waiting_mail_app', 'waiting_reply', 'follow_up_due', 'to_reply'];
 
   function count(list) { return Array.isArray(list) ? list.length : 0; }
   // Questions, site check and AI check use the journey rules (journey.js), so the card and the project cards agree.
@@ -41,11 +52,39 @@
       ai: { run: 'aiCheck' }
     }[key];
   }
-  function state(d, projectWork) {
+  /* Follow-on steps from what Home already read. src: {projectWork, queue, prospects, actions, gscEmpty, schedules}.
+     true = done, false = not yet, null = not known (the step is then left out, never guessed). */
+  function weekDone(src) {
+    src = src || {};
+    var queue = src.queue, prospects = Array.isArray(src.prospects) ? src.prospects : null, known = !!queue || !!prospects;
+    var approved = (!!queue && APPROVED_LISTS.some(function (name) { return count(queue[name]) > 0; })) ||
+      (!!prospects && prospects.some(function (p) {
+        return !!p && ((!!p.draft && p.draft.approved === true) || !!p.closedDraftVersion || (!!p.outcome && p.outcome !== 'new'));
+      }));
+    var actions = Array.isArray(src.actions) ? src.actions : null;
+    var schedules = Array.isArray(src.schedules) ? src.schedules : null;
+    return {
+      email: src.projectWork && known ? approved : null,
+      fix: actions ? actions.some(function (a) { return !!a && a.status === 'done'; }) : null,
+      gsc: src.gscEmpty === false ? true : src.gscEmpty === true ? false : null,
+      schedule: schedules ? schedules.some(function (s) { return !!s && s.enabled !== false && s.check_status === 'active'; }) : null
+    };
+  }
+  function week(src) {
+    var done = weekDone(src), queue = (src && src.queue) || {}, first = count(queue.to_approve) ? queue.to_approve[0] : null;
+    return WEEK.filter(function (item) { return done[item.key] !== null; }).map(function (item) {
+      var where = { section: item.section };
+      // The email step opens the first draft that waits for a yes, in the same window the Home queue uses.
+      if (item.key === 'email' && first && first.prospectId) where.query = 'open=' + encodeURIComponent(first.prospectId);
+      return { key: item.key, label: item.label, hint: item.hint, week: true, done: done[item.key] === true, where: where };
+    });
+  }
+  // src is optional: without it the card holds the 5 setup steps only.
+  function state(d, projectWork, src) {
     var done = doneMap(d || {});
     var steps = STEPS.map(function (st) {
       return Object.assign({}, st, { done: !!done[st.key], where: target(st.key, projectWork) });
-    });
+    }).concat(src ? week(src) : []);
     var doneCount = steps.filter(function (st) { return st.done; }).length;
     var next = steps.find(function (st) { return !st.done; }) || null;
     return { steps: steps, done: doneCount, total: steps.length, next: next, complete: !next,
@@ -73,44 +112,45 @@
   }
 
   /* ---------- the card (browser only) ---------- */
-  // ctx: {run: {checkSite, aiCheck}, where: 'side' | 'home'}
+  // ctx: {run: {checkSite, aiCheck}, where: 'side' | 'home', src: what Home read (see week())}
   function render(slug, d, ctx) {
     ctx = ctx || {};
-    var st = state(d, CB.hasProjectWork);
+    var st = state(d, CB.hasProjectWork, ctx.src);
     if (st.complete || isHidden(slug)) return null;
     var h = CB.h, run = ctx.run || {}, where = ctx.where === 'home' ? 'home' : 'side';
     function action(step, text, cls) {
       var w = step.where;
       if (w.run && run[w.run]) return h('button', { type: 'button', class: cls, text: text, onclick: run[w.run] });
-      return h('a', { class: cls, href: CB.nav.href(slug, w.section || 'home'), text: text });
+      return h('a', { class: cls, href: CB.nav.href(slug, w.section || 'home', w.query), text: text });
     }
     var fill = h('i', {});
     fill.style.setProperty('--cb-setup-done', String(st.done / st.total));
-    var hide = h('button', { type: 'button', class: 'cb-setup-hide', text: 'Hide', 'aria-label': 'Hide the setup card for this project' });
+    var hide = h('button', { type: 'button', class: 'cb-setup-hide', text: 'Hide', 'aria-label': 'Hide the first week card for this project' });
     var list = h('ol', { class: 'cb-setup-list' }, st.steps.map(function (step) {
-      if (step.done) return h('li', { class: 'is-done' }, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true', text: '✓' }),
+      if (step.done) return h('li', { class: 'is-done' }, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true' }, CB.icon('check')),
         h('s', { text: step.label }), h('span', { class: 'sr-only', text: ' (done)' }));
       return h('li', {}, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true' }), action(step, step.label, 'cb-setup-step'));
     }));
     var chip = costChip(st.next);
-    var card = h('section', { class: 'cb-setup is-' + where, 'aria-label': 'Project setup', 'data-project': slug },
-      h('div', { class: 'cb-setup-top' }, h('h2', { text: 'Finish setting up' }), hide),
+    var card = h('section', { class: 'cb-setup is-' + where, 'aria-label': 'Your first week', 'data-project': slug },
+      h('div', { class: 'cb-setup-top' }, h('span', { class: 'cb-setup-mark', 'aria-hidden': 'true' }, CB.icon('flag')),
+        h('h2', { text: 'Your first week' }), hide),
       h('p', { class: 'cb-setup-count' }, h('b', { text: String(st.done) }), ' of ' + st.total + ' done'),
-      h('span', { class: 'cb-setup-bar', 'aria-hidden': 'true' }, fill),
+      h('span', { class: 'cb-setup-bar', role: 'progressbar', 'aria-label': 'First week progress', 'aria-valuemin': '0',
+        'aria-valuemax': String(st.total), 'aria-valuenow': String(st.done) }, fill),
       h('p', { class: 'cb-setup-next' }, h('span', { text: 'Next: ' }), h('b', { text: st.next.label })),
+      st.next.hint ? h('p', { class: 'cb-setup-hint', text: st.next.hint }) : null,
       chip ? h('p', { class: 'cb-setup-cost', text: chip }) : null,
       action(st.next, 'Continue', 'btn small cb-setup-go'),
-      h('details', { class: 'cb-setup-more' }, h('summary', { text: 'See all ' + st.total + ' steps' }), list,
-        CB.hasProjectWork ? h('p', { class: 'cb-setup-extra' }, 'Also helpful: ',
-          h('a', { href: CB.nav.href(slug, 'connections'), text: 'Connect Google Search Console' }), ' to see real clicks.') : null));
+      h('details', { class: 'cb-setup-more' }, h('summary', { text: 'See all ' + st.total + ' steps' }), list));
     hide.addEventListener('click', function () {
       var saved = setHidden(slug);
       document.querySelectorAll('.cb-setup').forEach(function (el) { if (el.dataset.project === slug) el.remove(); });
-      var where = CB.hasProjectWork ? ' You can still finish it in Settings › Project setup.' : '';
-      if (CB.toast) CB.toast((saved ? 'Setup card hidden.' : 'Setup card hidden until you reload the page.') + where);
+      var place = CB.hasProjectWork ? ' You can still finish setup in Settings › Project setup.' : '';
+      if (CB.toast) CB.toast((saved ? 'First week card hidden.' : 'First week card hidden until you reload the page.') + place);
     });
     return card;
   }
 
-  CB.setupCard = { STEPS: STEPS, state: state, render: render, isHidden: isHidden, setHidden: setHidden };
+  CB.setupCard = { STEPS: STEPS, WEEK: WEEK, state: state, week: week, weekDone: weekDone, render: render, isHidden: isHidden, setHidden: setHidden };
 })();

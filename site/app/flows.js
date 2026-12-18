@@ -11,7 +11,9 @@
   F.dialog = function (title, body, buttons, opts) {
     opts = opts || {};
     var account = CB.sessionId();
-    var dlg = h('dialog', { class: 'dlg' + (opts.wide ? ' wide' : ''), 'aria-label': title });
+    var dlg = h('dialog', { class: 'dlg' + (opts.wide ? ' wide' : '') + (opts.full ? ' full' : ''), 'aria-label': title });
+    // The page this window belongs to. When the address moves to another page, the window closes (see below).
+    dlg.dataset.page = pagePath();
     var foot = h('div', { class: 'dlg-foot' });
     function close() { if (dlg.open) dlg.close(); dlg.remove(); }
     dlg.addEventListener('click', function (event) {
@@ -29,9 +31,21 @@
     dlg.appendChild(h('div', { class: 'dlg-body' }, body));
     if (buttons && buttons.length) dlg.appendChild(foot);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+    dlg.addEventListener('cb-route', close);
     document.body.appendChild(dlg); dlg.showModal();
     return { close: close, el: dlg, foot: foot };
   };
+  // A window opened from a link (for example Outreach "?open=…") must not stay on top of another page: when the
+  // address changes to a different page, by Back, Forward or a link, every window opened on the old page closes.
+  // A flow that closes its own window before it moves on is not affected, and a new "?…" on the same page is not a move.
+  function pagePath() { return (typeof location === 'undefined' ? '' : location.hash.split('?')[0]) || '#/'; }
+  F.pagePath = pagePath;
+  if (typeof window.addEventListener === 'function') window.addEventListener('hashchange', function () {
+    var now = pagePath();
+    Array.from(document.querySelectorAll('dialog.dlg')).forEach(function (dlg) {
+      if (dlg.dataset.page && dlg.dataset.page !== now) dlg.dispatchEvent(new Event('cb-route'));
+    });
+  });
   function field(label, input, hint) { return h('label', { class: 'field' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null); }
   function busy(btn, on, text) { if (!btn) return; btn.disabled = on; if (text) btn.textContent = text; }
   function slugify(t) { return String(t || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
@@ -104,9 +118,10 @@
     return url;
   }
   F.projectWebsite = projectWebsite;
-  // New project: 3 short screens (website, topics, rivals), then the site check only after the user clicks
-  // "Create and check the site". "Skip for now" saves the project with no check. In the sample dashboard the
-  // same screens run as practice: nothing is saved, nothing is charged.
+  // New project: a calm full-screen flow of 5 short screens (website, what buyers ask, rivals, an optional Google
+  // step, review), then the site check only after the user clicks "Create and check the site". "Skip for now"
+  // saves the project with no check. In the sample dashboard the same screens run as practice: nothing is saved,
+  // nothing is charged, and it ends with a sample first result. done(project, {connect}) hears where to go next.
   F.newProject = function (done, onDirectoryChange) {
     var practice = !!CB.demo;
     var account = CB.sessionId();
@@ -127,18 +142,32 @@
     country.onchange = function () { otherMarket.hidden = country.value !== 'other'; if (!otherMarket.hidden) customCountry.focus(); };
     var qs = h('textarea', { rows: '3', placeholder: 'Which payroll software works for a ten-person company?' });
     var touched = false, named = false;
-    name.addEventListener('input', function () { named = true; });
+    function hostNow() {
+      try { return projectWebsite(site.value).hostname.replace(/^www\./i,''); } catch (_) { return ''; /* Still entering an address. */ }
+    }
+    // What the address alone tells us: the site and the brand name it is saved under. Nothing is looked up here.
+    var siteCard = h('div', { class: 'wiz-found', 'aria-live': 'polite' });
+    function drawFound() {
+      var brand = W.brandFrom(hostNow());
+      CB.clear(siteCard);
+      if (!brand) return;
+      var shown = name.value.trim() || brand.name;
+      siteCard.append(CB.journey.badge(shown, 'lg'), h('div', {}, h('p', { class: 'wiz-found-k', text: 'Your site' }),
+        h('p', { class: 'wiz-found-v', text: brand.host }),
+        h('p', { class: 'wiz-found-s', text: 'Saved under the brand name "' + shown + '". Change it under More options.' })));
+    }
+    name.addEventListener('input', function () { named = true; drawFound(); });
     slug.addEventListener('input', function () { touched = true; });
     site.addEventListener('input', function () {
-      var host = '';
-      try { host = projectWebsite(site.value).hostname.replace(/^www\./i,''); } catch (_) { /* Still entering an address. */ }
+      var host = hostNow();
       if (!named) name.value = host;
       if (!touched) slug.value = slugify(host);
+      drawFound();
     });
     var err = h('div', { class: 'form-err', role: 'alert' });
     // One question per screen (CB.setupWizard). Only the website is required. Country, language and names wait
     // under "More options" so the first screen is one field.
-    var W = CB.setupWizard, at = 0;
+    var W = CB.setupWizard, at = 0, google = 'skip';
     function countryName() {
       var code = country.value === 'other' ? customCountry.value.trim() : country.value;
       if (!/^[a-z]{2}$/i.test(code)) return '';
@@ -154,39 +183,85 @@
     var money = h('p', { class: 'wiz-money', id: 'wiz-money-' + Date.now().toString(36) },
       h('b', { text: 'Create and check the site: ' }), CB.money.line(),
       h('span', { text: ' Skip for now saves the project with no extra charge. You can check the site later.' }));
+    function points(title, icon, list) {
+      return h('div', {}, h('h4', { text: title }), h('ul', {}, list.map(function (t) { return h('li', {}, CB.icon(icon), h('span', { text: t })); })));
+    }
+    // Informative only: Google needs a saved project to connect to, so the choice is remembered for after setup.
+    var googleCard = h('section', { class: 'wiz-google', 'aria-label': 'Google Search Console' },
+      h('div', { class: 'wiz-google-top' }, CB.logoTile('gsc', 'xl'), h('div', {}, h('p', { class: 'wiz-google-name', text: 'Google Search Console' }),
+        h('p', { class: 'wiz-google-sub', text: 'Free. Read-only.' }))),
+      h('p', { class: 'wiz-google-gain' }, CB.icon('chart'), h('span', { text: 'You get: Google clicks, searches and pages on your dashboard.' })),
+      h('div', { class: 'wiz-cc' },
+        points('Citebase can', 'check', ['Read your clicks, searches and pages for the last 28 days', 'Refresh that report once a week']),
+        points('Citebase can’t', 'x', ['Change anything in Search Console', 'Read your email or files'])));
+    var reviewList = h('ul', { class: 'wiz-review' });
+    function drawReview() {
+      var rows = W.reviewRows({ host: hostNow(), name: name.value.trim(), topics: picker.topics(),
+        questions: picker.questions().length + lines(qs.value).length, rivals: rivalNames(), google: google });
+      CB.clear(reviewList);
+      rows.forEach(function (row) {
+        var index = W.steps.findIndex(function (st) { return st.key === row.key; });
+        reviewList.appendChild(h('li', {}, h('span', { class: 'wiz-review-ic', 'aria-hidden': 'true' }, CB.icon(row.icon)),
+          h('div', { class: 'wiz-review-b' }, h('p', { class: 'wiz-review-k', text: row.label }), h('p', { class: 'wiz-review-v', text: row.value })),
+          h('button', { type: 'button', class: 'btn tiny', 'aria-label': 'Edit ' + row.label, text: 'Edit', onclick: function () { show(index); } })));
+      });
+    }
     var content = {
-      website: [field('Website', site), options],
+      website: [field('Website', site), siteCard, options],
       topics: [picker.el, h('details', { class: 'work-details project-options' }, h('summary', { text: 'Write your own questions' }),
         h('div', { class: 'project-options-fields' }, field('Buying questions', qs, 'One per line, as a customer would ask an AI.')))],
-      rivals: [field('Competitors', rivals, 'Optional. Separate brand names with commas. You can add rivals later.'), money]
+      rivals: [field('Competitors', rivals, 'Optional. Separate brand names with commas. You can add rivals later.')],
+      google: [googleCard],
+      review: [reviewList, money]
     };
-    var screens = W.steps.map(function (s) { return h('section', { class: 'wiz-screen', 'data-step': s.key }, h('h3', { text: s.title }), content[s.key]); });
-    var tipText = h('p', {}), stepBar = h('div', {});
-    var fields = h('fieldset', { class: 'project-form-fields wiz' }, stepBar,
-      h('div', { class: 'wiz-grid' }, h('div', { class: 'wiz-body' }, screens), h('aside', { class: 'wiz-tip' }, h('b', { text: 'Tip' }), tipText)));
+    var screens = W.steps.map(function (s) {
+      return h('section', { class: 'wiz-screen', 'data-step': s.key }, h('h3', { tabindex: '-1', text: s.title }),
+        h('p', { class: 'wiz-lead', text: s.lead }), content[s.key],
+        h('p', { class: 'wiz-tip' }, CB.icon(s.key === 'review' || s.key === 'website' ? 'shield' : 'bulb'), h('span', { text: s.tip })));
+    });
+    var stepBar = h('div', { class: 'wiz-stepbar' }), railBox = h('div', {});
+    var fields = h('fieldset', { class: 'project-form-fields wiz' }, screens);
     var status = h('div', { class: 'project-create-status', hidden: true });
-    var form = h('form', { class: 'form project-create', novalidate: true },
+    var top = h('div', { class: 'wiz-top' }, stepBar), col = h('div', { class: 'wiz-col' },
       practice ? h('p', { class: 'wiz-practice', text: 'Practice: this is the sample dashboard, so nothing is saved and nothing is charged.' }) : null,
-      fields, status, err, h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Create and check the site' }));
+      top, fields, status, err);
+    var form = h('form', { class: 'form project-create wiz-form', novalidate: true },
+      h('aside', { class: 'wiz-rail', 'aria-label': 'Setup steps' }, railBox,
+        h('p', { class: 'wiz-safe' }, CB.icon('shield'), h('span', { text: 'Nothing changes on your site. You approve every email and every fix.' }))),
+      h('div', { class: 'wiz-main' }, col), h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Create and check the site' }));
     var CHECK = 'Create and check the site', SKIP = 'Skip for now';
     var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true }, { label: 'Back', ghost: true, onclick: function () { show(at - 1); } },
-      { label: 'Next', onclick: function () { next(); } }, { label: SKIP, ghost: true, onclick: function (close, btn) { submit(close, btn, false); } },
-      { label: CHECK, onclick: function (close, btn) { submit(close, btn, true); } }], { wide: true });
-    var primary = d.foot.lastElementChild, savedProject = '', directoryChanged = false;
-    var backBtn = d.foot.children[1], nextBtn = d.foot.children[2], skipBtn = d.foot.children[3];
+      { label: 'Next', onclick: function () { next(); } },
+      { label: 'Connect after setup', onclick: function () { google = 'after'; show(at + 1); } },
+      { label: 'Skip this step', ghost: true, onclick: function () { google = 'skip'; show(at + 1); } },
+      { label: SKIP, ghost: true, onclick: function (close, btn) { submit(close, btn, false); } },
+      { label: CHECK, onclick: function (close, btn) { submit(close, btn, true); } }], { wide: true, full: true });
+    var buttons = Array.from(d.foot.children), cancelBtn = buttons[0], backBtn = buttons[1], nextBtn = buttons[2];
+    var connectBtn = buttons[3], passBtn = buttons[4], skipBtn = buttons[5], primary = buttons[6];
+    var savedProject = '', directoryChanged = false;
     // The money line sits right above the button that starts the paid check, and screen readers hear it with the button.
     primary.setAttribute('aria-describedby', money.id);
-    skipBtn.classList.add('wiz-skip');
+    skipBtn.classList.add('wiz-skip'); passBtn.classList.add('wiz-skip');
+    connectBtn.prepend(h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('gsc', 14)));
+    // One Back button: a text link above the question on wide screens, an arrow beside the progress bar on phones.
+    backBtn.className = 'wiz-back'; backBtn.replaceChildren(CB.icon('back'), h('span', { text: 'Back' }));
+    top.prepend(backBtn);
+    nextBtn.after(h('span', { class: 'wiz-kbd', 'aria-hidden': 'true' }, 'or press ', h('kbd', { text: 'Enter ↵' })));
+    // The buttons sit under the question (and stick to the bottom on phones), not in a separate footer.
+    col.appendChild(d.foot);
     function show(i) {
       at = Math.max(0, Math.min(screens.length - 1, i));
-      var last = at === screens.length - 1;
+      var key = W.steps[at].key, last = key === 'review', onGoogle = key === 'google';
       screens.forEach(function (s, n) { s.hidden = n !== at; });
-      CB.clear(stepBar).appendChild(W.progress(at, screens.length));
-      tipText.textContent = W.steps[at].tip;
-      backBtn.hidden = at === 0; nextBtn.hidden = last; skipBtn.hidden = !last; primary.hidden = !last;
-      if (W.steps[at].key === 'topics') picker.redraw();
-      var first = screens[at].querySelector('input:not([type=radio]):not([type=checkbox]), select, input:checked');
-      if (first) first.focus();
+      CB.clear(stepBar).appendChild(W.progress(at));
+      CB.clear(railBox).appendChild(W.rail(at, show));
+      backBtn.hidden = at === 0; nextBtn.hidden = last || onGoogle; connectBtn.hidden = passBtn.hidden = !onGoogle;
+      skipBtn.hidden = !last; primary.hidden = !last;
+      if (key === 'topics') picker.redraw();
+      if (last) drawReview();
+      // The first screen is one field, so typing starts at once; later screens start at their heading.
+      (at === 0 ? site : screens[at].querySelector('h3')).focus();
+      form.querySelector('.wiz-main').scrollTop = 0;
     }
     function next() {
       CB.clear(err);
@@ -198,6 +273,17 @@
       }
       show(at + 1);
     }
+    // Enter moves on (the last screen starts with its main button); Esc goes back one screen, then closes.
+    function advance() {
+      if (savedProject || fields.hidden) { primary.click(); return; }
+      if (at === screens.length - 1) primary.click(); else next();
+    }
+    d.el.addEventListener('keydown', function (event) {
+      if (fields.hidden || event.defaultPrevented || event.isComposing) return;
+      if (event.key === 'Escape' && at > 0) { event.preventDefault(); show(at - 1); return; }
+      if (event.key !== 'Enter' || event.target.closest('button, a, textarea, summary, select')) return;
+      event.preventDefault(); advance();
+    });
     show(0);
     function active() { return account === CB.sessionId() && d.el.isConnected; }
     function refreshDirectory() {
@@ -219,22 +305,37 @@
       err.appendChild(h('a', { class: 'existing-project', href: CB.nav ? CB.nav.href(p, 'home') : '#/p/' + encodeURIComponent(p) + '/home',
         text: 'Open existing project', onclick: function () { d.close(); } }));
     }
+    function finish(close, p) { close(); done(p, { connect: google === 'after' }); }
     function canOpen(p) {
       savedProject = p;
       skipBtn.hidden = true;
       busy(primary, false, 'Open the project');
       primary.removeAttribute('aria-describedby');
-      d.foot.firstElementChild.textContent = 'Close';
+      cancelBtn.textContent = 'Close';
     }
     function steps(questions, check) {
       return ['Save your project'].concat(questions ? ['Save your buying questions'] : [], check ? ['Check your site'] : []);
     }
     function waitFor(list) {
       var wait = CB.waiting.panel({ title: list.length > 1 ? 'Setting up your project' : 'Saving your project', steps: list });
-      fields.hidden = true; status.hidden = false; CB.clear(status).appendChild(wait.el);
+      fields.hidden = true; status.hidden = false; form.classList.add('is-working'); CB.clear(status).appendChild(wait.el);
+      CB.clear(stepBar); CB.clear(railBox).appendChild(W.rail(screens.length, null));
       if (wait.el.scrollIntoView) wait.el.scrollIntoView({ block: 'nearest' });
-      backBtn.hidden = nextBtn.hidden = skipBtn.hidden = true; primary.classList.remove('ghost');
+      backBtn.hidden = nextBtn.hidden = skipBtn.hidden = connectBtn.hidden = passBtn.hidden = true; primary.classList.remove('ghost');
       return wait;
+    }
+    // Sample dashboard, last screen: what a first result looks like, filled with the sample project's numbers.
+    function practiceResult() {
+      CB.history().then(function (r) { return ((r.projects || [])[0] || {}).project; }).then(function (sample) {
+        return sample ? CB.history(sample).then(function (data) { return { slug: sample, data: data }; }) : null;
+      }).then(function (found) {
+        var m = found && CB.firstResult ? CB.firstResult.model(found.data) : null;
+        if (!m || !d.el.isConnected) return;
+        status.appendChild(CB.firstResult.panel(m, { practice: true, name: (found.data.brand || {}).name, actions: [
+          h('a', { class: 'btn big', href: './?signin=1#/new' }, h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('apify', 14)), 'Sign in with Apify'),
+          h('button', { type: 'button', class: 'btn big ghost wiz-skip', text: 'Go to the sample dashboard',
+            onclick: function () { d.close(); location.hash = CB.nav.href(found.slug, 'home'); } })] }));
+      }, function () { /* The practice note above already says how it ended. */ });
     }
     // Sample dashboard: show the same waiting screen, then say plainly that nothing was saved.
     function practiceRun(btn, check) {
@@ -247,9 +348,9 @@
         if (i === list.length) {
           savedProject = 'practice'; btn.hidden = true;
           status.appendChild(h('div', { class: 'audit-receipt', role: 'status' }, h('h3', { text: 'Practice finished' }),
-            h('p', { text: 'This is the sample dashboard, so nothing was saved and nothing was charged. Sign in with Apify to set up your own website.' }),
-            h('a', { class: 'btn', href: './?signin=1#/new', text: 'Sign in with Apify' })));
-          d.foot.firstElementChild.textContent = 'Close';
+            h('p', { text: 'This is the sample dashboard, so nothing was saved and nothing was charged. After your own first AI check you see your first result, like the sample below.' })));
+          practiceResult();
+          cancelBtn.textContent = 'Close';
           return;
         }
         wait.set(i, 'doing'); i++;
@@ -258,7 +359,7 @@
     }
     async function submit(close, btn, check) {
       if (btn.disabled) return;
-      if (savedProject) { close(); if (savedProject !== 'practice') done(savedProject); return; }
+      if (savedProject) { if (savedProject === 'practice') close(); else finish(close, savedProject); return; }
       CB.clear(err);
       var label = check ? CHECK : SKIP;
       var parsed;
@@ -311,11 +412,13 @@
           var saved = await CB.tool('save_results', { project: p, panel: questions.map(function (q, i) { return { prompt_id: 'q' + (i + 1), prompt: q.prompt, type: q.type, topic: q.topic }; }) });
           if (!active()) return;
           pr.set(step, 'done', questions.length + (questions.length === 1 ? ' question saved' : ' questions saved'));
+          // The first real result of the setup, shown while the site check is still reading pages.
+          if (check) pr.first('Ready for your first AI check: ', questions.length + (questions.length === 1 ? ' buying question' : ' buying questions') + ' saved.');
           if ((saved.warnings || []).length) status.appendChild(h('ul', { class: 'notes' }, saved.warnings.map(function (w) { return h('li', { text: w }); })));
         }
         if (!check) {
-          // No paid step: go straight to the new project's Home.
-          pr.stop(); savedProject = p; close(); done(p); return;
+          // No paid step: go straight to the new project.
+          pr.stop(); savedProject = p; finish(close, p); return;
         }
         step = auditStep; pr.set(step, 'doing', 'Reading public pages…'); busy(btn, true, 'Checking your site…');
         var audit = await runSiteAudit(p, url, 15);
@@ -334,14 +437,11 @@
           found = (latest.projects || []).some(function (item) { return item.project === p; });
         } catch (_) { /* The next submission checks the directory again before making any write. */ }
         if (!active()) return;
-        fields.hidden = false; status.hidden = true; restore(); show(at);
+        fields.hidden = false; status.hidden = true; form.classList.remove('is-working'); restore(); show(at);
         if (found) { directoryChanged = true; existing(p); }
       }
     }
-    form.addEventListener('submit', function (event) {
-      event.preventDefault();
-      if (!savedProject && !fields.hidden && at < screens.length - 1) next(); else primary.click();
-    });
+    form.addEventListener('submit', function (event) { event.preventDefault(); advance(); });
     site.focus();
     return d;
   };

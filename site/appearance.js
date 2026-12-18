@@ -48,9 +48,11 @@
   const root = document.documentElement;
   const accents = ['violet', 'blue', 'teal', 'rose', 'graphite'];
   const blocks = ['journey', 'charts'];
-  function fresh() { return { accent: 'violet', density: 'comfortable', tips: false, hide: [], projects: 'cards', setupHidden: [] }; }
-  // Projects whose setup card the user hid (app/setup-card.js). Project names only, nothing else.
+  function fresh() { return { accent: 'violet', density: 'comfortable', tips: false, hide: [], projects: 'cards', setupHidden: [], resultSeen: [] }; }
+  // Projects whose first-week card the user hid (app/setup-card.js) and whose first-result screen was seen
+  // (app/first-result.js). Project names only, nothing else.
   const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
+  function slugs(list) { return Array.isArray(list) ? list.filter(function (k) { return typeof k === 'string' && SLUG.test(k); }).slice(-200) : []; }
   function clean(saved) {
     const s = saved && typeof saved === 'object' ? saved : {};
     return {
@@ -59,7 +61,8 @@
       tips: s.tips === true,
       hide: Array.isArray(s.hide) ? s.hide.filter(function (k) { return blocks.includes(k); }) : [],
       projects: s.projects === 'table' ? 'table' : 'cards',
-      setupHidden: Array.isArray(s.setupHidden) ? s.setupHidden.filter(function (k) { return typeof k === 'string' && SLUG.test(k); }).slice(-200) : []
+      setupHidden: slugs(s.setupHidden),
+      resultSeen: slugs(s.resultSeen)
     };
   }
   function read() {

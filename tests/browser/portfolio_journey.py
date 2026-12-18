@@ -78,9 +78,12 @@ def check_portfolio(page, base, call, ops):
     offset = len(ops)
     form.get_by_label("Website", exact=True).fill("harbor.example")
     form.get_by_label("Website", exact=True).press("Enter")
-    expect(form.get_by_text("Step 2 of 3", exact=True)).to_be_visible()
+    expect(form.get_by_text("Step 2 of 4", exact=True)).to_be_visible()
     form.get_by_role("button", name="Next").click()
-    expect(form.get_by_text("Step 3 of 3", exact=True)).to_be_visible()
+    expect(form.get_by_text("Step 3 of 4 \u00b7 Optional", exact=True)).to_be_visible()
+    form.get_by_role("button", name="Next").click()
+    form.get_by_role("button", name="Skip this step").click()
+    expect(form.get_by_text("Last step", exact=True)).to_be_visible()
     # "Skip for now" sits next to the paid button, and the money line is read with that button.
     expect(form.get_by_role("button", name="Skip for now")).to_be_visible()
     expect(form.get_by_role("button", name="Create and check the site")).to_have_accessible_description(
@@ -99,9 +102,10 @@ def check_portfolio(page, base, call, ops):
 
 
 def finish_steps(dialog):
-    """Website, topics, rivals: press Next until the last step shows the two finish buttons."""
-    for _ in range(2):
+    """Website, topics, rivals, Google: move on until the review step shows the two finish buttons."""
+    for _ in range(3):
         dialog.get_by_role("button", name="Next").click()
+    dialog.get_by_role("button", name="Skip this step").click()
     expect(dialog.get_by_role("button", name="Skip for now")).to_be_visible()
 
 

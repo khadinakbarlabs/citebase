@@ -40,10 +40,7 @@ main.enter{animation:in .22s var(--ease)}
 .lg{flex:none;display:block}
 
 /* sign in */
-.signin{max-width:620px;margin:6vh auto 0;text-align:center;position:relative}
-.signin h1{font-size:clamp(2.1rem,1.4rem + 2.4vw,3.1rem);margin:.6rem 0 1rem}
 .lead{color:var(--ink-2);font-size:1.07rem}
-.signin .row{display:flex;gap:.7rem;justify-content:center;flex-wrap:wrap;margin:1.8rem 0}
 .eyebrow{font:600 .74rem var(--sans);letter-spacing:.01em;color:var(--brand)}
 .trust{list-style:none;padding:0;margin:0;display:flex;gap:1.2rem;justify-content:center;flex-wrap:wrap;font-size:.86rem;color:var(--muted)}
 .trust li::before{content:"✓ ";color:var(--good);font-weight:600}
@@ -598,12 +595,6 @@ html { scroll-padding-top: 90px; }
 .reading-definition { margin-top: .13rem; }
 .project-planning { padding-inline: .9rem; background: var(--card); border: 1px solid var(--line); border-radius:var(--r); }
 .portfolio-head { padding-block: .5rem; }
-.signin { margin-top: clamp(1.6rem, 6vw, 5rem); padding: clamp(1.3rem, 3vw, 2.6rem); border: 1px solid var(--line); border-radius:var(--r); background: var(--glass); box-shadow: var(--lifted); }
-.signin-symbol { width: 50px; height: 50px; display: grid; place-items: center; margin: 0 auto 1rem; border-radius:var(--r); color: var(--brand); background: var(--brand-soft); }
-.signin-symbol svg { width: 27px; height: 27px; }
-.signin h1 { font-size: clamp(2rem, 4vw, 3.15rem); letter-spacing:-.02em; }
-.signin .lead { font-size: 1rem; }
-.signin .eyebrow { letter-spacing: 0; text-transform: none; }
 @media (max-width: 950px) {
 
   .snapshot-metrics { grid-template-columns: repeat(2, minmax(0,1fr)); }
@@ -628,13 +619,7 @@ html { scroll-padding-top: 90px; }
 
 }
 
-/* Sign-in screen: a plain notice when a saved sign-in ended, and the sample link. */
-.signin .signin-notice { display: inline-block; margin: 0 auto .9rem; padding: .55rem .95rem; border-radius: 12px;
-  background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line)); color: var(--ink); font-weight: 600; font-size: .95rem; }
-.signin .row { margin-bottom: 1rem; }
-.signin-sample { margin: 0 0 1.4rem; font-size: .92rem; color: var(--muted); }
-.signin-sample a { font-weight: 600; color: var(--brand); }
-.signin-sample a:hover, .signin-sample a:focus-visible { text-decoration: underline; text-underline-offset: .2em; }
+/* Sign-in screen: see first-run.css. */
 /* Keep the signed-in account name visible on phones too, shortened if long. */
 
 .rank-buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .5rem; margin: .2rem 0 .9rem; }

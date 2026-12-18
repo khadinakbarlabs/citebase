@@ -51,14 +51,15 @@ def full_dashboard(page, base, call, ops):
     page.goto(base + "/app/#/")
     page.get_by_role("button",name="+ New project",exact=True).click()
     page.get_by_label("Website",exact=True).fill("copper.example")
-    page.get_by_role("button",name="Next").click()
-    page.get_by_role("button",name="Next").click()
+    for _ in range(3):
+        page.get_by_role("button",name="Next").click()
+    page.get_by_role("button",name="Skip this step").click()
     page.get_by_role("button",name="Create and check the site").click()
     page.get_by_role("button",name="Open the project").click()
-    # A new project lands on Home; at phone width the setup card sits at the top and leads to Project setup.
+    # A new project lands on Home; at phone width the first-week card sits after the queue and leads to Project setup.
     expect(page).to_have_url(base + "/app/#/p/copper-example/home")
-    card = page.get_by_role("region", name="Project setup")
-    expect(card).to_contain_text("2 of 5 done")
+    card = page.get_by_role("region", name="Your first week")
+    expect(card).to_contain_text("2 of 9 done")
     expect(card).to_contain_text("Next: Pick the questions buyers ask AI")
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     card.get_by_role("link", name="Continue").click()
@@ -86,8 +87,8 @@ def full_dashboard(page, base, call, ops):
     page.goto(base + "/app/#/p/copper-example/home")
     # The setup card replaced the "Resume setup" button. Rivals, questions and the site check are done, so the
     # next step is the paid AI check: Continue is a button that opens the price first, never a run by itself.
-    card = page.get_by_role("region", name="Project setup")
-    expect(card).to_contain_text("4 of 5 done")
+    card = page.get_by_role("region", name="Your first week")
+    expect(card).to_contain_text("4 of 9 done")
     expect(card).to_contain_text("Next: Run your first AI check")
     card.get_by_role("button", name="Continue").click()
     quote = page.get_by_role("dialog").last
@@ -111,6 +112,30 @@ def full_dashboard(page, base, call, ops):
     expect(page.get_by_role("dialog").get_by_role("heading",name="Contact the cited publisher")).to_be_visible()
     expect(page.get_by_role("dialog").get_by_text(question["prompt"],exact=True)).to_be_visible()
     page.get_by_role("dialog").get_by_role("button", name="Close").click()
+    # Exactly one AI check is saved now: Home shows the first result once, from the saved numbers, with no practice label.
+    home = base + "/app/#/p/copper-example/home"
+    page.goto(home)
+    result = page.locator(".fr")
+    expect(result).to_contain_text("Your first result")
+    expect(result).not_to_contain_text("Practice")
+    expect(result.get_by_role("heading", level=2)).to_contain_text("AI tools")
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # It stays through a reload until it is dismissed or the visitor leaves Home; then it never comes back.
+    page.reload()
+    expect(result).to_be_visible()
+    result.get_by_role("button", name="Go to my dashboard").click()
+    expect(result).to_have_count(0)
+    page.reload()
+    expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
+    expect(result).to_have_count(0)
+    page.evaluate("() => window.CitebasePrefs.reset()")
+    page.reload()
+    expect(result).to_be_visible()
+    page.goto(base + "/app/#/p/copper-example/answers")
+    expect(page).to_have_url(base + "/app/#/p/copper-example/answers")
+    page.goto(home)
+    expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
+    expect(result).to_have_count(0)
     call("save_results",{"project":"legacy-brand","brand":{"name":"Legacy brand","aliases":["Previous name"]}})
     page.goto(base + "/app/#/p/legacy-brand/setup")
     page.get_by_label("Project website").fill("legacybrandfixture.com")

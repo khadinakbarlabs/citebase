@@ -1,5 +1,6 @@
 /* Waiting screen for a check that takes a while: a live counter ("Checking AI tools… 3 of 7"), the steps when
-   there are any, and a plain-word tip that changes every few seconds. Never an empty chart that says "wait".
+   there are any (each one ticks when it is really done), the first real result as soon as there is one, and a
+   plain-word tip that changes every few seconds. Never an empty chart that says "wait".
    Used by the New project window (flows.js) and the running AI check notice (app.js).
    counter() and tipAt() have no DOM, so Node tests can load this file. */
 (function () {
@@ -33,12 +34,13 @@
   }
 
   // Steps with a counter. set(i, state, text) matches the older progress list: state is doing, done or fail.
+  // first(label, text) shows one real result as soon as the work has one; it is never filled with a guess.
   function panel(opts) {
     var h = CB.h, labels = opts.steps.slice(), count = h('p', { class: 'cb-wait-count', 'aria-live': 'polite' });
     var list = h('ol', { class: 'progress-steps' }), items = labels.map(function (t) { var li = h('li', { text: t }); list.appendChild(li); return li; });
-    var hint = tip(opts.tipStart);
+    var hint = tip(opts.tipStart), early = h('div', { class: 'cb-wait-first', hidden: true });
     var el = h('section', { class: 'cb-wait', 'aria-label': opts.title },
-      h('span', { class: 'cb-wait-spin', 'aria-hidden': 'true' }), h('h3', { text: opts.title }), count, list, hint.el);
+      h('span', { class: 'cb-wait-spin', 'aria-hidden': 'true' }), h('h3', { text: opts.title }), count, list, early, hint.el);
     function draw() {
       var done = items.filter(function (li) { return li.className === 'done'; }).length;
       var doing = items.findIndex(function (li) { return li.className === 'doing'; });
@@ -52,7 +54,13 @@
     }
     draw();
     return { el: el, stop: hint.stop,
-      set: function (i, state, text) { items[i].className = state; if (text) items[i].textContent = text; draw(); } };
+      set: function (i, state, text) { items[i].className = state; if (text) items[i].textContent = text; draw(); },
+      first: function (label, text) {
+        if (!early.hidden || !text) return;
+        early.hidden = false;
+        early.append(h('span', { class: 'cb-wait-first-mark', 'aria-hidden': 'true' }, CB.icon ? CB.icon('check') : null),
+          h('p', {}, h('b', { text: label }), h('span', { text: text })));
+      } };
   }
 
   CB.waiting = { TIPS: TIPS, ROTATE_MS: ROTATE_MS, tipAt: tipAt, counter: counter, tipNow: tipNow, tip: tip, panel: panel };
