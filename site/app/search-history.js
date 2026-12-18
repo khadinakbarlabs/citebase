@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, num = CB.num;
-  var TOP_ROWS = 5, HIDDEN_ROWS = 6;
+  var TOP_ROWS = 3, HIDDEN_ROWS = 3;
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   function put(el) { el.replaceChildren.apply(el, Array.prototype.slice.call(arguments, 1).filter(Boolean)); }
   function card(title, sub, cls) {
@@ -25,14 +25,14 @@
   function kpis(list) {
     var last = list[list.length - 1], before = list.filter(function (m) { return m.month === yearBefore(last.month); })[0];
     var row = h('div', { class: 'sr-kpis' }, h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: CB.short(last.month) }),
-      h('b', { class: 'sr-v', text: num(last.clicks) }), h('span', { class: 'sr-hint', text: 'clicks in the last whole month' })));
+      h('b', { class: 'sr-v', text: num(last.clicks) }), h('span', { class: 'sr-hint', text: 'clicks' })));
     if (before && isNum(before.clicks)) {
       var d = (last.clicks || 0) - before.clicks, up = d >= 0;
-      row.append(h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'Same month a year before' }), h('b', { class: 'sr-v', text: num(before.clicks) }),
+      row.append(h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'A year before' }), h('b', { class: 'sr-v', text: num(before.clicks) }),
         h('span', { class: 'sr-delta delta ' + (up ? 'up' : 'down'), text: (up ? '▲ ' : '▼ ') + (before.clicks ? Math.round(Math.abs(d) / before.clicks * 100) + '%' : num(Math.abs(d))) })));
     }
     if (isNum(last.brand_clicks)) row.append(h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'Everything else' }),
-      h('b', { class: 'sr-v', text: pct(last.other_clicks, last.clicks) }), h('span', { class: 'sr-hint', text: 'of ' + CB.short(last.month) + ' clicks did not come from a search with your name (whole month, not the last 28 days)' })));
+      h('b', { class: 'sr-v', text: pct(last.other_clicks, last.clicks) }), h('span', { class: 'sr-hint', title: 'Share of ' + CB.short(last.month) + ' clicks that did not come from a search with your name (whole month, not the last 28 days)', text: 'of clicks' })));
     return row;
   }
   function topsBlock(tops) {
@@ -42,14 +42,14 @@
     function list(title, rows, key) {
       return h('div', {}, h('h4', { text: title }), rows.length ? h('ol', { class: 'sr-winlist' }, rows.slice(0, TOP_ROWS).map(function (r) {
         return h('li', {}, h('b', { text: key === 'page' ? pathOf(r.page) : r.term }), h('span', { text: num(r.clicks) + ' clicks' }));
-      })) : h('p', { class: 'note', text: 'None saved for this month.' }));
+      })) : h('p', { class: 'note', text: 'None saved.' }));
     }
     function draw() {
       var t = tops.filter(function (x) { return x.month === pick.value; })[0] || tops[tops.length - 1];
       put(slot, list('Top searches', t.searches || [], 'term'), list('Top pages', t.pages || [], 'page'));
     }
     pick.addEventListener('change', draw); draw();
-    return h('div', { class: 'sr-month-tops' }, h('div', { class: 'sr-tools' }, h('span', { class: 'sr-k', text: 'Top searches and pages in' }), pick), slot);
+    return h('div', { class: 'sr-month-tops' }, h('div', { class: 'sr-tools' }, h('span', { class: 'sr-k', text: 'Top in' }), pick), slot);
   }
   function historyCard(report) {
     var m = monthsOf(report);
@@ -68,23 +68,23 @@
       max: niceMax(series[0].vals), fmt: function (v) { return v == null ? '–' : num(v); }, aria: 'Google Search clicks per month', series: series,
       endLabels: split, tipTitle: function (i) { return CB.short(list[i].month); },
       tipExtra: function (i) { var x = list[i]; return [num(x.impressions) + ' impressions', 'Average position ' + (isNum(x.position) ? x.position.toFixed(1) : '–')]; } }));
-    if (split) c.append(h('p', { class: 'note', text: hist.brand_note }));
+    if (split) c.append(h('details', { class: 'sr-fold' }, h('summary', { text: 'What brand and everything else mean' }), h('p', { class: 'note', text: hist.brand_note })));
     if (hist) c.append(topsBlock(hist.tops));
     return c;
   }
   function hiddenCard(report) {
     var hs = report.hidden_searches;
     if (!hs || !isNum(hs.share) || !hs.hidden_clicks) return null;
-    var c = card('Hidden searches', (hs.exact ? '' : 'Up to ') + Math.round(hs.share * 100) + '% of your clicks come from searches Google does not name (' +
-      num(hs.hidden_clicks) + ' of ' + num(hs.clicks) + ').', 'sr-hidden-card');
-    c.append(h('p', { class: 'note', text: hs.note }));
+    var c = card('Hidden searches', 'Clicks from searches Google does not name: ' + num(hs.hidden_clicks) + ' of ' + num(hs.clicks) + '. ' + hs.note, 'sr-hidden-card');
+    c.append(h('div', { class: 'sr-kpis' }, h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'Clicks with no named search' }),
+      h('b', { class: 'sr-v', text: (hs.exact ? '' : 'Up to ') + Math.round(hs.share * 100) + '%' }), h('span', { class: 'sr-hint', text: num(hs.hidden_clicks) + ' of ' + num(hs.clicks) }))));
     var pages = (hs.pages || []).filter(function (p) { return p.hidden_clicks > 0; }).slice(0, HIDDEN_ROWS);
     if (pages.length) {
-      c.append(h('h4', { text: 'Pages found most through hidden searches' }), h('ul', { class: 'sr-winlist' }, pages.map(function (p) {
+      c.append(h('h4', { text: 'Pages most found this way' }), h('ul', { class: 'sr-winlist' }, pages.map(function (p) {
         var link = CB.safeUrl(p.page);
         return h('li', {}, link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: pathOf(p.page) }) : h('b', { text: pathOf(p.page) }),
-          h('span', { text: (hs.pages_exact ? '' : 'up to ') + pct(p.hidden_clicks, p.clicks) + ' hidden · ' + num(p.hidden_clicks) + ' of ' + num(p.clicks) + ' clicks' }));
-      })), h('p', { class: 'note', text: 'A page with a high share is found through many rare, specific searches. Answering more of the detailed questions buyers ask on that page helps it match more of them.' }));
+          h('span', { title: num(p.hidden_clicks) + ' of ' + num(p.clicks) + ' clicks', text: (hs.pages_exact ? '' : 'up to ') + pct(p.hidden_clicks, p.clicks) + ' hidden' }));
+      })), h('details', { class: 'sr-fold' }, h('summary', { text: 'What a high share means' }), h('p', { class: 'note', text: 'A page with a high share is found through many rare, specific searches. Answering more of the detailed questions buyers ask on that page helps it match more of them.' })));
     }
     return c;
   }

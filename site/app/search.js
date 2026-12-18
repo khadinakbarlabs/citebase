@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, num = CB.num, day = CB.day, D = CB.searchData;
-  var PAGE_ROWS = 10, QUERY_ROWS = 25;
+  var PAGE_ROWS = 5, QUERY_ROWS = 10;
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   // replaceChildren would print "null" for a missing optional node.
   function put(el) { el.replaceChildren.apply(el, Array.prototype.slice.call(arguments, 1).filter(Boolean)); }
@@ -21,25 +21,28 @@
     if (kind === 'position') { d = before - now; text = Math.abs(d).toFixed(1) + (Math.abs(d).toFixed(1) === '1.0' ? ' place' : ' places'); }
     else if (kind === 'rate') { d = (now - before) * 100; text = Math.abs(d).toFixed(1) + ' pts'; }
     else { d = now - before; text = before ? Math.round(Math.abs(d) / before * 100) + '%' : num(Math.abs(d)); }
-    if (Math.abs(d) < (kind === 'count' ? 0.5 : 0.05) || text === '0%') return h('span', { class: 'sr-delta flat', text: 'Same as ' + period });
+    if (Math.abs(d) < (kind === 'count' ? 0.5 : 0.05) || text === '0%') return h('span', { class: 'sr-delta flat', title: 'Same as ' + period, text: '＝ same' });
     return h('span', { class: 'sr-delta delta ' + (d > 0 ? 'up' : 'down') }, (d > 0 ? '▲ ' : '▼ ') + text,
-      h('span', { class: 'sr-vs', text: ' vs ' + period }));
+      h('span', { class: 'sr-only', text: ' vs ' + period }));
   }
-  function tile(label, value, change, hint) {
-    return h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: label }), h('b', { class: 'sr-v', text: value }), change || null,
-      hint ? h('span', { class: 'sr-hint', text: hint }) : null);
+  function tile(label, value, change, hint, series) {
+    return h('div', { class: 'sr-kpi', title: hint || null }, h('span', { class: 'sr-k', text: label }), h('b', { class: 'sr-v', text: value }), change || null,
+      hint ? h('span', { class: 'sr-only', text: hint }) : null, series ? CB.spark(series) : null);
   }
+  function dayCtr(d) { return d.impressions ? d.clicks / d.impressions : null; }
   function ctrOf(t) { return t ? (isNum(t.ctr) ? t.ctr : t.impressions ? t.clicks / t.impressions : null) : null; }
   function kpis(slot, r) {
     var t = r.totals, p = r.prevTotals, period = 'previous ' + (r.days || 28) + ' days';
-    put(slot, tile('Clicks', num(t.clicks), p && delta(t.clicks, p.clicks, 'count', period)),
-      tile('Impressions', num(t.impressions), p && delta(t.impressions, p.impressions, 'count', period), 'Times Google showed your site'),
-      tile('Click rate', isNum(ctrOf(t)) ? (ctrOf(t) * 100).toFixed(1) + '%' : '–', p && delta(ctrOf(t), ctrOf(p), 'rate', period)),
-      tile('Average position', place(t.position), p && delta(t.position, p.position, 'position', period), '1 is the top result'));
+    var dl = r.daily || [], show = dl.length > 1;
+    put(slot, tile('Clicks', num(t.clicks), p && delta(t.clicks, p.clicks, 'count', period), null, show && dl.map(function (d) { return d.clicks; })),
+      tile('Impressions', num(t.impressions), p && delta(t.impressions, p.impressions, 'count', period), 'Times Google showed your site', show && dl.map(function (d) { return d.impressions; })),
+      tile('Click rate', isNum(ctrOf(t)) ? (ctrOf(t) * 100).toFixed(1) + '%' : '–', p && delta(ctrOf(t), ctrOf(p), 'rate', period), null, show && dl.map(dayCtr)),
+      tile('Average position', place(t.position), p && delta(t.position, p.position, 'position', period), '1 is the top result', show && dl.map(function (d) { return isNum(d.position) ? -d.position : null; })),
+      p ? h('p', { class: 'sr-vsnote', text: '▲▼ against the ' + period }) : null);
   }
   function trend(slot, r, metric) {
     var daily = r.daily, prev = r.prevDaily || [], off = prev.length - daily.length;
-    if (daily.length < 2) { put(slot, h('p', { class: 'note', text: 'Not enough days to draw a trend.' })); return; }
+    if (daily.length < 2) { put(slot, h('p', { class: 'note', text: 'Too few days for a trend.' })); return; }
     var vals = daily.map(function (d) { return d[metric]; });
     var before = prev.length ? daily.map(function (_, i) { var x = prev[i + off]; return x ? x[metric] : null; }) : null;
     var series = [{ name: 'This period', cls: 'cb', vals: vals }];
@@ -66,8 +69,11 @@
   function insightList(model) {
     var list = D.insights(model);
     if (!list.length) return null;
-    var c = card('What changed', 'Worked out from your Search Console numbers.', 'sr-insights');
-    c.append(h('ul', { class: 'sr-says' }, list.map(function (i) { return h('li', { class: 'is-' + i.tone, text: i.text }); })));
+    var c = card('What changed', 'Worked out from your Search Console numbers. Tap a row, or hover it, for the full sentence.', 'sr-insights');
+    c.append(h('ul', { class: 'sr-says' }, list.map(function (i) {
+      return h('li', { class: 'is-' + i.tone, title: i.text }, h('b', { class: 'sr-big', text: i.big }), h('span', { class: 'sr-lbl', text: i.label }),
+        h('span', { class: 'sr-only', text: '. ' + i.text }));
+    })));
     return c;
   }
   function meterBar(part) {
@@ -83,21 +89,22 @@
     c.append(h('ol', { class: 'sr-bands' }, now.map(function (b, i) {
       return h('li', { class: 'sr-band is-' + b.key }, h('span', { class: 'sr-k', text: b.label }), h('b', { text: num(b.count) }),
         meterBar(total ? b.count / total : 0),
-        h('span', { class: 'sr-hint', text: num(b.clicks) + ' clicks' + (before ? ' · was ' + num(before[i].count) + ' searches' : '') }));
+        h('span', { class: 'sr-hint', title: before ? 'Was ' + num(before[i].count) + ' searches before' : null, text: num(b.clicks) + ' clicks' }));
     })));
     return c;
   }
   function brandCard(model) {
     var c = card('Brand and other searches', 'Clicks from people who searched your name, and from everyone else, last ' + days(model) + ' days.');
-    if (!model.terms.length) { c.append(h('p', { class: 'note', text: 'Add your brand name in project setup to split brand searches from the rest.' })); return c; }
+    if (!model.terms.length) { c.append(h('p', { class: 'note', text: 'Add your brand name in setup to split these.' })); return c; }
     var brand = model.rows.filter(function (r) { return D.isBranded(r.term, model.terms); });
     var other = model.rows.filter(function (r) { return !D.isBranded(r.term, model.terms); });
     var clicks = D.totals(model.rows).clicks;
     c.append(h('div', { class: 'sr-split' }, [['Searched your name', brand], ['Did not search your name', other]].map(function (g) {
       var t = D.totals(g[1]);
       return h('div', { class: 'sr-split-row' }, h('span', { class: 'sr-k', text: g[0] }), h('b', { text: num(t.clicks) + ' clicks' }),
-        meterBar(clicks ? t.clicks / clicks : 0), h('span', { class: 'sr-hint', text: num(g[1].length) + ' searches · ' + num(t.impressions) + ' impressions' }));
-    })), h('p', { class: 'note', text: 'Brand searches contain ' + model.terms.map(function (t) { return '“' + t + '”'; }).join(' or ') + '.' }), hiddenNote(model));
+        meterBar(clicks ? t.clicks / clicks : 0), h('span', { class: 'sr-hint', text: num(g[1].length) + ' searches' }));
+    })), h('details', { class: 'sr-fold' }, h('summary', { text: 'How this is counted' }),
+      h('p', { class: 'note', text: 'Brand searches contain ' + model.terms.map(function (t) { return '“' + t + '”'; }).join(' or ') + '.' }), hiddenNote(model)));
     return c;
   }
   // Why the search list adds up to fewer clicks than the headline total.
@@ -151,7 +158,7 @@
       d.append(h('div', { class: 'sr-split' }, model.devices.map(function (x) {
         return h('div', { class: 'sr-split-row' }, h('span', { class: 'sr-k', text: D.deviceName(x.device) }),
           h('b', { text: all ? Math.round((x.clicks || 0) / all * 100) + '%' : num(x.clicks) }), meterBar(all ? (x.clicks || 0) / all : 0),
-          h('span', { class: 'sr-hint', text: num(x.clicks) + ' clicks · ' + num(x.impressions) + ' impressions · position ' + place(x.position) }));
+          h('span', { class: 'sr-hint', title: num(x.impressions) + ' impressions · position ' + place(x.position), text: num(x.clicks) + ' clicks' }));
       })));
       row.append(d);
     }
@@ -160,9 +167,9 @@
   function winsCard(model) {
     var wins = model.rows.filter(D.quickWin).sort(function (a, b) { return b.impressions - a.impressions; }).slice(0, 5);
     if (!wins.length) return null;
-    var c = card('Quick wins', 'People see you for these searches but rarely click. Put the exact words in the opening lines or a heading of the page (change title, H1 and first lines together), or build a page that answers the search.', 'sr-wins');
+    var c = card('Quick wins', 'People see you for these searches but rarely click. Put the exact words in the page title, main heading and first lines, or build a page that answers the search.', 'sr-wins');
     c.append(h('ul', { class: 'sr-winlist' }, wins.map(function (r) {
-      return h('li', {}, h('b', { text: r.term }), h('span', { text: num(r.impressions) + ' impressions · ' + num(r.clicks) + ' clicks · position ' + place(r.position) }));
+      return h('li', {}, h('b', { text: r.term }), h('span', { title: 'Position ' + place(r.position), text: num(r.impressions) + ' shown · ' + num(r.clicks) + ' clicks' }));
     })));
     return c;
   }
@@ -170,7 +177,7 @@
   var COLUMNS = [['term', 'Search'], ['clicks', 'Clicks'], ['impressions', 'Impressions'], ['ctr', 'Click rate'], ['position', 'Position'], ['move', 'Change']];
   function queriesCard(model, slug) {
     var hasPrev = !!(model.previous && model.previous.rows.length);
-    var c = card('All searches', num(model.rows.length) + ' searches showed your site.' + (hasPrev ? ' Change is the move in position against the period before: ▲ moved up toward the top, ▼ moved down.' : ''), 'sr-queries');
+    var c = card('All searches', num(model.rows.length) + ' searches showed your site.' + (hasPrev ? ' Change: ▲ moved up toward the top, ▼ down, against the period before.' : ''), 'sr-queries');
     var state = { filter: 'all', text: '', sort: 'clicks', dir: -1, shown: QUERY_ROWS }, slot = h('div', { class: 'gr-rows' });
     var cols = COLUMNS.filter(function (col) { return hasPrev || col[0] !== 'move'; });
     function move(r) { var b = model.prevByTerm[r.term]; return b && isNum(b.position) && isNum(r.position) ? b.position - r.position : null; }
@@ -206,7 +213,7 @@
     }
     function draw() {
       var list = matches();
-      put(slot, h('small', { class: 'sr-count', text: 'Showing ' + Math.min(state.shown, list.length) + ' of ' + num(list.length ? list.length : model.rows.length) + ' searches' }),
+      put(slot, h('small', { class: 'sr-count', text: Math.min(state.shown, list.length) + ' of ' + num(list.length ? list.length : model.rows.length) }),
         list.length ? h('div', { class: 'scroll' }, h('table', { class: 'gr-table sr-table' }, h('thead', {}, h('tr', {}, cols.map(header))),
           h('tbody', {}, list.slice(0, state.shown).map(line)))) : h('p', { class: 'note', text: 'No searches match.' }),
         state.shown < list.length ? moreButton(Math.min(QUERY_ROWS, list.length - state.shown), function () { state.shown += QUERY_ROWS; draw(); }) : null);
@@ -244,12 +251,14 @@
   }
   function draw(body, report, d, slug) {
     var model = D.prepare(report, d.brand), synced = report.provenance === 'google_sync';
+    var shortMeta = [report.start_date && report.end_date ? day(report.start_date) + ' to ' + day(report.end_date) : null,
+      report.provenance === 'sample' ? 'Sample numbers' : synced ? 'Synced' : 'Saved export'].filter(Boolean).join(' · ');
     var meta = [report.property, report.start_date && report.end_date ? day(report.start_date) + ' to ' + day(report.end_date) : null,
       synced ? 'Synced from Google' + (report.observed_at ? ' on ' + day(report.observed_at) : '') :
         report.provenance === 'sample' ? 'Fictional sample numbers' : 'From a saved export'].filter(Boolean).join(' · ');
-    body.append(h('header', { class: 'sr-head' }, h('div', {}, h('h2', { text: 'Google Search' }), h('p', { class: 'sub', text: meta }))));
+    body.append(h('header', { class: 'sr-head' }, h('div', {}, h('h2', { text: 'Google Search' }), h('p', { class: 'sub', title: meta, text: shortMeta }))));
     if (synced && !model.daily.length) body.append(h('p', { class: 'sr-resync' }, h('b', { text: 'More is ready. ' }),
-      'Sync Search Console again to add the daily trend, pages, countries, devices and a comparison with the previous 28 days.'));
+      'Sync again to add trend, pages, countries and devices.'));
     var long = CB.searchHistory || {};
     [insightList(model), overviewCard(model), long.historyCard ? long.historyCard(report) : null,
       model.rows.length ? h('div', { class: 'grid2 even' }, positionCard(model), brandCard(model)) : null,
