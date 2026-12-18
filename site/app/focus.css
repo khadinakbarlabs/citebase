@@ -15,7 +15,7 @@
 .project-focus h3, .project-focus h4, .project-focus p, .project-focus dd { overflow-wrap: anywhere; }
 .project-focus a, .project-focus button, .project-focus summary, .project-focus select { touch-action: manipulation; }
 .project-focus :is(a, button, select, summary):focus-visible {
-  outline: 3px solid var(--brand);
+  outline:2px solid var(--solid);
   outline-offset: 3px;
 }
 .focus-sr {
@@ -68,14 +68,14 @@
   gap: .68rem;
   min-width: 0;
   padding: clamp(1.1rem, 3cqi, 1.7rem);
-  background: linear-gradient(125deg, color-mix(in srgb, var(--brand-soft) 60%, var(--card)), var(--card) 95%);
+  background: var(--card);
 }
-.focus-feature h3 { max-width: 36ch; font: 600 clamp(1.4rem, 3.2cqi, 1.85rem)/1.15 var(--display); letter-spacing: -.034em; text-wrap: pretty; }
+.focus-feature h3 { max-width: 36ch; font: 600 clamp(1.4rem, 3.2cqi, 1.85rem)/1.15 var(--display); letter-spacing:-.02em; text-wrap: pretty; }
 .focus-state {
   display: inline-flex;
   align-items: center;
   gap: .4rem;
-  font: 650 .77rem/1.35 var(--sans);
+  font:600 .77rem/1.35 var(--sans);
   color: color-mix(in srgb, var(--brand) 75%, var(--ink));
 }
 .focus-state .focus-icon { width: 1rem; height: 1rem; }
@@ -89,7 +89,7 @@
   border-inline-start: 2px solid color-mix(in srgb, var(--brand) 48%, var(--line));
   padding-inline-start: .7rem;
 }
-.focus-step strong { font: 650 .76rem/1.5 var(--sans); color: var(--ink); }
+.focus-step strong { font:600 .76rem/1.5 var(--sans); color: var(--ink); }
 .focus-meta { display: flex; flex-wrap: wrap; gap: .15rem .8rem; margin: 0; font: 400 .78rem/1.45 var(--sans); color: var(--ink-2); }
 .focus-meta > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem; min-width: 0; }
 .focus-meta dt { color: var(--muted); }
@@ -122,7 +122,7 @@
   padding: 1.2rem clamp(1rem, 2.5cqi, 1.5rem) .45rem;
   border-inline-start: 1px solid var(--line);
 }
-.focus-queue-box > h3 { color: var(--ink-2); font: 650 .88rem/1.4 var(--sans); }
+.focus-queue-box > h3 { color: var(--ink-2); font:600 .88rem/1.4 var(--sans); }
 .focus-queue { margin: .35rem 0 0; padding: 0; list-style: none; }
 .focus-row { position: relative; padding: .63rem 0 .55rem; }
 .focus-row + .focus-row { border-top: 1px solid var(--line); }
@@ -172,7 +172,7 @@
   padding: .12rem clamp(1rem, 2.8cqi, 1.6rem);
 }
 .focus-foot-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem .75rem; font: 400 .76rem/1.4 var(--sans); color: var(--muted); }
-.focus-count:not(:empty) { font-weight: 550; color: var(--ink-2); }
+.focus-count:not(:empty) { font-weight:500; color: var(--ink-2); }
 .focus-more { padding: .25rem .2rem; border: 0; border-radius: .36rem; color: var(--ink); background: transparent; cursor: pointer; }
 .focus-more:hover { color: var(--brand); text-decoration: underline; text-underline-offset: .21em; }
 .focus-message { padding: 1.3rem clamp(1rem, 3cqi, 1.6rem); color: var(--ink-2); }

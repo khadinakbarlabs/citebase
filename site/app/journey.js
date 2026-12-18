@@ -5,8 +5,9 @@
   'use strict';
   var CB = window.CB, h = CB.h, s = CB.s;
 
+  // Icons and brand marks come from the shared sets (icons.js, logos.js).
   function icon(name, cls) {
-    return s('svg', { class: cls || 'jr-icon', 'aria-hidden': 'true', focusable: 'false' }, s('use', { href: '../assets/icons.svg#' + name }));
+    return (CB.logo && CB.logo.has(name) && CB.logo(name, 18, cls || 'g-logo')) || CB.icon(name, cls || 'jr-icon');
   }
   function count(list) { return Array.isArray(list) ? list.length : 0; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }

@@ -2,13 +2,12 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, pct = CB.pct, num = CB.num, day = CB.day, short = CB.short;
-  var main = document.getElementById('main'), crumbs = document.getElementById('crumbs'), who = document.getElementById('who');
+  var main = document.getElementById('main'), who = document.getElementById('who');
   // The project menu (7 pages, each with one or more sections) lives in nav-map.js.
   var PAGES = CB.nav.pages;
   var METRICS = [['recommendation_share', 'Recommended'], ['mentioned_rate', 'Mentioned'], ['cited_rate', 'Cited']];
   function interfaceIcon(name) {
-    return CB.s('svg', { class: 'interface-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' },
-      CB.s('use', { href: '../assets/icons.svg#' + name }));
+    return CB.icon(name, 'interface-icon');
   }
   function initialView() { return { metric: 'recommendation_share', engines: null, qFilter: 'all', qTopic: '', qSearch: '' }; }
   var view = initialView(), viewProject = null;
@@ -19,7 +18,7 @@
   });
 
   function page() {
-    CB.untip(); CB.clear(main); mountedProject = null;
+    CB.untip(); CB.clear(main); mountedProject = null; CB.shell.clearProject();
     main.removeAttribute('aria-busy'); main.classList.remove('project-page', 'enter'); void main.offsetWidth; main.classList.add('enter');
   }
   function currentRequest() {
@@ -52,18 +51,12 @@
   function stat(k, v, tone) { return h('div', { class: 'stat' + (tone ? ' ' + tone : '') }, h('div', { class: 'k', text: k }), h('div', { class: 'v', text: v })); }
 
   /* ---------- top bar ---------- */
-  var NAV = [['#/', 'Projects'], ['#/activity', 'Activity'], ['#/schedules', 'Schedules'], ['#/account', 'Account']];
-  function topbar(section) {
-    CB.clear(crumbs);
-    section = section || 'projects';
-    NAV.forEach(function (n) {
-      crumbs.appendChild(h('a', { href: n[0], class: 'navlink', 'aria-current': n[1].toLowerCase() === section ? 'page' : null, text: n[1] }));
-    });
-  }
+  // The workspace links (Projects, Activity, Schedules, Account) live in the sidebar (shell.js).
+  function topbar(section) { CB.shell.workspace(section); }
   function accountBar() {
-    CB.clear(who);
-    who.appendChild(h('button', { class: 'btn icon', type: 'button', title: 'Reload from Apify', 'aria-label': 'Reload from Apify', text: '↻',
-      onclick: function () { CB.refresh(); if (!CB.demo) CB.usage.read(true).catch(function () {}); route(); } }));
+    CB.clear(who); CB.shell.signedIn();
+    CB.shell.setTools([h('button', { class: 'icon-btn', type: 'button', title: 'Reload from Apify', 'aria-label': 'Reload from Apify',
+      onclick: function () { CB.refresh(); if (!CB.demo) CB.usage.read(true).catch(function () {}); route(); } }, CB.icon('reload'))]);
     if (CB.demo) {
       who.appendChild(h('span', { class: 'pill', title: 'Sample projects. Sign in with Apify to save changes or start checks.', text: 'Sample data' }));
       if (CB.api) who.appendChild(h('a', { class: 'btn link',
@@ -78,8 +71,8 @@
     var account = CB.sessionId();
     // Account menu: who is signed in, Apify usage and sign out, out of the way of the page.
     var usage = h('a', {class:'account-usage',href:'#/account',text:'Apify usage',title:'View account credits and spending limit'});
-    var whoName = h('span', {class:'me', text:'Account'});
-    var menu = h('details', {class:'account-menu'}, h('summary', {class:'account-trigger','aria-label':'Account menu'}, whoName),
+    var whoName = h('span', {class:'me ps-n', text:'Account'}), face = CB.shell.accountFace(whoName);
+    var menu = h('details', {class:'account-menu'}, h('summary', {class:'account-trigger','aria-label':'Account menu'}, face.nodes),
       h('div', {class:'account-list'}, h('p', {class:'account-label', text:'Apify usage this month'}), usage,
         h('a', {href:'#/account', text:'Account and limits'}), signOut));
     menu.addEventListener('click', function (event) { if (event.target.closest('a')) menu.open = false; });
@@ -91,7 +84,7 @@
     function current() { return account === CB.sessionId() && who.contains(signOut); }
     function showName(name) {
       if (!current() || !name) return;
-      whoName.textContent = name;
+      whoName.textContent = name; face.name(name);
       menu.querySelector('summary').setAttribute('aria-label', 'Account menu for ' + name);
     }
     CB.usage.onUpdate = function (snapshot) {
@@ -116,10 +109,10 @@
     CB.clear(document.getElementById('tip'));
     Array.from(document.querySelectorAll('.toast2')).forEach(function (el) { el.remove(); });
     if (leaving) history.replaceState(null, '', location.pathname);
-    page(); CB.clear(crumbs); CB.clear(who); document.title = 'Sign in · Citebase';
+    page(); CB.clear(who); CB.shell.signedOut(); document.title = 'Sign in · Citebase';
     document.getElementById('workspace-guide').hidden = true;
     var signIn = h('button', { class: 'btn big apify', type: 'button', onclick: function () { CB.signIn(); } },
-      h('span', { class: 'apify-mark', 'aria-hidden': 'true' }), 'Sign in with Apify');
+      h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('apify', 14)), 'Sign in with Apify');
     // Never send a visitor to Apify on their own: explain first, then let them choose.
     main.appendChild(h('section', { class: 'signin', 'aria-labelledby': 'signin-title' },
       h('div', { class: 'signin-symbol', 'aria-hidden': 'true' }, interfaceIcon('target')),
@@ -370,45 +363,25 @@
     if (menu && !menu.contains(event.target)) menu.open = false;
   });
 
-  // One link per page. On phones the same links become a horizontal strip (app.css), so nothing is hidden in a picker.
-  function projectNavigation(slug) {
-    var links = [], desktop = h('div', { class: 'project-nav-links' });
-    var groups = { main: h('div', { class: 'project-nav-group' }), more: h('div', { class: 'project-nav-group project-nav-more' }) };
-    PAGES.forEach(function (p) {
-      var link = h('a', { href: CB.nav.path(slug, p.key), 'data-tab': p.key }, interfaceIcon(p.icon), p.label);
-      links.push(link); groups[p.group || 'main'].appendChild(link);
-    });
-    desktop.append(groups.main, groups.more);
-    return { node: h('nav', { class: 'project-navigation', 'aria-label': 'Project pages' }, desktop),
-      show: function (tab) {
-        links.forEach(function (link) {
-          if (link.dataset.tab === tab) {
-            link.setAttribute('aria-current', 'page');
-            var row = link.closest('.project-nav-links');
-            if (row && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, link.offsetLeft - row.offsetLeft - 16);
-          }
-          else link.removeAttribute('aria-current');
-        });
-      } };
-  }
   function projectShell(slug, d) {
     var brand = d.brand || {}, site = CB.safeUrl(brand.site || (brand.domain ? 'https://' + brand.domain : ''));
-    var name = brand.name || slug, switcher = h('span', { class: 'project-switch-holder' });
+    var name = brand.name || slug;
+    var navigation = CB.shell.project(slug, name, site ? CB.host(site) : ''), switcher = navigation.switcher;
     function reload() { CB.refresh(); route(); }
     main.classList.add('project-page');
     main.appendChild(h('header', { class: 'project-masthead' },
       h('div', { class: 'project-identity has-badge' }, CB.journey.badge(name, 'lg'),
         h('h1', { text: name }),
-        h('div', { class: 'project-meta' }, site ? h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' })) : h('span', { text: slug }), switcher)),
+        h('div', { class: 'project-meta' }, site ? h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' })) : h('span', { text: slug }))),
       h('div', { class: 'project-commands' },
         h('button', { type: 'button', class: 'btn start-check', text: 'Run AI check', onclick: function () { CB.flows.aiCheck(slug, d, reload); } }),
         projectTools(slug, d, site, reload))));
-    var navigation = projectNavigation(slug), body = h('div', { class: 'tabbody', role: 'region', tabindex: '-1' });
-    // One setup card in the sidebar until setup is done or hidden. It replaces the old "Resume setup" button.
+    var body = h('div', { class: 'tabbody', role: 'region', tabindex: '-1' });
+    // One setup card in the sidebar, under the project pages, until setup is done or hidden.
     var setupCard = CB.setupCard.render(slug, d, { run: journeyActions(slug, d), where: 'side' });
     if (setupCard) navigation.node.appendChild(setupCard);
     var live = h('div', { class: 'live', role: 'status' });
-    main.appendChild(h('div', { class: 'project-layout' }, navigation.node, h('div', { class: 'project-content' }, live, body)));
+    main.appendChild(h('div', { class: 'project-layout' }, h('div', { class: 'project-content' }, live, body)));
     return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live };
   }
   // Small tabs inside a page that holds more than one older section (AI answers, Google, Settings, Home › To-do).
@@ -519,7 +492,7 @@
       start.addEventListener('click', function () { journeyActions(slug, d).aiCheck(); });
       return card('Recommendation by AI tool', 'How often each AI assistant recommends you.', h('div', {},
         h('div', { class: 'engine-preview', 'aria-label': 'AI assistants Citebase can check' }, CB.ENGINES.map(function (e) {
-          return h('span', {}, h('i', { class: 'dot ' + CB.ecls(e[0]), 'aria-hidden': 'true' }), CB.engine(e[0]));
+          return h('span', {}, CB.logoTile(e[0], 'sm') || h('i', { class: 'dot ' + CB.ecls(e[0]), 'aria-hidden': 'true' }), CB.engine(e[0]));
         })), h('p', { class: 'note', text: 'Your first AI check fills this in. You see the price before anything runs.' }), start));
     }
     var be = last && !last.older_metric && last.by_engine || {};
@@ -537,7 +510,7 @@
         var value = be[k].recommendation_share;
         return h('li', {}, h('a', { href: projectUrl(slug, 'answers'), 'aria-label': CB.engine(k) + ', ' + pct(value) + ' recommendation share',
           onclick: function () { view.metric = 'recommendation_share'; view.engines = [k]; } },
-          h('span', { class: 'engine-reading-name', text: CB.engine(k) }),
+          h('span', { class: 'engine-reading-name' }, CB.logoTile(k, 'sm'), CB.engine(k)),
           h('progress', { class: CB.ecls(k), value: String(value), max: '1', 'aria-hidden': 'true' }),
           h('span', { class: 'engine-value', text: pct(value) }), h('span', { class: 'engine-arrow', 'aria-hidden': 'true', text: '→' })));
       })));
@@ -618,7 +591,7 @@
           }
           Array.from(chips.children).forEach(function (button) { button.setAttribute('aria-pressed', String(engineSelected(button.dataset.engine))); });
           draw();
-        } }, key ? h('i', { class: 'dot ' + CB.ecls(key) }) : null, key ? CB.engine(key) : 'All AI tools'));
+        } }, key ? CB.logoTile(key, 'sm') : null, key ? h('i', { class: 'dot ' + CB.ecls(key) }) : null, key ? CB.engine(key) : 'All AI tools'));
       });
     }
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));

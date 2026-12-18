@@ -10,9 +10,7 @@
   // One connected Google report: totals, a top-rows chart, quick wins and a searchable table.
   function sum(rows, key) { return rows.reduce((n, r) => n + (typeof r[key] === 'number' ? r[key] : 0), 0); }
   function googleLogo(service) {
-    if (!CB.s) return null;
-    return CB.s('svg', {class:'g-logo', 'aria-hidden':'true', focusable:'false'},
-      CB.s('use', {href:'../assets/icons.svg#' + (service === 'ga4' ? 'logo-ga' : 'logo-gsc')}));
+    return CB.logo ? CB.logo(service === 'ga4' ? 'ga4' : 'gsc', 18, 'g-logo') : null;
   }
   function tile(label, value, hint) {
     return h('div', {class:'gr-kpi'}, h('span', {class:'gr-k', text:label}), h('b', {class:'gr-v', text:value}), hint ? h('span', {class:'gr-hint', text:hint}) : null);

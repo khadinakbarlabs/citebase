@@ -65,6 +65,22 @@
     { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
   ];
   function route(slug) { return CB.nav.href(slug, 'connections'); }
+  // Cards whose key is not itself a mark name. null: no brand mark (the card is not one service).
+  var LOGO_FOR = { replies: null, bots: null, traffic: null };
+  // Connect and Reconnect buttons carry the service's mark. Each service draws its own buttons after a status
+  // check, so the card watches its action area and adds the mark to those buttons as they appear. Look only.
+  function markButtons(slot, id) {
+    if (typeof MutationObserver !== 'function') return;
+    function decorate() {
+      Array.prototype.forEach.call(slot.querySelectorAll('button.btn, a.btn'), function (button) {
+        if (button.querySelector('svg.lg') || !/^(Connect|Reconnect|Sign in)\b/.test(button.textContent.trim())) return;
+        var logo = CB.logo(id, 14);
+        if (logo) button.insertBefore(CB.h('span', { class: 'lchip', 'aria-hidden': 'true' }, logo), button.firstChild);
+      });
+    }
+    new MutationObserver(decorate).observe(slot, { childList: true, subtree: true });
+    decorate();
+  }
 
   function render(body, d, slug) {
     var h = CB.h, icon = CB.journey.icon, live = Boolean(CB.googleUI && CB.hasProjectWork && !CB.demo);
@@ -73,9 +89,11 @@
 
     function card(opts) {
       var badge = h('span', { class: 'cn-badge' }), detail = h('p', { class: 'cn-detail' });
+      // The service's own mark when there is one (logos.js); a plain line icon for the rest.
+      var mark = CB.logo && LOGO_FOR[opts.key] !== null ? CB.logo(LOGO_FOR[opts.key] || opts.key, 20) : null;
       var account = h('p', { class: 'cn-fact' }), sync = h('p', { class: 'cn-fact' });
       var node = h('article', { class: 'cn-card', 'data-connection': opts.key, 'aria-labelledby': 'cn-' + opts.key },
-        h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark', 'aria-hidden': 'true' }, icon(opts.icon, opts.logo ? 'g-logo' : 'jr-icon')),
+        h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')),
           h('h3', { id: 'cn-' + opts.key, text: opts.name }), badge),
         h('p', { class: 'cn-what', text: opts.text }), h('div', { class: 'cn-status' }, account, sync, detail));
       var entry = { node: node, tone: 'checking', slot: null };
@@ -87,7 +105,7 @@
         detail.hidden = !s.detail; detail.textContent = s.detail || '';
         refreshSummary();
       };
-      if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); }
+      if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); if (mark) markButtons(entry.slot, LOGO_FOR[opts.key] || opts.key); }
       cards.push(entry);
       return entry;
     }
@@ -189,7 +207,8 @@
       group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
       group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
-      group('Coming soon', null, soon)));
+      group('Coming soon', null, soon),
+      h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
   }
 
