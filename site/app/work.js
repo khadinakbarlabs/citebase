@@ -175,7 +175,7 @@
       }}
     ], {wide: true});
     // Enter inside a one-line field does the same as the save button.
-    dialog.el.addEventListener('keydown', e => {
+    if (dialog.el && dialog.el.addEventListener) dialog.el.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.isComposing || !e.target.matches || !e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=button])')) return;
       e.preventDefault(); dialog.foot.lastElementChild.click();
     });
