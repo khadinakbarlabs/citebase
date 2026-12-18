@@ -4,7 +4,7 @@
   min-width: 0;
 }
 .setup-work > h2, .setup-card h3, .setup-record h4 { margin: 0; }
-.project-page[data-project-tab="setup"] .project-commands > :is(.start-check, .resume-setup) { display: none; }
+.project-page[data-project-tab="setup"] .project-commands > .start-check { display: none; }
 .setup-work > h2 + p, .setup-card > p { margin: 0; color: var(--ink-2); }
 .setup-work > [role="status"]:empty { display: none; }
 .setup-work > [role="status"]:not(:empty) {

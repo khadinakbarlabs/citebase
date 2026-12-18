@@ -218,38 +218,3 @@ assert.equal(check({status:'FAILED'}).status,'unrelated');
 assert.equal(check({defaultDatasetId:null}).status,'unrelated');
 """
         subprocess.run(["node", "-e", script], cwd=pathlib.Path(__file__).resolve().parents[1], check=True)
-
-    def test_selecting_another_project_updates_each_step_and_ignores_older_schedule_reply(self):
-        import subprocess
-        js = """
-const assert=require('node:assert/strict');
-class E {
-  constructor(tag,attrs={},...children) {
-    this.tag=tag; this.attrs=attrs; this.list=[]; this.listeners={}; this.value=attrs.value;
-    this.list.push(...children.flat(Infinity).filter(Boolean));
-    if(tag==='select') this.value=this.list[0]?.value;
-  }
-  addEventListener(evt,fn) { this.listeners[evt]=fn; }
-  appendChild(el) { this.list.push(el); return el; }
-  get text() { return [this.attrs.text,...this.list.map(x=>x.text)].filter(Boolean).join(' '); }
-  get elements() { return [this,...this.list.flatMap(x=>x.elements||[])]; }
-}
-let callbacks={};
-global.window={CB:{hasProjectWork:true,h:(...args)=>new E(...args),flows:{},clear:e=>{e.list=[];return e;},
-  work:(slug,op)=>new Promise(r=>callbacks[slug]=r)}};
-require('./site/app/pages.js');
-(async()=>{
-  let result=window.CB.pages.onboarding([{project:'client-a',rounds:1,last_site_check:'2026-11-02'},
-                                         {project:'client-b',rounds:0,last_site_check:null}],()=>{});
-  assert.match(result.text,/4 of 4/);
-  let select=result.elements.find(e=>e.tag==='select');
-  select.value='client-b';select.listeners.change();
-  callbacks['client-b']({schedules:[]}); await new Promise(setImmediate);
-  callbacks['client-a']({schedules:[{enabled:true}]}); await new Promise(setImmediate);
-  assert.match(result.text,/2 of 4/);
-  let steps=result.elements.filter(e=>e.tag==='li');
-  assert.equal(steps.find(e=>e.text.includes('Schedule project')).attrs.class,'');
-  assert.equal(steps.find(e=>e.text.includes('Connection unverified')).attrs.class,'');
-})().catch(e=>{console.error(e);process.exitCode=1;});
-"""
-        subprocess.run(["node", "-e", js], cwd=pathlib.Path(__file__).resolve().parents[1], check=True)

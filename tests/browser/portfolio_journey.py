@@ -78,7 +78,13 @@ def check_portfolio(page, base, call, ops):
     offset = len(ops)
     form.get_by_label("Website", exact=True).fill("harbor.example")
     form.get_by_label("Website", exact=True).press("Enter")
-    expect(form.get_by_text("Step 2 of 5", exact=True)).to_be_visible()
+    expect(form.get_by_text("Step 2 of 3", exact=True)).to_be_visible()
+    form.get_by_role("button", name="Next").click()
+    expect(form.get_by_text("Step 3 of 3", exact=True)).to_be_visible()
+    # "Skip for now" sits next to the paid button, and the money line is read with that button.
+    expect(form.get_by_role("button", name="Skip for now")).to_be_visible()
+    expect(form.get_by_role("button", name="Create and check the site")).to_have_accessible_description(
+        re.compile("Apify charges a small usage fee"))
     form.get_by_role("button", name="Create and check the site").click()
     existing = form.get_by_role("link", name="Open existing project")
     expect(existing).to_have_attribute("href", "#/p/harbor-example/home")
@@ -90,6 +96,13 @@ def check_portfolio(page, base, call, ops):
     check_older_actor(page, base, ops)
     check_audit_billing(page.context, base)
     page.set_viewport_size({"width": 1366, "height": 900})
+
+
+def finish_steps(dialog):
+    """Website, topics, rivals: press Next until the last step shows the two finish buttons."""
+    for _ in range(2):
+        dialog.get_by_role("button", name="Next").click()
+    expect(dialog.get_by_role("button", name="Skip for now")).to_be_visible()
 
 
 def check_interrupted_creation(page, base, ops):
@@ -112,6 +125,7 @@ def check_interrupted_creation(page, base, ops):
     page.goto(base + "/app/#/new")
     dialog = page.get_by_role("dialog", name="New project")
     dialog.get_by_label("Website", exact=True).fill("saved-once.example")
+    finish_steps(dialog)
     dialog.get_by_role("button", name="Create and check the site").click()
     dialog.get_by_role("link", name="Open existing project").click()
     expect(page.get_by_role("heading", name="saved-once.example", exact=True)).to_be_visible()
@@ -152,6 +166,7 @@ def check_older_actor(page, base, ops):
     page.goto(base + "/app/#/new")
     dialog = page.get_by_role("dialog", name="New project")
     dialog.get_by_label("Website", exact=True).fill("older-contract.example")
+    finish_steps(dialog)
     dialog.get_by_role("button", name="Create and check the site").click()
     expect(dialog.get_by_role("heading", name="Site audit saved")).to_be_visible()
     dialog.get_by_role("button", name="Close", exact=True).last.click()
@@ -188,6 +203,7 @@ def check_audit_billing(context, base):
     page.goto(base + "/app/#/new")
     dialog = page.get_by_role("dialog", name="New project")
     dialog.get_by_label("Website", exact=True).fill("billing-fixture.example")
+    finish_steps(dialog)
     dialog.get_by_role("button", name="Create and check the site").click()
     expect(dialog.get_by_role("link", name="Open Apify Billing")).to_have_attribute("href", "https://console.apify.com/billing")
     expect(dialog.get_by_role("button", name="Create and check the site")).to_be_enabled()

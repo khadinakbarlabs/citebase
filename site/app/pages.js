@@ -47,51 +47,6 @@
     });
   };
 
-  /* ---------- getting started ---------- */
-  P.onboarding = function (projects, openNew) {
-    var box = h('section', { class: 'onboard' });
-    var select = h('select', { 'aria-label': 'Project to set up' }, projects.map(function (p) {
-      return h('option', { value: p.project, text: (p.brand || p.project) + (p.brand ? ' · ' + p.project : '') });
-    }));
-    var steps = h('div', {});
-    box.appendChild(h('div', { class: 'onboard-head' }, h('h2', { text: 'Get set up' }), projects.length > 1 ? select : null));
-    box.appendChild(steps);
-    var revision = 0;
-    function render() {
-      var request = ++revision;
-      var project = projects.find(function (p) { return p.project === select.value; }) || projects[0];
-      function tab(name) { return function () { location.hash = CB.nav.href(project.project, name); }; }
-      function show(schedule) {
-        if (request !== revision) return;
-        var items = [{ done: true, title: 'Sign in with Apify' },
-          { done: !!project, title: project ? 'Project added · ' + project.project : 'Add a project', action: ['New project', openNew] },
-          { done: project && project.last_site_check, title: 'Check the site', action: project && ['Open site check', tab('site')] },
-          { done: project && project.rounds > 0, title: 'Save an AI check', action: project && ['Open answers', tab('answers')] },
-          { done: schedule === true, title: 'Schedule project rechecks (optional)', text: schedule === null ? 'Schedule status unverified.' : '',
-            action: project && ['Review project schedule', function () { F.schedule(project.project, render); }] },
-          { done: false, title: 'Connect your assistant (optional)', text: 'Connection unverified.',
-            action: ['Connection instructions', function () { location.hash = CB.guide.assistantRoute(project && project.project); }] }];
-        var count = items.slice(0, 4).filter(function (s) { return s.done; }).length;
-        CB.clear(steps).appendChild(h('p', { class: 'muted', text: count + ' of 4 setup steps complete' }));
-        steps.appendChild(h('ol', { class: 'onboard-list' }, items.map(function (s) {
-          return h('li', { class: s.done ? 'done' : '' }, h('span', { class: 'tick', 'aria-hidden': 'true', text: s.done ? '✓' : '' }),
-            h('div', {}, h('b', { text: s.title }), s.text ? h('p', { text: s.text }) : null),
-            !s.done && s.action ? h('button', { type: 'button', class: 'btn ghost small', text: s.action[0], onclick: s.action[1] }) : null);
-        })));
-      }
-      show(null);
-      if (project) {
-        var enabled = CB.hasProjectWork
-          ? CB.work(project.project, 'schedule_list', {}).then(function (r) { return (r.schedules || []).some(function (s) { return s.enabled === true; }); })
-          : CB.historyUI.schedulesFor([project]).then(function (rows) { return rows.some(function (s) { return s.isEnabled; }); });
-        enabled.then(show, function () { show(null); });
-      }
-    }
-    select.addEventListener('change', render);
-    render();
-    return box;
-  };
-
   P.importState = function (run, projects) {
     if (run.status !== 'SUCCEEDED' || !run.defaultDatasetId || IMPORTABLE.indexOf(run.actorName) < 0) {
       return { status: 'unrelated', projects: [] };

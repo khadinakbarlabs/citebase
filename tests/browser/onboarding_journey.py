@@ -51,8 +51,17 @@ def full_dashboard(page, base, call, ops):
     page.goto(base + "/app/#/")
     page.get_by_role("button",name="+ New project",exact=True).click()
     page.get_by_label("Website",exact=True).fill("copper.example")
+    page.get_by_role("button",name="Next").click()
+    page.get_by_role("button",name="Next").click()
     page.get_by_role("button",name="Create and check the site").click()
     page.get_by_role("button",name="Open the project").click()
+    # A new project lands on Home; at phone width the setup card sits at the top and leads to Project setup.
+    expect(page).to_have_url(base + "/app/#/p/copper-example/home")
+    card = page.get_by_role("region", name="Project setup")
+    expect(card).to_contain_text("2 of 5 done")
+    expect(card).to_contain_text("Next: Pick the questions buyers ask AI")
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    card.get_by_role("link", name="Continue").click()
     expect(page).to_have_url(base + "/app/#/p/copper-example/settings")
     expect(page.get_by_label("Atlas", exact=False).first).to_be_visible()
     call("project_work",{"project":"copper-example","operation":"research_import","data":{"expected_revision":0,"observed_at":"2025-01-01","source":"Fixture Google results","pages":[{"domain":"searchfixture.com","url":"https://searchfixture.com/guide","term":"Copper marketing software","position":2,"estimated_traffic":None}]}})
@@ -75,8 +84,17 @@ def full_dashboard(page, base, call, ops):
     page.get_by_role("button",name="Save and continue").click()
     expect(page.get_by_role("heading",name="AI rank by AI tool")).to_be_visible()
     page.goto(base + "/app/#/p/copper-example/home")
-    # At phone width the link drops the word "project" (it is wide-only).
-    page.get_by_role("link",name="Resume setup",exact=True).click()
+    # The setup card replaced the "Resume setup" button. Rivals, questions and the site check are done, so the
+    # next step is the paid AI check: Continue is a button that opens the price first, never a run by itself.
+    card = page.get_by_role("region", name="Project setup")
+    expect(card).to_contain_text("4 of 5 done")
+    expect(card).to_contain_text("Next: Run your first AI check")
+    card.get_by_role("button", name="Continue").click()
+    quote = page.get_by_role("dialog").last
+    expect(quote).to_be_visible()
+    expect(quote).not_to_contain_text("AI check running")
+    page.keyboard.press("Escape")
+    page.goto(base + "/app/#/p/copper-example/settings")
     expect(page.get_by_role("heading",name="Questions, plan and research")).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.get_by_role("button", name="Search terms",exact=True).click()

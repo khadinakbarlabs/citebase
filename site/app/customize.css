@@ -45,7 +45,7 @@ header.bar .bar-tools [data-theme-toggle]{margin-inline-start:0}
 @keyframes tip-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 
 /* hidden overview blocks */
-:root[data-hide~="journey"] .cb-journey,
+:root[data-hide~="journey"] .cb-setup,
 :root[data-hide~="charts"] .overview-charts{display:none}
 
 /* the Customize panel: a side sheet on desktop, a bottom sheet on phones */

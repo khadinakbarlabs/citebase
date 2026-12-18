@@ -1,0 +1,96 @@
+'use strict';
+// Setup card (site/app/setup-card.js) and waiting screen words (site/app/waiting.js): done count and next step.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+// appearance.js is the real place the choice is saved; storage stands in for the browser's.
+function load(projectWork, storage) {
+  const document = {documentElement: {dataset: {}}, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}};
+  const window = {CB: {hasProjectWork: projectWork, h: () => ({}), s: () => ({})}, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})};
+  const context = vm.createContext({window, document, localStorage: storage, setInterval, clearInterval, Date});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/appearance.js'), 'utf8'), context, {filename: 'appearance.js'});
+  for (const file of ['money.js', 'journey.js', 'setup-card.js', 'waiting.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
+  }
+  return window.CB;
+}
+const plain = value => JSON.parse(JSON.stringify(value));
+const CB = load(true), basic = load(false);
+const site = {brand: {name: 'Acme', site: 'https://acme.example/', domain: 'acme.example', competitors: []}};
+
+test('a brand-new project has its website done and "Pick the questions" next', () => {
+  const st = CB.setupCard.state(site, true);
+  assert.equal(st.total, 5);
+  assert.equal(st.done, 1);
+  assert.equal(st.summary, '1 of 5 done');
+  assert.equal(st.next.key, 'questions');
+  assert.equal(st.next.label, 'Pick the questions buyers ask AI');
+  assert.equal(st.complete, false);
+});
+
+test('steps count in any order and the next step is the first one not done', () => {
+  const d = {brand: {site: 'https://acme.example/', competitors: ['Rival']}, questions: [{prompt: 'q'}]};
+  const st = CB.setupCard.state(d, true);
+  assert.equal(st.done, 3);
+  assert.equal(st.next.key, 'site');
+  assert.equal(st.next.where.run, 'checkSite');
+  assert.equal(st.next.cost, 'usage');
+  // Rivals added before questions: still "2 of 5 done. Next: Pick the questions".
+  const early = CB.setupCard.state({brand: {site: 'x', competitors: ['Rival']}}, true);
+  assert.equal(early.done, 2);
+  assert.equal(early.next.key, 'questions');
+});
+
+test('a saved AI check counts for questions and the AI step (journey rules)', () => {
+  const d = Object.assign({}, site, {snapshots: [{snapshot: 'baseline'}], audits: [{score: 80}]});
+  const st = CB.setupCard.state(d, true);
+  assert.deepEqual(plain(st.steps.filter(s => s.done).map(s => s.key)), ['website', 'questions', 'site', 'ai']);
+  assert.equal(st.next.key, 'rivals');
+});
+
+test('all 5 done means the card is complete and has no next step', () => {
+  const d = {brand: {site: 'x', competitors: ['R']}, questions: [{}], audits: [{}], snapshots: [{}]};
+  const st = CB.setupCard.state(d, true);
+  assert.equal(st.done, 5);
+  assert.equal(st.next, null);
+  assert.equal(st.complete, true);
+});
+
+test('steps go to the exact page, or open in place for paid checks', () => {
+  const work = Object.fromEntries(CB.setupCard.state({}, true).steps.map(s => [s.key, plain(s.where)]));
+  assert.deepEqual(work, {website: {section: 'setup'}, questions: {section: 'setup'}, rivals: {section: 'setup'},
+    site: {run: 'checkSite'}, ai: {run: 'aiCheck'}});
+  const noWork = Object.fromEntries(basic.setupCard.state({}, false).steps.map(s => [s.key, plain(s.where)]));
+  assert.equal(noWork.questions.section, 'questions');
+  assert.equal(noWork.rivals.section, 'answers');
+  // The AI check is the priced step, so the card shows the "price shown first" chip for it.
+  assert.equal(CB.setupCard.state({}, true).steps.find(s => s.key === 'ai').cost, 'priced');
+});
+
+test('hiding is per project and survives blocked browser storage', () => {
+  const store = new Map();
+  const storage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)};
+  const ok = load(true, storage).setupCard;
+  assert.equal(ok.isHidden('acme'), false);
+  assert.equal(ok.setHidden('acme'), true);
+  assert.equal(ok.isHidden('acme'), true);
+  assert.equal(ok.isHidden('other'), false);
+  // A fresh page reads the saved choice back.
+  assert.equal(load(true, storage).setupCard.isHidden('acme'), true);
+  // Blocked storage: no error, and the choice still holds for this tab.
+  const blocked = load(true, {getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }}).setupCard;
+  assert.equal(blocked.isHidden('acme'), false);
+  assert.equal(blocked.setHidden('acme'), true);
+  assert.equal(blocked.isHidden('acme'), true);
+});
+
+test('the waiting screen counts real progress and rotates plain tips', () => {
+  assert.equal(CB.waiting.counter('Checking AI tools', 3, 7), 'Checking AI tools… 3 of 7');
+  assert.ok(CB.waiting.TIPS.length >= 4);
+  assert.equal(CB.waiting.tipAt(0), CB.waiting.TIPS[0]);
+  assert.equal(CB.waiting.tipAt(CB.waiting.TIPS.length + 1), CB.waiting.TIPS[1]);
+  assert.equal(CB.waiting.tipAt(-1), CB.waiting.TIPS.at(-1));
+});

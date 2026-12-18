@@ -96,12 +96,6 @@
 .home-pipe li.hot span { color: var(--ink-2); font-weight: 650; }
 .home-wide { width: 100%; }
 
-.home-setups { display: grid; gap: .8rem; }
-.home-setups:empty { display: none; }
-.home-setup { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .95rem 1.1rem; border: 1.5px dashed var(--line);
-  border-radius: var(--r); background: transparent; }
-.home-setup h3 { font: 650 .95rem/1.3 var(--sans); letter-spacing: 0; }
-.home-setup p { margin: .2rem 0 0; color: var(--muted); font-size: .85rem; }
 
 .home-more { margin-top: 1.8rem; }
 .home-section-title { font-size: 1.15rem; margin: 1.6rem 0 .8rem; }
@@ -141,7 +135,6 @@
   .home-next-go { grid-column: 2; justify-self: start; }
   .home-bar { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) 2.6rem; }
   .home-pipe { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .home-setup { flex-direction: column; align-items: flex-start; }
   .account-trigger .me { max-width: 9ch; }
 }
 
@@ -154,7 +147,7 @@
   .project-commands { display: flex; flex-wrap: nowrap; gap: .4rem; width: 100%; }
   .project-commands > * { flex: 0 1 auto; min-width: 0; }
   .project-commands > .start-check { flex: 1 1 auto; }
-  .project-commands :is(.start-check, .resume-setup, .project-tool-trigger) { min-height: 38px; padding: .38rem .7rem; font-size: .82rem; width: auto; }
+  .project-commands :is(.start-check, .project-tool-trigger) { min-height: 38px; padding: .38rem .7rem; font-size: .82rem; width: auto; }
   .project-commands .wide-only { display: none; }
   .project-commands .phone-cap { text-transform: capitalize; }
 }
