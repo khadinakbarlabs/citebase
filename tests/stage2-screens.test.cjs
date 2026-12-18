@@ -88,7 +88,15 @@ function load(work) {
   };
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
   runInNewContext(readFileSync(join(__dirname, '../site/app/work.js'), 'utf8'), context);
-  return {UI: CB.workUI, CB, dialogs, copied, calls, document};
+  // The Outreach page is drawn by outreach-page.js from the forms work.js shares; its side panel is a small stand-in here.
+  const panels = [];
+  CB.sidePanel = {open(opts) {
+    const panel = {title: opts.title, body: new El('div'), el: {isConnected: true}, open: true, close() { this.open = false; },
+      setBody(...nodes) { this.body.replaceChildren(...nodes.filter(Boolean)); }};
+    panels.push(panel); return panel;
+  }};
+  ['page-models.js', 'outreach-page.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), context));
+  return {UI: CB.workUI, CB, dialogs, copied, calls, document, panels};
 }
 async function save(dialog) {
   const button = new El('button');
@@ -145,32 +153,43 @@ function outreachWork(toApprove) {
   })[op];
 }
 
-test('approval queue lists waiting drafts and approves the exact version through the existing fields', async () => {
-  const {UI, dialogs, calls} = load(outreachWork([{prospectId: 'p1', email: 'editor@site.example', sourceUrl: 'https://site.example/guide', outcome: 'new'}]));
+test('outreach lists a waiting draft and its panel approves the exact version through the existing fields', async () => {
+  const {UI, panels, calls} = load(outreachWork([{prospectId: 'p1', email: 'editor@site.example', sourceUrl: 'https://site.example/guide', outcome: 'new'}]));
   const body = new El('div');
   UI.outreach(body, {}, 'cafe');
   await settle();
-  const queue = body.children[0].children[0];
-  assert.equal(byText(queue, 'Waiting for your approval').tag, 'h3');
-  assert(queue.textContent.includes('site.example'));
-  assert(queue.textContent.includes('Menu for your guide'));
-  assert(queue.textContent.includes('Hello, would our menu help your readers?'));
-  await byText(queue, 'Read and approve').fire('click');
-  const review = dialogs[dialogs.length - 1];
-  assert.equal(review.title, 'Approve this exact draft?');
-  assert(review.body.textContent.includes(draft.body));
-  await save(review);
+  const strip = body.children[0], sites = body.children[1];
+  assert.equal(all(strip).find(n => n.attrs['data-stage'] === 'waiting').textContent, 'Waiting for your yes1');
+  assert.equal(all(strip).find(n => n.attrs['data-stage'] === 'sent').textContent, 'Sent0');
+  assert(sites.textContent.includes('editor@site.example'));
+  assert(sites.textContent.includes('Menu for your guide'));
+  await byText(sites, 'Read and approve').fire('click');
+  const panel = panels[panels.length - 1];
+  assert.equal(panel.title, 'Email to editor@site.example');
+  assert(panel.body.textContent.includes(draft.body));
+  // Step 2 stays locked until step 1 is done.
+  assert(panel.body.textContent.includes('Approve the draft first.'));
+  assert.equal(calls.filter(([op]) => op === 'draft_approve').length, 0);
+  const approve = byText(panel.body, 'Approve this exact draft');
+  assert.equal(approve.tag, 'button');
+  await approve.fire('click');
+  await settle();
   assert.deepEqual(calls.find(([op]) => op === 'draft_approve'), ['draft_approve', {prospectId: 'p1', version: 'v1', expected_revision: 3}]);
+  assert(panel.body.textContent.includes('Approved for this version'));
+  // Added by hand (no verified citation): Citebase cannot send it, so step 2 offers a copy, never a send.
+  assert(byText(panel.body, 'Copy the email'));
+  assert(!calls.some(([op]) => /send/.test(op)));
 });
 
-test('approval queue shows one short line when nothing waits', async () => {
-  const {UI} = load(outreachWork([]));
+test('outreach shows the empty steps and no approve button when nothing waits', async () => {
+  const work = outreachWork([]);
+  const {UI} = load(op => op === 'prospects_list' ? {prospects: [], recipientTypes: [], outcomes: [], guidance: {}} : work(op));
   const body = new El('div');
   UI.outreach(body, {}, 'cafe');
   await settle();
-  const queue = body.children[0].children[0];
-  assert(queue.textContent.includes('No drafts are waiting for your approval.'));
-  assert(!byText(queue, 'Read and approve'));
+  assert(body.children[1].textContent.includes('Save a specific source page and its reader fit before drafting a pitch.'));
+  assert.equal(all(body.children[0]).find(n => n.attrs['data-stage'] === 'waiting').textContent, 'Waiting for your yes0');
+  assert(!byText(body, 'Read and approve'));
 });
 
 async function planCheck(fill) {

@@ -10,17 +10,58 @@
     return h('button', { type: 'button', class: 'btn small' + (ghost ? ' ghost' : ''), text: label, onclick: run });
   }
 
-  // Reports: share a page, check someone else's site, send a weekly summary and download the project.
+  function change(n, unit) {
+    if (n == null) return null;
+    return h('span', { class: !n ? 'flat' : 'delta ' + (n > 0 ? 'up' : 'down'), text: !n ? 'No change' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + unit });
+  }
+  // The numbers a shared report leads with, from the latest saved checks. Left out when nothing is saved yet.
+  function summaryStrip(d, slug) {
+    var stats = CB.pageModels ? CB.pageModels.reportSummary(d) : [];
+    if (!stats.length) return null;
+    var name = (d.brand && d.brand.name) || slug, last = CB.pageModels.lead(d.snapshots);
+    return h('section', { class: 'card c4-hero c4-report-strip', 'aria-label': 'Latest results at a glance' },
+      h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'Latest results at a glance' }),
+        h('p', { class: 'sub', text: name + (last && last.saved_on ? ' · last AI check ' + CB.day(last.saved_on) : '') }))),
+      h('dl', { class: 'c4-stats' }, stats.map(function (s) {
+        return h('div', { class: 'c4-stat', 'data-stat': s.key }, h('dt', { text: s.label }), h('dd', {}, h('b', { text: s.value }),
+          h('small', {}, change(s.change, s.unit), (s.change == null ? '' : ' ') + s.note)));
+      })));
+  }
+  // The weekly summary is real text Citebase prepares (Outreach › Weekly client summary). This only reads and shows it.
+  function previewSummary(slug) {
+    var body = h('div', {}, h('p', { class: 'note', role: 'status', text: 'Reading the weekly summary…' }));
+    var panel = CB.sidePanel.open({ title: 'Weekly summary preview', sub: 'The text Citebase prepares each week', cls: 'c4-mail-panel', body: body });
+    CB.work(slug, 'digest_get', {}).then(function (r) {
+      var v = (r && r.preview) || {}, rows = [['What changed', v.whatChanged], ['Needs a decision', v.needsDecision], ['Next check', v.nextCheck]].filter(function (x) { return x[1]; });
+      var to = (r && r.recipients) || [];
+      panel.setBody(h('section', { class: 'c4-email', 'aria-label': 'Weekly summary' },
+        h('dl', { class: 'c4-email-meta' }, h('dt', { text: 'To' }), h('dd', { text: to.length ? to.join(', ') : 'No one yet' }),
+          h('dt', { text: 'Status' }), h('dd', { text: r && r.enabled ? 'On' : 'Off' })),
+        rows.length ? h('div', { class: 'c4-email-body' }, rows.map(function (x) { return h('p', {}, h('b', { text: x[0] + ': ' }), x[1]); }))
+          : h('p', { class: 'note', text: 'Nothing to report yet. The summary fills in after your next check.' })),
+        h('p', { class: 'note', text: 'Citebase prepares this text. You send it from your own email. Nothing goes out by itself.' }),
+        h('a', { class: 'btn ghost small', href: CB.nav.href(slug, 'outreach'), text: 'Set it up in Outreach' }));
+    }, function (e) { panel.setBody(h('p', { class: 'note', text: e.message || 'The weekly summary could not be read.' })); });
+  }
+
+  // Reports: the latest numbers, share a page, check someone else's site, preview the weekly summary and download the project.
   function reports(body, d, slug, reload, tools) {
     var F = CB.flows;
     body.appendChild(h('div', { class: 'head' }, h('h2', { text: 'Reports' }),
       h('p', { class: 'muted', text: 'Share your results, check a site for a sales call, or download everything.' })));
+    var strip = summaryStrip(d, slug);
+    if (strip) body.appendChild(strip);
     var grid = h('div', { class: 'report-grid' });
-    grid.appendChild(tile('Share a report', 'Make a page with your latest results. Anyone with the link can open it.',
+    // One main button on the page: the share link. Every other tile is quiet.
+    grid.appendChild(tile('Share a report', 'Make a page with your latest results. Anyone with the link can open it, and you can preview it first.',
       button('Make a share link', function () { F.report(slug); })));
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
       grid.appendChild(tile('Check a site', 'Make a short page for a site you want to contact, with the brand name and AI results. Good for a first sales call.',
-        button('Check a site', function () { F.report(slug, true); })));
+        button('Check a site', function () { F.report(slug, true); }, true)));
+    }
+    if (CB.hasProjectWork && CB.sidePanel) {
+      grid.appendChild(tile('Weekly summary', 'See the short weekly text Citebase prepares: what changed, what needs a decision and the next check.',
+        button('Preview the weekly summary', function () { previewSummary(slug); }, true)));
     }
     grid.appendChild(tile('Download the project', 'Get every saved check as a file (JSON) and the AI checks as a spreadsheet (CSV).',
       button('Download', function () { tools.exportProject(slug, d); }, true)));

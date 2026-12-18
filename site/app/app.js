@@ -438,6 +438,7 @@
       }, function () {});
     }
     main.dataset.projectTab = tab;
+    delete main.dataset.ownRun;   // set by a page that shows its own "Run AI check", so the page has exactly one
     document.title = title + ' · ' + shell.name + ' · Citebase';
     shell.body.setAttribute('aria-label', title + ' for ' + shell.name);
     CB.clear(shell.body); CB.untip();
@@ -627,11 +628,11 @@
     var snaps = d.snapshots || [];
     if (!snaps.length) {
       if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
-      else body.appendChild(CB.journey.emptyState({ icon: 'spark', title: 'No AI check yet',
+      else { main.dataset.ownRun = '1'; body.appendChild(CB.journey.emptyState({ icon: 'spark', title: 'No AI check yet',
         text: 'An AI check asks AI assistants your buying questions and records who they recommend, mention and link to.',
         actions: [{ label: 'Run AI check', icon: 'spark', run: function () { journeyActions(d.project || mountedProject.slug, d).aiCheck(); } },
           { label: 'Add questions first', run: function () { location.hash = projectUrl(mountedProject.slug, 'questions'); } }],
-        note: 'You see the price and approve it before anything runs.' }));
+        note: 'You see the price and approve it before anything runs.' })); }
       return;
     }
     var have = {};
@@ -661,17 +662,25 @@
             var list = engineSelected(key) ? view.engines.filter(function (engine) { return engine !== key; }) : (view.engines || []).concat([key]);
             view.engines = list.length ? list : null;
           }
-          Array.from(chips.children).forEach(function (button) { button.setAttribute('aria-pressed', String(engineSelected(button.dataset.engine))); });
-          draw();
+          picked();
         } }, key ? CB.logoTile(key, 'sm') : null, key ? h('i', { class: 'dot ' + CB.ecls(key) }) : null, key ? CB.engine(key) : 'All AI tools'));
       });
     }
+    // One AI tool filter for the whole page: the bars in the lead card, the chips, the chart and the answers list.
+    var slug = d.project || mountedProject.slug;
+    var lead = CB.answersPage.leadCard(d, view, picked), answers = CB.answersPage.latest(d, slug, view);
+    function picked() {
+      Array.from(chips.children).forEach(function (button) { if (button.dataset.engine != null) button.setAttribute('aria-pressed', String(engineSelected(button.dataset.engine))); });
+      if (lead) lead.sync();
+      answers.sync(); draw();
+    }
+    if (lead) body.appendChild(lead.node);
+    body.appendChild(h('div', { class: 'c4-pair' }, rivalsCard(d.rivals),
+      card('Latest answers', 'Choose one to read it word for word and see the sites it quoted.', answers.node, null, 'c4-latest-card')));
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
     body.appendChild(holder); draw();
     body.appendChild(compareCard(snaps, engines, d.project));
-    body.appendChild(rivalsCard(d.rivals));
     body.appendChild(gapCard(d.citation_gap, d));
-    body.appendChild(card('Latest answers', 'What AI said to your buying questions, word for word.', CB.sources.feed(d)));
     if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
   }
   function factChecksCard(project, facts) {
@@ -688,7 +697,7 @@
       items: rv.brands.map(function (b) {
         return { label: b.you ? b.name + ' (you)' : b.name, value: b.share, cls: b.you ? '' : 'dim',
           tip: [b.answers + ' of ' + rv.answers + ' buying answers name ' + (b.you ? 'you' : b.name)].concat(b.before != null ? ['Check before: ' + pct(b.before)] : []) }; }) });
-    var board = CB.proof.leaderboard(rv, pct, arrow);
+    var board = (CB.answersPage && CB.answersPage.rivalsBoard(rv)) || CB.proof.leaderboard(rv, pct, arrow);
     var t = tableToggle(board, chart);
     t.button.textContent = 'Bar chart';
     var s = rv.sentiment || {}, total = ['positive', 'neutral', 'mixed', 'negative'].reduce(function (n, k) { return n + (s[k] || 0); }, 0);

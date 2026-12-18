@@ -1,0 +1,174 @@
+/* AI answers page (wave C4): the lead card with one bar per AI tool, the "You vs rivals" table with the
+   place sentence, and the latest answers as a short list where a row opens a side panel with the full
+   wording and the sites it quoted. Rules live in page-models.js; text matching in cited-sources.js.
+   Read-only: nothing here saves, approves or sends. Uses window.CB. */
+(function () {
+  'use strict';
+  var CB = window.CB, h = CB.h, M = CB.pageModels;
+  var PAGE = 6;   // answers shown per "Show more"
+  var FILTERS = [['all', 'All'], ['yes', 'Names you'], ['no', 'Leaves you out']];
+
+  function change(n, unit, after) {
+    if (n == null) return null;
+    var tone = !n ? 'flat' : n > 0 ? 'up' : 'down';
+    return h('span', { class: 'c4-chg' }, h('span', { class: tone === 'flat' ? 'flat' : 'delta ' + tone, text: !n ? 'No change' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + (unit || '') }),
+      after ? ' ' + after : null);
+  }
+  function toolMark(key) { return (CB.logoTile && CB.logoTile(key, 'sm')) || h('i', { class: 'dot ' + CB.ecls(key), 'aria-hidden': 'true' }); }
+  function avatar(name, you) {
+    var el = CB.journey.badge(name, 'xs');
+    if (you) el.classList.add('is-you');
+    return el;
+  }
+
+  /* ---------- lead card ---------- */
+  // view.engines is the page's AI tool filter (shared with the chips and the chart). onPick runs after a bar changes it.
+  function leadCard(d, view, onPick) {
+    var top = M.lead(d.snapshots);
+    if (!top) return null;
+    var bars = M.toolBars(d.snapshots), yard = CB.homeQueue && CB.homeQueue.yardstick ? CB.homeQueue.yardstick(d) : null;
+    var group = h('div', { class: 'c4-bars', role: 'group', 'aria-label': 'How often each AI tool recommends you. Choose one to filter this page.' });
+    function only(key) { return !!(view.engines && view.engines.length === 1 && view.engines[0] === key); }
+    bars.forEach(function (bar) {
+      var fill = h('span', { class: 'c4-bar-fill ' + CB.ecls(bar.key) });
+      fill.style.width = Math.max(bar.pct, 1) + '%';
+      var name = CB.engine(bar.key);
+      group.appendChild(h('button', { type: 'button', class: 'c4-bar', 'data-engine': bar.key, 'aria-pressed': String(only(bar.key)),
+        'aria-label': name + ': recommends you in ' + bar.pct + '% of answers. Show only ' + name,
+        onclick: function () { view.engines = only(bar.key) ? null : [bar.key]; onPick(); } },
+        h('span', { class: 'c4-bar-name' }, toolMark(bar.key), h('span', { text: name })),
+        h('span', { class: 'c4-bar-track', 'aria-hidden': 'true' }, fill),
+        h('span', { class: 'c4-bar-val' }, h('b', { text: bar.pct + '%' }), bar.change == null ? null : change(bar.change, ' pts'))));
+    });
+    var card = h('section', { class: 'card c4-hero c4-lead', 'aria-label': 'Recommended by AI' },
+      h('div', { class: 'c4-hero-grid' },
+        h('div', { class: 'c4-lead-score' },
+          h('p', { class: 'c4-k', text: 'Recommended by AI · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') }),
+          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big', text: top.pct + '%' }), change(top.change, ' pts', 'since the check before')),
+          top.low != null && top.high != null ? h('p', { class: 'c4-range', text: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) + '.' }) : null,
+          yard ? h('p', { class: 'c4-yard', text: yard.text }) : null),
+        bars.length ? h('div', { class: 'c4-lead-tools' },
+          h('p', { class: 'c4-k', text: 'By AI tool · choose one to filter this page' }), group) : null));
+    return { node: card, sync: function () {
+      Array.from(group.children).forEach(function (b) { b.setAttribute('aria-pressed', String(only(b.dataset.engine))); });
+    } };
+  }
+
+  /* ---------- You vs rivals: the place sentence and a table with letter avatars ---------- */
+  function rivalsBoard(rv) {
+    var spot = M.place(rv);
+    if (!spot) return null;
+    var top = Math.max.apply(null, spot.rows.map(function (r) { return r.share; }).concat([1e-9]));
+    var rows = spot.rows.map(function (r) {
+      var bar = h('span', { class: 'board-bar' + (r.you ? ' you' : '') });
+      bar.style.width = Math.max(2, r.share / top * 100) + '%';
+      return h('tr', { class: r.you ? 'is-you' : null },
+        h('td', { class: 'board-rank', text: String(r.rank) }),
+        h('th', { scope: 'row', class: 'board-name' }, h('span', { class: 'c4-name' }, avatar(r.name, r.you), h('span', { text: r.name }),
+          r.you ? h('span', { class: 'you-tag', text: 'You' }) : null)),
+        h('td', { class: 'board-share' }, h('span', { class: 'board-track' }, bar), h('span', { class: 'board-val', text: CB.pct(r.share) })),
+        h('td', { class: 'n', text: r.answers == null ? '–' : String(r.answers) }),
+        h('td', { class: 'n' }, r.change == null ? h('span', { class: 'flat', text: '–' }) : change(r.change, ' pts')));
+    });
+    return h('div', { class: 'leaderboard c4-board' },
+      h('p', { class: 'c4-place' }, h('b', { text: spot.head }), ' ' + spot.text.slice(spot.head.length + 1)),
+      h('div', { class: 'scroll' }, h('table', { class: 'board' },
+        h('thead', {}, h('tr', {}, ['Place', 'Brand', 'Share of answers', 'Answers', 'Since last check'].map(function (t, i) {
+          return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, text: t });
+        }))), h('tbody', {}, rows))));
+  }
+
+  /* ---------- latest answers: a short list; a row opens the side panel ---------- */
+  function panelBody(model, outreachHref) {
+    var sites = model.sites.length ? h('ul', { class: 'c4-sites' }, model.sites.map(function (s) {
+      var link = CB.safeUrl(s.url);
+      return h('li', {}, avatar(s.host),
+        h('div', { class: 'c4-site-text' }, link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: s.host }) : h('b', { text: s.host }),
+          h('small', { text: s.note })),
+        s.getListed && outreachHref ? h('a', { class: 'btn ghost small c4-get', href: outreachHref, 'aria-label': 'Get listed on ' + s.host + '. Opens Outreach.', text: 'Get listed' }) : null);
+    })) : h('p', { class: 'note', text: 'This answer has no links in its saved wording.' });
+    return [
+      h('div', { class: 'c4-verdict' }, h('span', { class: 'c4-pill ' + (model.namesYou ? 'ok' : 'wait'), text: model.verdict }),
+        model.rivals.length ? h('span', { class: 'c4-also', text: 'Also names ' + model.rivals.join(', ') }) : null),
+      h('h3', { class: 'c4-h', text: 'What it said, word for word' }),
+      h('blockquote', { class: 'c4-answer', text: model.text || 'No wording was saved for this answer.' }),
+      model.truncated ? h('p', { class: 'note', text: 'Only part of this answer was saved.' }) : null,
+      h('h3', { class: 'c4-h', text: 'Sites it quoted' }), sites,
+      model.sites.some(function (s) { return s.getListed; }) && outreachHref
+        ? h('p', { class: 'note', text: '“Get listed” opens Outreach, where you save the site and write a draft. Nothing is sent from here.' }) : null];
+  }
+  function openAnswer(answer, ctx) {
+    var check = CB.sources.checkAnswer(answer.text, ctx);
+    var model = M.answerPanel(answer, check, { rivals: ctx.rivals, gapSites: ctx.gapSites, outreach: !!ctx.outreachHref });
+    return CB.sidePanel.open({ title: model.question, sub: CB.engine(model.engine) + ' · saved answer', lead: toolMark(model.engine),
+      cls: 'c4-answer-panel', body: h('div', {}, panelBody(model, ctx.outreachHref)) });
+  }
+  // view.engines filters the list by AI tool. Returns {node, sync}; sync redraws after the filter changes.
+  function latest(d, slug, view) {
+    var facts = d.fact_check_summary, box = h('div', { class: 'c4-latest' });
+    if (!facts || !facts.answers_with_text) {
+      box.appendChild(h('p', { class: 'note', text: 'The exact wording of AI answers shows here after your next AI check.' }));
+      return { node: box, sync: function () {} };
+    }
+    var brand = d.brand || {};
+    var ctx = { brand: brand.name, domain: brand.domain, rivals: ((d.rivals && d.rivals.brands) || []).filter(function (b) { return !b.you; }).map(function (b) { return b.name; }),
+      gapSites: (d.citation_gap && d.citation_gap.sites) || [], outreachHref: CB.hasProjectWork && CB.nav ? CB.nav.href(slug, 'outreach') : '' };
+    var state = { answers: [], next: 0, filter: 'all', shown: PAGE, busy: false, failed: '' };
+    var list = h('ul', { class: 'c4-ans-list' }), status = h('p', { class: 'note c4-ans-status', role: 'status' });
+    var more = h('button', { type: 'button', class: 'btn ghost small c4-ans-more', text: 'Show more answers' });
+    var seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Filter answers' }, FILTERS.map(function (f) {
+      return h('button', { type: 'button', 'aria-pressed': String(f[0] === 'all'), text: f[1], onclick: function () {
+        state.filter = f[0]; state.shown = PAGE;
+        Array.from(seg.children).forEach(function (b, i) { b.setAttribute('aria-pressed', String(FILTERS[i][0] === f[0])); });
+        draw();
+      } });
+    }));
+    function keep(a) {
+      if (view.engines && view.engines.indexOf(a.engine) < 0) return false;
+      return state.filter === 'all' || (CB.sources.checkAnswer(a.text, ctx).namesYou === (state.filter === 'yes'));
+    }
+    function row(a) {
+      var names = CB.sources.checkAnswer(a.text, ctx).namesYou, tool = CB.engine(a.engine), question = String(a.question || '').trim() || 'Saved question';
+      return h('li', {}, h('button', { type: 'button', class: 'c4-ans-row ans-row', 'aria-haspopup': 'dialog',
+        'aria-label': tool + ', ' + (names ? 'names you' : 'leaves you out') + ': ' + question + '. Read the full answer.',
+        onclick: function () { openAnswer(a, ctx); } },
+        toolMark(a.engine),
+        h('span', { class: 'c4-ans-text' }, h('span', { class: 'c4-ans-q', text: question }),
+          h('span', { class: 'c4-ans-sub', text: tool + ' · ' + (names ? 'names you' : 'leaves you out') })),
+        h('span', { class: 'c4-pill ' + (names ? 'ok' : 'wait'), text: names ? 'Named' : 'Not named' }),
+        CB.icon('chev', 'ic c4-chev')));
+    }
+    function draw() {
+      var rows = state.answers.filter(keep);
+      list.replaceChildren.apply(list, rows.slice(0, state.shown).map(row));
+      var filtered = state.filter !== 'all' || !!view.engines;
+      status.textContent = state.failed || (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
+        ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.');
+      status.hidden = !status.textContent;
+      more.hidden = !(rows.length > state.shown || state.next != null);
+      more.disabled = state.busy;
+    }
+    function load() {
+      if (state.busy || state.next == null) return;
+      state.busy = true; draw();
+      CB.tool('get_history', { project: d.project, answer_review: { snapshot: facts.snapshot, offset: state.next } }).then(function (r) {
+        var review = (r && r.answer_review) || {};
+        state.answers = state.answers.concat(review.answers || []);
+        state.next = review.next_offset == null ? null : review.next_offset;
+      }, function (e) { state.next = null; state.failed = e.message || 'Could not read the saved answers.'; })
+        .then(function () { state.busy = false; if (box.isConnected) draw(); });
+    }
+    more.addEventListener('click', function () {
+      var rows = state.answers.filter(keep);
+      state.shown += PAGE;
+      if (rows.length > state.shown - PAGE) draw(); else load();
+    });
+    box.append(h('div', { class: 'ans-controls' }, seg), list, status, more,
+      h('p', { class: 'note c4-ans-note', text: 'Exact wording saved by your AI checks (' + (facts.snapshot === 'baseline' ? 'starting point' : facts.snapshot) +
+        '). “Named” means your brand name or website appears in the wording.' }));
+    load();
+    return { node: box, sync: function () { state.shown = PAGE; draw(); } };
+  }
+
+  CB.answersPage = { leadCard: leadCard, rivalsBoard: rivalsBoard, latest: latest, openAnswer: openAnswer };
+})();

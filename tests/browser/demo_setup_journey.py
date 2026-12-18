@@ -209,7 +209,8 @@ def check_demo_queue(page, base):
     review_all = queue.get_by_role("link", name=re.compile("^Review all 2 emails"))
     assert review_all.get_attribute("href") == first.get_attribute("href") == "#/p/acme-payroll/outreach?open=sample-editor"
     first.click()
-    dialog = page.get_by_role("dialog", name="Approve this exact draft?")
+    # C4: the draft opens in the side panel with both steps (approve, then send).
+    dialog = page.get_by_role("dialog", name="Email to teamfinance.example")
     expect(dialog).to_contain_text("Checklist for your payroll comparison")
     # A window opened from a link closes when the address moves to another page (Back here), not only on Close.
     page.go_back()
@@ -223,10 +224,13 @@ def check_demo_queue(page, base):
     page.goto(home)
     first.click()
     dialog.get_by_role("button", name="Close", exact=True).first.click()
-    # The approved email opens on its own row (no window: the sample has no verified citation to send through).
+    # C4: the approved email opens its own panel on the send step. Opening it sends nothing.
     page.goto(home)
     queue.locator('[data-queue-item="send-sample-guide"]').get_by_role("link").click()
-    expect(page.locator('[data-prospect-id="sample-guide"]')).to_be_focused()
+    approved = page.get_by_role("dialog", name="Email to smallbizguide.example")
+    expect(approved).to_contain_text("Send it from your own email")
+    expect(approved.get_by_role("button", name="Approve this exact draft")).to_have_count(0)
+    approved.get_by_role("button", name="Close", exact=True).first.click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     # A fix opens its own to-do record.
     page.goto(home)
@@ -262,10 +266,12 @@ def check_demo_queue(page, base):
     expect(bar.locator("summary .nav-cnt")).to_have_text("1")
     fits_viewport(page)
 
-    # The café sample has one email and nothing else.
+    # The café sample has one email, and (C4) no Search Console, so the queue also asks to connect it.
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(base + "/app/?demo=1#/p/northwind-cafe/home")
     cafe = page.locator(".home-queue")
-    expect(cafe.get_by_label("1 thing waiting for your yes")).to_have_text("1")
-    expect(cafe.locator("[data-queue-group]")).to_have_count(1)
+    expect(cafe.get_by_label("2 things waiting for your yes")).to_have_text("2")
+    expect(cafe.locator("[data-queue-group]")).to_have_count(2)
+    expect(cafe.get_by_label("1 email waiting")).to_be_visible()
+    expect(cafe.get_by_label("1 connection waiting")).to_be_visible()
     expect(cafe.get_by_role("link", name=re.compile("^Review all"))).to_have_count(0)

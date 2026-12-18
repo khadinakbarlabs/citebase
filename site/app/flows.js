@@ -27,7 +27,7 @@
       btn.addEventListener('click', function () { if (b.onclick) b.onclick(close, btn); else close(); });
       foot.appendChild(btn);
     });
-    dlg.appendChild(h('div', { class: 'dlg-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'x', 'aria-label': 'Close', text: '×', onclick: close })));
+    dlg.appendChild(h('div', { class: 'dlg-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: close }, CB.icon ? CB.icon('x', 'ic') : '×')));
     dlg.appendChild(h('div', { class: 'dlg-body' }, body));
     if (buttons && buttons.length) dlg.appendChild(foot);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });

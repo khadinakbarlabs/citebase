@@ -307,22 +307,30 @@
       }}});
     } catch (err) { CB.toast(err.message, true); }
   }
-  function actionTagLine(tags) {
+  function actionTagLine(tags, who) {
     const chip = (cls, label, title) => h('span', {class:'action-tag ' + cls, text:label, title:title || ''});
     return h('div', {class:'action-tags'},
       tags.priority ? chip('prio prio-' + tags.priority.key, tags.priority.label + ' priority', tags.priority.why) : null,
       chip('kind kind-' + tags.kind, tags.kindLabel),
-      chip('owner', 'Who: ' + tags.who),
+      who ? chip('owner who-' + who, CB.pageModels.whoLabel(who)) : null,
       tags.size ? chip('size', tags.size) : null);
   }
-  function actionRow(project, item, refresh) {
-    const checked = item.recheck, tags = item._tags;
+  const statePill = {open:'wait', in_progress:'info', approved:'ok', done:'mute', skipped:'mute'};
+  // One main button per row; `lead` marks the single solid button of the list. Every other button is quiet.
+  function actionRow(project, item, refresh, lead) {
+    const checked = item.recheck, tags = item._tags, PM = CB.pageModels;
+    const who = PM && item._who && item._who !== 'unsorted' && CB.actionTags.isOpen(item) ? item._who : null;
     const buttons = actions();
-    if (tags && CB.actionTags.isOpen(item)) {
-      buttons.append(button('Mark done', () => quickStatus(project,item,'done',refresh), true),
-        button('Dismiss', () => quickStatus(project,item,'skipped',refresh)));
+    const main = (label, run) => h('button', {type:'button', class:'btn small' + (lead ? '' : ' ghost'), text:label, onclick:run});
+    const review = () => actionEditor(project,item,refresh);
+    const next = PM ? PM.fixAction(item) : 'review';
+    if (tags && CB.actionTags.isOpen(item) && next === 'done') {
+      buttons.append(main('Mark done', () => quickStatus(project,item,'done',refresh)), button('Review or edit', review));
+    } else {
+      buttons.appendChild(main('Review or edit', review));
+      if (tags && CB.actionTags.isOpen(item)) buttons.appendChild(button('Mark done', () => quickStatus(project,item,'done',refresh)));
     }
-    buttons.appendChild(button('Review or edit', () => actionEditor(project,item,refresh)));
+    if (tags && CB.actionTags.isOpen(item)) buttons.appendChild(button('Dismiss', () => quickStatus(project,item,'skipped',refresh)));
     if (item.technical_ticket) buttons.appendChild(button('Copy ticket', e => F.copy(item.technical_ticket, e.currentTarget)));
     if (item.after_title || item.after_description) {
       if (item.after_title) buttons.appendChild(button('Copy proposed title',e=>F.copy(item.after_title,e.currentTarget)));
@@ -349,24 +357,49 @@
       ['Current description',item.before_description], ['Proposed description',item.after_description],
       ['Observed title',checked && checked.observed_title], ['Observed description',checked && checked.observed_description],
       ['Observed value',checked && checked.observed_value], ['Coverage',checked && checked.reason]]);
-    return row(h('div',{class:'record-meta'},
-      h('span',{class:'record-state',text:status}),
-      item.owner ? h('span',{text:'Owner · '+item.owner}) : null,
-      item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null),
-      heading(item.title),
-      tags ? actionTagLine(tags) : null,
+    const meta = [item.owner ? h('span',{text:'Owner · '+item.owner}) : null, item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null].filter(Boolean);
+    const canPublish = who === 'web' && (item.after_title || item.after_description) && item.page_url;
+    return row(h('div',{class:'c4-fix-head'}, heading(item.title),
+        h('span',{class:'c4-pill record-state ' + (statePill[item.status] || 'mute'),text:status})),
+      meta.length ? h('div',{class:'record-meta'},...meta) : null,
+      tags ? actionTagLine(tags, who) : null,
       tags && tags.evidence ? h('p',{class:'action-proof'},h('b',{text:'Why: '}),tags.evidence) : null,
+      canPublish ? h('p',{class:'c4-fix-hint'},'The new wording is ready. Connect WordPress or Webflow and Citebase can publish it after your yes. ',
+        h('a',{class:'ext',href:CB.nav.href(project,'connections'),text:'Open Connections'})) : null,
       checked ? h('p',{class:'record-verification',text:'Page check: '+words(checked.status)+' · '+CB.day(checked.checked_at)}) : null,
       facts || finding ? group('What we saw and what should change',facts,finding) : null,
       item.history && item.history.length ? group('Revision history', h('ol',{},item.history.map(v=> h('li',{text:'Revision '+v.revision+' · '+v.title+' · '+words(v.status)})))) : null, buttons);
+  }
+  // Which sites Citebase can publish to right now. Asked only when a to-do has new page copy; the sample has none.
+  function publishTargets(project, list) {
+    const ready = list.some(a => CB.actionTags.isOpen(a) && a.page_url && (a.after_title || a.after_description));
+    if (CB.demo || !ready) return Promise.resolve({});
+    const ask = ui => ui && ui.isConnected ? Promise.resolve().then(() => ui.isConnected(project)).catch(() => false) : Promise.resolve(false);
+    return Promise.all([ask(CB.wordpressUI), ask(CB.webflowUI)]).then(([wordpress, webflow]) => ({wordpress, webflow}));
   }
   UI.actions = function (body, d, project) {
     const box = card('To-do'), filter = select([['all','All statuses'], ...states], 'all');
     body.appendChild(box);
     if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
-    let items = [], refresh, enter = true, kind = 'all';
-    const results = h('div', {}), summary = h('div', {}), kinds = h('div', {});
+    let items = [], refresh, enter = true, kind = 'all', who = 'all';
+    const results = h('div', {}), summary = h('div', {}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
+    const PM = CB.pageModels;
+    // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
+    function whoTabs() {
+      const groups = PM ? PM.whoGroups(items) : [];
+      if (!groups.some(g => g.key !== 'unsorted')) {
+        if (who !== 'all') who = 'all';
+        return groups.length ? [h('p',{class:'c4-who-note muted',text:'These to-dos do not say who should do them yet, so they are not grouped.'})] : [];
+      }
+      if (who !== 'all' && !groups.some(g => g.key === who)) who = 'all';
+      const total = groups.reduce((n, g) => n + g.count, 0);
+      const tab = (key, label, count) => h('button',{type:'button',class:'c4-tab','data-who':key,'aria-pressed':String(who === key),
+        onclick:() => { who = key; draw(); }}, h('span',{text:label}), h('b',{text:String(count)}));
+      return [h('p',{class:'sumbar-label',text:'Who can do it'}),
+        h('div',{class:'c4-tabs',role:'group','aria-label':'Filter to-dos by who can do them'}, tab('all','All open',total), ...groups.map(g => tab(g.key,g.label,g.count))),
+        groups.some(g => g.key === 'unsorted') ? h('p',{class:'c4-who-note muted',text:'“Not sorted yet” means the saved to-do does not say who should do it.'}) : null].filter(Boolean);
+    }
     const stateTone = {open:'brand', in_progress:'spark', approved:'e1', done:'good', skipped:'muted'};
     const kindTone = {on_page:'brand', off_page:'spark', technical:'e1', general:'muted'};
     const rank = item => CB.actionTags.isOpen(item) ? ({high:0, medium:1, low:2}[(item._tags.priority || {}).key] ?? 3) : 4;
@@ -377,16 +410,21 @@
       const kindBar = CB.summaryBar(CB.actionTags.KINDS.map(([key,label]) => ({key,label,tone:kindTone[key],
         count:items.filter(item => item._tags.kind === key).length})), kind, key => { kind = key; draw(); }, 'Filter actions by kind of work');
       kinds.replaceChildren(...(kindBar ? [h('p',{class:'sumbar-label',text:'Kind of work'}), kindBar] : []));
+      whos.replaceChildren(...whoTabs());
       const term = search.value.trim().toLowerCase();
-      const filtered = !!term || filter.value !== 'all' || kind !== 'all';
+      const filtered = !!term || filter.value !== 'all' || kind !== 'all' || who !== 'all';
       const shown = items.filter(item => (filter.value === 'all' || item.status === filter.value)
         && (kind === 'all' || item._tags.kind === kind)
+        && (who === 'all' || (item._who === who && CB.actionTags.isOpen(item)))
         && (!term || [item.title,item.owner,item.page_url,item.question].some(v => String(v || '').toLowerCase().includes(term))));
-      recordList(results,shown,{project,tab:'todo',id:!filtered && selectedRecord(project,'todo'),focus:enter,noun:'action',
+      // The one solid button of the list sits on the first open to-do shown.
+      const picked = !filtered && selectedRecord(project,'todo');
+      const lead = shown.find(item => item.id === picked && CB.actionTags.isOpen(item)) || shown.find(item => CB.actionTags.isOpen(item));
+      recordList(results,shown,{project,tab:'todo',id:picked,focus:enter,noun:'action',
         empty:filtered ? 'No actions match your search or status.' : 'There are no saved actions yet. Start with a finding or add an action for this project.',
-        row:item=>actionRow(project,item,refresh)});
+        row:item=>actionRow(project,item,refresh,item === lead)});
       enter = false;
-      if (!shown.length && filtered) results.appendChild(button('Clear filters',()=>{search.value='';filter.value='all';kind='all';draw();search.focus();}));
+      if (!shown.length && filtered) results.appendChild(button('Clear filters',()=>{search.value='';filter.value='all';kind='all';who='all';draw();search.focus();}));
     }
     // Findings tell each action what kind of work it is and how strong its proof is.
     // The list still loads when findings cannot be read; tags then come from the action alone.
@@ -395,15 +433,17 @@
         Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[]}))]);
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
       const today = new Date().toISOString().slice(0, 10);
+      const targets = await publishTargets(project, list.actions || []);
       return (list.actions || []).map((item, order) => ({...item, _order:order,
         _tags:CB.actionTags.describe(item, byId.get(item.finding_id), today)}))
+        .map(item => ({...item, _who:PM ? PM.whoCanDo(item, item._tags.kind, targets) : 'unsorted'}))
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.appendChild(h('div',{class:'record-toolbar'},field('Search to-dos',search),field('Show to-dos',filter),
-      button('New action', () => actionEditor(project, {}, refresh), true),sectionLink(project,'evidence','See opportunities'),
+      button('New action', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null));
     search.oninput = draw; filter.onchange = draw;
-    refresh = reader(box, load, (content,data) => {items = data; content.append(kinds, summary, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; content.append(whos, kinds, summary, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
@@ -965,61 +1005,9 @@
     formDialog('Edit outreach draft',[details([['Recipient',p.email]]),...f.nodes],
       'Save draft',() => write(project,'draft_save',{prospectId:p.id,expected_revision:p.draft ? p.draft.revision : 0,...f.data()}),refresh);
   }
-  function approveDialog(project,p,refresh) {
-    const draft = p.draft;
-    return formDialog('Approve this exact draft?',[
-      details([['To',draft.to],['Subject',draft.subject]]), h('p',{class:'work-preview',text:draft.body}),
-      note('Approval records this version. Delivery is a separate step in your email account.')
-    ],'Approve draft',()=>write(project,'draft_approve',{prospectId:p.id,version:draft.version,expected_revision:draft.revision}),refresh);
-  }
+  // Records the person's yes for this exact draft version. Sending stays a separate step.
+  const approveDraft = (project,p) => write(project,'draft_approve',{prospectId:p.id,version:p.draft.version,expected_revision:p.draft.revision});
   const shortText = (text, size) => { const t = String(text || '').replace(/\s+/g,' ').trim(); return t.length > size ? t.slice(0,size-1)+'…' : t; };
-  function approvalQueue(project,queue,prospects,refresh) {
-    const byId = new Map((prospects || []).map(p=>[p.id,p]));
-    const waiting = queue.to_approve || [];
-    const box = card('Waiting for your approval');
-    if (!waiting.length) { box.appendChild(note('No drafts are waiting for your approval.')); return box; }
-    box.appendChild(note(waiting.length+(waiting.length === 1 ? ' draft is' : ' drafts are')+' ready for you to read. Nothing is sent until you approve it and send it from your email.'));
-    waiting.forEach(item => {
-      const p = byId.get(item.prospectId), draft = p && p.draft;
-      const site = item.sourceUrl ? CB.host(item.sourceUrl) : '';
-      box.appendChild(row(h('div',{class:'record-meta'},h('span',{class:'record-state',text:'Waiting for approval'}),
-        site ? h('span',{text:site}) : null), heading(item.email),
-        draft ? details([['Subject',draft.subject]]) : null,
-        draft ? h('p',{class:'work-preview',text:shortText(draft.body,160)}) : note('Find this site in the list below to read the draft.'),
-        draft ? actions(button('Read and approve',()=>approveDialog(project,p,refresh),true)) : null));
-    });
-    return box;
-  }
-  // A Home queue link (…/outreach?open=<id>) opens that site's own next step: the existing approval window,
-  // the existing review-and-send window, or its row in the list. Nothing is approved or sent by the link itself.
-  function openRequest(project) {
-    if (!CB.nav || typeof location === 'undefined') return null;
-    const [path, query] = location.hash.split('?');
-    return path === CB.nav.href(project, 'outreach') ? new URLSearchParams(query || '').get('open') : null;
-  }
-  function openProspect(project, p, rowEl, refresh) {
-    const draft = p.draft, consumed = draft && p.closedDraftVersion === draft.version, stopped = p.suppressed || p.outcome === 'declined';
-    if (draft && !draft.approved && !consumed && !stopped) { approveDialog(project, p, refresh); return; }
-    if (draft && draft.approved && !consumed && p.citationVerified && CB.citationOutreach) { CB.citationOutreach.review(project, p); return; }
-    rowEl.setAttribute('tabindex', '-1');
-    rowEl.scrollIntoView({block:'center'});
-    rowEl.focus({preventScroll:true});
-  }
-  function prospectRow(project,p,options,refresh) {
-    const draft = p.draft, consumed = draft && p.closedDraftVersion === draft.version, stopped = p.suppressed || p.outcome === 'declined';
-    const buttons = actions(button('Update site to contact',()=>prospectEditor(project,p,options,refresh)));
-    if (p.citationVerified && draft?.approved && CB.citationOutreach) {
-      buttons.appendChild(button('Review and send',()=>CB.citationOutreach.review(project,p)));
-    }
-    if (!stopped) buttons.appendChild(button(draft ? 'Edit draft' : 'Write draft',()=>draftEditor(project,p,refresh)));
-    const preview = draft ? group('Saved draft',details([['To',draft.to],['Subject',draft.subject]]),h('p',{class:'work-preview',text:draft.body})) : null;
-    if (!stopped && draft && !draft.approved && !consumed) buttons.appendChild(button('Review for approval',()=>approveDialog(project,p,refresh)));
-    const docs = CB.googleDocs && options.docs && draft && !stopped && !consumed ? CB.googleDocs.buttons(project,'outreach',p.id,options.docs[p.id],refresh) : null;
-    return row(heading(p.email),details([['Recipient type',words(p.recipientType)],['Outcome',words(p.outcome)],
-      ['Contact status',p.suppressed ? 'Suppressed' : null],['Source',source(p.sourceUrl)],['Reader fit',p.readerFit],
-      ['Asset',p.asset],['Contact source',p.contactProvenance],['Last contact',p.lastContact],
-      ['Reply',CB.replies ? CB.replies.label(p) : null],['Verified placement',source(p.proofUrl)],['Draft',draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]),preview,buttons,docs);
-  }
   function clientPreview(v) {
     return details([['What changed',v.whatChanged], ['Needs a decision',v.needsDecision], ['Next check',v.nextCheck]]);
   }
@@ -1077,29 +1065,9 @@
     who.onchange = refresh; day.onchange = refresh; time.onchange = refresh;
     return box;
   };
-  UI.outreach = function (body,d,project) {
-    const approvals = h('div',{}), box = card('Sites to contact and drafts');
-    let wanted = openRequest(project);
-    body.append(approvals,box,...(CB.linkedinPeople ? [CB.linkedinPeople.card(project)] : []),
-      ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),digestBox(project),UI.weeklyTask(project));
-    // The approval list is extra: if the queue cannot load, the prospect list still works.
-    reader(box,()=>Promise.all([get(project,'prospects_list'),get(project,'outreach_queue').catch(()=>null),
-      CB.googleDocs && !CB.demo ? get(project,'content_drafts_list').catch(()=>null) : null]),(el,[data,queue,docs],refresh) => {
-      if (docs) data = {...data, docs: docs.outreach_docs || {}};
-      CB.clear(approvals);
-      if (queue) approvals.appendChild(approvalQueue(project,queue,data.prospects,refresh));
-      if (CB.replies) el.appendChild(CB.replies.summary(data.prospects));
-      el.appendChild(button('Add a site to contact',()=>prospectEditor(project,{},data,refresh),true));
-      if (!data.prospects.length) el.appendChild(note('Save a specific source page and its reader fit before drafting a pitch.'));
-      const rows = new Map(data.prospects.map(p => [p.id, el.appendChild(prospectRow(project,p,data,refresh))]));
-      rows.forEach((rowEl, id) => rowEl.setAttribute('data-prospect-id', id));
-      if (wanted && rows.has(wanted)) {
-        const id = wanted;
-        wanted = null;   // once per visit: a refresh after approving must not reopen the window
-        openProspect(project, data.prospects.find(p => p.id === id), rows.get(id), refresh);
-      }
-    });
-  };
+  // Shared with outreach-page.js, which draws the Outreach page (UI.outreach) from these same forms and saved operations.
+  UI.kit = {reader, get, write, card, row, button, note, actions, details, group, heading, source, words, shortText,
+    prospectEditor, draftEditor, approveDraft, digestBox};
   UI.overview = function (body,project,questions) {
     const projectChecks = schedulesBox(project,questions,null,false);
     const next = card('Suggested follow-on');
