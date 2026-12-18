@@ -164,9 +164,9 @@ def check_public_journey(page, base):
     expect(page.get_by_role("button", name="Yes, start the paid check")).to_have_count(0)
 
     # An actual click path through the sample must leave fixture rows intact after a reload.
-    page.get_by_role("button", name="New action", exact=True).click()
+    page.get_by_role("button", name="New to-do", exact=True).click()
     page.get_by_label("Action", exact=True).fill("Private fixture write")
-    page.get_by_role("button", name="Save action", exact=True).click()
+    page.get_by_role("button", name="Save to-do", exact=True).click()
     message = "Sign in with Apify to save changes to your own project. The sample is read-only."
     expect(page.get_by_role("alert").filter(has_text=message)).to_be_visible()
     page.reload()

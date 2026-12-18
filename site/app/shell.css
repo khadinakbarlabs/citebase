@@ -171,7 +171,11 @@ body:not(.shell-ready) :is(.side, .app-main, .bottombar-slot) { visibility: hidd
   .account-trigger .ps-t { display: none; }
   .account-list { max-width: calc(100vw - 32px); }
   /* The project Tools menu sits at the left edge here, so it opens from the left and stays inside the screen. */
-  .project-tool-list { right: auto; left: 0; max-width: calc(100vw - 32px); }
+  /* The menu spans the button row, so it stays on screen wherever the Tools button wraps to. */
+  .project-commands { position: relative; }
+  .project-tools { position: static; }
+  .project-tool-list { left: 0; right: 0; top: calc(100% + 6px); max-width: none; }
+  .project-tool-list button { min-height: 40px; }
   body.in-project .who .pill { display: none; }
   /* Sample mode on a very narrow phone: the "Use my data" link would crowd the buttons, so the project name gets its own row. */
   @media (max-width: 420px) {

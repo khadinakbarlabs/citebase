@@ -293,9 +293,9 @@
     // A new to-do starts short: what to do and which page. Everything else waits under "More details".
     const more = group('More details',...rest);
     more.open = !!action.finding_id;
-    formDialog(action.id ? 'Review action' : windowTitle || 'New action', [...main.nodes.slice(0,2),actions(inspect),inspected,
+    formDialog(action.id ? 'Review to-do' : windowTitle || 'New to-do', [...main.nodes.slice(0,2),actions(inspect),inspected,
       ...(action.id ? rest : [more])],
-      'Save action', () => write(project, 'action_save', {...main.data(), ...page.data(), id: action.id || undefined,
+      'Save to-do', () => write(project, 'action_save', {...main.data(), ...page.data(), id: action.id || undefined,
         finding_id: origin, expected_revision: action.revision || 0}), refresh);
   }
   UI.pageReview = function (project, website) {
@@ -450,7 +450,7 @@
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.appendChild(h('div',{class:'record-toolbar'},field('Search to-dos',search),field('Show to-dos',filter),
-      button('New action', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
+      button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null));
     search.oninput = draw; filter.onchange = draw;
     refresh = reader(box, load, (content,data) => {items = data; content.append(tally, whos, kinds, summary, results); draw();});
@@ -893,7 +893,7 @@
       o.suggested_action ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}),o.suggested_action) : null,
       group('Finding details',details([['Finding',o.question ? o.title : null],['Page',source(o.page)],
         ['Saved source',o.source],['Manual alternative',o.manual_alternative]])),
-      actions(button('Create action', () => actionEditor(project,{title:o.question || o.title, page_url:o.page || '',
+      actions(button('Add to my to-dos', () => actionEditor(project,{title:o.question || o.title, page_url:o.page || '',
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),

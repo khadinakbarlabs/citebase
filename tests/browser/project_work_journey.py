@@ -260,7 +260,7 @@ def check_project_focus(page, base, call, ops):
     selected.get_by_role("button", name="Review or edit").click()
     updated_title = "Update the directory’s holiday hours"
     page.get_by_label("Action", exact=True).fill(updated_title)
-    page.get_by_role("button", name="Save action").click()
+    page.get_by_role("button", name="Save to-do").click()
     expect(selected.get_by_role("heading")).to_have_text(updated_title)
     todo_tab.press("Enter")
     expect(focus.get_by_role("heading", name=updated_title)).to_be_visible()
@@ -438,7 +438,7 @@ def check_expired_session(browser, base, account):
     with page.expect_request(history_read):
         page.get_by_role("button", name="Schedule", exact=True).click()
     actions.get_by_role("button", name="Review or edit").click()
-    editor = page.get_by_role("dialog", name="Review action")
+    editor = page.get_by_role("dialog", name="Review to-do")
     expect(editor.get_by_label("Action", exact=True)).to_have_value("Appointment page title")
     assert len(held) == 1
     account.id = "revoked-fixture"
@@ -650,7 +650,7 @@ def main():
             btn("Save brief").click()
             wait("Book appointments")
             go("evidence")
-            btn("Create action").click()
+            btn("Add to my to-dos").click()
             label("Action").fill("Fix appointment title")
             label("Affected page URL").fill("https://example.com/appointments")
             btn("Read current page").click()
@@ -658,7 +658,7 @@ def main():
             expect(label("Current page title")).to_have_value("Appointments")
             expect(label("Expected page title")).to_have_value("Appointments")
             label("Expected page title").fill("Book an appointment")
-            btn("Save action").click()
+            btn("Save to-do").click()
             wait("Fix appointment title")
             observed_title = "Book an appointment"
             btn("Recheck page").click()
@@ -692,7 +692,7 @@ def main():
             go("todo")
             btn("Review or edit").click()
             label("Action").fill("Appointment page title")
-            btn("Save action").click()
+            btn("Save to-do").click()
             wait("Appointment page title")
             page.reload()
             wait("Appointment page title")
