@@ -23,11 +23,22 @@
       options.forEach(function (o) {
         var b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(o[0] === value) },
           o[2] ? h('i', { class: 'cz-dot cz-' + o[0], 'aria-hidden': 'true' }) : null, h('span', { text: o[1] }));
-        b.addEventListener('click', function () {
-          group.querySelectorAll('[role=radio]').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); });
-          onpick(o[0]);
-        });
+        b.addEventListener('click', function () { pick(b, o[0]); });
+        b.dataset.value = o[0];
         group.appendChild(b);
+      });
+      // A radio group is one Tab stop: only the chosen button is in the tab order, and the arrow keys move and choose.
+      function radios() { return Array.from(group.querySelectorAll('[role=radio]')); }
+      function pick(button, value) {
+        radios().forEach(function (x) { x.setAttribute('aria-checked', String(x === button)); x.tabIndex = x === button ? 0 : -1; });
+        onpick(value);
+      }
+      radios().forEach(function (x) { x.tabIndex = x.getAttribute('aria-checked') === 'true' ? 0 : -1; });
+      group.addEventListener('keydown', function (event) {
+        var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+        if (!step) return;
+        var list = radios(), next = list[(list.indexOf(document.activeElement) + step + list.length) % list.length];
+        event.preventDefault(); next.focus(); pick(next, next.dataset.value);
       });
       return h('div', { class: 'cz-row' }, h('span', { class: 'cz-label', text: label }), group);
     }
@@ -49,24 +60,25 @@
         choice('View', [['simple', 'Simple'], ['full', 'Full']], prefs.view || 'simple', function (v) {
           prefs.view = v; prefs.viewAsked = true; save(); if (CB.fullUI) CB.fullUI.changed();
         }),
-        choice('Spacing', [['comfortable', 'Roomy'], ['compact', 'Compact']], prefs.density, function (v) { prefs.density = v; save(); }),
+        choice('Spacing', [['comfortable', 'Comfortable'], ['compact', 'Compact']], prefs.density, function (v) { prefs.density = v; save(); }),
         toggle('Show tips', 'A short line under each section explains it. Off keeps tips behind the ? buttons.', prefs.tips,
           function (v) { prefs.tips = v; save(); }),
-        h('div', { class: 'cz-row' }, h('span', { class: 'cz-label', text: 'Project overview shows' }),
+        // These two switches only change a project's Home, so they show only while a project is open.
+        /^#\/p\//.test(location.hash) ? h('div', { class: 'cz-row' }, h('span', { class: 'cz-label', text: 'Project overview shows' }),
           h('div', { class: 'cz-blocks' }, BLOCKS.map(function (b) {
             return toggle(b[1], null, prefs.hide.indexOf(b[0]) < 0, function (on) {
               prefs.hide = prefs.hide.filter(function (k) { return k !== b[0]; });
               if (!on) prefs.hide.push(b[0]);
               save();
             });
-          }))));
+          }))) : null);
       dlg.append(
         h('header', { class: 'cz-head' }, h('h2', { id: 'cz-title', text: 'Customize' }),
           h('button', { type: 'button', class: 'cz-x', 'aria-label': 'Close', onclick: close }, CB.icon('x'))),
         body,
         h('footer', { class: 'cz-foot' },
           h('button', { type: 'button', class: 'btn ghost', text: 'Reset', onclick: function () {
-            store.reset(); prefs = store.get(); dlg.close(); dlg.remove(); open(); CB.toast('Back to the default look', { tone: 'info' });
+            store.reset(); prefs = store.get(); dlg.close(); dlg.remove(); open(); if (CB.fullUI) CB.fullUI.changed(); CB.toast('Back to the default look', { tone: 'info' });
           } }),
           h('button', { type: 'button', class: 'btn', text: 'Done', onclick: close })));
       dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });

@@ -92,7 +92,7 @@
         return h('li', {}, h('b', { text: a.title || a.page_url }), h('p', { text: 'Page ' + a.field + ' on ' + a.page_url }),
           h('p', { text: 'Before: ' + a.before }), h('p', { text: 'After: ' + a.after }));
       })));
-    } else box.append(h('p', { text: 'There is nothing new to publish. Approve a title or description fix in Actions first.' }));
+    } else box.append(h('p', { text: 'There is nothing new to publish. Approve a title or description fix in To-do first.' }));
     if (plan.skipped.length) box.append(h('h3', { text: 'Needs a hand edit' }), h('ul', {}, plan.skipped.map(function (s) {
       return h('li', { text: (s.title || s.page_url) + ': ' + s.reason });
     })));

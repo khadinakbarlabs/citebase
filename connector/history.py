@@ -753,7 +753,7 @@ async def overview() -> dict:
                          "brand": (meta.get("brand") or {}).get("name"), "rounds": len(rounds),
                          "last_round_saved": max(rounds.values()) if any(rounds.values()) else None,
                          "last_site_check": last_audit.get("date"), "health_score": last_audit.get("health_score"),
-                         "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") == "open"),
+                         "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") in ("open", "in_progress", "approved")),
                          "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta)})
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)
     lines = ["# Your saved projects"]

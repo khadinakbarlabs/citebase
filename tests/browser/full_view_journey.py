@@ -38,10 +38,10 @@ def check_full_view(page, base):
         directory.get_by_role("searchbox", name="Search projects").fill("")
         expect(directory.get_by_role("rowheader")).to_have_count(2)
         if width > 760:
-            directory.get_by_role("button", name=re.compile("Found by AI")).click()
-            expect(directory.get_by_role("columnheader", name=re.compile("Found by AI"))).to_have_attribute("aria-sort", "descending")
+            directory.get_by_role("button", name=re.compile("AI recommends you")).click()
+            expect(directory.get_by_role("columnheader", name=re.compile("AI recommends you"))).to_have_attribute("aria-sort", "descending")
             expect(directory.get_by_role("rowheader").first).to_contain_text("Acme Payroll")
-            directory.get_by_role("button", name=re.compile("Found by AI")).click()
+            directory.get_by_role("button", name=re.compile("AI recommends you")).click()
             expect(directory.get_by_role("rowheader").first).to_contain_text("Northwind")
             # Compact spacing tightens the rows.
             roomy = directory.locator("tbody tr").first.bounding_box()["height"]
@@ -54,7 +54,8 @@ def check_full_view(page, base):
         expect(link.first).to_be_visible()
         link.first.click()
         expect(page).to_have_url(re.compile(r"#/inbox$"))
-        expect(page.get_by_role("heading", name=re.compile("things need your yes"))).to_be_visible(timeout=6000)
+        expect(page.get_by_role("heading", name="Inbox: needs your yes")).to_be_visible(timeout=6000)
+        expect(page.get_by_text(re.compile("things need your yes"))).to_be_visible(timeout=6000)
         card = page.locator("[data-inbox-project=acme-payroll]")
         expect(card).to_be_visible()
         expect(card.get_by_role("link", name=re.compile("Read and approve"))).to_have_attribute("href", re.compile(r"#/p/acme-payroll/outreach\?open="))

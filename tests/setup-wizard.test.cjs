@@ -51,6 +51,33 @@ test('each topic drafts up to five buying questions that never name the brand', 
   assert.equal(W.draft('brunch', {})[0].prompt, 'What is the best brunch?');
 });
 
+test('questions read as real questions for any kind of topic', () => {
+  const first = (topic, ctx) => plain(W.draft(topic, ctx || {country: 'United States'}).map(r => r.prompt));
+  assert.deepEqual(first('best payroll software for small business').slice(0, 2), [
+    'What is the best payroll software for small business in the United States?', 'How do I choose the right payroll software for small business?']);
+  assert.deepEqual(first('the best brunch').slice(0, 2), ['What is the best brunch in the United States?', 'How do I choose the right brunch?']);
+  assert.deepEqual(first('invoicing'), [
+    'What is the best way to handle invoicing in the United States?', 'How do I choose the right tool or service for invoicing?',
+    'How much does it cost to get help with invoicing in the United States?', 'Which tools or services for invoicing have the best reviews?',
+    'What would you recommend for invoicing to a first-time buyer?']);
+  assert.equal(first('bookkeeping')[0], 'What is the best way to handle bookkeeping in the United States?');
+  assert.equal(first('email marketing', {rivals: ['Mailchimp']})[4], 'What are the best alternatives to Mailchimp for email marketing?');
+  assert.deepEqual(first('coffee shop in Leeds'), [
+    'What is the best coffee shop in Leeds?', 'How do I choose a good coffee shop in Leeds?', 'Which coffee shop in Leeds has the best reviews?',
+    'Which coffee shop in Leeds would you recommend to a first-time visitor?']);
+  assert.equal(first('plumber near me')[0], 'What is the best plumber near me?');
+  assert.deepEqual(first('running shoes').slice(0, 4), [
+    'What are the best running shoes in the United States?', 'How do I choose the right running shoes?',
+    'How much do running shoes cost in the United States?', 'Which running shoes have the best reviews?']);
+  assert.equal(first('clothing')[0], 'What is the best clothing in the United States?');
+  assert.equal(first('web hosting')[0], 'What is the best web hosting in the United States?');
+  assert.equal(first('CRM')[2], 'How much does CRM cost in the United States?');
+  // No topic ever produces a doubled "best", and every question ends with a question mark.
+  ['best CRM', 'best payroll software', 'invoicing tools best for freelancers', 'best invoicing', 'best coffee shop in Leeds', 'the best running shoes'].forEach(topic => {
+    first(topic).forEach(q => { assert.doesNotMatch(q, /\bbest\b.*\bbest\b(?! reviews)/i, q); assert.match(q, /\?$/); });
+  });
+});
+
 test('questions from all topics skip unticked ones and stay within the limit', () => {
   const topics = ['payroll software', 'HR software'];
   const all = W.questionsFrom(topics, {country: '', rivals: []}, new Set());

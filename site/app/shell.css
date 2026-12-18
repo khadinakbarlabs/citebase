@@ -2,11 +2,16 @@
    Built by shell.js into the fixed slots in index.html. Tokens come from theme.css.
    Three widths: full sidebar above 1000px, an icon rail from 601 to 1000px, top bar + bottom bar on phones. */
 
+/* Until the sign-in check finishes the layout is not known (top bar or sidebar), so the page waits unseen instead of
+   jumping when the sidebar appears. If the check never finishes, the page shows itself after a short wait. */
+body:not(.shell-ready) :is(.side, .app-main, .bottombar-slot) { visibility: hidden; animation: shell-reveal 0s 1.2s forwards; }
+@keyframes shell-reveal { to { visibility: visible; } }
+
 /* ---------- signed out: brand and look controls in one quiet row ---------- */
 .side { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--paper); }
 .brand { display: flex; align-items: center; gap: 8px; flex: none; padding: 2px 8px 2px 0; color: var(--ink); text-decoration: none;
-  font: 600 15px/1.2 var(--sans); letter-spacing: -.015em; }
-.brand-mark { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--ink); color: var(--paper); flex: none; }
+  font: 600 var(--fs-lg)/1.2 var(--sans); letter-spacing: -.015em; }
+.brand-mark { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-xs); background: var(--ink); color: var(--paper); flex: none; }
 .brand-mark svg { width: 14px; height: 14px; }
 .side-project:empty, .side-nav-slot:empty, #crumbs:empty, .who:empty, .proj-sw-pick:empty { display: none; }
 .side-scroll { display: none; }
@@ -17,7 +22,7 @@
 
 /* small round-cornered icon buttons in the shell: reload, Customize, light or dark */
 .customize-open, .side [data-theme-toggle] {
-  display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+  display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm);
   background: transparent; color: var(--muted); cursor: pointer; transition: background var(--fast), color var(--fast);
 }
 .customize-open:hover, .side [data-theme-toggle]:hover { background: var(--card-2); color: var(--ink); border: 0; }
@@ -27,9 +32,9 @@
 
 /* ---------- menu rows, shared by the sidebar and the More sheet ---------- */
 .side-nav { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.nav-sec { margin: 0; padding: 12px 10px 4px; color: var(--muted); font: 500 11px/1.4 var(--sans); letter-spacing: .02em; }
-.nav-btn { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--ink-2);
-  font-size: 13px; font-weight: 500; text-decoration: none; transition: background var(--fast), color var(--fast); }
+.nav-sec { margin: 0; padding: 12px 10px 4px; color: var(--muted); font: 500 var(--fs-micro)/1.4 var(--sans); letter-spacing: .02em; }
+.nav-btn { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--r-sm); color: var(--ink-2);
+  font-size: var(--fs-sm); font-weight: 500; text-decoration: none; transition: background var(--fast), color var(--fast); }
 .nav-btn .ic { color: var(--muted); transition: color var(--fast); }
 .nav-btn .nav-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-btn:hover { background: var(--card-2); color: var(--ink); }
@@ -39,18 +44,18 @@
 .nav-btn:focus-visible { outline-offset: -2px; }
 /* Count of things on that page waiting for the person's yes (shell.js setCount). */
 .nav-cnt { display: inline-grid; place-items: center; flex: none; min-width: 18px; height: 18px; margin-left: auto; padding: 0 5px; border-radius: var(--r-pill);
-  background: var(--card-2); color: var(--ink-2); font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
+  background: var(--card-2); color: var(--ink-2); font: 600 var(--fs-micro)/1 var(--sans); font-variant-numeric: tabular-nums; }
 .nav-btn[aria-current="page"] .nav-cnt { background: var(--brand-soft-2); color: var(--brand); }
 
 /* ---------- letter avatars ---------- */
-.avt { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; font-size: 11px; font-weight: 600; line-height: 1;
+.avt { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; font-size: var(--fs-micro); font-weight: 600; line-height: 1;
   background: var(--card-2); color: var(--ink-2); }
 .avt.you { background: var(--solid); color: var(--on-solid); }
-.jr-badge.sw { width: 24px; height: 24px; border-radius: 7px; font: 600 10px/1 var(--sans); letter-spacing: 0; background: var(--ink); color: var(--paper); border: 0; box-shadow: none; }
+.jr-badge.sw { width: 24px; height: 24px; border-radius: var(--r-sm); font: 600 var(--fs-micro)/1 var(--sans); letter-spacing: 0; background: var(--ink); color: var(--paper); border: 0; box-shadow: none; }
 :root[data-theme="dark"] .jr-badge.sw { background: var(--ink); color: var(--paper); }
 .ps-t { display: block; flex: 1; min-width: 0; line-height: 1.3; text-align: left; }
-.ps-n { display: block; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ps-s { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-n { display: block; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-s { display: flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- project switcher: the card shows the project, the picker sits invisibly on top of it ---------- */
 .proj-sw { position: relative; display: flex; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card);
@@ -63,17 +68,17 @@
 .proj-sw:has(.project-switch:focus-visible) { outline: 2px solid var(--solid); outline-offset: 2px; }
 
 /* ---------- account ---------- */
-.who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; color: var(--muted); }
-.who .btn.link { font-size: 12.5px; white-space: nowrap; }
+.who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.who .btn.link { font-size: var(--fs-sm); white-space: nowrap; }
 .account-menu { position: relative; flex: 1; min-width: 0; }
-.account-trigger { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 5px 6px; border-radius: 8px; cursor: pointer; list-style: none;
+.account-trigger { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 5px 6px; border-radius: var(--r-sm); cursor: pointer; list-style: none;
   transition: background var(--fast); }
 .account-trigger::-webkit-details-marker { display: none; }
 .account-trigger:hover, .account-menu[open] .account-trigger { background: var(--card-2); }
 .account-list { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); display: grid; gap: 2px; min-width: 230px; padding: 6px;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); box-shadow: var(--lifted); }
-.account-label { margin: 4px 8px 0; color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: .02em; }
-.account-list a, .account-list .btn.link { display: block; padding: 7px 8px; border-radius: 7px; color: var(--ink-2); font-size: 13px; font-weight: 500; text-align: left; text-decoration: none; }
+.account-label { margin: 4px 8px 0; color: var(--muted); font-size: var(--fs-micro); font-weight: 500; letter-spacing: .02em; }
+.account-list a, .account-list .btn.link { display: block; padding: 7px 8px; border-radius: var(--r-sm); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 500; text-align: left; text-decoration: none; }
 .account-list a:hover, .account-list .btn.link:hover { background: var(--card-2); color: var(--ink); text-decoration: none; }
 .account-usage { color: var(--ink) !important; font-weight: 600 !important; font-variant-numeric: tabular-nums; }
 
@@ -86,6 +91,12 @@
   body.is-in .brand { padding: 2px 8px 12px; }
   body.is-in .side-project { margin-bottom: 6px; }
   body.is-in .side-scroll { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; margin: 0 -6px; padding: 0 6px 6px; overflow-y: auto; scrollbar-width: thin; }
+  /* A soft shadow at the top or bottom edge shows that more links are hidden there (the footer never covers them). */
+  body.is-in .side-scroll { background:
+    linear-gradient(var(--paper) 30%, transparent) 0 0 / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--paper) 70%) 0 100% / 100% 28px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent), transparent) 0 0 / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--ink) 16%, transparent)) 0 100% / 100% 10px no-repeat scroll; }
   body.is-in .side-nav-slot .nav-sec:first-child, body:not(.in-project) #crumbs .nav-sec:first-child { padding-top: 6px; }
   /* Inside a project the workspace links sit at the bottom of the menu, next to the account. */
   body.in-project #crumbs { margin-top: auto; padding-top: 10px; }
@@ -99,6 +110,14 @@
   .side .cb-setup { margin: 10px 2px 2px; padding: 12px; }
 }
 
+/* Shorter windows: tighter menu rows so all four workspace links, Account included, stay in reach. */
+@media (min-width: 601px) and (max-height: 940px) {
+  body.is-in .brand { padding-bottom: 8px; }
+  .nav-sec { padding-top: 8px; }
+  .nav-btn { height: 30px; }
+  .side .cb-setup { margin-top: 6px; padding: 10px 12px; }
+}
+
 /* ---------- 601 to 1000px: icon rail ---------- */
 @media (min-width: 601px) and (max-width: 1000px) {
   body.is-in { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
@@ -108,26 +127,32 @@
   .proj-sw { border: 0; background: transparent; justify-content: center; }
   .proj-sw-main { flex: none; padding: 6px; }
   .proj-sw-main .ps-t, .proj-sw-main > .ic { display: none; }
-  .jr-badge.sw { width: 30px; height: 30px; border-radius: 9px; font-size: 11.5px; }
+  .jr-badge.sw { width: 30px; height: 30px; border-radius: var(--r-md); font-size: var(--fs-xs); }
   body.is-in .side-scroll { margin: 0; padding: 0; scrollbar-width: none; }
   .nav-sec { height: 1px; margin: 8px 14px; padding: 0; overflow: hidden; background: var(--line); color: transparent; font-size: 0; }
   body.is-in .side-nav-slot .nav-sec:first-child, body:not(.in-project) #crumbs .nav-sec:first-child { display: none; }
-  .side .nav-btn { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 44px; padding: 6px 2px; font-size: 10.5px; text-align: center; }
+  .side .nav-btn { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 44px; padding: 6px 2px; font-size: var(--fs-micro); text-align: center; }
   .side .nav-btn .ic { width: 18px; height: 18px; }
   .side .nav-btn .nav-l { max-width: 100%; }
   .side .nav-btn { position: relative; }
-  .side .nav-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: 9.5px; }
+  .side .nav-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: var(--fs-micro); }
   body.is-in .side-foot { align-items: center; padding: 8px 0 0; }
   body.is-in .who { flex-direction: column; gap: 4px; padding: 0; text-align: center; }
   body.is-in .who:has(.pill) { padding: 0; }
-  .who .pill { padding: 1px 5px; font-size: 9.5px; }
-  .who .btn.link { font-size: 10.5px; white-space: normal; line-height: 1.25; }
+  .who .pill { padding: 1px 5px; font-size: var(--fs-micro); }
+  .who .btn.link { font-size: var(--fs-micro); white-space: normal; line-height: 1.25; }
   .account-menu { flex: none; }
   .account-trigger { padding: 4px; }
   .account-trigger .ps-t { display: none; }
-  .account-trigger .avt { width: 28px; height: 28px; font-size: 12px; }
+  .account-trigger .avt { width: 28px; height: 28px; font-size: var(--fs-xs); }
   body.is-in .bar-tools { position: static; flex-direction: column; }
   .side .cb-setup { display: none; }
+}
+
+/* Rail on short windows: smaller buttons so the footer leaves room for every link. */
+@media (min-width: 601px) and (max-width: 1000px) and (max-height: 940px) {
+  .side .nav-btn { min-height: 34px; padding-block: 3px; }
+  .side .nav-btn .ic { width: 17px; height: 17px; }
 }
 
 /* ---------- phones: slim top bar and a bottom bar with More ---------- */
@@ -140,19 +165,30 @@
   .side-project { flex: 0 1 auto; min-width: 0; }
   .proj-sw-main { padding: 4px 6px 4px 5px; gap: 7px; }
   .proj-sw .ps-s { display: none; }
-  .jr-badge.sw { width: 22px; height: 22px; border-radius: 6px; }
+  .jr-badge.sw { width: 22px; height: 22px; border-radius: var(--r-xs); }
   .account-menu { flex: none; }
   .account-trigger { padding: 2px; }
   .account-trigger .ps-t { display: none; }
   .account-list { max-width: calc(100vw - 32px); }
+  /* The project Tools menu sits at the left edge here, so it opens from the left and stays inside the screen. */
+  /* The menu spans the button row, so it stays on screen wherever the Tools button wraps to. */
+  .project-commands { position: relative; }
+  .project-tools { position: static; }
+  .project-tool-list { left: 0; right: 0; top: calc(100% + 6px); max-width: none; }
+  .project-tool-list button { min-height: 40px; }
   body.in-project .who .pill { display: none; }
+  /* Sample mode on a very narrow phone: the "Use my data" link would crowd the buttons, so the project name gets its own row. */
+  @media (max-width: 420px) {
+    body.is-in .side:has(.who .btn.link) { flex-wrap: wrap; }
+    body.is-in .side:has(.who .btn.link) .side-project { order: 9; flex: 1 1 100%; }
+  }
 
   body.is-in .bottombar-slot { display: block; }
   body.is-in main { padding-bottom: calc(var(--bottom-h) + 46px); }
   .bottombar { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--card); }
   .bb-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 46px; padding: 5px 2px;
-    border-radius: var(--r-md); color: var(--muted); font-size: 10.5px; font-weight: 500; line-height: 1.2; text-decoration: none; cursor: pointer; list-style: none;
+    border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-micro); font-weight: 500; line-height: 1.2; text-decoration: none; cursor: pointer; list-style: none;
     transition: color var(--fast); }
   .bb-btn::-webkit-details-marker { display: none; }
   .bb-btn .ic { width: 20px; height: 20px; }
@@ -161,13 +197,13 @@
   .bb-btn[aria-current="page"] .ic { color: var(--solid); }
   :root[data-theme="dark"] .bb-btn[aria-current="page"] .ic { color: var(--brand); }
   .bb-btn:focus-visible { outline-offset: -2px; }
-  .bb-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: 9.5px; }
+  .bb-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: var(--fs-micro); }
   .bb-sheet .nav-btn { position: static; }
-  .bb-sheet .nav-btn .nav-cnt { position: static; min-width: 18px; height: 18px; margin-left: auto; padding: 0 5px; background: var(--card-2); color: var(--ink-2); font-size: 11px; }
+  .bb-sheet .nav-btn .nav-cnt { position: static; min-width: 18px; height: 18px; margin-left: auto; padding: 0 5px; background: var(--card-2); color: var(--ink-2); font-size: var(--fs-micro); }
   .bb-more { min-width: 0; }
   .bb-sheet { position: absolute; right: 8px; bottom: calc(100% + 8px); display: grid; gap: 2px; width: min(260px, calc(100vw - 16px)); padding: 6px;
     border: 1px solid var(--line); border-radius: var(--r); background: var(--card); box-shadow: var(--lifted); }
-  .bb-sheet .nav-btn { height: 40px; font-size: 14px; }
+  .bb-sheet .nav-btn { height: 40px; font-size: var(--fs-md); }
   .bb-sheet .nav-sec { padding: 10px 10px 2px; }
   /* Toasts sit above the bottom bar. */
   body.is-in .toast-dock { bottom: calc(var(--bottom-h) + 18px + env(safe-area-inset-bottom)); }

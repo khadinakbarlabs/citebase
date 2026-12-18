@@ -36,6 +36,7 @@
     dlg.addEventListener('click', function (e) {
       if (e.target === dlg || (account && CB.sessionId && account !== CB.sessionId())) close();
     });
+    if (CB.a11y) CB.a11y.trap(dlg);
     document.body.appendChild(dlg);
     dlg.showModal();
     var api = { close: close, el: dlg, body: body,

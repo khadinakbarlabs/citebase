@@ -5,7 +5,7 @@
   const MAX_ITEMS = 20, PAGE_SIZE = 4;
   const groups = [
     {key: 'review', label: 'Needs review', state: 'Needs review'},
-    {key: 'overdue', label: 'Overdue', state: 'Overdue action'},
+    {key: 'overdue', label: 'Overdue', state: 'Overdue to-do'},
     {key: 'open', label: 'Open to-dos', state: 'Open to-do'},
     {key: 'opportunity', label: 'Opportunities', state: 'Opportunity'}
   ];
@@ -136,7 +136,7 @@
       if (!result.matched) {
         const empty = {all: 'No next steps yet', review: 'No to-dos need review', overdue: 'No overdue to-dos',
           open: 'No open to-dos in this group', opportunity: 'No opportunities in your findings yet'};
-        const message = filter === 'all' ? 'Add an action or review the evidence from your project checks.' :
+        const message = filter === 'all' ? 'Add a to-do or review the evidence from your project checks.' :
           'Choose another priority to see the rest of your queue.';
         content.replaceChildren(h('div', {class: 'focus-message'}, h('h3', {text: empty[filter]}),
           h('p', {text: message}), sectionLinks(project, filter)));
@@ -160,7 +160,8 @@
         const added = result.items.slice(visible, end).map(item => queueRow(project, item));
         queue.append(...added);
         visible = end;
-        countLabel.textContent = completeFirstPage ? '' : 'Showing ' + CB.num(visible) + ' of ' + CB.num(result.matched);
+        countLabel.textContent = completeFirstPage ? '' : 'Showing ' + CB.num(visible) + ' of ' + CB.num(result.matched) +
+          (filter === 'all' && CB.pageModels ? ' (' + CB.pageModels.queueSplit(result.counts).text + ')' : '');
         const remaining = result.items.length - visible;
         more.hidden = !remaining;
         if (remaining) more.replaceChildren('Show ' + Math.min(remaining, PAGE_SIZE) + ' more', icon('down'));
@@ -242,11 +243,11 @@
       const priority = review ? 'review' : action.due_date && asOf && action.due_date < asOf ? 'overdue' : 'open';
       const finding = action.finding_id && findings.find(f => f.id === action.finding_id);
       const reason = action.evidence || action.rationale || (finding && finding.coverage) ||
-        (priority === 'overdue' ? 'This action was still open after its due date.' :
-          priority === 'review' ? 'The requested page change still needs verification.' : 'No reason saved yet. Open the action and add why it matters.');
+        (priority === 'overdue' ? 'This to-do was still open after its due date.' :
+          priority === 'review' ? 'The requested page change still needs verification.' : 'No reason saved yet. Open the to-do and add why it matters.');
       items.push({id: action.id, record_id: action.id, kind: 'action', section: 'todo', title: action.title,
-        priority, reason, next_step: priority === 'review' ? 'Open the action and check the saved page against the requested change.' :
-          action.acceptance_condition || (finding && finding.suggested_action) || 'Open the action to record the next change or update its progress.',
+        priority, reason, next_step: priority === 'review' ? 'Open the to-do and check the saved page against the requested change.' :
+          action.acceptance_condition || (finding && finding.suggested_action) || 'Open the to-do to record the next change or update its progress.',
         owner: action.owner, due_date: action.due_date, evidence_url: action.page_url || action.evidence_url || (finding && finding.evidence_url),
         observed_on: (action.recheck && action.recheck.checked_at) || (finding && finding.observed_on)});
     });

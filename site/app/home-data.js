@@ -96,8 +96,9 @@
       (ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') : '') + '.');
     if (site.has) parts.push('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100).');
     if (google.has) {
-      if (google.lost) parts.push(plural(google.lost, 'Google position', 'Google positions') + ' dropped off page one.');
-      else if (google.gained) parts.push(plural(google.gained, 'search', 'searches') + ' reached Google page one.');
+      var now = ' (' + google.value + ' of ' + google.total + ' now)';
+      if (google.lost) parts.push(plural(google.lost, 'more search', 'more searches') + ' dropped off Google page one' + now + '.');
+      else if (google.gained) parts.push(plural(google.gained, 'more search', 'more searches') + ' reached Google page one' + now + '.');
       else parts.push('You show on Google page one for ' + google.value + ' of ' + plural(google.total, 'search', 'searches') + '.');
     }
     return parts.length ? parts.join(' ') : 'Your first checks are not in yet. Start with the steps below and your numbers will show here.';

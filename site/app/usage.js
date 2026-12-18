@@ -63,9 +63,12 @@
     if (a.room != null && (a.includedLeft == null || a.room < a.includedLeft)) return used + ' · ' + usd(a.room) + ' before hard limit';
     return used + (a.includedLeft != null ? ' · ' + usd(a.includedLeft) + ' est. plan allowance left' : '');
   }
-  function summary(a) {
-    const rows = [['Used this cycle',usd(a.used)], ['Included per month',usd(a.included)]];
-    if (!a.annual) rows.push(['Est. monthly allowance left',usd(a.includedLeft)]);
+  // opts.short (A-15, Account page): three numbers and no second billing link; the page already has one.
+  function summary(a, opts) {
+    const short = !!(opts && opts.short);
+    const rows = [['Used this cycle',usd(a.used)]];
+    if (!short) rows.push(['Included per month',usd(a.included)]);
+    if (!short && !a.annual) rows.push(['Est. monthly allowance left',usd(a.includedLeft)]);
     rows.push(['Monthly hard limit',usd(a.limit)], ['Room before hard limit',usd(a.room)]);
     const text = a.room === 0 ? 'Your monthly spending limit has been reached.' : a.includedLeft === 0
       ? 'Usage has reached the monthly plan allowance. Annual or promotional credit may still cover additional checks.' : '';
@@ -75,7 +78,7 @@
       h('p',{class:'muted',text:a.annual ? 'Annual plans pool prepaid usage across the year. Apify Billing shows your available credit.'
         : 'The estimate subtracts this cycle’s usage from the monthly plan allowance. Annual billing and credits can change your available balance.'}),
       a.restricted ? h('p',{class:'muted',text:'This sign-in has limited access to billing details.'}) : null,
-      billingLink());
+      short ? null : billingLink());
   }
   function refusal(error) {
     if (!error || !Number.isInteger(error.status) || error.status < 400 || error.status >= 500) return null;

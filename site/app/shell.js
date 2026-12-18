@@ -9,7 +9,7 @@
   var tools = document.querySelector('.bar-tools');
 
   // Workspace pages: the old top bar links, now one group in the sidebar.
-  var WORKSPACE = [['#/', 'Projects', 'grid'], ['#/activity', 'Activity', 'clock'], ['#/schedules', 'Schedules', 'calendar'], ['#/account', 'Account', 'user']];
+  var WORKSPACE = [['#/', 'Projects', 'grid'], ['#/activity', 'Activity', 'clock'], ['#/schedules', 'Automatic checks', 'calendar'], ['#/account', 'Account', 'user']];
   // Project pages, grouped the way people use them. Page keys come from nav-map.js.
   var GROUPS = [['Overview', ['home', 'answers', 'google', 'reports']], ['Grow', ['site', 'outreach']], ['Setup', ['settings']]];
   // Phone bottom bar: these pages, then More. Short labels fit five across at 360px.
@@ -182,10 +182,12 @@
   }
 
   // Signed out: no menu, only the brand and the look controls in a slim top bar (shell.css).
-  function signedIn() { document.body.classList.add('is-in'); }
+  // `shell-ready` says the sign-in check has finished, so the page can show in its final layout (see shell.css).
+  function signedIn() { document.body.classList.add('is-in', 'shell-ready'); }
   function signedOut() {
     clearProject(); CB.clear(crumbs); CB.clear(bottomSlot); setTools([]);
     document.body.classList.remove('is-in');
+    document.body.classList.add('shell-ready');
   }
 
   CB.shell = { signedIn: signedIn, signedOut: signedOut, workspace: workspace, setInbox: setInbox, project: project, clearProject: clearProject, setTools: setTools, accountFace: accountFace, groups: GROUPS };

@@ -17,14 +17,14 @@
     if (link) actions.append(h('a', {class:'ext', href:link, target:link.startsWith('#/') ? null : '_blank',
       rel:'noopener noreferrer', text:'View evidence'}));
     if (CB.demo) {
-      actions.append(h('small', {text:'Sign in to track this as an action.'}));
+      actions.append(h('small', {text:'Sign in to track this as a to-do.'}));
     } else if (item.next_step === 'citation_contact' && CB.citationOutreach && link && !link.startsWith('#/')) {
       actions.append(h('button', {type:'button', class:'btn small', text:'Find the author and draft a pitch',
         onclick:() => CB.citationOutreach.open(slug, {url:link, term:item.title})}));
     } else if (done.has(item.id)) {
       actions.append(h('span', {class:'plan-tracked', text:'✓ Tracked in To-do'}));
     } else {
-      const track = h('button', {type:'button', class:'btn small', text:'Track as an action', onclick:async () => {
+      const track = h('button', {type:'button', class:'btn small', text:'Track as a to-do', onclick:async () => {
         track.disabled = true;
         try {
           const payload = {title:item.title.slice(0, 200), finding_id:item.id, evidence:item.why, rationale:item.how};

@@ -98,7 +98,8 @@
         h('p', { class: 'cn-what', text: opts.text }), h('div', { class: 'cn-status' }, account, sync, detail));
       var entry = { node: node, tone: 'checking', slot: null };
       entry.set = function (s) {
-        entry.tone = s.tone; node.dataset.tone = s.tone;
+        // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.
+        entry.tone = s.label === 'Not used yet' ? 'idle' : s.tone; node.dataset.tone = s.tone;
         badge.textContent = s.label;
         account.hidden = !s.account; account.textContent = s.account ? (opts.accountLabel || 'Account') + ': ' + s.account : '';
         sync.hidden = !s.sync; sync.textContent = s.sync || '';
@@ -117,6 +118,9 @@
     function offline(c, what) {
       c.set(CB.demo ? { tone: 'off', label: 'Not set up', detail: 'Sign in to connect your own ' + what + '.' }
         : { tone: 'off', label: 'Not available', detail: 'Connect ' + what + ' from the signed-in Citebase website.' });
+      // The sample shows the button too, so a visitor can see where connecting happens.
+      if (CB.demo) c.node.appendChild(h('div', { class: 'cn-manage' }, h('button', { type: 'button', class: 'btn ghost small', disabled: true,
+        title: 'Sign in to connect', 'aria-label': 'Connect ' + what + '. Sign in to connect.' }, h('span', { text: 'Connect' }), h('small', { class: 'cn-signin', text: ' · Sign in to connect' }))));
     }
 
     // Google reporting: each card hosts the existing Google panel actions for one service.
@@ -210,6 +214,21 @@
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
+    landOnCard(body);
+  }
+  // "?card=gmail" in the address (from the Inbox "Connect" buttons): scroll to that card, mark it and put focus on its name.
+  function landOnCard(body) {
+    var query = new URLSearchParams(location.hash.split('?')[1] || '');
+    var want = query.get('card') || query.get('item');
+    var target = want && Array.from(body.querySelectorAll('[data-connection]')).find(function (n) { return n.dataset.connection === want; });
+    if (!target) return;
+    target.classList.add('is-target');
+    setTimeout(function () {
+      if (!target.isConnected) return;
+      target.scrollIntoView({ block: 'center' });
+      var name = target.querySelector('h3');
+      if (name) { name.tabIndex = -1; name.focus({ preventScroll: true }); }
+    }, 0);
   }
 
   // Gmail sending: status, connect and disconnect through CB.googleUI.gmail.

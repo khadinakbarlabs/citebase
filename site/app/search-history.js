@@ -32,7 +32,7 @@
         h('span', { class: 'sr-delta delta ' + (up ? 'up' : 'down'), text: (up ? '▲ ' : '▼ ') + (before.clicks ? Math.round(Math.abs(d) / before.clicks * 100) + '%' : num(Math.abs(d))) })));
     }
     if (isNum(last.brand_clicks)) row.append(h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'Everything else' }),
-      h('b', { class: 'sr-v', text: pct(last.other_clicks, last.clicks) }), h('span', { class: 'sr-hint', text: 'of clicks did not come from a named search with your name' })));
+      h('b', { class: 'sr-v', text: pct(last.other_clicks, last.clicks) }), h('span', { class: 'sr-hint', text: 'of ' + CB.short(last.month) + ' clicks did not come from a search with your name (whole month, not the last 28 days)' })));
     return row;
   }
   function topsBlock(tops) {

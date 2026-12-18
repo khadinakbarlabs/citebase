@@ -27,7 +27,7 @@ from playwright.sync_api import expect, sync_playwright
 from starlette.testclient import TestClient
 
 from public_ui_journey import check_public_journey, fits_viewport
-from demo_setup_journey import check_demo_queue, check_demo_setup, check_signin
+from demo_setup_journey import check_demo_queue, check_demo_setup, check_share_report, check_signin
 from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
 from connections_journey import check_connections
@@ -260,7 +260,7 @@ def check_project_focus(page, base, call, ops):
     selected.get_by_role("button", name="Review or edit").click()
     updated_title = "Update the directory’s holiday hours"
     page.get_by_label("Action", exact=True).fill(updated_title)
-    page.get_by_role("button", name="Save action").click()
+    page.get_by_role("button", name="Save to-do").click()
     expect(selected.get_by_role("heading")).to_have_text(updated_title)
     todo_tab.press("Enter")
     expect(focus.get_by_role("heading", name=updated_title)).to_be_visible()
@@ -280,7 +280,7 @@ def check_project_focus(page, base, call, ops):
     expect(focus.get_by_role("heading", name="Check clinic listing 0")).to_be_visible()
     more = focus.get_by_role("button", name="Show 4 more")
     more.press("Enter")
-    expect(focus.get_by_text("Showing 8 of 23", exact=True)).to_be_visible()
+    expect(focus.get_by_text(re.compile(r"^Showing 8 of 23( \(.*\))?$"))).to_be_visible()
     priority.select_option("opportunity")
     expect(focus.get_by_role("link", name="Open opportunity")).to_be_visible()
     assert [req.get("priority") for req in focus_requests(busy)] == [None, "opportunity"]
@@ -376,11 +376,12 @@ def check_account_billing(browser, base, errors):
     shortcut = page.get_by_role("link", name=re.compile("Apify ·"))
     expect(shortcut).to_contain_text("$4.00 used")
     expect(shortcut).to_contain_text("$16.00 est. plan allowance left")
-    for label, value in (("Used this cycle", "$4.00"), ("Included per month", "$20.00"),
-                         ("Est. monthly allowance left", "$16.00"), ("Monthly hard limit", "$50.00"),
+    # A-15: the Account page shows three numbers, not five (the plan allowance lines moved out of the page).
+    for label, value in (("Used this cycle", "$4.00"), ("Monthly hard limit", "$50.00"),
                          ("Room before hard limit", "$46.00")):
         expect(page.locator(".billing-figures dt", has_text=label).locator("..").locator("dd")).to_have_text(value)
-    expect(page.get_by_role("link", name="Open Apify Billing")).to_have_attribute("href", "https://console.apify.com/billing")
+    expect(page.get_by_role("link", name=re.compile("Apify Billing"))).to_have_count(1)
+    expect(page.get_by_role("link", name=re.compile("Apify Billing"))).to_have_attribute("href", "https://console.apify.com/billing")
     fits_viewport(page)
 
     page.route("https://api.apify.com/v2/users/me/limits", lambda route: route.fulfill(json={"data": {
@@ -437,7 +438,7 @@ def check_expired_session(browser, base, account):
     with page.expect_request(history_read):
         page.get_by_role("button", name="Schedule", exact=True).click()
     actions.get_by_role("button", name="Review or edit").click()
-    editor = page.get_by_role("dialog", name="Review action")
+    editor = page.get_by_role("dialog", name="Review to-do")
     expect(editor.get_by_label("Action", exact=True)).to_have_value("Appointment page title")
     assert len(held) == 1
     account.id = "revoked-fixture"
@@ -552,6 +553,7 @@ def main():
             check_demo_setup(public, base)
             check_demo_queue(public, base)
             check_full_view(public, base)
+            check_share_report(public, base)
             public.context.close()
             assert not ops and not errors, (ops, errors)
             print("PASS public samples, keyboard switching, mobile project navigation, read-only actions and practice setup with the setup card")
@@ -648,7 +650,7 @@ def main():
             btn("Save brief").click()
             wait("Book appointments")
             go("evidence")
-            btn("Create action").click()
+            btn("Add to my to-dos").click()
             label("Action").fill("Fix appointment title")
             label("Affected page URL").fill("https://example.com/appointments")
             btn("Read current page").click()
@@ -656,7 +658,7 @@ def main():
             expect(label("Current page title")).to_have_value("Appointments")
             expect(label("Expected page title")).to_have_value("Appointments")
             label("Expected page title").fill("Book an appointment")
-            btn("Save action").click()
+            btn("Save to-do").click()
             wait("Fix appointment title")
             observed_title = "Book an appointment"
             btn("Recheck page").click()
@@ -690,12 +692,14 @@ def main():
             go("todo")
             btn("Review or edit").click()
             label("Action").fill("Appointment page title")
-            btn("Save action").click()
+            btn("Save to-do").click()
             wait("Appointment page title")
             page.reload()
             wait("Appointment page title")
             go("outreach")
             btn("Add a site to contact").click()
+            # C-08: email, source page and reader fit come first; the rest sit under "More details".
+            page.get_by_text("More details", exact=True).last.click()
             label("Who is the recipient?").select_option("editor")
             for k, v in {
                 "Recipient email": "editor@example.org",
@@ -707,14 +711,14 @@ def main():
                 label(k).fill(v)
             btn("Save site").click()
             wait("editor@example.org")
-            btn("Write draft").click()
+            page.get_by_role("button", name=re.compile(r"^Write draft( |$)")).last.click()  # C-19: row buttons also name the site
             label("Subject").fill("Local data")
             label("Exact message").fill(
                 "We have survey data for your article. If this isn't relevant, just tell me and I won't write again.\n\nAli Example\nExample Research"
             )
             btn("Save draft").click()
             # C4: the draft opens in a side panel with both steps; approving keeps it open on the send step.
-            btn("Read and approve").click()
+            page.get_by_role("button", name=re.compile(r"^Read and approve( |$)")).last.click()  # C-19: row buttons also name the site
             btn("Approve this exact draft").click()
             wait("Approved for this version")
             page.get_by_role("dialog").get_by_role("button", name="Close", exact=True).click()
@@ -740,7 +744,7 @@ def main():
             label("Day of the week").select_option("4")
             expect(label("Day of the month (1–28)")).to_be_hidden()
             label("Local start time").fill("15:45")
-            label("Time zone").fill("Asia/Karachi")
+            label("Time zone").select_option("Asia/Karachi")  # D-20: a list, not free text
             label("Include paid AI question checks").check()
             label("AI tools").select_option("custom")
             label("ChatGPT").check()
@@ -774,7 +778,7 @@ def main():
             label("Frequency").select_option("weekly")
             label("Day of the week").select_option("4")
             label("Local start time").fill("15:45")
-            label("Time zone").fill("Asia/Karachi")
+            label("Time zone").select_option("Asia/Karachi")  # D-20: a list, not free text
             btn("Preview schedule").click()
             wait("Confirm schedule")
             assert not items

@@ -3,8 +3,8 @@
   'use strict';
   var CB = window.CB, h = CB.h;
 
-  function tile(title, text, button) {
-    return h('section', { class: 'card report-tile' }, h('h2', { text: title }), h('p', { class: 'muted', text: text }), button);
+  function tile(title, text) {
+    return h('section', { class: 'card report-tile' }, h('h2', { text: title }), h('p', { class: 'muted', text: text }), Array.prototype.slice.call(arguments, 2));
   }
   function button(label, run, ghost) {
     return h('button', { type: 'button', class: 'btn small' + (ghost ? ' ghost' : ''), text: label, onclick: run });
@@ -46,25 +46,26 @@
 
   // Reports: the latest numbers, share a page, check someone else's site, preview the weekly summary and download the project.
   function reports(body, d, slug, reload, tools) {
-    var F = CB.flows;
+    var F = CB.flows, brandName = (d.brand && d.brand.name) || slug;
     body.appendChild(h('div', { class: 'head' }, h('h2', { text: 'Reports' }),
-      h('p', { class: 'muted', text: 'Share your results, check a site for a sales call, or download everything.' })));
+      h('p', { class: 'muted', text: 'Share your results, make a report for a prospect, or download everything.' })));
     var strip = summaryStrip(d, slug);
     if (strip) body.appendChild(strip);
     var grid = h('div', { class: 'report-grid' });
     // One main button on the page: the share link. Every other tile is quiet.
-    grid.appendChild(tile('Share a report', 'Make a page with your latest results. Anyone with the link can open it, and you can preview it first.',
-      button('Make a share link', function () { F.report(slug); })));
+    grid.appendChild(tile('Share a report', 'Make a public page with your latest results. Anyone with the link can open it. You see a summary first, and you see the page right after it is made.',
+      button('Make a share link', function () { F.report(slug, false, brandName); })));
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
-      grid.appendChild(tile('Check a site', 'Make a short page for a site you want to contact, with the brand name and AI results. Good for a first sales call.',
-        button('Check a site', function () { F.report(slug, true); }, true)));
+      grid.appendChild(tile('Report for a prospect', 'Make a short public page with your brand name and your AI result totals. Good to send before a first sales call.',
+        button('Report for a prospect', function () { F.report(slug, true, brandName); }, true)));
     }
     if (CB.hasProjectWork && CB.sidePanel) {
       grid.appendChild(tile('Weekly summary', 'See the short weekly text Citebase prepares: what changed, what needs a decision and the next check.',
         button('Preview the weekly summary', function () { previewSummary(slug); }, true)));
     }
-    grid.appendChild(tile('Download the project', 'Get every saved check as a file (JSON) and the AI checks as a spreadsheet (CSV).',
-      button('Download', function () { tools.exportProject(slug, d); }, true)));
+    grid.appendChild(tile('Download the project', 'Get everything saved for this project as one file (JSON), or just the AI checks as a spreadsheet (CSV) with percent values.',
+      button('Download everything (JSON)', function () { tools.exportProject(slug, d, 'json'); }, true),
+      button('Download AI checks (CSV)', function () { tools.exportProject(slug, d, 'csv'); }, true)));
     body.appendChild(grid);
     if (CB.hasProjectWork && CB.sheetsUI) body.appendChild(CB.sheetsUI.overview(slug));
   }
@@ -78,7 +79,7 @@
       return;
     }
     var due = d.due || [];
-    body.appendChild(h('div', { class: 'head' }, h('h2', { text: 'Schedules' }),
+    body.appendChild(h('div', { class: 'head' }, h('h2', { text: 'Automatic checks' }),
       h('p', { class: 'muted', text: 'Plan when Citebase checks again, so new numbers arrive on their own.' })));
     if (due.length) body.appendChild(h('section', { class: 'card' }, h('h2', { text: due.length === 1 ? 'A check is due' : due.length + ' checks are due' }),
       h('ul', { class: 'planning-due' }, due.map(function (message) { return h('li', { text: message }); }))));

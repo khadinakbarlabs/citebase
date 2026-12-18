@@ -72,7 +72,7 @@
     lead.style.left = Math.min(100, Math.round(y.other / top * 100)) + '%';
     return h('div', { class: 'home-yard' },
       h('div', { class: 'home-yard-track', role: 'img', 'aria-label': y.label }, fill, y.lead ? null : lead),
-      h('p', { class: 'home-yard-text', text: 'Named in AI answers: you ' + y.you + '%. ' + y.text }));
+      h('p', { class: 'home-yard-text', text: 'Your name appears in ' + y.you + '% of answers, even when AI does not recommend you. ' + y.text }));
   }
 
   /* ---------- "Needs your yes": the queue ---------- */
@@ -150,7 +150,7 @@
     card.fill = function (next) {
       CB.clear(listEl); listEl.setAttribute('aria-busy', 'false');
       next.top.forEach(function (item, i) { listEl.appendChild(nextItem(item, i, ctx)); });
-      if (next.total > next.top.length) count.textContent = next.top.length + ' of ' + next.total;
+      if (next.total > next.top.length) count.textContent = next.top.length + ' of ' + next.total + ' suggestions';
     };
     return card;
   }
@@ -195,7 +195,7 @@
     var rv = HD.rivals(d);
     var card = h('section', { class: 'card home-rivals', 'aria-labelledby': 'home-rivals-h' },
       h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-rivals-h', text: 'You vs rivals in AI answers' }),
-        h('p', { class: 'sub', text: rv ? 'How often AI tools name each brand' + (rv.round ? ' · ' + CB.short(rv.round) : '') + '.' : '' }))));
+        h('p', { class: 'sub', text: rv ? 'Share of answers that name each brand' + (rv.round ? ' · ' + CB.short(rv.round) : '') + '.' : '' }))));
     if (!rv) {
       card.appendChild(h('p', { class: 'muted', text: 'Your rivals show here after your first AI check names them.' }));
       return card;

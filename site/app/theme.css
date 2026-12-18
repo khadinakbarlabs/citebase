@@ -34,6 +34,14 @@
   --ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--solid);
   --fast: 150ms; --ease: cubic-bezier(.16, 1, .3, 1);
 
+  /* type scale: every text size on the dashboard is one of these */
+  --fs-micro: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 15px;
+  --fs-xl: 17px; --fs-2xl: 20px; --fs-3xl: 24px; --fs-display: 28px;
+
+  /* control heights and card padding */
+  --h-sm: 28px; --h-md: 34px; --h-lg: 42px; --h-pill: 32px;
+  --pad-card: 18px 20px; --pad-card-sm: 14px 16px;
+
   /* shell sizes */
   --side-w: 232px; --rail-w: 76px; --bottom-h: 58px;
 }

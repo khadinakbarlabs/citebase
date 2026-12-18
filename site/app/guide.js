@@ -11,8 +11,8 @@
     [project + 'home', 'Read your week at a glance', 'Press the highlighted ? next to Site health. It explains the number in one plain sentence.',
       () => $('.home-help[aria-label="What is site health?"]'), 'click', () => true,
       el => el.click(), 'Every score has a ? like this. Below it, Do this next picks the 3 steps that help most.'],
-    [project + 'settings', 'Choose the competitors to track', 'Choose Practice setup, then tick a competitor. Citebase suggests rivals from your site and public sources, and you decide which ones count.',
-      () => $('input[type=checkbox]:not([disabled])') || [...document.querySelectorAll('#main button')].find(b => b.textContent === 'Practice setup'),
+    [project + 'settings', 'Choose the competitors to track', 'Turn on "Try changes in practice", then tick a competitor. Citebase suggests rivals from your site and public sources, and you decide which ones count.',
+      () => $('#main input[role=switch]') || $('input[type=checkbox]:not([disabled])'),
       'change', () => true,
       el => { if (el.tagName === 'BUTTON') { el.click(); setTimeout(() => { const box = $('input[type=checkbox]:not([disabled])'); if (box) box.click(); }, 300); } else el.click(); },
       'Citebase now compares answers against your pick. In your workspace it also suggests search terms, markets, buyer types and the questions to track.'],
@@ -29,15 +29,16 @@
       'Each to-do links back to the finding or AI answer behind it.'],
     ['#/schedules', 'Review a schedule', 'Open the scope of the sample schedule. In your workspace you set limits and an end date before a check runs.',
       () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
-      'Schedules repeat a check you already approved, within the limits you set.']
+      'Automatic checks repeat a check you already approved, within the limits you set.']
   ].map(([path, title, text, find, event, check, show, result]) => ({path, title, text, find, event, check, show, result}));
   const tourUrl = './?demo=1&tour=1' + steps[0].path;
   const host = document.getElementById('workspace-guide');
   const completed = new Set();
-  let previousStep = 0, moveFocus = false, target = null, watcher = null;
+  let previousStep = 0, moveFocus = false, target = null, watcher = null, settleTimer = 0;
   function clearTarget() {
     if (target) target.classList.remove('tour-target');
     target = null;
+    clearTimeout(settleTimer);
   }
   // The dashboard re-renders sections asynchronously, so keep looking for the step's control.
   function attachTarget(index) {
@@ -56,9 +57,22 @@
         completed.add(index);
         renderTour();
       });
-      if (!completed.has(index)) el.scrollIntoView({block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+      reveal(el, index, true);
     };
-    watcher = new MutationObserver(bind);
+    // The page above the control can still grow after it appears (lists load late), so look again once things
+    // go quiet: if the control is behind the tour card or off screen, bring it to the middle of the free space.
+    const reveal = (el, i, now) => {
+      if (completed.has(i)) return;
+      const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      if (now) el.scrollIntoView({block:'center', behavior:smooth});
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        if (el !== target || completed.has(i)) return;
+        const box = el.getBoundingClientRect(), top = host.hidden ? 0 : host.getBoundingClientRect().bottom;
+        if (box.top < top + 8 || box.bottom > innerHeight - 70) el.scrollIntoView({block:'center', behavior:smooth});
+      }, 700);
+    };
+    watcher = new MutationObserver(() => { bind(); if (target) reveal(target, index, false); });
     watcher.observe(main, {childList:true, subtree:true});
     bind();
   }
@@ -108,7 +122,8 @@
     if (moveFocus) {title.focus({preventScroll:true});moveFocus=false;}
   }
 
-  function assistantRoute(slug) {return '#/assistants' + (slug ? '?project='+encodeURIComponent(slug) : '');}
+  // With a project, the assistants tab inside that project's Settings; without one, the older account page.
+  function assistantRoute(slug) {return slug && CB.nav ? CB.nav.href(slug,'assistants') : '#/assistants' + (slug ? '?project='+encodeURIComponent(slug) : '');}
   function workspaceGuide(projects, fresh) {
     const box=h('section',{class:'welcome-guide','aria-label':'Workspace guide'});
     const name = fresh ? 'Signed in with Apify' : 'Workspace guide';
@@ -161,7 +176,7 @@
       const name=select.value, client=guides[name];
       CB.clear(instructions).append(h('h2',{text:'Set up '+name}),h('ol',{class:'connection-steps'},client.steps.map(s=>h('li',{text:s}))),
         h('div',{class:'guide-code-label',text:client.config ? 'Server configuration' : client.command ? 'Terminal command' : 'Connector address'}),
-        F.copyBox(client.command || address,'Copy setup'),
+        F.copyBox(client.command || address,client.config ? 'Copy setup' : client.command ? 'Copy command' : 'Copy address'),
         h('a',{class:'ext',href:client.docs,target:'_blank',rel:'noopener noreferrer',text:client.docs===apifyDocs?'Apify MCP guide ↗':name+' setup guide ↗'}));
     }
     select.addEventListener('change',show);show();
@@ -170,7 +185,7 @@
         h('p',{text:'Use the same Apify account in both places. Your assistant can open the audit and findings you see in Citebase.'})),
       h('div',{class:'connection-layout'},h('div',{},h('label',{class:'assistant-picker'},h('span',{text:'Your assistant'}),select),instructions),
         h('section',{class:'connection-card prompt-card'},h('span',{class:'guide-label',text:'Check the connection'}),
-          h('h2',{text:'Ask about a saved result'}),h('p',{text:'Paste this into a new chat with the connector enabled. Compare the answer with your Site tab. Reading saved results can incur ordinary Apify compute.'}),
+          h('h2',{text:'Ask about a saved result'}),h('p',{text:'Paste this into a new chat with the connector enabled. Compare the answer with your Site fixes page. Reading saved results can incur ordinary Apify compute.'}),
           F.copyBox(prompt,'Copy first question'),slug?h('a',{class:'ext',href:'#/p/'+encodeURIComponent(slug)+'/site',text:'Open this project’s audit →'}):null)));
     if (slug && CB.hasProjectWork && CB.workUI) container.append(CB.workUI.weeklyTask(slug));
   }

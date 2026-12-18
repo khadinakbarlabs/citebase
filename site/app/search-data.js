@@ -178,15 +178,15 @@
     var wins = model.rows.filter(quickWin).sort(function (a, b) { return b.impressions - a.impressions; });
     if (wins.length) out.push({ tone: 'info', text: (wins.length === 1 ? '1 search shows' : wins.length + ' searches show') +
       ' your site on page one or two but rarely ' + (wins.length === 1 ? 'gets' : 'get') + ' a click, led by ' + names([wins[0].term]) + '. A clearer page title could win those clicks.' });
-    var clicks = sum(model.rows, 'clicks');
+    var clicks = sum(model.rows, 'clicks'), span = ' in the last ' + (model.daily.length || 28) + ' days';
     if (model.terms.length && clicks >= 10) {
       var branded = sum(model.rows.filter(function (r) { return isBranded(r.term, model.terms); }), 'clicks') / clicks;
-      out.push({ tone: 'info', text: percent(branded) + ' of search clicks come from people who searched your name. ' +
+      out.push({ tone: 'info', text: percent(branded) + ' of search clicks' + span + ' come from people who searched your name. ' +
         (branded < 0.5 ? 'Most come from people who did not know you yet.' : 'Most visitors already knew you before searching.') });
     }
     var device = share(model.devices, 0.6), country = share(model.countries, 0.3);
-    if (device) out.push({ tone: 'info', text: percent(device.part) + ' of clicks come from ' + deviceName(device.row.device, true) + '.' });
-    if (country) out.push({ tone: 'info', text: 'Most clicks come from ' + countryName(country.row.country) + ' (' + percent(country.part) + ').' });
+    if (device) out.push({ tone: 'info', text: percent(device.part) + ' of clicks' + span + ' come from ' + deviceName(device.row.device, true) + '.' });
+    if (country) out.push({ tone: 'info', text: 'Most clicks' + span + ' come from ' + countryName(country.row.country) + ' (' + percent(country.part) + ').' });
     return out.slice(0, 6);
   }
   function deviceName(code, plural) {

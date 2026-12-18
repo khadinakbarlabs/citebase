@@ -35,7 +35,7 @@ test('a full sync says what changed, where from, and only what the numbers show'
  assert.ok(says.includes('good: 1 search moved into the top 10: “crm for teams”.'),says.join('\n'));
  assert.ok(says.includes('bad: 1 search fell out of the top 10: “best crm”.'),says.join('\n'));
  assert.ok(says.some(s=>s.startsWith('info: 2 searches show your site on page one or two but rarely get a click, led by “best crm”')),says.join('\n'));
- assert.ok(says.includes('info: 91% of search clicks come from people who searched your name. Most visitors already knew you before searching.'),says.join('\n'));
+ assert.ok(says.includes('info: 91% of search clicks in the last 28 days come from people who searched your name. Most visitors already knew you before searching.'),says.join('\n'));
  assert.equal(says.length,6,'capped at six sentences');
 });
 
@@ -53,7 +53,7 @@ test('an older query-only record makes no comparison or trend claims',()=>{
 test('devices and countries are named only when one clearly leads',()=>{
  const r=full();r.rows=r.rows.map(x=>({...x,clicks:0}));r.previous=null;
  const says=D.insights(D.prepare(r,brand)).map(i=>i.text);
- assert.deepEqual(plain(says.slice(-2)),['75% of clicks come from phones.','Most clicks come from United States (71%).']);
+ assert.deepEqual(plain(says.slice(-2)),['75% of clicks in the last 28 days come from phones.','Most clicks in the last 28 days come from United States (71%).']);
  r.devices=[{device:'MOBILE',clicks:50},{device:'DESKTOP',clicks:50}];
  assert.ok(!D.insights(D.prepare(r,brand)).some(i=>/phones|computers/.test(i.text)));
 });

@@ -141,6 +141,17 @@
     let state, step, sequence = 0, practice=false;
     const stages = ['competitors','terms','research'];
     const names = ['Competitors','Search terms','Questions and plan'];
+    // The inner tab lives in the address (…/settings/setup?step=terms), so reload, Back and shared links keep it.
+    const stepRequest = () => { const v = new URLSearchParams((location.hash.split('?')[1]) || '').get('step'); return stages.includes(v) ? v : null; };
+    function syncAddress() {
+      if (typeof history === 'undefined' || !CB.nav) return;
+      const [path, query] = location.hash.split('?');
+      if (path !== CB.nav.href(slug, 'setup').split('?')[0]) return;
+      const params = new URLSearchParams(query || '');
+      if (params.get('step') === step) return;
+      params.set('step', step);
+      history.replaceState(null, '', location.pathname + location.search + path + '?' + params);
+    }
     // What Citebase read about the business: summary, buyer groups and markets, each with its source.
     function profileCard() {
       const p = state.profile;
@@ -201,7 +212,7 @@
             catch(e){step='competitors';draw();error(e);return;}
           }
         }
-        step = stages.includes(state.stage) ? state.stage : 'competitors';
+        step = stepRequest() || (stages.includes(state.stage) ? state.stage : 'competitors');
         draw();
       } catch(e) {error(e); content.replaceChildren(button('Retry setup',load));}
     }
@@ -209,13 +220,19 @@
     function draw() {
       const token = ++sequence;
       status.textContent='';
+      syncAddress();
       const nav=h('nav',{class:'setup-steps','aria-label':'Project setup steps'});
-      stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','step');nav.append(b);});
+      stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','page');nav.append(b);});
       const panel=h('section',{class:'setup-card',tabindex:'-1'});
       content.replaceChildren(nav,panel);
-      if(CB.demo)nav.append(button(practice?'Reset practice':'Practice setup',async()=>{
-        practice=!practice;state=structuredClone(await work('onboarding_get'));step='competitors';draw();
-      }));
+      if(CB.demo){
+        // A switch, not a tab: it unlocks the boxes below so a visitor can try choosing rivals. Nothing is saved.
+        const sw=h('input',{type:'checkbox',role:'switch'});sw.checked=practice;
+        sw.onchange=async()=>{practice=sw.checked;state=structuredClone(await work('onboarding_get'));step='competitors';draw();};
+        content.insertBefore(h('div',{class:'setup-practice'},h('label',{class:'check'},sw,h('span',{text:'Try changes in practice'})),
+          h('small',{text:practice?'Practice is on. Nothing is saved.':'The boxes below are locked in the sample. Turn this on to try picking rivals. Nothing is saved.'}),
+          practice?button('Reset practice',async()=>{practice=false;state=structuredClone(await work('onboarding_get'));step='competitors';draw();}):null),panel);
+      }
       if(step==='research'){research(panel,token);return;}
       const terms=step==='terms', key=step;
       panel.append(h('h3',{text:terms?'Choose search terms':'Choose competitors'}),h('p',{text:terms?'Choose the searches you want to track.':'Choose the businesses buyers compare with yours.'}));
