@@ -7,17 +7,23 @@
 
 /* Insights in plain words */
 .sr-insights{background:var(--card)}
-.sr-says{list-style:none;margin:.8rem 0 0;padding:0;display:grid;gap:.5rem}
-.sr-says li{position:relative;padding:.6rem .8rem .6rem 2.1rem;border-radius:var(--r);background:var(--card);font-size:var(--fs-lg);line-height:1.45;color:var(--ink)}
-.sr-says li::before{content:"";position:absolute;left:.85rem;top:.95rem;width:.55rem;height:.55rem;border-radius:50%;background:var(--muted)}
+.sr-says{list-style:none;margin:.8rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.5rem}
+.sr-says li{position:relative;display:flex;align-items:baseline;gap:.5rem;padding:.65rem .8rem .65rem 1.7rem;border-radius:var(--r);background:var(--card-2);color:var(--ink);min-width:0;overflow:hidden}
+.sr-says li::before{content:"";position:absolute;left:.7rem;top:1.05rem;width:.55rem;height:.55rem;border-radius:50%;background:var(--muted)}
 .sr-says li.is-good::before{background:var(--good)}
 .sr-says li.is-bad::before{background:var(--bad)}
 .sr-says li.is-info::before{background:var(--brand)}
+.sr-big{font:600 var(--fs-2xl)/1.1 var(--display);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sr-lbl{font-size:var(--fs-sm);color:var(--muted);overflow-wrap:anywhere;min-width:0}
+.sr-fold{margin-top:.7rem}
+.sr-fold summary{cursor:pointer;color:var(--muted);font-size:var(--fs-sm);min-height:40px;display:flex;align-items:center}
+.sr-vsnote{grid-column:1/-1;margin:0;font-size:var(--fs-xs);color:var(--muted)}
+.sr-kpi .spark{height:28px;padding-top:.2rem}
 
 /* Headline numbers and trend */
 .sr-overview .card-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.6rem}
 .sr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin-top:.9rem}
-.sr-kpi{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.18rem;padding:.85rem .95rem;border-radius:var(--r);background:var(--card-2);min-width:0}
+.sr-kpi{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.18rem;padding:.85rem .95rem;border-radius:var(--r);background:var(--card-2);min-width:0}
 .sr-k{font-size:var(--fs-xs);font-weight:600;color:var(--muted)}
 .sr-v{font:600 var(--fs-display)/1.1 var(--display);color:var(--ink);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sr-hint{font-size:var(--fs-xs);color:var(--muted);overflow-wrap:anywhere}

@@ -137,17 +137,17 @@
     if (!prev || !prev.totals || !isNum(now.clicks) || !isNum(prev.totals.clicks)) return;
     var c = change(now.clicks, prev.totals.clicks);
     if (!prev.totals.clicks) {
-      if (now.clicks) out.push({ tone: 'good', text: 'Clicks went from 0 to ' + fmt(now.clicks) + ' compared with ' + period + '.' });
+      if (now.clicks) out.push({ tone: 'good', big: '+' + fmt(now.clicks), label: 'clicks, new', text: 'Clicks went from 0 to ' + fmt(now.clicks) + ' compared with ' + period + '.' });
     } else if (Math.abs(c.pct) < 0.05) {
-      out.push({ tone: 'info', text: 'Clicks held steady: ' + fmt(now.clicks) + ', against ' + fmt(prev.totals.clicks) + ' in ' + period + '.' });
+      out.push({ tone: 'info', big: '0%', label: 'clicks, steady', text: 'Clicks held steady: ' + fmt(now.clicks) + ', against ' + fmt(prev.totals.clicks) + ' in ' + period + '.' });
     } else {
       var page = mainPage(model, c.diff);
-      out.push({ tone: c.diff > 0 ? 'good' : 'bad', text: 'Clicks ' + (c.diff > 0 ? 'up ' : 'down ') + percent(c.pct) + ' vs ' + period +
+      out.push({ tone: c.diff > 0 ? 'good' : 'bad', big: (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: 'clicks' + (page ? ' · ' + pathOf(page.page) : ''), text: 'Clicks ' + (c.diff > 0 ? 'up ' : 'down ') + percent(c.pct) + ' vs ' + period +
         ' (' + fmt(prev.totals.clicks) + ' → ' + fmt(now.clicks) + ')' + (page ? ', mostly from ' + pathOf(page.page) : '') + '.' });
     }
     var v = change(now.impressions, prev.totals.impressions);
     if (v && v.pct != null && Math.abs(v.pct) >= 0.1) {
-      out.push({ tone: v.diff > 0 ? 'good' : 'bad', text: 'Google showed your site ' + percent(v.pct) + (v.diff > 0 ? ' more' : ' less') +
+      out.push({ tone: v.diff > 0 ? 'good' : 'bad', big: (v.diff > 0 ? '▲ ' : '▼ ') + percent(v.pct), label: 'times shown', text: 'Google showed your site ' + percent(v.pct) + (v.diff > 0 ? ' more' : ' less') +
         ' often (' + fmt(prev.totals.impressions) + ' → ' + fmt(now.impressions) + ' impressions).' });
     }
   }
@@ -162,8 +162,8 @@
     });
     function top(list) { return list.sort(function (x, y) { return (y.impressions || 0) - (x.impressions || 0); }).slice(0, 3).map(function (r) { return r.term; }); }
     function count(n) { return n + (n === 1 ? ' search' : ' searches'); }
-    if (up.length) out.push({ tone: 'good', text: count(up.length) + ' moved into the top 10: ' + names(top(up)) + (up.length > 3 ? ' and more' : '') + '.' });
-    if (down.length) out.push({ tone: 'bad', text: count(down.length) + ' fell out of the top 10: ' + names(top(down)) + (down.length > 3 ? ' and more' : '') + '.' });
+    if (up.length) out.push({ tone: 'good', big: '+' + up.length, label: 'into top 10', text: count(up.length) + ' moved into the top 10: ' + names(top(up)) + (up.length > 3 ? ' and more' : '') + '.' });
+    if (down.length) out.push({ tone: 'bad', big: '−' + down.length, label: 'out of top 10', text: count(down.length) + ' fell out of the top 10: ' + names(top(down)) + (down.length > 3 ? ' and more' : '') + '.' });
   }
   function share(list, min) {
     var rows = list.filter(function (d) { return isNum(d.clicks); }), all = sum(rows, 'clicks');
@@ -176,17 +176,17 @@
     trendInsights(model, out);
     rankInsights(model, out);
     var wins = model.rows.filter(quickWin).sort(function (a, b) { return b.impressions - a.impressions; });
-    if (wins.length) out.push({ tone: 'info', text: (wins.length === 1 ? '1 search shows' : wins.length + ' searches show') +
+    if (wins.length) out.push({ tone: 'info', big: String(wins.length), label: 'quick ' + (wins.length === 1 ? 'win' : 'wins'), text: (wins.length === 1 ? '1 search shows' : wins.length + ' searches show') +
       ' your site on page one or two but rarely ' + (wins.length === 1 ? 'gets' : 'get') + ' a click, led by ' + names([wins[0].term]) + '. A clearer page title could win those clicks.' });
     var clicks = sum(model.rows, 'clicks'), span = ' in the last ' + (model.daily.length || 28) + ' days';
     if (model.terms.length && clicks >= 10) {
       var branded = sum(model.rows.filter(function (r) { return isBranded(r.term, model.terms); }), 'clicks') / clicks;
-      out.push({ tone: 'info', text: percent(branded) + ' of search clicks' + span + ' come from people who searched your name. ' +
+      out.push({ tone: 'info', big: percent(branded), label: 'searched your name', text: percent(branded) + ' of search clicks' + span + ' come from people who searched your name. ' +
         (branded < 0.5 ? 'Most come from people who did not know you yet.' : 'Most visitors already knew you before searching.') });
     }
     var device = share(model.devices, 0.6), country = share(model.countries, 0.3);
-    if (device) out.push({ tone: 'info', text: percent(device.part) + ' of clicks' + span + ' come from ' + deviceName(device.row.device, true) + '.' });
-    if (country) out.push({ tone: 'info', text: 'Most clicks' + span + ' come from ' + countryName(country.row.country) + ' (' + percent(country.part) + ').' });
+    if (device) out.push({ tone: 'info', big: percent(device.part), label: 'on ' + deviceName(device.row.device, true), text: percent(device.part) + ' of clicks' + span + ' come from ' + deviceName(device.row.device, true) + '.' });
+    if (country) out.push({ tone: 'info', big: percent(country.part), label: countryName(country.row.country), text: 'Most clicks' + span + ' come from ' + countryName(country.row.country) + ' (' + percent(country.part) + ').' });
     return out.slice(0, 6);
   }
   function deviceName(code, plural) {
