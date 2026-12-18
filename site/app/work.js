@@ -665,6 +665,15 @@
         () => write(project,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}), () => {CB.toast('Schedule saved'); if (done) done();},questions);
     },null,project);
   }
+  // The same two confirmation windows are used by the schedule details and by Settings › Automatic checks.
+  function pauseSchedule(project, entry, refresh, questions) {
+    return formDialog('Pause schedule?', [note('Pausing stops future starts. A check already in progress can finish.'),planFacts(entry,questions)], 'Pause schedule', () =>
+      write(project,'schedule_pause',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh);
+  }
+  function resumeSchedule(project, entry, refresh, questions) {
+    return confirmSchedule('Resume schedule?', 'Resume schedule',entry, () =>
+      write(project,'schedule_resume',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh,questions);
+  }
   function scheduleRow(project, entry, refresh, questions) {
     const label = entry.enabled ? 'Pause' : 'Resume';
     const statuses = {active:'Active',paused:'Paused',ended:'End date reached',allowance_reached:'Monthly allowance reached',
@@ -697,10 +706,7 @@
         last && last.run_id ? source('https://console.apify.com/view/runs/'+encodeURIComponent(last.run_id),'View last run in Apify') : null),
       CB.demo ? note('This is a sample schedule. Sign in to manage checks for your website.') :
       actions((entry.enabled || checkStatus !== 'ended') ? button(label+' schedule', () =>
-      entry.enabled ? formDialog('Pause schedule?', [note('Pausing stops future starts. A check already in progress can finish.'),planFacts(entry,questions)], 'Pause schedule', () =>
-        write(project,'schedule_pause',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh) :
-      confirmSchedule('Resume schedule?', 'Resume schedule',entry, () =>
-        write(project,'schedule_resume',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh,questions)) : null,
+      entry.enabled ? pauseSchedule(project,entry,refresh,questions) : resumeSchedule(project,entry,refresh,questions)) : null,
       button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions))));
   }
   function reminder(project) {
@@ -804,6 +810,9 @@
     });
     return box;
   }
+  // For Settings › Automatic checks: the existing schedule list, editor and confirmation windows. Nothing new is scheduled here.
+  UI.scheduleTools = {list: project => get(project,'schedule_list'), digest: project => get(project,'digest_get'),
+    editor: scheduleEditor, pause: pauseSchedule, resume: resumeSchedule};
   UI.schedule = function (project, done) {
     const session = CB.sessionId();
     CB.history(project).then(d => {
@@ -1068,8 +1077,8 @@
   // Shared with outreach-page.js, which draws the Outreach page (UI.outreach) from these same forms and saved operations.
   UI.kit = {reader, get, write, card, row, button, note, actions, details, group, heading, source, words, shortText,
     prospectEditor, draftEditor, approveDraft, digestBox};
-  UI.overview = function (body,project,questions) {
-    const projectChecks = schedulesBox(project,questions,null,false);
+  UI.overview = function (body,project,questions,done) {
+    const projectChecks = schedulesBox(project,questions,done,false);
     const next = card('Suggested follow-on');
     body.appendChild(projectChecks); body.appendChild(next);
     reader(next,()=>get(project,'offers_list'),(el,data,refresh)=>{

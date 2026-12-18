@@ -9,6 +9,7 @@
     return '$' + (usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2));
   }
   CB.money = {
+    fmt: money,
     NO_FEE: 'Citebase charges no fee of its own.',
     USAGE: 'Apify charges a small usage fee for this run.',
     // The full sentence for a dialog or button note. usd: the most it can cost when the code knows it, else leave it out.

@@ -71,6 +71,12 @@
 
   // Settings › Schedules: when the next checks run, what is due, and the project brief.
   function schedules(body, d, slug, reload) {
+    // With project work, the cards in settings-ui.js replace this page; the schedule details sit under them.
+    if (CB.hasProjectWork && CB.settingsUI) {
+      CB.settingsUI.automatic(body, d, slug, reload);
+      body.appendChild(CB.workUI.brief(slug));
+      return;
+    }
     var due = d.due || [];
     body.appendChild(h('div', { class: 'head' }, h('h2', { text: 'Schedules' }),
       h('p', { class: 'muted', text: 'Plan when Citebase checks again, so new numbers arrive on their own.' })));

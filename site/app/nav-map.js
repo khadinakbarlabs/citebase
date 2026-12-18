@@ -14,8 +14,10 @@
       { key: 'site', label: 'Site fixes', icon: 'site', sections: [['site', 'Site fixes']] },
       { key: 'outreach', label: 'Outreach', icon: 'outreach', sections: projectWork ? [['outreach', 'Outreach']] : [] },
       { key: 'reports', label: 'Reports', icon: 'results', group: 'more', sections: [['reports', 'Reports']] },
-      { key: 'settings', label: 'Settings', icon: 'setup', group: 'more', sections: (projectWork ? [['setup', 'Project setup']] : [])
-        .concat([['connections', 'Connections'], ['schedules', 'Schedules']]) }
+      // The first tab is the "All settings" list; `home` is the section the bare Settings address still opens.
+      { key: 'settings', label: 'Settings', icon: 'setup', group: 'more', home: projectWork ? 'setup' : 'connections',
+        sections: [['all', 'All settings']].concat(projectWork ? [['setup', 'Project setup']] : [])
+          .concat([['connections', 'Connections'], ['schedules', 'Automatic checks'], ['assistants', 'AI assistants']]) }
     ];
     return list.filter(function (page) { return page.sections.length; });
   }
@@ -29,27 +31,29 @@
       return list.find(function (p) { return p.sections.some(function (s) { return s[0] === section; }); }) || null;
     }
     function hasSection(p, key) { return !!p && p.sections.some(function (s) { return s[0] === key; }); }
+    // The section a page opens on when the address names none.
+    function opening(p) { return p.home || p.sections[0][0]; }
     // Canonical hash path for a page and section. The first section of a page has no extra segment.
     function path(slug, pageKey, section) {
-      var p = page(pageKey) || list[0], s = hasSection(p, section) ? section : p.sections[0][0];
-      return '#/p/' + encodeURIComponent(slug) + '/' + p.key + (s === p.sections[0][0] ? '' : '/' + s);
+      var p = page(pageKey) || list[0], s = hasSection(p, section) ? section : opening(p);
+      return '#/p/' + encodeURIComponent(slug) + '/' + p.key + (s === opening(p) ? '' : '/' + s);
     }
     // Reads the two path parts after the project slug. Returns the page and section to show, and
     // `moved` when the address is an older or partial one that should be replaced by the canonical path.
     function resolve(first, second) {
       var key = ALIASES[first] || first || 'home';
       var p = page(key), section;
-      if (p) section = hasSection(p, second) ? second : p.sections[0][0];
+      if (p) section = hasSection(p, second) ? second : opening(p);
       else {
         p = owner(key);
         if (!p) {
           // A section this workspace does not offer (for example Outreach without project work).
           var fallback = { setup: 'settings', competitors: 'answers', evidence: 'answers', outreach: 'home' }[key];
           p = page(fallback) || list[0];
-          section = p.sections[0][0];
+          section = opening(p);
         } else section = key;
       }
-      var canonical = p.key + (section === p.sections[0][0] ? '' : '/' + section);
+      var canonical = p.key + (section === opening(p) ? '' : '/' + section);
       var given = (first || '') + (second ? '/' + second : '');
       return { page: p, section: section, label: labelOf(p, section), moved: given !== canonical, canonical: canonical };
     }
@@ -72,7 +76,7 @@
       var r = resolve(m[2], m[3]);
       return r.moved ? '#/p/' + m[1] + '/' + r.canonical + (m[4] || '') : null;
     }
-    return { pages: list, page: page, resolve: resolve, href: href, path: path, redirect: redirect };
+    return { pages: list, page: page, first: opening, resolve: resolve, href: href, path: path, redirect: redirect };
   }
   CB.navMap = make;
   CB.nav = make(CB.hasProjectWork !== false);

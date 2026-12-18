@@ -206,8 +206,9 @@
       frequency:'weekly',weekday:0,local_time:'09:00',timezone:'UTC',checks_per_occurrence:1,
       monthly_allowance:4,checks_remaining:2,stop_date:'2027-02-28',planned_next_check:'2027-02-15T09:00:00Z',
       last_occurrence:{scheduled_at:'2027-02-08T09:00:00Z',status:'completed'},
-      tracking:sampleTracking(d,{track_ranks:true,track_bing:true,track_rivals:true,
-        rank_terms:['payroll for small teams','payroll software uk','best payroll software']}).tracking
+      ...(({tracking,cap_per_occurrence_usd,max_month_usd}) => ({tracking,cap_per_occurrence_usd,max_month_usd}))(
+        sampleTracking(d,{track_ranks:true,track_bing:true,track_rivals:true,
+          rank_terms:['payroll for small teams','payroll software uk','best payroll software']}))
     }] : []};
     if (operation === 'schedule_preview' && !data.include_ai) return {...data,project,scope:'site_only',site:(d.brand || {}).site,
       engines:[],plan_id:'sample',platform_usage:'Sample preview. A real schedule incurs Apify platform usage.',...sampleTracking(d,data)};

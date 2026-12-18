@@ -579,10 +579,19 @@ def main():
                     timeout=6000
                 )
 
+            def open_details():
+                more = page.locator("details.c6-more")
+                expect(more).to_be_visible(timeout=6000)
+                if more.get_attribute("open") is None:
+                    more.locator("> summary").click()
+
             def planning():
                 # Brief, schedules and reminders moved from Overview › Project planning to Settings › Schedules.
                 expect(page).to_have_url(base + "/app/#/p/clinic/settings/schedules")
-                expect(page.get_by_role("heading", name="Schedules", exact=True)).to_be_visible()
+                expect(page.get_by_role("heading", name="Automatic checks", exact=True)).to_be_visible()
+                # The full schedule details sit under the check cards; open them so their buttons can be used.
+                open_details()
+                expect(page.get_by_text("Next check", exact=True).first).to_be_visible()
 
             page.goto(base + "/app/#/")
             btn("+ New project").click()
@@ -770,12 +779,18 @@ def main():
             wait("Confirm schedule")
             assert not items
             btn("Enable this schedule").click()
+            # The page redraws with the new schedule: the header and cards say On, the details hold the full row.
+            expect(page.locator("section[aria-label='Your schedule'] .c6-state")).to_have_text("On", timeout=6000)
+            open_details()
             wait("Scheduled checks")
             expect(page.get_by_text("1 of 1 check remaining", exact=True)).to_be_visible()
             assert items["sch0001"].cron_expression == "45 15 * * 5"
             assert "ai_import" not in json.loads(items["sch0001"].actions[0]["runInput"]["body"])["arguments"]
             btn("Pause schedule").click()
             btn("Pause schedule").click()
+            expect(page.locator("section[aria-label='Your schedule'] .c6-state")).to_have_text("Paused", timeout=6000)
+            expect(page.get_by_role("button", name="Resume automatic checks")).to_be_visible()
+            open_details()
             wait("Paused checks")
             page.set_viewport_size({"width": 390, "height": 844})
             go("evidence")

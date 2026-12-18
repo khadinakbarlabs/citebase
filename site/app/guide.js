@@ -174,5 +174,5 @@
           F.copyBox(prompt,'Copy first question'),slug?h('a',{class:'ext',href:'#/p/'+encodeURIComponent(slug)+'/site',text:'Open this project’s audit →'}):null)));
     if (slug && CB.hasProjectWork && CB.workUI) container.append(CB.workUI.weeklyTask(slug));
   }
-  CB.guide={tourUrl,renderTour,assistantRoute,workspaceGuide,assistantPage};
+  CB.guide={tourUrl,renderTour,assistantRoute,workspaceGuide,assistantPage,clients:guides,address};
 })();

@@ -1,0 +1,115 @@
+'use strict';
+// Settings pages (settings-models.js): automatic check cards, the spend bar, assistant cards, and the settings menu.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function load(projectWork = true) {
+  const window = {CB: {hasProjectWork: projectWork}};
+  const context = vm.createContext({window});
+  for (const file of ['nav-map.js', 'money.js', 'settings-models.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
+  }
+  return window.CB;
+}
+const CB = load(), M = CB.settingsModels;
+const plain = value => JSON.parse(JSON.stringify(value));
+const entry = {enabled: true, check_status: 'active', scope: 'site_only', frequency: 'weekly', weekday: 0, local_time: '09:00', max_pages: 3,
+  planned_next_check: '2027-02-15T09:00:00Z', last_occurrence: {scheduled_at: '2027-02-08T09:00:00Z', status: 'completed'},
+  cap_per_occurrence_usd: 0.25, max_month_usd: 1, tracking: {search_terms: ['a', 'b'], search_engines: ['google', 'bing'], linking_sites: 25,
+    rivals: ['rival.example'], rivals_cost_usd: 0.4}};
+const card = (cards, key) => cards.find(c => c.key === key);
+
+test('with no schedule every check is off and offers Turn on', () => {
+  const cards = M.checkCards(null, {enabled: false});
+  assert.deepEqual(plain(cards.map(c => c.key)), ['site', 'ai', 'positions', 'links', 'rivals', 'summary']);
+  for (const c of cards.filter(c => c.key !== 'summary')) {
+    assert.equal(c.state, 'off'); assert.equal(c.action, 'turn_on'); assert.ok(c.cost.includes('before you say yes'), c.key);
+  }
+  assert.equal(M.scheduleHeader(null), null);
+});
+
+test('a saved schedule turns on only the checks it really holds, with real times and prices', () => {
+  const cards = M.checkCards(entry, {enabled: false});
+  assert.deepEqual(plain(cards.map(c => [c.key, c.state])), [['site', 'on'], ['ai', 'off'], ['positions', 'on'], ['links', 'on'], ['rivals', 'on'], ['summary', 'off']]);
+  assert.equal(card(cards, 'site').how, 'Every Monday at 09:00');
+  assert.equal(card(cards, 'site').next, '2027-02-15T09:00:00Z');
+  assert.equal(card(cards, 'positions').detail, '2 searches on Google and Bing');
+  assert.match(card(cards, 'rivals').cost, /up to \$0\.40 a month/);
+  assert.match(card(cards, 'links').cost, /Part of the schedule price/);
+  assert.equal(card(cards, 'site').action, null);
+});
+
+test('a paused schedule shows Paused, no next run, and the header offers Resume', () => {
+  const paused = {...entry, enabled: false, check_status: 'paused'};
+  const c = card(M.checkCards(paused, null), 'site');
+  assert.equal(c.state, 'paused'); assert.equal(c.next, '');
+  assert.equal(M.scheduleHeader(paused).action, 'resume');
+  assert.equal(M.scheduleHeader(entry).action, 'pause');
+  assert.equal(M.scheduleHeader({...paused, check_status: 'ended'}).action, null);
+});
+
+test('the money line comes from the saved plan and never says free', () => {
+  const header = M.scheduleHeader(entry);
+  assert.match(header.money, /Apify charges up to \$0\.25 for this run/);
+  assert.match(header.money, /Citebase charges no fee of its own/);
+  assert.match(header.month, /up to \$1\.00 in a month/);
+  assert.equal(M.scheduleHeader({...entry, cap_per_occurrence_usd: 0, max_month_usd: undefined}).month, '');
+  assert.doesNotMatch(header.money + header.month, /free/i);
+});
+
+test('the weekly summary follows its own setting, not the schedule', () => {
+  const on = card(M.checkCards(null, {enabled: true}), 'summary');
+  assert.equal(on.state, 'on'); assert.equal(on.action, 'summary'); assert.match(on.cost, /no fee of its own/);
+});
+
+test('the spend bar reads this month against the Apify limit and stays honest without one', () => {
+  const m = M.spendMeter({used: 9, limit: 30});
+  assert.equal(m.pct, 30); assert.equal(m.tone, ''); assert.equal(m.left, 21); assert.match(m.sentence, /\$21\.00 left/);
+  assert.equal(M.spendMeter({used: 25, limit: 30}).tone, 'warn');
+  const over = M.spendMeter({used: 30, limit: 30});
+  assert.equal(over.tone, 'over'); assert.equal(over.pct, 100); assert.match(over.sentence, /cannot start/);
+  const none = M.spendMeter({used: 4, limit: null});
+  assert.equal(none.pct, null); assert.match(none.sentence, /not set a monthly limit/);
+  assert.equal(M.spendMeter({used: 0, limit: 0}).tone, 'over');
+  assert.equal(M.spendMeter({used: null, limit: 30}).pct, null);
+  assert.equal(M.spendMeter(null).usedText, 'Not available');
+});
+
+test('assistant cards use the existing steps and commands, and four things to ask', () => {
+  const clients = {Claude: {steps: ['a'], docs: 'https://x'}, 'Claude Code': {steps: ['b'], command: 'claude mcp add'},
+    Cursor: {steps: ['c'], command: '{}', config: true}};
+  const cards = M.assistantCards(clients, 'https://mcp.example/');
+  assert.deepEqual(plain(cards.map(c => [c.name, c.logo, c.copy, c.copyLabel])), [
+    ['Claude', 'claude', 'https://mcp.example/', 'Copy address'], ['Claude Code', 'claude', 'claude mcp add', 'Copy command'], ['Cursor', null, '{}', 'Copy setup']]);
+  const asks = M.asks('acme', 'acme.example');
+  assert.equal(asks.length, 4);
+  assert.ok(asks.every(a => a.text.includes('acme')), 'asks name the project');
+  assert.match(asks[3].text, /Do not send anything/);
+  assert.ok(M.asks('', '')[0].text.includes('latest saved Citebase project'));
+});
+
+test('the settings menu lists every section once and hides project setup without project work', () => {
+  assert.deepEqual(plain(M.landing({projectWork: true}).map(r => r.key)), ['setup', 'connections', 'schedules', 'assistants']);
+  assert.deepEqual(plain(M.landing({projectWork: false}).map(r => r.key)), ['connections', 'schedules', 'assistants']);
+});
+
+test('the Settings page keeps opening on Project setup while All settings is the first tab', () => {
+  const full = load(true).nav, basic = load(false).nav;
+  assert.deepEqual(plain(full.page('settings').sections.map(s => s[0])), ['all', 'setup', 'connections', 'schedules', 'assistants']);
+  assert.equal(full.path('acme', 'settings'), '#/p/acme/settings');
+  assert.equal(full.path('acme', 'settings', 'all'), '#/p/acme/settings/all');
+  assert.equal(full.resolve('settings').section, 'setup');
+  assert.equal(basic.resolve('settings').section, 'connections');
+  assert.equal(full.resolve('settings', 'assistants').moved, false);
+  assert.equal(full.href('acme', 'schedules'), '#/p/acme/settings/schedules');
+  assert.equal(full.redirect('#/p/acme/schedules'), '#/p/acme/settings/schedules');
+});
+
+test('what signing in allows has the same two paragraphs for hosted and local sessions', () => {
+  assert.equal(M.signInAllows(false).length, 2);
+  assert.match(M.signInAllows(false)[0], /up to 90 days/);
+  assert.match(M.signInAllows(true)[0], /until you close the tab/);
+});
