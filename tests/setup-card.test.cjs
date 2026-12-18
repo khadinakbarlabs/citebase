@@ -94,3 +94,48 @@ test('the waiting screen counts real progress and rotates plain tips', () => {
   assert.equal(CB.waiting.tipAt(CB.waiting.TIPS.length + 1), CB.waiting.TIPS[1]);
   assert.equal(CB.waiting.tipAt(-1), CB.waiting.TIPS.at(-1));
 });
+
+// ---------- "Your first week": follow-on steps from real state ----------
+const ready = {brand: {site: 'https://acme.example/', competitors: ['Rival']}, questions: [{prompt: 'q'}], audits: [{}], snapshots: [{}]};
+
+test('without what Home read, the card holds the 5 setup steps only', () => {
+  assert.equal(CB.setupCard.state(ready, true).total, 5);
+  assert.equal(CB.setupCard.state(ready, true).complete, true);
+});
+
+test('a follow-on step is left out when its state is not known, never guessed', () => {
+  assert.deepEqual(plain(CB.setupCard.weekDone({})), {email: null, fix: null, gsc: null, schedule: null});
+  assert.equal(CB.setupCard.week({}).length, 0);
+  // Outreach needs project work; a queue alone is not enough.
+  assert.equal(CB.setupCard.weekDone({projectWork: false, queue: {to_approve: []}}).email, null);
+  const st = CB.setupCard.state(ready, true, {gscEmpty: true});
+  assert.equal(st.total, 6);
+  assert.equal(st.next.key, 'gsc');
+  assert.equal(st.next.where.section, 'connections');
+});
+
+test('each follow-on step ticks from real data', () => {
+  const none = {projectWork: true, queue: {to_approve: [{prospectId: 'p 1'}]}, prospects: [{outcome: 'new'}], actions: [{status: 'open'}], gscEmpty: true, schedules: []};
+  assert.deepEqual(plain(CB.setupCard.weekDone(none)), {email: false, fix: false, gsc: false, schedule: false});
+  assert.equal(CB.setupCard.weekDone({projectWork: true, queue: {to_send: [{}]}}).email, true);
+  assert.equal(CB.setupCard.weekDone({projectWork: true, prospects: [{draft: {approved: true}}]}).email, true);
+  assert.equal(CB.setupCard.weekDone({projectWork: true, prospects: [{outcome: 'sent'}]}).email, true);
+  assert.equal(CB.setupCard.weekDone({actions: [{status: 'open'}, {status: 'done'}]}).fix, true);
+  assert.equal(CB.setupCard.weekDone({gscEmpty: false}).gsc, true);
+  assert.equal(CB.setupCard.weekDone({schedules: [{enabled: true, check_status: 'active'}]}).schedule, true);
+  assert.equal(CB.setupCard.weekDone({schedules: [{enabled: false, check_status: 'active'}, {enabled: true, check_status: 'paused'}]}).schedule, false);
+});
+
+test('follow-on steps go to the real place, and the email step opens the first waiting draft', () => {
+  const src = {projectWork: true, queue: {to_approve: [{prospectId: 'p 1'}]}, prospects: [], actions: [], gscEmpty: true, schedules: []};
+  const week = CB.setupCard.week(src);
+  assert.deepEqual(plain(week.map(i => [i.key, i.where.section])), [['email', 'outreach'], ['fix', 'todo'], ['gsc', 'connections'], ['schedule', 'schedules']]);
+  assert.equal(week[0].where.query, 'open=p%201');
+  const st = CB.setupCard.state(ready, true, src);
+  assert.equal(st.summary, '5 of 9 done');
+  assert.equal(st.next.label, 'Approve your first email');
+  assert.equal(st.complete, false);
+  const all = CB.setupCard.state(ready, true, {projectWork: true, queue: {to_send: [{}]}, actions: [{status: 'done'}], gscEmpty: false, schedules: [{check_status: 'active'}]});
+  assert.equal(all.summary, '9 of 9 done');
+  assert.equal(all.complete, true);
+});

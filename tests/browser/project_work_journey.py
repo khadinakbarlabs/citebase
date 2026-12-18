@@ -27,7 +27,7 @@ from playwright.sync_api import expect, sync_playwright
 from starlette.testclient import TestClient
 
 from public_ui_journey import check_public_journey, fits_viewport
-from demo_setup_journey import check_demo_queue, check_demo_setup
+from demo_setup_journey import check_demo_queue, check_demo_setup, check_signin
 from portfolio_journey import check_portfolio
 from connections_journey import check_connections
 
@@ -111,9 +111,9 @@ def check_project_focus(page, base, call, ops):
     ai_card = page.get_by_role("region", name="AI recommends you")
     expect(ai_card).to_contain_text("Not yet")
     expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
-    # One setup card in the sidebar: website saved, questions next.
-    setup = page.get_by_role("region", name="Project setup")
-    expect(setup).to_contain_text("1 of 5 done")
+    # One first-week card in the sidebar: website saved, questions next, and the 4 follow-on steps still open.
+    setup = page.get_by_role("region", name="Your first week")
+    expect(setup).to_contain_text("1 of 9 done")
     expect(setup.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/new-clinic/settings")
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home/todo")
@@ -246,9 +246,13 @@ def check_project_focus(page, base, call, ops):
     todo_tab = page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do")
     nav.get_by_role("link", name="Home").press("Enter")
     expect(page).to_have_url(f"{base}/app/{root}/home")
+    # The address changes before the page redraws. Wait for the redrawn tabs, or the key press lands on a
+    # link from the old page that is about to be replaced.
     expect(todo_tab).to_be_visible()
+    expect(todo_tab).not_to_have_attribute("aria-current", "page")
     todo_tab.press("Enter")
     expect(page).to_have_url(f"{base}/app/{root}/home/todo")
+    expect(todo_tab).to_have_attribute("aria-current", "page")
     expect(focus.get_by_role("heading", name=urgent["title"])).to_be_visible()
     before_edit = len(focus_requests(project))
     open_selected(focus.get_by_role("link", name="Open to-do"), record_link("todo", urgent), urgent)
@@ -539,6 +543,7 @@ def main():
             errors = []
             public = browser_page(browser, base, errors, signed_in=False)
             check_public_journey(public, base)
+            check_signin(public, base)
             check_demo_setup(public, base)
             check_demo_queue(public, base)
             public.context.close()
@@ -600,7 +605,12 @@ def main():
             expect(new_project.get_by_text("4 buying questions ready from 1 topic.", exact=True)).to_be_visible()
             btn("Next").click()
             expect(new_project.get_by_text("Who do buyers compare you with?", exact=True)).to_be_visible()
+            btn("Next").click()
+            btn("Skip this step").click()
+            expect(new_project.locator(".wiz-review")).to_contain_text("4 buying questions from 1 topic: blog hosting")
             btn("Create and check the site").click()
+            # The first real result of the setup shows while the site check runs or right after it.
+            expect(new_project.locator(".cb-wait-first")).to_contain_text("4 buying questions saved.")
             btn("Open the project").click()
             expect(
                 page.get_by_role("heading", name="weblog.example", exact=True)

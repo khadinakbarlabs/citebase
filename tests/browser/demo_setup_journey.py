@@ -1,4 +1,4 @@
-"""Sample dashboard: the 3-step New project window as practice, and the setup card. Run by project_work_journey.py.
+"""Sample dashboard: the sign-in screen, the New project steps as practice, the first result and the first-week card. Run by project_work_journey.py.
 
 Nothing here may call the Actor: the caller asserts that no request reached the connector."""
 
@@ -9,6 +9,25 @@ from playwright.sync_api import expect
 from public_ui_journey import fits_viewport
 
 
+def check_signin(page, base):
+    """Signed-out gate: the promise, two doors of the same size, and a labelled example. No request leaves the page."""
+    for width in (1280, 375):
+        page.set_viewport_size({"width": width, "height": 860})
+        page.goto(base + "/app/")
+        expect(page.get_by_role("heading", name="Do AI tools recommend your business?")).to_be_visible()
+        sign_in = page.get_by_role("button", name="Sign in with Apify")
+        sample = page.get_by_role("link", name="Try sample data")
+        expect(sample).to_have_attribute("href", "./?demo=1")
+        a, b = sign_in.bounding_box(), sample.bounding_box()
+        assert abs(a["height"] - b["height"]) < 2 and abs(a["width"] - b["width"]) < 2, (a, b)
+        expect(page.get_by_text("One Apify account. Citebase charges no fee of its own.", exact=True)).to_be_visible()
+        example = page.get_by_role("complementary", name="Example of what Citebase checks")
+        expect(example.get_by_text("Example", exact=True)).to_be_visible()
+        expect(example).to_contain_text("A made-up answer about a made-up brand")
+        expect(example).to_contain_text("Logos belong to their owners")
+        fits_viewport(page)
+
+
 def check_demo_setup(page, base):
     for width in (1280, 375):
         page.set_viewport_size({"width": width, "height": 860})
@@ -16,19 +35,74 @@ def check_demo_setup(page, base):
         page.get_by_role("button", name="Try the setup steps").click()
         dialog = page.get_by_role("dialog", name="New project")
         expect(dialog).to_contain_text("Practice: this is the sample dashboard")
-        expect(dialog.get_by_text("Step 1 of 3", exact=True)).to_be_visible()
+        expect(dialog.get_by_text("Step 1 of 4", exact=True)).to_be_visible()
+        # The window fills the screen; wide screens show the step list, phones a progress bar.
+        box = dialog.bounding_box()
+        assert box["width"] >= width - 1 and box["height"] >= 859, box
+        rail = dialog.get_by_role("complementary", name="Setup steps")
+        if width == 375:
+            expect(rail).to_be_hidden()
+            expect(dialog.get_by_role("progressbar", name="Setup progress")).to_have_attribute("aria-valuenow", "20")
+        else:
+            expect(rail.locator("[aria-current=step]")).to_contain_text("Website")
+            expect(rail).to_contain_text("Nothing changes on your site")
         # No price and no paid button before the last step.
         expect(dialog.get_by_role("button", name="Create and check the site")).to_be_hidden()
-        dialog.get_by_label("Website", exact=True).fill("bakery.example")
-        dialog.get_by_role("button", name="Next").click()
-        expect(dialog.get_by_role("heading", name="What do you sell?")).to_be_visible()
+        expect(dialog.get_by_role("button", name="Back")).to_be_hidden()
+        website = dialog.get_by_label("Website", exact=True)
+        website.fill("bakery.example")
+        # Only what the address itself tells: the site and the name it is saved under.
+        expect(dialog.locator(".wiz-found")).to_contain_text('Saved under the brand name "bakery.example"')
+        website.press("Enter")
+        heading = dialog.get_by_role("heading", name="What do you sell?")
+        expect(heading).to_be_focused()
+        expect(dialog.get_by_text("Step 2 of 4", exact=True)).to_be_visible()
         expect(dialog).to_contain_text("about 5 buying questions")
+        # Esc goes back one step instead of closing; Enter moves on again.
+        page.keyboard.press("Escape")
+        expect(dialog.get_by_role("heading", name="What is your website?")).to_be_visible()
+        expect(website).to_have_value("bakery.example")
+        page.keyboard.press("Enter")
         dialog.get_by_label("Add a topic").fill("birthday cakes")
         dialog.get_by_label("Add a topic").press("Enter")
         expect(dialog.get_by_text("5 buying questions ready from 1 topic.", exact=True)).to_be_visible()
         fits_viewport(page)
-        dialog.get_by_role("button", name="Next").click()
-        expect(dialog.get_by_role("heading", name="Who do buyers compare you with?")).to_be_visible()
+        nxt = dialog.get_by_role("button", name="Next")
+        if width == 375:
+            # The buttons stay at the bottom of the screen on phones.
+            assert nxt.bounding_box()["y"] + nxt.bounding_box()["height"] > 860 - 40, nxt.bounding_box()
+        nxt.click()
+        expect(dialog.get_by_role("heading", name="Who do buyers compare you with?")).to_be_focused()
+        expect(dialog.get_by_text("Step 3 of 4 \u00b7 Optional", exact=True)).to_be_visible()
+        expect(dialog).to_contain_text("Citebase can also suggest rivals after it reads your site")
+        dialog.get_by_role("button", name="Back").click()
+        expect(dialog.get_by_role("heading", name="What do you sell?")).to_be_visible()
+        nxt.click()
+        nxt.click()
+        # Google: informative only, two choices of the same size, nothing connects here.
+        expect(dialog.get_by_role("heading", name="Add your Google numbers?")).to_be_focused()
+        expect(nxt).to_be_hidden()
+        later = dialog.get_by_role("button", name="Connect after setup")
+        skip_step = dialog.get_by_role("button", name="Skip this step")
+        a, b = later.bounding_box(), skip_step.bounding_box()
+        assert abs(a["height"] - b["height"]) < 2, (a, b)
+        expect(dialog.get_by_role("region", name="Google Search Console")).to_contain_text("Change anything in Search Console")
+        fits_viewport(page)
+        later.click()
+        # Review: what was entered, each with Edit, and the price only here.
+        expect(dialog.get_by_role("heading", name="Ready to create your project")).to_be_focused()
+        review = dialog.locator(".wiz-review")
+        expect(review.get_by_role("listitem")).to_have_count(4)
+        expect(review).to_contain_text("bakery.example")
+        expect(review).to_contain_text("5 buying questions from 1 topic: birthday cakes")
+        expect(review).to_contain_text("None yet. Citebase can suggest some after it reads your site.")
+        expect(review).to_contain_text("Connect Search Console right after setup")
+        dialog.get_by_role("button", name="Edit Rivals").click()
+        dialog.get_by_label("Competitors").fill("Sunrise Bakery")
+        nxt.click()
+        skip_step.click()
+        expect(review).to_contain_text("Sunrise Bakery")
+        expect(review).to_contain_text("Not now. You can connect it later.")
         skip = dialog.get_by_role("button", name="Skip for now")
         check = dialog.get_by_role("button", name="Create and check the site")
         expect(skip).to_be_visible()
@@ -43,30 +117,53 @@ def check_demo_setup(page, base):
         expect(wait).to_contain_text("Tip:")
         expect(dialog.get_by_role("heading", name="Practice finished")).to_be_visible(timeout=8000)
         expect(dialog).to_contain_text("nothing was saved and nothing was charged")
-        dialog.get_by_role("button", name="Close", exact=True).last.click()
+        # Practice ends with a first result, filled with the sample project's numbers and labelled as practice.
+        result = dialog.get_by_role("region", name=re.compile("^AI tools recommend you in 31% of buying questions"))
+        expect(result).to_contain_text("Practice \u00b7 sample numbers")
+        expect(result).to_contain_text("Gusto is 1st. You are 2nd of")
+        expect(result.get_by_role("list", name="You and your rivals").get_by_role("listitem")).to_have_count(4)
+        expect(result.get_by_role("link", name="Sign in with Apify")).to_have_attribute("href", "./?signin=1#/new")
+        fits_viewport(page)
+        result.get_by_role("button", name="Go to the sample dashboard").click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home")
+        # The sample project has many checks, so its Home never shows a first result.
+        expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
+        expect(page.locator(".fr")).to_have_count(0)
 
-        page.goto(base + "/app/?demo=1#/p/acme-payroll/home")
-        card = page.get_by_role("region", name="Project setup")
+        # "Your first week": the 5 setup steps plus the follow-on steps the sample data can answer.
+        card = page.get_by_role("region", name="Your first week")
         expect(card).to_have_count(1)
-        expect(card).to_contain_text("4 of 5 done")
+        expect(card).to_contain_text("8 of 9 done")
         expect(card).to_contain_text("Next: Add your rivals")
         expect(card.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/acme-payroll/settings")
+        card.get_by_text("See all 9 steps").click()
+        for step in ("Approve your first email", "Publish your first fix", "Connect Search Console", "Turn on automatic checks"):
+            expect(card.get_by_role("listitem").filter(has_text=step)).to_have_count(1)
         if width == 375:
-            # On phones the card is the first thing on Home.
+            # On phones: a short headline, then the queue, then the card. The card never pushes the queue down.
+            expect(page.locator(".home-lede")).to_be_hidden()
             head = page.locator(".home-head").bounding_box()
-            assert card.bounding_box()["y"] < head["y"], "The setup card should sit above the week summary on phones"
+            queue = page.locator(".home-queue").bounding_box()
+            assert head["y"] < queue["y"] < card.bounding_box()["y"], "Phone Home order: headline, queue, first-week card"
+            assert queue["y"] - (head["y"] + head["height"]) < 24, "The queue should come right after the headline"
+            assert card.bounding_box()["y"] < page.locator(".home-scores").bounding_box()["y"]
         fits_viewport(page)
-        card.get_by_role("button", name="Hide the setup card for this project").click()
-        expect(page.get_by_role("region", name="Project setup")).to_have_count(0)
+        card.get_by_role("button", name="Hide the first week card for this project").click()
+        expect(page.get_by_role("region", name="Your first week")).to_have_count(0)
         page.reload()
         expect(page.get_by_role("heading", name="Acme Payroll", exact=True)).to_be_visible()
-        expect(page.get_by_role("region", name="Project setup")).to_have_count(0)
+        expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
+        expect(page.get_by_role("region", name="Your first week")).to_have_count(0)
         # Hidden for this project only.
         page.goto(base + "/app/?demo=1#/p/northwind-cafe/home")
-        expect(page.get_by_role("region", name="Project setup")).to_have_count(1)
+        expect(page.get_by_role("region", name="Your first week")).to_have_count(1)
+        # Away from Home the card stays in the sidebar on wide screens.
+        if width == 1280:
+            page.goto(base + "/app/?demo=1#/p/northwind-cafe/answers")
+            expect(page.get_by_role("region", name="Your first week")).to_have_count(1)
         # Show the card again for the next width (same page, so reset the saved display choices in place).
         page.evaluate("() => window.CitebasePrefs.reset()")
-
 
 
 def check_demo_queue(page, base):
@@ -114,6 +211,17 @@ def check_demo_queue(page, base):
     first.click()
     dialog = page.get_by_role("dialog", name="Approve this exact draft?")
     expect(dialog).to_contain_text("Checklist for your payroll comparison")
+    # A window opened from a link closes when the address moves to another page (Back here), not only on Close.
+    page.go_back()
+    expect(page).to_have_url(home)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(queue).to_have_attribute("aria-busy", "false")
+    first.click()
+    expect(dialog).to_be_visible()
+    page.evaluate("() => { location.hash = '#/p/acme-payroll/answers'; }")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.goto(home)
+    first.click()
     dialog.get_by_role("button", name="Close", exact=True).first.click()
     # The approved email opens on its own row (no window: the sample has no verified citation to send through).
     page.goto(home)

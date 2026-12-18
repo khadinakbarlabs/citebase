@@ -1,6 +1,6 @@
 /* Project Home: the week in one sentence, the "Needs your yes" queue, three scores, a quiet "Suggested next" list,
-   "What worked", "This week" and rivals. Setup steps live in the one setup card (setup-card.js), which app.js puts at
-   the top of Home on phones. Numbers come from CB.homeData (home-data.js); the queue and story blocks from CB.homeQueue
+   "What worked", "This week" and rivals. Setup and first-week steps live in one card (setup-card.js): in the sidebar
+   on wide screens and here, after the queue, on phones. Numbers come from CB.homeData (home-data.js); the queue and story blocks from CB.homeQueue
    (home-queue.js). Every queue button is a link to the screen that does the real work: nothing is approved, sent or
    published from this file. ctx from app.js: {go(section, query), run: {checkSite, aiCheck}, more(host), badges(counts)}. */
 (function () {
@@ -248,16 +248,28 @@
     if (!CB.pages || !CB.pages.citebaseRuns) return Promise.resolve(null);
     return Promise.resolve().then(function () { return CB.pages.citebaseRuns(100); }).catch(function () { return null; });
   }
+  // Saved automatic checks, for the first-week card. null when the list cannot be read.
+  function schedules(slug) {
+    if (!CB.hasProjectWork) return Promise.resolve(null);
+    return soft(slug, 'schedule_list').then(function (r) { return r && Array.isArray(r.schedules) ? r.schedules : null; });
+  }
   function load(slug, d) {
     var extra = CB.hasProjectWork ? [soft(slug, 'project_focus', { limit: 20 }), soft(slug, 'alerts_list')] : [null, null];
     // The projects list (already loaded for the project switcher) says which runs belong to this project.
     var row = CB.history().then(function (r) { return (r.projects || []).find(function (p) { return p.project === slug; }) || null; }, function () { return null; });
-    return Promise.all([loadQueue(slug, d), extra[0], extra[1], runs(), row]).then(function (r) {
-      return Object.assign({}, r[0], { focus: r[1], alerts: r[2], runs: r[3], project: r[4] });
+    return Promise.all([loadQueue(slug, d), extra[0], extra[1], runs(), row, schedules(slug)]).then(function (r) {
+      return Object.assign({}, r[0], { focus: r[1], alerts: r[2], runs: r[3], project: r[4], schedules: r[5] });
     });
   }
   // Menu counts for pages other than Home (app.js asks once per opened project).
   function counts(slug, d) { return loadQueue(slug, d, true).then(function (src) { return HQ.queue(d, src).counts; }); }
+  // The same for the sidebar on pages other than Home: the menu counts plus what the first-week card needs.
+  function side(slug, d) {
+    return Promise.all([loadQueue(slug, d, true), schedules(slug)]).then(function (r) {
+      var src = Object.assign({}, r[0], { schedules: r[1] });
+      return { counts: HQ.queue(d, src).counts, src: src };
+    });
+  }
 
   // The sample projects are dated in the future, so their week ends on their own latest check.
   function today(d) {
@@ -280,9 +292,11 @@
         h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
       ask));
     var queueEl = queueCard(), story = h('div', { class: 'home-story' }), next = nextCard(ctx), weekSlot = h('div', { class: 'home-week-slot' });
+    // "Your first week" on phones: after the queue, never above it.
+    var firstWeek = h('div', { class: 'home-firstweek' });
     // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: queue, numbers, rivals, then the lists.
     body.appendChild(h('div', { class: 'home-layout' },
-      h('div', { class: 'home-main home-first' }, queueEl, story),
+      h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story),
       h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug); })), rivalsCard(d, slug)),
       h('div', { class: 'home-main home-rest' }, next, weekSlot)));
     sources.then(function (src) {
@@ -296,6 +310,8 @@
       if (worked) story.appendChild(workedStrip(worked));
       if (rows.length) weekSlot.appendChild(weekCard(rows));
       if (ctx.badges) ctx.badges(state.queue.counts);
+      var card = ctx.week ? ctx.week(src) : null;
+      if (card) firstWeek.appendChild(card);
     });
     if (ctx.more) {
       var more = h('section', { class: 'home-more', 'aria-label': 'More about this project' });
@@ -304,5 +320,5 @@
     }
   }
 
-  CB.homeUI = { render: render, counts: counts };
+  CB.homeUI = { render: render, counts: counts, side: side };
 })();

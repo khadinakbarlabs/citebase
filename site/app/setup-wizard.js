@@ -1,18 +1,56 @@
-/* Sign-up steps for a new project: three short screens (website, topics, rivals). Topic chips draft buying
-   questions from fixed patterns (no AI), all ticked by default. Used by CB.flows.newProject. */
+/* Sign-up steps for a new project: a calm full-screen flow with five short screens (website, what buyers ask,
+   rivals, an optional Google step and a review). Topic chips draft buying questions from fixed patterns (no AI),
+   all ticked by default. Used by CB.flows.newProject. stepLabel(), percent(), brandFrom() and reviewRows() have
+   no DOM, so Node tests can run them. */
 (function () {
   var CB = window.CB;
   var MAX_TOPICS = 10, PER_TOPIC = 5;
 
-  // Three short steps. Only the website is needed; topics and rivals can wait.
+  // Five short steps. Only the website is needed; everything else can wait. rail: the short name in the step list.
   var steps = [
-    { key: 'website', title: 'What is your website?',
+    { key: 'website', rail: 'Website', title: 'What is your website?',
+      lead: 'Citebase reads it to learn what you sell.',
       tip: 'Citebase reads up to 15 public pages of your site. Nothing on the site changes. The brand name comes from the address; change it under More options.' },
-    { key: 'topics', title: 'What do you sell?',
+    { key: 'topics', rail: 'What buyers ask', title: 'What do you sell?',
+      lead: 'Each topic becomes real buying questions for AI tools.',
       tip: 'Add a few topics, such as your main products or services. Each topic gives about 5 buying questions, so 5 topics give about 25. Short topics work best. The questions never name you, so they show whether AI tools find you on their own.' },
-    { key: 'rivals', title: 'Who do buyers compare you with?',
-      tip: 'Optional. Name the brands buyers weigh up against you. Citebase checks whether AI tools recommend them instead. Citebase can also suggest rivals after it reads your site.' }
+    { key: 'rivals', rail: 'Rivals', optional: true, title: 'Who do buyers compare you with?',
+      lead: 'You see where you stand next to the brands you name.',
+      tip: 'Optional. Name the brands buyers weigh up against you. Citebase checks whether AI tools recommend them instead. Citebase can also suggest rivals after it reads your site.' },
+    { key: 'google', rail: 'Google', optional: true, title: 'Add your Google numbers?',
+      lead: 'Search Console shows real Google clicks next to your AI results.',
+      tip: 'Optional. You connect on the Connections page once the project is saved, because Google needs a saved project to connect to. You can also do it any time later.' },
+    { key: 'review', rail: 'Review', title: 'Ready to create your project',
+      lead: 'Check the details, then choose how to start.',
+      tip: 'Nothing changes on your site. You approve every email and every fix.' }
   ];
+  // "Step 2 of 4" for the question screens; the review is the last screen, not a numbered question.
+  function stepLabel(i) {
+    var asked = steps.length - 1;
+    return i >= asked ? 'Last step' : 'Step ' + (i + 1) + ' of ' + asked + (steps[i].optional ? ' · Optional' : '');
+  }
+  function percent(i) { return Math.round((Math.max(0, Math.min(steps.length - 1, i)) + 1) / steps.length * 100); }
+  // What the address alone tells us: the host, the brand name saved by default (the host) and a letter for the badge.
+  function brandFrom(host) {
+    var clean = String(host || '').trim().toLowerCase().replace(/^www\./, '');
+    if (!clean || clean.indexOf('.') < 0) return null;
+    return { host: clean, name: clean, letter: clean.charAt(0).toUpperCase() };
+  }
+  // The review list. info: {host, name, topics: [], questions: n, rivals: [], google: 'after' | 'skip'}.
+  function reviewRows(info) {
+    var topics = info.topics || [], rivals = info.rivals || [], n = info.questions || 0;
+    var named = info.name && info.name !== info.host ? info.name + ' · ' + info.host : info.host;
+    return [
+      { key: 'website', label: 'Website', icon: 'globe', value: named || 'Not added yet' },
+      { key: 'topics', label: 'What buyers ask', icon: 'chat',
+        value: n ? n + (n === 1 ? ' buying question' : ' buying questions') + (topics.length ? ' from ' + topics.length + (topics.length === 1 ? ' topic: ' : ' topics: ') +
+          topics.slice(0, 2).join(', ') + (topics.length > 2 ? ' and ' + (topics.length - 2) + ' more' : '') : '')
+          : 'None yet. You can add them later.' },
+      { key: 'rivals', label: 'Rivals', icon: 'users', value: rivals.length ? rivals.join(', ') : 'None yet. Citebase can suggest some after it reads your site.' },
+      { key: 'google', label: 'Google', icon: 'search',
+        value: info.google === 'after' ? 'Connect Search Console right after setup' : 'Not now. You can connect it later.' }
+    ];
+  }
 
   function cleanTopic(text) {
     var t = String(text || '').replace(/\s+/g, ' ').trim().replace(/[?.!,;:]+$/g, '').trim();
@@ -85,7 +123,11 @@
       if (!next.error) input.value = '';
       input.focus();
     }
-    input.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } });
+    // Enter or a comma adds what is typed. Enter in the empty field moves on to the next step instead.
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !input.value.trim()) return;
+      if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); }
+    });
     function draw() {
       chips.replaceChildren.apply(chips, topics.map(function (t) {
         return h('li', {}, h('span', { text: t }), h('button', { type: 'button', class: 'wiz-chip-x', 'aria-label': 'Remove topic ' + t, text: '×',
@@ -114,13 +156,32 @@
       topics: function () { return topics.slice(); } };
   }
 
-  function progress(index, total) {
-    var h = CB.h, dots = [];
-    for (var i = 0; i < total; i++) dots.push(h('i', { class: i < index ? 'done' : i === index ? 'now' : '' }));
-    return h('div', { class: 'wiz-progress' }, h('span', { text: 'Step ' + (index + 1) + ' of ' + total }), h('span', { class: 'wiz-dots', 'aria-hidden': 'true' }, dots));
+  // Phone: back arrow, a thin bar and "Step 2 of 4". Wide screens show the step list (rail) instead.
+  function progress(index) {
+    var h = CB.h, fill = h('i', {});
+    fill.style.setProperty('--wiz-done', String(percent(index) / 100));
+    return h('div', { class: 'wiz-progress' },
+      h('span', { class: 'wiz-bar', role: 'progressbar', 'aria-label': 'Setup progress', 'aria-valuemin': '0', 'aria-valuemax': '100',
+        'aria-valuenow': String(percent(index)) }, fill),
+      h('span', { class: 'wiz-step-label', text: stepLabel(index) }));
+  }
+  // The step list on wide screens. A finished step is a button that goes back to it; later steps wait.
+  function rail(index, go) {
+    var h = CB.h;
+    return h('ol', { class: 'wiz-rail-steps' }, steps.map(function (st, i) {
+      var done = i < index, now = i === index;
+      var body = [h('span', { class: 'wiz-num', 'aria-hidden': 'true' }, done ? CB.icon('check') : st.key === 'review' ? CB.icon('flag') : String(i + 1)),
+        h('span', { class: 'wiz-rail-name' }, st.rail, st.optional ? h('small', { text: 'Optional' }) : null,
+          h('span', { class: 'sr-only', text: done ? ' (done)' : now ? ' (this step)' : '' }))];
+      var row = done && go ? h('button', { type: 'button', class: 'wiz-rail-step is-done', onclick: function () { go(i); } }, body)
+        : done ? h('span', { class: 'wiz-rail-step is-done' }, body)
+        : h('span', { class: 'wiz-rail-step' + (now ? ' is-now' : ''), 'aria-current': now ? 'step' : null }, body);
+      return h('li', {}, row);
+    }));
   }
 
   CB.setupWizard = { steps: steps, cleanTopic: cleanTopic, addTopic: addTopic, addTopics: addTopics, draft: draft,
-    questionsFrom: questionsFrom, topicPicker: topicPicker, progress: progress,
+    questionsFrom: questionsFrom, topicPicker: topicPicker, progress: progress, rail: rail,
+    stepLabel: stepLabel, percent: percent, brandFrom: brandFrom, reviewRows: reviewRows,
     MAX_TOPICS: MAX_TOPICS };
 })();

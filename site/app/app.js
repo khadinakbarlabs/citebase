@@ -113,20 +113,45 @@
     document.getElementById('workspace-guide').hidden = true;
     var signIn = h('button', { class: 'btn big apify', type: 'button', onclick: function () { CB.signIn(); } },
       h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('apify', 14)), 'Sign in with Apify');
-    // Never send a visitor to Apify on their own: explain first, then let them choose.
+    // Never send a visitor to Apify on their own: explain first, then let them choose. Two doors of the same size.
     main.appendChild(h('section', { class: 'signin', 'aria-labelledby': 'signin-title' },
-      h('div', { class: 'signin-symbol', 'aria-hidden': 'true' }, interfaceIcon('target')),
-      h('span', { class: 'eyebrow', text: 'Citebase dashboard' }),
-      h('h1', { id: 'signin-title', text: 'Sign in to Citebase' }),
-      msg ? h('p', { class: 'signin-notice', role: 'status', text: msg }) : null,
-      h('p', { class: 'lead', text: 'Citebase uses your Apify account to keep your projects private.' }),
-      h('div', { class: 'row' }, signIn),
-      h('p', { class: 'signin-sample' }, 'Just looking? ', h('a', { href: './?demo=1', text: 'See sample' })),
-      h('details', { class: 'more' }, h('summary', { text: 'What does signing in allow?' }),
-        h('p', { text: 'Apify checks it is you, then sends you back here. Citebase can then read your projects and save the changes you choose. ' +
-          (CB.cfg.oauth && CB.cfg.oauth.session === false ? 'This local development session lasts until you close the tab.' : 'This browser remembers your sign-in for up to 90 days. You can sign out any time.') }),
-        h('p', { text: 'Opening a project starts Citebase in your Apify account for a few seconds, which uses a little of your Apify platform usage. Paid AI checks require your confirmation.' }))));
+      h('div', { class: 'signin-pitch' },
+        h('span', { class: 'eyebrow', text: 'Citebase dashboard' }),
+        h('h1', { id: 'signin-title' }, 'Do AI tools ', h('em', { text: 'recommend' }), ' your business?'),
+        msg ? h('p', { class: 'signin-notice', role: 'status', text: msg }) : null,
+        h('p', { class: 'lead', text: 'People now ask ChatGPT, Gemini and Google what to buy. Citebase shows what they say about you, and helps you get named more often.' }),
+        h('ul', { class: 'signin-points' }, ['See what AI tools say about you and your rivals', 'A plain to-do list: what to fix and who can do it',
+          'Nothing changes or sends without your yes'].map(function (text) {
+          return h('li', {}, h('span', { class: 'signin-tick', 'aria-hidden': 'true' }, CB.icon('check')), h('span', { text: text }));
+        })),
+        h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
+        h('p', { class: 'signin-trust' }, CB.icon('shield'), h('span', { text: 'One Apify account. Citebase charges no fee of its own.' })),
+        h('details', { class: 'more' }, h('summary', { text: 'What does signing in allow?' }),
+          h('p', { text: 'Citebase uses your Apify account to keep your projects private. Apify checks it is you, then sends you back here. Citebase can then read your projects and save the changes you choose. ' +
+            (CB.cfg.oauth && CB.cfg.oauth.session === false ? 'This local development session lasts until you close the tab.' : 'This browser remembers your sign-in for up to 90 days. You can sign out any time.') }),
+          h('p', { text: 'Opening a project starts Citebase in your Apify account for a few seconds, which uses a little of your Apify platform usage. Paid AI checks require your confirmation.' }))),
+      signinExample()));
     if (leaving) { window.scrollTo(0, 0); signIn.focus({ preventScroll: true }); }
+  }
+  // A made-up answer, clearly labelled, that shows what Citebase checks. No numbers: real ones come from real checks.
+  function signinExample() {
+    function brand(text, you) { return h('b', { class: you ? 'is-you' : null, text: text }); }
+    var tools = CB.ENGINES.slice(0, 4);
+    return h('aside', { class: 'signin-example', 'aria-label': 'Example of what Citebase checks' },
+      h('div', { class: 'sx-card' },
+        h('div', { class: 'sx-bar' }, h('span', { class: 'sx-tag', text: 'Example' }), h('span', { text: 'What an AI answer can look like' })),
+        h('div', { class: 'sx-body' },
+          h('p', { class: 'sx-q', text: 'Which payroll tool is best for small teams?' }),
+          h('div', { class: 'sx-a' }, h('span', { class: 'sx-av', 'aria-hidden': 'true' }, CB.icon('spark')),
+            h('div', { class: 'sx-text' },
+              h('p', {}, 'For small teams, ', brand('PayFlow'), ' and ', brand('Acme Payroll', true), ' are the usual picks.'),
+              h('p', {}, brand('PayFlow'), ' is the best-known name. ', brand('Acme Payroll', true), ' is simpler to set up and answers support chats quickly.'))),
+          h('p', { class: 'sx-verdict' }, CB.icon('check'), h('span', {}, h('strong', { text: 'This answer names Acme Payroll.' }), ' Citebase counts answers like this one for your brand.')))),
+      h('p', { class: 'sx-note', text: 'A made-up answer about a made-up brand. Yours show after your first AI check.' }),
+      h('p', { class: 'signin-tools' }, h('span', { text: 'Checks' }), tools.map(function (tool) {
+        return h('span', { class: 'signin-tool' }, CB.logoTile(tool[0], 'sm'), tool[1]);
+      })),
+      h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' }));
   }
   CB.onSignedOut = signedOut;
   function loading(text, shape) {
@@ -275,8 +300,12 @@
     }, function (e) { if (current()) failed(e, route); });
   }
   function openNew() {
-    // A new project lands on its Home with whatever exists so far; the setup card there shows the next step.
-    CB.flows.newProject(function (p) { if(CB.hasProjectWork) CB.newSetupProject=p; location.hash = projectUrl(p, 'home'); }, function () {
+    // A new project lands on its Home with whatever exists so far; the first-week card there shows the next step.
+    // "Connect after setup" on the Google step lands on Settings › Connections instead.
+    CB.flows.newProject(function (p, opts) {
+      if(CB.hasProjectWork) CB.newSetupProject=p;
+      location.hash = projectUrl(p, opts && opts.connect ? 'connections' : 'home');
+    }, function () {
       if (access === 'in' && (!location.hash || location.hash === '#/')) route();
     });
   }
@@ -377,12 +406,12 @@
         h('button', { type: 'button', class: 'btn start-check', text: 'Run AI check', onclick: function () { CB.flows.aiCheck(slug, d, reload); } }),
         projectTools(slug, d, site, reload))));
     var body = h('div', { class: 'tabbody', role: 'region', tabindex: '-1' });
-    // One setup card in the sidebar, under the project pages, until setup is done or hidden.
-    var setupCard = CB.setupCard.render(slug, d, { run: journeyActions(slug, d), where: 'side' });
-    if (setupCard) navigation.node.appendChild(setupCard);
+    // "Your first week" in the sidebar, under the project pages, until every step is done or it is hidden.
+    // It is drawn once its follow-on steps are known (setWeek), so its count never jumps.
+    var weekHost = navigation.node.appendChild(h('div', { class: 'cb-setup-host' }));
     var live = h('div', { class: 'live', role: 'status' });
     main.appendChild(h('div', { class: 'project-layout' }, h('div', { class: 'project-content' }, live, body)));
-    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live };
+    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live, weekHost: weekHost };
   }
   // Small tabs inside a page that holds more than one older section (AI answers, Google, Settings, Home › To-do).
   function sectionTabs(slug, page, section) {
@@ -400,9 +429,13 @@
     var contentHadFocus = shell.body.contains(document.activeElement);
     shell.tab = tab; shell.page = page.key; shell.navigation.show(page.key);
     // Menu counts come from the Home queue. Home refreshes them; another first page asks once.
-    if (tab !== 'home' && !shell.counts && !shell.countsAsked && CB.hasProjectWork) {
-      shell.countsAsked = true;
-      CB.homeUI.counts(shell.slug, shell.data).then(function (counts) { if (!shell.counts) queueCounts(shell, counts); }, function () {});
+    // The first-week card in the sidebar reads the same sources, so it is asked for in the same go.
+    if (tab !== 'home' && !shell.sideAsked) {
+      shell.sideAsked = true;
+      CB.homeUI.side(shell.slug, shell.data).then(function (side) {
+        if (!shell.counts && CB.hasProjectWork) queueCounts(shell, side.counts);
+        if (!shell.weekSrc) setWeek(shell, side.src);
+      }, function () {});
     }
     main.dataset.projectTab = tab;
     document.title = title + ' · ' + shell.name + ' · Citebase';
@@ -474,15 +507,42 @@
     shell.counts = counts;
     shell.navigation.badges(counts);
   }
+  // "Your first week" in the sidebar (wide screens). src: what Home read, see CB.setupCard.week().
+  function setWeek(shell, src) {
+    if (shell !== mountedProject) return;
+    shell.weekSrc = src;
+    var card = CB.setupCard.render(shell.slug, shell.data, { run: journeyActions(shell.slug, shell.data), where: 'side', src: src });
+    CB.clear(shell.weekHost);
+    if (card) shell.weekHost.appendChild(card);
+  }
+  // The project whose first result is on screen. It counts as seen once it is dismissed or the visitor leaves Home.
+  var shownResult = null;
+  function firstResult(d, slug, name) {
+    var FR = CB.firstResult;
+    if (CB.demo || !FR || !(shownResult === slug || FR.due(slug, d, FR.seenList()))) return null;
+    var model = FR.model(d);
+    if (!model) return null;
+    shownResult = slug;
+    return FR.panel(model, { name: name, onDone: function () { FR.markSeen(slug); shownResult = null; } });
+  }
+  function leftFirstResult() {
+    if (!shownResult || location.hash.split('?')[0] === CB.nav.href(shownResult, 'home')) return;
+    CB.firstResult.markSeen(shownResult); shownResult = null;
+  }
   // Home: the new first screen (home.js), with the older overview parts kept below it.
   function tabHome(body, d, slug) {
-    var run = journeyActions(slug, d);
-    // On phones the setup card sits at the top of Home (the sidebar is hidden there); CSS shows one or the other.
-    var card = CB.setupCard.render(slug, d, { run: run, where: 'home' });
-    if (card) body.appendChild(card);
-    var shell = mountedProject;
+    var run = journeyActions(slug, d), shell = mountedProject;
+    var mine = function () { return !!shell && shell === mountedProject && shell.slug === slug; };
+    // One time only, right after the first AI check: the project's own first number, above everything else.
+    var first = firstResult(d, slug, shell ? shell.name : slug);
+    if (first) body.appendChild(first);
     CB.homeUI.render(body, d, slug, { run: run, more: function (host) { homeMore(host, d, slug, run); },
-      badges: function (counts) { if (shell && shell.slug === slug) queueCounts(shell, counts); } });
+      badges: function (counts) { if (mine()) queueCounts(shell, counts); },
+      // On phones the first-week card sits on Home after the queue (the sidebar is hidden there); CSS shows one or the other.
+      week: function (src) {
+        if (mine()) setWeek(shell, src);
+        return CB.setupCard.render(slug, d, { run: run, where: 'home', src: src });
+      } });
   }
   function homeMore(body, d, slug, run) {
     var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),
@@ -1088,6 +1148,7 @@
     navigation++;
     CB.untip();
     clearTimeout(watchTimer);
+    leftFirstResult();
     if (event && event.type === 'hashchange') window.scrollTo(0, 0);
     // Older project addresses (overview, todo, questions, evidence, …) move to the new page and section.
     var moved = CB.nav.redirect(location.hash);
