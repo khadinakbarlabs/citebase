@@ -79,3 +79,13 @@
   .sr-table td:first-child{min-width:9rem}
 }
 @media (prefers-reduced-motion:reduce){.sr-bar i{transition:none}}
+/* C-13: on a phone the Top pages table stacks. Each row is one block, each number has its name. */
+@media (max-width: 640px) {
+  .sr-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sr-stack, .sr-stack tbody { display: block; }
+  .sr-stack tr { display: block; padding: .55rem 0; border-bottom: 1px solid var(--grid); }
+  .sr-stack td { display: flex; justify-content: space-between; gap: 1rem; border: 0; padding: .1rem 0; }
+  .sr-stack td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: .78rem; }
+  .sr-stack td.sr-path { display: block; font-weight: 600; padding-bottom: .25rem; }
+  .sr-stack .sr-path a { word-break: normal; overflow-wrap: anywhere; }
+}

@@ -498,13 +498,17 @@
     });
   }
 
-  function exportProject(slug, d) {
-    var file = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
-    var url = URL.createObjectURL(file), a = h('a', { href: url, download: slug + '-citebase.json' });
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions', 'Recommended', 'Low', 'High', 'Mentioned', 'Cited'],
-      (d.snapshots || []).map(function (x) { return [x.snapshot, x.saved_on, x.prompts, x.recommendation_share, x.rs_low, x.rs_high, x.mentioned_rate, x.cited_rate]; }));
-    CB.toast('Downloaded the project (JSON) and its AI checks (CSV)');
+  // which: 'json' (every saved check) or 'csv' (the AI checks as a spreadsheet). Without it, both, as before.
+  function exportProject(slug, d, which) {
+    var pctValue = function (v) { return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 10 : ''; };
+    if (which !== 'csv') {
+      var file = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(file), a = h('a', { href: url, download: slug + '-citebase.json' });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      if (which === 'json') CB.toast('Downloaded ' + slug + '-citebase.json');
+    }
+    if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)'],
+      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts, pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high), pctValue(x.mentioned_rate), pctValue(x.cited_rate)]; }));
   }
 
   /* ---------- project overview ---------- */
@@ -621,7 +625,10 @@
     var placed = log && log.length ? CB.proof.place(log, snaps.map(function (x) { return x.saved_on; })) : [];
     var marks = CB.proof.chartMarks(placed);
     if (marks.length) leg.appendChild(h('span', {}, h('i', { class: 'mark' }), 'Change logged'));
-    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
+    // Scale the axis to the data (12 to 41% is drawn on 0 to 60%, not 0 to 100%).
+    var tops = [].concat.apply([], series.map(function (se) { return se.vals; })).concat(band ? band.hi : []).filter(rate);
+    var ceiling = [0.2, 0.4, 0.6, 0.8].filter(function (v) { return v >= Math.max.apply(null, tops.concat([0])) * 1.05; })[0] || 1;
+    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, max: ceiling, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
       endLabels: !compact && series.length > 1,
       tipTitle: function (i) { return CB.roundName(snaps[i]) + ' · ' + day(snaps[i].saved_on); },
       tipExtra: function (i) { var x = snaps[i]; return (recommendation && !engines && hasRange(x) ? ['Probably between ' + pct(x.rs_low) + '–' + pct(x.rs_high)] : [])
@@ -693,7 +700,11 @@
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
     body.appendChild(holder); draw();
     body.appendChild(compareCard(snaps, engines, d.project));
-    body.appendChild(gapCard(d.citation_gap, d));
+    // The full list lives on Competitors. Here it is one line and a link, so the same list is not shown twice.
+    var gapSites = d.citation_gap && d.citation_gap.sites ? d.citation_gap.sites.length : 0;
+    if (CB.hasProjectWork && gapSites) body.appendChild(card('Cited for rivals, not you', gapSites + (gapSites === 1 ? ' site was' : ' sites were') + ' quoted in answers that named a rival and left you out.', h('p', {},
+      h('a', { class: 'btn ghost small', href: projectUrl(slug, 'competitors'), text: 'See the sites on Competitors' }))));
+    else body.appendChild(gapCard(d.citation_gap, d));
     if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
   }
   function factChecksCard(project, facts) {
@@ -737,8 +748,9 @@
     if (snaps.length < 2) return empty('Compare two AI checks', 'Needs two AI checks. Re-check in about a month to see what moved.');
     var a = h('select', { 'aria-label': 'First AI check' }), b = h('select', { 'aria-label': 'Second AI check' });
     snaps.forEach(function (x, i) {
-      a.appendChild(h('option', { value: String(i), selected: i === 0, text: CB.roundName(x) + ' (' + short(x.saved_on) + ')' }));
-      b.appendChild(h('option', { value: String(i), selected: i === snaps.length - 1, text: CB.roundName(x) + ' (' + short(x.saved_on) + ')' }));
+      var name = x.snapshot === 'baseline' ? 'Starting point (' + short(x.saved_on) + ')' : CB.roundName(x);
+      a.appendChild(h('option', { value: String(i), selected: i === 0, text: name }));
+      b.appendChild(h('option', { value: String(i), selected: i === snaps.length - 1, text: name }));
     });
     var out = h('div', {});
     function draw() {

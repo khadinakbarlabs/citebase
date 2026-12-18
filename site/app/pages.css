@@ -103,8 +103,9 @@ dialog.dlg.side-panel[open] { display: flex; flex-direction: column; animation: 
 .c4-sample { position: absolute; inset: 0; display: grid; align-items: end; opacity: .3; filter: blur(1.5px) saturate(.6); pointer-events: none; }
 .c4-sample svg { width: 100%; height: auto; }
 .c4-sample-tag { position: absolute; top: 14px; right: 14px; }
-.c4-empty-over { position: relative; display: grid; justify-items: center; gap: 10px; max-width: 460px; padding: 20px 22px; border-radius: var(--r);
-  background: color-mix(in srgb, var(--card) 88%, transparent); text-align: center; }
+.c4-empty-over { position: relative; display: grid; justify-items: center; gap: 10px; max-width: 460px; padding: 36px 46px; border-radius: var(--r);
+  /* C-22: a soft fade into the page, not a box with edges. */
+  background: radial-gradient(ellipse closest-side, color-mix(in srgb, var(--card) 94%, transparent) 62%, transparent 100%); text-align: center; }
 .c4-empty-over h3 { margin: 4px 0 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
 .c4-empty-over p { margin: 0; font-size: 13.5px; color: var(--ink-2); }
 .c4-empty-over .c4-small { color: var(--muted); font-size: 12.5px; }
@@ -206,3 +207,5 @@ div.c4-email-body p { margin: 0 0 8px; }
 /* The page area takes focus after a page change so keyboard and screen-reader users land in it; it is not a control, so no ring. */
 .tabbody:focus-visible{outline:none}
 .c4-ans-more[aria-disabled="true"] { opacity: .55; cursor: progress; }
+/* B-05, D-07: the plan title no longer sits on top of its sub-line. */
+.seo-plan > h3 + .small-note { margin-top: .4rem; }

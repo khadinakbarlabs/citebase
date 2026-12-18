@@ -3,8 +3,8 @@
   'use strict';
   var CB = window.CB, h = CB.h;
 
-  function tile(title, text, button) {
-    return h('section', { class: 'card report-tile' }, h('h2', { text: title }), h('p', { class: 'muted', text: text }), button);
+  function tile(title, text) {
+    return h('section', { class: 'card report-tile' }, h('h2', { text: title }), h('p', { class: 'muted', text: text }), Array.prototype.slice.call(arguments, 2));
   }
   function button(label, run, ghost) {
     return h('button', { type: 'button', class: 'btn small' + (ghost ? ' ghost' : ''), text: label, onclick: run });
@@ -63,8 +63,9 @@
       grid.appendChild(tile('Weekly summary', 'See the short weekly text Citebase prepares: what changed, what needs a decision and the next check.',
         button('Preview the weekly summary', function () { previewSummary(slug); }, true)));
     }
-    grid.appendChild(tile('Download the project', 'Get every saved check as a file (JSON) and the AI checks as a spreadsheet (CSV).',
-      button('Download', function () { tools.exportProject(slug, d); }, true)));
+    grid.appendChild(tile('Download the project', 'Get everything saved for this project as one file (JSON), or just the AI checks as a spreadsheet (CSV) with percent values.',
+      button('Download everything (JSON)', function () { tools.exportProject(slug, d, 'json'); }, true),
+      button('Download AI checks (CSV)', function () { tools.exportProject(slug, d, 'csv'); }, true)));
     body.appendChild(grid);
     if (CB.hasProjectWork && CB.sheetsUI) body.appendChild(CB.sheetsUI.overview(slug));
   }

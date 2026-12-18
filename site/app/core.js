@@ -90,7 +90,11 @@
   CB.engine = function (k) { var e = engineRow(k); return e ? e[1] : k; };
   CB.ecls = function (k) { var e = engineRow(k); return e ? e[2] : 'e7'; };
   // Saved AI checks keep the id "baseline" for the first one; people see "Starting point".
-  CB.roundName = function (x) { return x.snapshot === 'baseline' ? 'Starting point' : x.snapshot; };
+  // A check saved under a date code such as 2027-02 reads as its date ("Feb 14"); a name the person chose stays as it is.
+  CB.roundName = function (x) {
+    if (x.snapshot === 'baseline') return 'Starting point';
+    return /^\d{4}-\d{2}(-\d{2})?$/.test(String(x.snapshot || '')) ? (CB.short(x.saved_on) || CB.short(x.snapshot)) : x.snapshot;
+  };
   CB.roundLabel = function (x) { return x.snapshot === 'baseline' ? 'Starting point' : CB.short(x.saved_on) || x.snapshot; };
 
 
@@ -256,6 +260,7 @@
     var url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
     var a = h('a', { href: url, download: name }); document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    if (CB.toast) CB.toast('Downloaded ' + name, { tone: 'info' });
   };
 
   /* ---------- sign-in with Apify (OAuth, PKCE) ---------- */

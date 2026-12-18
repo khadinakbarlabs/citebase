@@ -158,3 +158,5 @@
   .setup-steps .btn { padding-inline: .65rem; }
   .setup-record dl { gap: .7rem 1.1rem; }
 }
+.setup-practice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .6rem 0; }
+.setup-practice small { color: var(--muted); }

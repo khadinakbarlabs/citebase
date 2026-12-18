@@ -15,7 +15,7 @@
 
 /* Cards */
 .c6-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:.9rem;margin:0 0 1rem}
-.c6-card{display:grid;align-content:start;gap:.5rem;min-width:0;padding:1rem 1.05rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.c6-card{display:flex;flex-direction:column;gap:.5rem;min-width:0;padding:1rem 1.05rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
 .c6-card[data-state="on"]{border-color:var(--good-line)}
 .c6-card[data-state="off"] .c6-ic{color:var(--faint)}
 .c6-card-top{display:flex;align-items:center;gap:.6rem;min-width:0}
@@ -79,3 +79,8 @@
 .c6-money:not(.c6-card .c6-money):not(.c6-head-card .c6-money):not(.c6-empty .c6-money):not(.c6-spend .c6-money){margin-bottom:1rem}
 .card>h3+.facts{margin-top:.6rem}
 .c6-grid.c6-assist{align-items:start}
+
+/* D-15: the button sits at the foot of every card, so cards in a row line up. */
+.c6-card-foot{margin-top:auto}
+.c6-card .c6-money{margin-top:auto}
+.c6-card .c6-card-foot{margin-top:.4rem}
