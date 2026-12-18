@@ -52,7 +52,8 @@
       { date: '2027-02-10', health_score: 88, subscores: { 'ai-search': 90, 'on-page': 91, technical: 82 } }],
     site_changes: { since: '2026-12-12', fixed: ['Missing meta descriptions', 'AI bots blocked in robots.txt', 'No FAQ schema'], 'new': ['Slow main image'], still_open: ['Thin pricing page'] },
     experiments: [{ date: '2026-12-20', action: 'Published "Payroll for 10-person teams" guide', mechanism: 'Answers a buying question directly' },
-      { date: '2027-01-08', action: 'Got listed on a comparison page', mechanism: 'Site cited for rivals in 6 answers' }],
+      { date: '2027-01-08', action: 'Got listed on a comparison page', mechanism: 'Site cited for rivals in 6 answers' },
+      { date: '2027-01-22', action: 'Published 3 site fixes from the January site check', mechanism: 'Clearer titles and FAQ markup on the pricing pages' }],
     settings: { country: 'us', language: 'en', frequency: 'monthly' },
     todo: [{ step: 'Unblock GPTBot and PerplexityBot', status: 'done', updated: '2026-11-20' }, { step: 'Add FAQ schema to the pricing page', status: 'done', updated: '2026-12-02' },
       { step: 'Pitch capterra.com for the payroll comparison', status: 'open', updated: '2027-02-14',
@@ -61,7 +62,15 @@
         finding_id: 'sample/site/Slow main image', evidence: 'The latest saved site audit flagged the main image as slow.',
         acceptance_condition: 'Check the file size and display size of the home page image, then record the change.' },
       { step: 'Write a page for "payroll with hr and time off"', status: 'open', updated: '2027-02-14',
-        finding_id: 'sample/search/payroll with hr and time off', evidence: 'The saved search export recorded 2,100 impressions and 12 clicks for this query.' }],
+        finding_id: 'sample/search/payroll with hr and time off', evidence: 'The saved search export recorded 2,100 impressions and 12 clicks for this query.' },
+      // Two page fixes with new copy: one approved and ready to publish, one waiting for approval (Home "Needs your yes").
+      { step: 'Give the pricing and plans pages their own titles', status: 'approved', updated: '2027-02-12',
+        page_url: 'https://acmepayroll.example/pricing', before_title: 'Plans and pricing | Acme Payroll', after_title: 'Payroll pricing for small teams | Acme Payroll',
+        evidence: 'The latest saved site audit found that the pricing and plans pages use the same title.' },
+      { step: 'Rewrite the home page search description', status: 'open', updated: '2027-02-13',
+        page_url: 'https://acmepayroll.example/', before_description: 'Acme Payroll. Payroll software.',
+        after_description: 'Run payroll for a small team in minutes. Flat price, tax filing and time off included.',
+        evidence: 'The saved search export shows many views and few clicks for the home page.' }],
     due: [], questions: questions(),
     rivals: { round: '2027-02', answers: 198, previous_round: '2027-01', avg_position: 2.3, sentiment: { positive: 61, neutral: 30, mixed: 4, negative: 4 },
       note: 'Gusto is named in more buying answers than you.', brands: [
@@ -75,7 +84,8 @@
         { site: 'capterra.com', answers_citing_it: 14, answers_for_rivals_without_you: 7, answers_that_recommend_you: 2, engines: ['perplexity', 'google-aio'], rivals_named: ['Gusto', 'Rippling'], example_questions: ['best payroll software for a 10 person company'] },
         { site: 'nerdwallet.com', answers_citing_it: 9, answers_for_rivals_without_you: 5, answers_that_recommend_you: 1, engines: ['google-aio', 'chatgpt'], rivals_named: ['Gusto', 'ADP'], example_questions: ['cheapest payroll service for startups'] },
         { site: 'reddit.com', answers_citing_it: 11, answers_for_rivals_without_you: 4, answers_that_recommend_you: 3, engines: ['perplexity'], rivals_named: ['Gusto'], example_questions: ['alternatives to gusto for small teams'] },
-        { site: 'forbes.com', answers_citing_it: 5, answers_for_rivals_without_you: 3, answers_that_recommend_you: 0, engines: ['chatgpt'], rivals_named: ['ADP', 'Paychex'], example_questions: ['payroll with built-in hr and time off tracking'] }] },
+        { site: 'forbes.com', answers_citing_it: 5, answers_for_rivals_without_you: 3, answers_that_recommend_you: 0, engines: ['chatgpt'], rivals_named: ['ADP', 'Paychex'], example_questions: ['payroll with built-in hr and time off tracking'] },
+        { site: 'teamfinance.example', answers_citing_it: 6, answers_for_rivals_without_you: 3, answers_that_recommend_you: 0, engines: ['perplexity'], rivals_named: ['Rippling'], example_questions: ['payroll software that handles contractors and employees'] }] },
     ai_bot_visits: { period: { from: '2027-02-01', to: '2027-02-07' }, answer_bot_requests: 2932, training_bot_requests: 310, bots: [
       { bot: 'Googlebot', owner: 'Google', kind: 'answer', requests: 1880, blocked: 0, pages: 240 },
       { bot: 'bingbot', owner: 'Microsoft', kind: 'answer', requests: 640, blocked: 0, pages: 180 },
@@ -212,6 +222,8 @@
         example_urls: ['https://northwindcafe.example/brunch', 'https://northwindcafe.example/breakfast']}
     ], passed: ['HTTPS', 'Mobile viewport', 'Readable menu', 'AI bots allowed']
   });
+  // Runs of the sample account that belong to Acme (Home "This week"). Keys match the sample run list below.
+  acme.attributed_runs = { s4: 'sample', s5: 'sample' };
   var projects = { 'acme-payroll': acme, 'northwind-cafe': cafe };
   // Sample answer wording (fictional) for the Latest answers feed and the fact-check window.
   var answers = {
@@ -250,7 +262,7 @@
       return { project: k, site: p.brand.site, brand: p.brand.name, rounds: p.snapshots.length, health_score: a ? a.health_score : null,
         last_site_check: a ? a.date : null,
         last_round_saved: s ? s.saved_on : null, open_todos: p.todo.filter(function (t) { return t.status === 'open'; }).length,
-        updated: s ? s.saved_on : null, due: p.due };
+        updated: s ? s.saved_on : null, due: p.due, attributed_runs: p.attributed_runs || {} };
     }) };
   }
   window.CB_DEMO = { call: function (tool, args) {
@@ -288,7 +300,7 @@
       { id: 's1', actId: 'bm', status: 'RUNNING', startedAt: day(0.01) },
       { id: 's2', actId: 'aio', status: 'SUCCEEDED', startedAt: day(1), finishedAt: day(0.99), defaultDatasetId: 'd2' },
       { id: 's3', actId: 'bm', status: 'SUCCEEDED', startedAt: day(1), finishedAt: day(0.98), defaultDatasetId: 'd3' },
-      { id: 's4', actId: 'cb', status: 'SUCCEEDED', startedAt: day(3), finishedAt: day(2.99) },
+      { id: 's4', actId: 'cb', status: 'SUCCEEDED', startedAt: day(3), finishedAt: day(2.99), meta: { origin: 'SCHEDULER' } },
       { id: 's5', actId: 'cb', status: 'FAILED', startedAt: day(6), finishedAt: day(5.99) },
       { id: 's6', actId: 'cb', status: 'SUCCEEDED', startedAt: day(9), finishedAt: day(8.99) }] };
     var acts = { bm: ['ai-search-brand-monitor', 'AI Search Brand Monitor'], aio: ['google-ai-overviews-scraper', 'Google AI Overviews Scraper'], cb: ['citebase', 'Citebase'] };

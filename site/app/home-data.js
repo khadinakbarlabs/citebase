@@ -146,8 +146,10 @@
   }
   var FOCUS = { review: ['review', 'Some help', '5 min'], overdue: ['overdue', 'Big help', '15 min'], open: ['open', 'Some help', '15 min'],
     opportunity: ['opportunity', 'Some help', '20 min'] };
-  function focusItems(focus) {
-    return ((focus && focus.items) || []).filter(function (x) { return x && FOCUS[x.priority] && x.title; }).map(function (x, i) {
+  // skip: record ids the "Needs your yes" queue already lists.
+  function focusItems(focus, skip) {
+    skip = skip || [];
+    return ((focus && focus.items) || []).filter(function (x) { return x && FOCUS[x.priority] && x.title && skip.indexOf(x.record_id) < 0; }).map(function (x, i) {
       var f = FOCUS[x.priority];
       return item({ id: 'focus-' + x.record_id, score: HOME_RULES.score[f[0]] - i * 0.01, title: x.title,
         text: x.next_step || x.reason || '', help: f[1], time: f[2], cost: CB.money.NONE,
@@ -174,11 +176,13 @@
       text: 'A schedule checks again on its own, so changes show up here without you starting them.',
       help: 'Some help', time: '2 min', cost: CB.money.NONE, action: { label: 'Plan checks', section: 'schedules' } });
   }
-  // sources: {projectWork, focus, queue, alerts}. Returns {top, total}.
+  // sources: {projectWork, focus, queue, alerts, queued, queuedRecords}. Returns {top, total}.
+  // queued: the "Needs your yes" queue (home-queue.js) already lists the emails to approve, so they are left out here,
+  // and so are the to-dos whose record ids are in queuedRecords.
   function nextSteps(d, sources) {
     sources = sources || {};
-    var all = [].concat(setupItems(d, sources.projectWork), approvalItems(sources.queue), alertItems(sources.alerts), siteItems(d),
-      sources.projectWork ? focusItems(sources.focus) : todoItems(d), dueItems(d));
+    var all = [].concat(setupItems(d, sources.projectWork), sources.queued ? [] : approvalItems(sources.queue), alertItems(sources.alerts), siteItems(d),
+      sources.projectWork ? focusItems(sources.focus, sources.queued ? sources.queuedRecords : null) : todoItems(d), dueItems(d));
     if (!all.length) all.push(againItem(d));
     var seen = {};
     all = all.filter(function (x) { var k = x.title.toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; })
@@ -208,13 +212,17 @@
   }
 
   /* ---------- plain-text update for an AI assistant ---------- */
-  function copyText(name, d, list, next) {
+  function copyText(name, d, list, next, waiting) {
     var lines = ['Citebase update for ' + name + (latestDate(d) ? ' (last check ' + latestDate(d) + ')' : ''), '', weekSentence(d, list), ''];
     list.forEach(function (sc) {
       lines.push('- ' + sc.label + ': ' + (sc.has ? sc.value + (sc.unit || '') + ' (' + sc.word + '). ' + sc.changeText + '.' : 'not measured yet.'));
     });
+    if (waiting && waiting.total) {
+      lines.push('', 'Needs my yes (' + waiting.total + '):');
+      waiting.groups.forEach(function (g) { g.items.forEach(function (x) { lines.push('- ' + x.title + (x.where ? ' (' + x.where + ')' : '')); }); });
+    }
     if (next && next.top.length) {
-      lines.push('', 'Do this next:');
+      lines.push('', 'Suggested next:');
       next.top.forEach(function (x, i) { lines.push((i + 1) + '. ' + x.title + (x.text ? ' ' + x.text : '')); });
     }
     return lines.join('\n');

@@ -1,9 +1,11 @@
-/* Project Home: the week in one sentence, three scores, one "Do this next" list, rivals and outreach. Setup steps
-   live in the one setup card (setup-card.js), which app.js puts at the top of Home on phones.
-   Numbers come from CB.homeData (home-data.js). ctx from app.js: {go(section, query), run: {checkSite, aiCheck}, more(host)}. */
+/* Project Home: the week in one sentence, the "Needs your yes" queue, three scores, a quiet "Suggested next" list,
+   "What worked", "This week" and rivals. Setup steps live in the one setup card (setup-card.js), which app.js puts at
+   the top of Home on phones. Numbers come from CB.homeData (home-data.js); the queue and story blocks from CB.homeQueue
+   (home-queue.js). Every queue button is a link to the screen that does the real work: nothing is approved, sent or
+   published from this file. ctx from app.js: {go(section, query), run: {checkSite, aiCheck}, more(host), badges(counts)}. */
 (function () {
   'use strict';
-  var CB = window.CB, h = CB.h, s = CB.s, HD = CB.homeData;
+  var CB = window.CB, h = CB.h, s = CB.s, HD = CB.homeData, HQ = CB.homeQueue;
   var uid = 0;
 
   function link(slug, section, query, text, cls) {
@@ -56,39 +58,137 @@
       h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : null),
         h('span', { class: 'home-word tone-' + sc.tone, text: sc.word })),
       h('p', { class: 'home-delta', text: sc.changeText }));
+    var yard = sc.key === 'ai' ? yardstick(sc.yard) : null;
+    if (yard) card.append(yard);
     if (spark) card.append(spark); // append(null) would print the word "null".
     else card.append(h('p', { class: 'home-trend-note', text: 'Your trend line starts after your next check.' }));
     return card;
   }
+  // Where you stand against the most-named brand. Shown only when the rivals data has you and one other brand.
+  function yardstick(y) {
+    if (!y) return null;
+    var top = Math.max(y.you, y.other, 1), fill = h('span', { class: 'home-yard-fill' }), lead = h('span', { class: 'home-yard-lead' });
+    fill.style.width = Math.max(2, Math.round(y.you / top * 100)) + '%';
+    lead.style.left = Math.min(100, Math.round(y.other / top * 100)) + '%';
+    return h('div', { class: 'home-yard' },
+      h('div', { class: 'home-yard-track', role: 'img', 'aria-label': y.label }, fill, y.lead ? null : lead),
+      h('p', { class: 'home-yard-text', text: 'Named in AI answers: you ' + y.you + '%. ' + y.text }));
+  }
 
+  /* ---------- "Needs your yes": the queue ---------- */
+  function countPill(n, label) { return h('span', { class: 'hq-cnt', 'aria-label': label, text: String(n) }); }
+  function rowMark(item, group) {
+    var logo = item.logo && CB.logoTile ? CB.logoTile(item.logo, 'sm') : null;
+    // A site gets a round letter, like the rivals and sites lists.
+    if (item.site && CB.journey && CB.journey.badge) return CB.journey.badge(item.site, 'hq');
+    return logo ? h('span', { class: 'hq-ic has-logo', 'aria-hidden': 'true' }, logo) : h('span', { class: 'hq-ic', 'aria-hidden': 'true' }, CB.icon(group.icon));
+  }
+  function queueRow(item, group, slug) {
+    var meta = [item.who ? 'Owner: ' + item.who : '', item.when ? (item.group === 'emails' ? 'Draft saved ' : 'Updated ') + CB.short(item.when) : ''].filter(Boolean).join(' · ');
+    return h('li', { class: 'hq-item', 'data-queue-item': item.id },
+      rowMark(item, group),
+      h('div', { class: 'hq-body' },
+        h('p', { class: 'hq-title', text: item.title }),
+        item.where ? h('p', { class: 'hq-where', text: item.where }) : null,
+        item.gain ? h('p', { class: 'hq-gain' }, CB.icon('trend'), h('span', { text: item.gain })) : null,
+        meta ? h('p', { class: 'hq-meta', text: meta }) : null),
+      h('a', { class: 'btn small hq-go' + (item.strong ? '' : ' ghost'), href: CB.nav.href(slug, item.action.section, item.action.query),
+        'aria-label': item.action.label + ': ' + item.title, text: item.action.label }));
+  }
+  function queueGroup(group, slug) {
+    var id = 'home-queue-' + group.key;
+    return h('section', { class: 'hq-group', 'aria-labelledby': id, 'data-queue-group': group.key },
+      h('div', { class: 'hq-group-head' }, CB.icon(group.icon),
+        h('h3', { id: id, text: group.label }), countPill(group.count, group.countLabel),
+        group.reviewAll ? h('a', { class: 'btn tiny hq-all', href: CB.nav.href(slug, group.reviewAll.action.section, group.reviewAll.action.query),
+          'aria-label': group.reviewAll.label + ' ' + group.label.toLowerCase() + ', starting with the first', text: group.reviewAll.label }) : null),
+      h('ul', { class: 'hq-list' }, group.items.map(function (item) { return queueRow(item, group, slug); })));
+  }
+  // Nothing waiting: a calm card that says so, with what happened this week when the records say.
+  function doneCard(card, d, rows, openAsk) {
+    var fresh = !(d.snapshots || []).length && !(d.audits || []).length, said = HQ.weekSummary(rows);
+    card.classList.add('is-done');
+    card.append(h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
+      h('h2', { id: 'home-queue-h', text: fresh ? 'Nothing needs your yes yet' : 'All done' }),
+      h('p', { class: 'sub', text: fresh ? 'Emails to approve and fixes to publish show up here as soon as they are ready.'
+        : 'Nothing needs your yes right now.' + (said ? ' ' + said : '') }),
+      h('button', { type: 'button', class: 'btn small ghost', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask what’s next' })));
+  }
+  function fillQueue(card, q, d, slug, rows, openAsk) {
+    CB.clear(card); card.setAttribute('aria-busy', 'false');
+    if (!q.total) { doneCard(card, d, rows, openAsk); return; }
+    card.append(h('div', { class: 'card-top' }, h('div', {},
+      h('h2', { id: 'home-queue-h' }, 'Needs your yes', countPill(q.total, q.total + (q.total === 1 ? ' thing' : ' things') + ' waiting for your yes')),
+      h('p', { class: 'sub', text: 'Nothing is sent or published until you click.' }))));
+    q.groups.forEach(function (group) { card.appendChild(queueGroup(group, slug)); });
+  }
+  function queueCard() {
+    return h('section', { class: 'card home-queue', 'aria-labelledby': 'home-queue-h', 'aria-busy': 'true' },
+      h('h2', { id: 'home-queue-h', text: 'Needs your yes' }), h('p', { class: 'muted', text: 'Checking what is waiting for you…' }));
+  }
+
+  /* ---------- "Suggested next": the other recommendations, kept quiet under the queue ---------- */
   function chip(text, cls) { return h('span', { class: 'home-chip' + (cls ? ' ' + cls : ''), text: text }); }
   function nextItem(item, i, ctx) {
     var a = item.action, main;
-    if (a.run && ctx.run[a.run]) main = h('button', { type: 'button', class: 'btn small', text: a.label, onclick: ctx.run[a.run] });
-    else main = h('a', { class: 'btn small', href: CB.nav.href(ctx.slug, a.section || 'home', a.query), text: a.label });
+    if (a.run && ctx.run[a.run]) main = h('button', { type: 'button', class: 'btn small ghost', text: a.label, onclick: ctx.run[a.run] });
+    else main = h('a', { class: 'btn small ghost', href: CB.nav.href(ctx.slug, a.section || 'home', a.query), text: a.label });
     return h('li', { class: 'home-next-item' },
       h('span', { class: 'home-next-n', 'aria-hidden': 'true', text: String(i + 1) }),
       h('div', { class: 'home-next-body' },
-        h('h4', { text: item.title }), item.text ? h('p', { text: item.text }) : null,
+        h('h3', { text: item.title }), item.text ? h('p', { text: item.text }) : null,
         h('div', { class: 'home-chips' }, chip(item.help, item.help === 'Big help' ? 'big' : ''), chip(item.time), chip(item.cost, CB.money.isPaid(item.cost) ? 'paid' : 'free'))),
       h('div', { class: 'home-next-go' }, main));
   }
-  function nextCard(d, ctx, sources) {
-    var list = h('ol', { class: 'home-next-list', 'aria-busy': 'true' }, h('li', { class: 'muted', text: 'Picking your next steps…' }));
+  function nextCard(ctx) {
+    var listEl = h('ol', { class: 'home-next-list', 'aria-busy': 'true' }, h('li', { class: 'muted', text: 'Picking your next steps…' }));
     var count = h('span', { class: 'muted home-count' });
     var card = h('section', { class: 'card home-next', 'aria-labelledby': 'home-next-h' },
-      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-next-h', text: 'Do this next' }),
+      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-next-h', text: 'Suggested next' }),
         h('p', { class: 'sub', text: 'Picked from all your checks. Ranked by how much each one helps.' })),
-        h('div', { class: 'tools' }, count, link(ctx.slug, 'todo', '', 'See all to-dos'))), list);
-    sources.then(function (src) {
-      if (!card.isConnected) return;
-      var next = HD.nextSteps(d, src);
-      ctx.next = next;
-      CB.clear(list); list.setAttribute('aria-busy', 'false');
-      next.top.forEach(function (item, i) { list.appendChild(nextItem(item, i, ctx)); });
+        h('div', { class: 'tools' }, count, link(ctx.slug, 'todo', '', 'See all to-dos'))), listEl);
+    card.fill = function (next) {
+      CB.clear(listEl); listEl.setAttribute('aria-busy', 'false');
+      next.top.forEach(function (item, i) { listEl.appendChild(nextItem(item, i, ctx)); });
       if (next.total > next.top.length) count.textContent = next.top.length + ' of ' + next.total;
-    });
+    };
     return card;
+  }
+
+  /* ---------- "What worked" and "This week" ---------- */
+  function workedStrip(w) {
+    return h('section', { class: 'home-worked tone-' + w.tone, 'aria-label': w.label },
+      h('span', { class: 'home-worked-mark', 'aria-hidden': 'true' }, CB.icon(w.tone === 'up' ? 'check' : w.tone === 'down' ? 'alert' : 'trend')),
+      h('div', {}, h('p', { class: 'home-worked-text' }, h('strong', { text: w.label + ': ' }), w.text),
+        w.marks.length > 1 ? h('ul', { class: 'home-worked-marks' }, w.marks.map(function (m) { return h('li', { text: CB.short(m.date) + ': ' + m.text }); })) : null,
+        h('p', { class: 'home-worked-note', text: w.caution })));
+  }
+  function weekCard(rows) {
+    return h('section', { class: 'card home-week', 'aria-labelledby': 'home-week-h' },
+      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-week-h', text: 'This week' }),
+        h('p', { class: 'sub', text: 'Checks and changes saved for this project in the last 7 days.' })),
+        h('div', { class: 'tools' }, h('a', { class: 'ext', href: '#/activity', text: 'See all' }))),
+      h('ul', { class: 'home-week-list' }, rows.map(function (r) {
+        return h('li', { class: r.tone ? 'tone-' + r.tone : null },
+          r.who ? h('span', { class: 'home-week-who', text: r.who }) : null,
+          h('span', { class: 'home-week-text', text: r.text }),
+          h('time', { class: 'home-week-at', datetime: new Date(r.at).toISOString(), text: CB.short(new Date(r.at).toISOString().slice(0, 10)) }));
+      })));
+  }
+
+  /* ---------- "Ask your assistant": ready prompts to copy ---------- */
+  function askSheet(list) {
+    var body = h('div', {}, h('p', { class: 'sub', text: 'Pick one to copy it, then paste it into your AI assistant.' }),
+      h('ul', { class: 'home-ask-list' }, list.map(function (p) {
+        var row = h('button', { type: 'button', class: 'home-ask-row', 'data-prompt': p.key },
+          h('span', { class: 'hq-ic', 'aria-hidden': 'true' }, CB.icon(p.icon)),
+          h('span', { class: 'home-ask-body' }, h('span', { class: 'home-ask-title', text: p.title }), h('span', { class: 'home-ask-text', text: p.prompt })),
+          h('span', { class: 'home-ask-copy' }, CB.icon('copy'), h('span', { text: 'Copy' })));
+        row.addEventListener('click', function () { CB.flows.copy(p.prompt, null, 'Copied. Paste it into your AI assistant.'); });
+        return h('li', {}, row);
+      })),
+      h('p', { class: 'note', text: 'A prompt only prepares things. Nothing is sent or published until you click yes here.' }));
+    CB.flows.dialog('Ask your assistant', body, [{ label: 'Close', ghost: true }]);
   }
 
   function rivalsCard(d, slug) {
@@ -113,55 +213,90 @@
     return card;
   }
 
-  function outreachCard(slug, sources) {
-    var body = h('div', { class: 'home-pipe-wrap' }, h('p', { class: 'muted', text: 'Loading outreach…' }));
-    var card = h('section', { class: 'card home-outreach', 'aria-labelledby': 'home-out-h' },
-      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-out-h', text: 'Outreach' }),
-        h('p', { class: 'sub', text: 'Nothing is sent without your yes.' }))), body);
-    sources.then(function (src) {
-      var pipe = HD.pipeline(src.prospects, src.queue);
-      CB.clear(body);
-      if (!pipe || !pipe[0].value) {
-        body.append(h('p', { class: 'muted', text: 'No sites found yet. Citebase finds sites that AI tools quote and drafts an email for each one.' }),
-          link(slug, 'outreach', '', 'Open outreach'));
-        return;
-      }
-      body.appendChild(h('ol', { class: 'home-pipe' }, pipe.map(function (step) {
-        return h('li', { class: step.hot && step.value ? 'hot' : '' }, h('b', { text: String(step.value) }), h('span', { text: step.label }));
-      })));
-      var wait = pipe[1].value;
-      body.appendChild(h('a', { class: 'btn' + (wait ? '' : ' ghost') + ' home-wide', href: CB.nav.href(slug, 'outreach'),
-        text: wait ? 'Review ' + wait + (wait === 1 ? ' email' : ' emails') : 'Open outreach' }));
-    });
-    return card;
+  /* ---------- loading: every read is soft, so one missing source never blanks Home ---------- */
+  function soft(slug, op, data) { return CB.work(slug, op, data || {}).catch(function () { return null; }); }
+  function connected(read) {
+    if (!read) return Promise.resolve(null);
+    return Promise.resolve().then(read).then(function (st) { return st && st.configured !== false && !st.error ? !!st.connected : null; }, function () { return null; });
   }
-
-  function load(slug) {
+  // Asked only when an approved email is waiting to be sent. The sample project has no mail connection.
+  function mailState(slug, queue) {
+    if (!queue || !Array.isArray(queue.to_send) || !queue.to_send.length) return Promise.resolve(null);
+    if (CB.demo) return Promise.resolve({ gmail: false, outlook: false });
+    var gmail = CB.googleUI && CB.googleUI.gmail, outlook = CB.outlookUI;
+    return Promise.all([connected(gmail && function () { return gmail.status(slug); }), connected(outlook && function () { return outlook.state(slug); })])
+      .then(function (r) { return { gmail: r[0], outlook: r[1] }; });
+  }
+  function hasSearchData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }
+  // true only when the Google page was read and is empty; undefined when that is not known.
+  function gscEmpty(d, research) {
+    if (!CB.googleUI) return undefined;
+    if (CB.demo) return CB.searchSample ? !hasSearchData(CB.searchSample(d)) : undefined;
+    return research ? !hasSearchData(research.first_party && research.first_party.gsc) : undefined;
+  }
+  // The reads the queue is built from. lean: skip the prospect details (enough for the menu counts).
+  function loadQueue(slug, d, lean) {
     if (!CB.hasProjectWork) return Promise.resolve({ projectWork: false });
-    var soft = function (op, data) { return CB.work(slug, op, data || {}).catch(function () { return null; }); };
-    return Promise.all([soft('project_focus', { limit: 20 }), soft('outreach_queue'), soft('alerts_list'), soft('prospects_list'), soft('research_get')])
-      .then(function (r) {
-        return { projectWork: true, focus: r[0], queue: r[1], alerts: r[2], prospects: r[3] && Array.isArray(r[3].prospects) ? r[3].prospects : null, research: r[4] };
+    return Promise.all([soft(slug, 'outreach_queue'), lean ? null : soft(slug, 'prospects_list'), soft(slug, 'actions_list'), soft(slug, 'research_get')]).then(function (r) {
+      return mailState(slug, r[0]).then(function (mail) {
+        return { projectWork: true, queue: r[0], prospects: r[1] && Array.isArray(r[1].prospects) ? r[1].prospects : null,
+          actions: r[2] && Array.isArray(r[2].actions) ? r[2].actions : null, research: r[3], mail: mail, gscEmpty: gscEmpty(d, r[3]) };
       });
+    });
   }
+  function runs() {
+    if (!CB.pages || !CB.pages.citebaseRuns) return Promise.resolve(null);
+    return Promise.resolve().then(function () { return CB.pages.citebaseRuns(100); }).catch(function () { return null; });
+  }
+  function load(slug, d) {
+    var extra = CB.hasProjectWork ? [soft(slug, 'project_focus', { limit: 20 }), soft(slug, 'alerts_list')] : [null, null];
+    // The projects list (already loaded for the project switcher) says which runs belong to this project.
+    var row = CB.history().then(function (r) { return (r.projects || []).find(function (p) { return p.project === slug; }) || null; }, function () { return null; });
+    return Promise.all([loadQueue(slug, d), extra[0], extra[1], runs(), row]).then(function (r) {
+      return Object.assign({}, r[0], { focus: r[1], alerts: r[2], runs: r[3], project: r[4] });
+    });
+  }
+  // Menu counts for pages other than Home (app.js asks once per opened project).
+  function counts(slug, d) { return loadQueue(slug, d, true).then(function (src) { return HQ.queue(d, src).counts; }); }
 
+  // The sample projects are dated in the future, so their week ends on their own latest check.
+  function today(d) {
+    var latest = CB.demo ? Date.parse(String(HD.latestDate(d) || '').slice(0, 10) + 'T23:59:59Z') : NaN;
+    return Number.isFinite(latest) ? Math.max(Date.now(), latest) : Date.now();
+  }
   function render(body, d, slug, ctx) {
     ctx = Object.assign({ slug: slug, run: {} }, ctx || {});
-    var scores = HD.scores(d), when = HD.latestDate(d), sources = load(slug);
-    var copy = h('button', { type: 'button', class: 'btn small ghost home-copy', text: 'Copy update for my assistant' });
-    copy.addEventListener('click', function () {
-      var text = HD.copyText((d.brand && d.brand.name) || slug, d, scores, ctx.next);
-      if (CB.flows && CB.flows.copy) CB.flows.copy(text, copy);
-    });
+    var scores = HD.scores(d), when = HD.latestDate(d), sources = load(slug, d);
+    var name = (d.brand && d.brand.name) || slug, yard = HQ.yardstick(d), state = { queue: null, next: null };
+    scores[0] = Object.assign({}, scores[0], { yard: yard });
+    function openAsk() {
+      var site = (d.brand && (d.brand.domain || HQ.hostOf(d.brand.site))) || name;
+      askSheet(HQ.prompts({ name: name, site: site, queue: state.queue, yard: yard, update: HD.copyText(name, d, scores, state.next, state.queue) }));
+    }
+    var ask = h('button', { type: 'button', class: 'btn small ghost home-copy home-ask', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask your assistant' }));
     body.appendChild(h('header', { class: 'home-head' },
       h('div', {}, h('p', { class: 'home-eyebrow', text: 'This week' + (when ? ' · last check ' + CB.day(when) : '') }),
         h('h2', { class: 'home-title', text: HD.weekSentence(d, scores) }),
-        h('p', { class: 'home-lede', text: 'The steps below will move you most. Everything else can wait.' })),
-      copy));
-    body.appendChild(h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug); })));
-    var side = h('div', { class: 'home-side' }, rivalsCard(d, slug));
-    if (CB.hasProjectWork) side.appendChild(outreachCard(slug, sources));
-    body.appendChild(h('div', { class: 'home-grid' }, nextCard(d, ctx, sources), side));
+        h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
+      ask));
+    var queueEl = queueCard(), story = h('div', { class: 'home-story' }), next = nextCard(ctx), weekSlot = h('div', { class: 'home-week-slot' });
+    // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: queue, numbers, rivals, then the lists.
+    body.appendChild(h('div', { class: 'home-layout' },
+      h('div', { class: 'home-main home-first' }, queueEl, story),
+      h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug); })), rivalsCard(d, slug)),
+      h('div', { class: 'home-main home-rest' }, next, weekSlot)));
+    sources.then(function (src) {
+      if (!queueEl.isConnected) return;
+      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions);
+      state.queue = HQ.queue(d, src);
+      state.next = HD.nextSteps(d, Object.assign({}, src, { queued: true, queuedRecords: state.queue.records }));
+      ctx.next = state.next;
+      fillQueue(queueEl, state.queue, d, slug, rows, openAsk);
+      next.fill(state.next);
+      if (worked) story.appendChild(workedStrip(worked));
+      if (rows.length) weekSlot.appendChild(weekCard(rows));
+      if (ctx.badges) ctx.badges(state.queue.counts);
+    });
     if (ctx.more) {
       var more = h('section', { class: 'home-more', 'aria-label': 'More about this project' });
       body.appendChild(more);
@@ -169,5 +304,5 @@
     }
   }
 
-  CB.homeUI = { render: render };
+  CB.homeUI = { render: render, counts: counts };
 })();

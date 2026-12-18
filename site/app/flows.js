@@ -42,9 +42,9 @@
     return { el: ol, set: function (i, state, text) { items[i].className = state; if (text) items[i].textContent = text; } };
   }
   function actorPath(name) { return 'acts/' + String(name).replace('/', '~'); }
-  F.copy = function (text, btn) {
+  F.copy = function (text, btn, said) {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
-      CB.toast('Copied');
+      CB.toast(said || 'Copied');
       if (btn) CB.done(btn, 'Copied');
     }, function () { CB.toast('Copy failed: select the text and copy it by hand.', true); });
   };

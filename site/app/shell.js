@@ -15,7 +15,8 @@
   // Phone bottom bar: these pages, then More. Short labels fit five across at 360px.
   var BOTTOM = ['home', 'answers', 'google', 'site', 'outreach'];
   var SHORT = { answers: 'AI', site: 'Fixes' };
-  var state = { section: 'projects', project: null, tab: null };
+  var state = { section: 'projects', project: null, tab: null, badges: {}, links: [] };
+  var countId = 0;
 
   function navLink(href, label, iconName, attrs) {
     return h('a', Object.assign({ href: href, class: 'nav-btn' }, attrs || {}), CB.icon(iconName), h('span', { class: 'nav-l', text: label }));
@@ -26,6 +27,18 @@
     });
   }
   function sectionOf(link) { return link.dataset.section; }
+  // A small count on a menu link: how many things on that page wait for the person's yes (home-queue.js).
+  // The number is read out as a description, so the link keeps its plain name ("Outreach").
+  function setCount(link, n) {
+    Array.from(link.querySelectorAll('.nav-cnt, .nav-cnt-say')).forEach(function (el) { el.remove(); });
+    link.removeAttribute('aria-describedby');
+    if (!(n > 0)) return;
+    var id = 'nav-cnt-' + (++countId);
+    link.append(h('span', { class: 'nav-cnt', 'aria-hidden': 'true', text: String(n) }),
+      h('span', { class: 'nav-cnt-say', id: id, hidden: true, text: n + ' waiting for your yes' }));
+    link.setAttribute('aria-describedby', id);
+  }
+  function countFor(key) { return Number(state.badges[key]) || 0; }
 
   /* ---------- sidebar: workspace group ---------- */
   function workspace(section) {
@@ -71,10 +84,16 @@
     });
     var sw = switcher(name, site);
     sideProject.appendChild(sw.node); sideNav.appendChild(nav);
-    state.project = { slug: slug, name: name }; state.tab = null;
+    state.project = { slug: slug, name: name }; state.tab = null; state.badges = {}; state.links = links;
     document.body.classList.add('in-project');
     workspace('projects');
     return { node: nav, switcher: sw.holder,
+      // counts: {pageKey: number}. Shown on the sidebar links and on the phone bottom bar.
+      badges: function (counts) {
+        state.badges = Object.assign({}, counts || {});
+        links.forEach(function (link) { setCount(link, countFor(link.dataset.tab)); });
+        drawBottom();
+      },
       show: function (tab) {
         state.tab = tab;
         mark(links, function (link) { return link.dataset.tab === tab; });
@@ -84,7 +103,7 @@
   function clearProject() {
     var had = state.project;
     CB.clear(sideProject); CB.clear(sideNav);
-    state.project = null; state.tab = null;
+    state.project = null; state.tab = null; state.badges = {}; state.links = [];
     document.body.classList.remove('in-project');
     if (had) workspace(state.section);
   }
@@ -107,14 +126,21 @@
     var first = BOTTOM.map(function (key) { return pages.find(function (p) { return p.key === key; }); }).filter(Boolean);
     var rest = pages.filter(function (p) { return first.indexOf(p) < 0; });
     first.forEach(function (p) {
-      bar.appendChild(bottomLink(CB.nav.path(slug, p.key), SHORT[p.key] || p.label, p.icon, p.key === state.tab, p.label));
+      var link = bar.appendChild(bottomLink(CB.nav.path(slug, p.key), SHORT[p.key] || p.label, p.icon, p.key === state.tab, p.label));
+      link.dataset.tab = p.key; setCount(link, countFor(p.key));
     });
     var inMore = rest.some(function (p) { return p.key === state.tab; });
     var summary = h('summary', { class: 'bb-btn', 'aria-label': 'More pages', 'aria-current': inMore ? 'page' : null }, CB.icon('more'), h('span', { class: 'bb-l', text: 'More' }));
     var sheet = h('div', { class: 'bb-sheet' },
-      rest.map(function (p) { return navLink(CB.nav.path(slug, p.key), p.label, p.icon, { 'aria-current': p.key === state.tab ? 'page' : null }); }),
+      rest.map(function (p) {
+        var link = navLink(CB.nav.path(slug, p.key), p.label, p.icon, { 'data-tab': p.key, 'aria-current': p.key === state.tab ? 'page' : null });
+        setCount(link, countFor(p.key));
+        return link;
+      }),
       h('p', { class: 'nav-sec', text: 'Workspace' }),
       WORKSPACE.map(function (n) { return navLink(n[0], n[1], n[2]); }));
+    // Pages inside More still show their count on the More button.
+    setCount(summary, rest.reduce(function (n, p) { return n + countFor(p.key); }, 0));
     var more = h('details', { class: 'bb-more' }, summary, sheet);
     more.addEventListener('click', function (event) { if (event.target.closest('a')) more.open = false; });
     more.addEventListener('keydown', function (event) {

@@ -133,5 +133,5 @@ test('the update for an assistant is plain text built from the same numbers', ()
   const text = H.copyText('Northwind Café', d, scores, H.nextSteps(d, {projectWork: false}));
   assert.match(text, /^Citebase update for Northwind Café/);
   assert.match(text, /- Site health: \d+\/100/);
-  assert.match(text, /Do this next:\n1\. /);
+  assert.match(text, /Suggested next:\n1\. /);
 });

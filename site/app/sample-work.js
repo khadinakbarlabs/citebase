@@ -57,10 +57,20 @@
       readerFit:local ? 'Visitors planning brunch near the station need menus and opening hours.' : 'Small teams comparing providers need a list of payroll questions to ask.',
       asset:local ? 'A menu and opening hours.' : 'A payroll switching checklist.',
       contactProvenance:'Fictional editorial contact in the sample project.',
-      draft:{version:'sample-v1',revision:1,approved:false,to,subject:local ? 'Menu details for your station brunch guide' : 'Checklist for your payroll comparison',
+      draft:{version:'sample-v1',revision:1,approved:false,updated:local ? '2027-02-01' : '2027-02-13',to,subject:local ? 'Menu details for your station brunch guide' : 'Checklist for your payroll comparison',
         body:local ? 'Hello, I saw your guide to brunch near the station. Would a current menu and weekday opening hours help your readers plan their visit?\n\nNorthwind Café' :
           'Hello, your payroll comparison covers prices and features. Would a checklist of questions to ask before switching help your readers?\n\nAcme Payroll'}};
   }
+  // A second fictional site for Acme whose draft is already approved and waits to be sent (Home "Needs your yes").
+  function approvedProspect() {
+    const to = 'hello@smallbizguide.example';
+    return {id:'sample-guide',revision:2,recipientType:'editor',email:to,outcome:'new',sourceUrl:'https://smallbizguide.example/payroll-tools',
+      readerFit:'Owners choosing their first payroll tool need a short list of what to check.',asset:'A payroll switching checklist.',
+      contactProvenance:'Fictional editorial contact in the sample project.',
+      draft:{version:'sample-v2',revision:2,approved:true,updated:'2027-02-11',to,subject:'A checklist for your payroll tools guide',
+        body:'Hello, your guide to payroll tools helps first-time owners. Would a one-page checklist for switching providers be useful to add?\n\nAcme Payroll'}};
+  }
+  const sampleProspects = project => project === 'acme-payroll' ? [prospect(project), approvedProspect()] : [prospect(project)];
   // Fictional prices for the sample only: each tracked check has its own small cap.
   function sampleTracking(d, data) {
     const searching = data.track_ranks || data.track_bing;
@@ -129,6 +139,7 @@
     const lists = ['follow_up_due','to_reply','to_send','to_approve','to_write','to_find_contact','waiting_mail_app','waiting_reply','link_check_due','hand_actions','paid_offers'];
     return {...Object.fromEntries(lists.map(name => [name,[]])),
       to_approve:[{prospectId:p.id,email:p.email,outcome:p.outcome,sourceUrl:p.sourceUrl,followUps:0,nextFollowUp:null}],
+      to_send:sampleProspects(project).filter(x => x.draft.approved).map(x => ({prospectId:x.id,email:x.email,outcome:x.outcome,sourceUrl:x.sourceUrl,followUps:0,nextFollowUp:null})),
       limits:{settings:{mode:'approval'}},next:'Sample queue.'};
   }
   // Only explicitly modelled reads resolve in the sample. Writes and public-page checks require a signed-in project.
@@ -188,7 +199,7 @@
     if (operation === 'alerts_list') return sampleAlerts(project);
     if (operation === 'assistant_tasks') return sampleTask(project,data);
     if (operation === 'outreach_queue') return sampleQueue(project);
-    if (operation === 'prospects_list') return {prospects:[prospect(project)],recipientTypes:['customer','editor','partner','creator','directory'],
+    if (operation === 'prospects_list') return {prospects:sampleProspects(project),recipientTypes:['customer','editor','partner','creator','directory'],
       outcomes:['new','contacted','declined','replied','opted_out','hard_bounce','complaint','placement_verified'],guidance:{}};
     if (operation === 'digest_get') return {enabled:false,recipients:[],muteUnchanged:true,preview:{whatChanged:'No dated activity in this sample week.',
       needsDecision:'Review open actions in the sample project.',nextCheck:'Choose a date when you set up the project.'},handoff:'Review and share through your own email account.'};
