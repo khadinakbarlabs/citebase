@@ -1,0 +1,300 @@
+/* Full view screens (wave C5), for people who run many projects: the projects table, the cross-project inbox,
+   "compare with a rival" and the Simple / Full switch. Numbers come from CB.fullData (full-data.js).
+   Every button here only links to, or opens, a screen that already exists: nothing is approved, sent or published
+   from this file. Uses window.CB and window.CitebasePrefs. Text is always set with textContent. */
+(function () {
+  'use strict';
+  var CB = window.CB, h = CB.h, FD = CB.fullData;
+  var store = window.CitebasePrefs;
+  var cache = { session: null, rows: {}, order: [] };
+  var comparePick = {};
+
+  function prefs() { return store ? store.get() : { view: 'simple', density: 'comfortable', viewAsked: false }; }
+  function isFull() { return prefs().view === 'full'; }
+  function setPrefs(patch) { if (store) store.set(Object.assign(store.get(), patch)); }
+  function dash(row, why) {
+    var loading = row && !row.loaded;
+    return h('span', { class: 'fv-dash' }, h('span', { 'aria-hidden': 'true', text: '–' }), h('span', { class: 'sr-only', text: why || (loading ? 'Not loaded yet' : 'Not saved yet') }));
+  }
+  function change(n) {
+    if (n == null) return null;
+    if (!n) return h('span', { class: 'flat', text: 'No change' });
+    return h('span', { class: 'delta ' + (n > 0 ? 'up' : 'down'), text: (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + ' pts' });
+  }
+
+  /* ---------- reading the projects (shared by the table, the inbox and the sidebar count) ---------- */
+  function fresh() {
+    if (cache.session !== CB.sessionId()) cache = { session: CB.sessionId(), rows: {}, order: [] };
+  }
+  var baseRefresh = CB.refresh;
+  CB.refresh = function () { cache = { session: null, rows: {}, order: [] }; return baseRefresh.apply(this, arguments); };
+
+  function readOne(p) {
+    var hit = cache.rows[p.project];
+    if (hit && hit.ok && Date.now() - hit.at < FD.RULES.cacheMs) return Promise.resolve(hit);
+    return CB.history(p.project).then(function (d) {
+      return CB.homeUI.queueFor(p.project, d).then(function (q) { return { ok: true, d: d, q: q, at: Date.now() }; });
+    });
+  }
+  // Reads the first projects of the list, a few at a time. onEach fires after each one so screens fill in row by row.
+  function read(list, onEach) {
+    fresh();
+    var items = list.slice(0, FD.RULES.loadMost);
+    return FD.pool(items, FD.RULES.loadAtOnce, readOne, function (result) {
+      var p = result.item;
+      cache.rows[p.project] = result.ok ? result.value : { ok: false, at: Date.now(), error: result.error };
+      updateBadge(list);
+      if (onEach) onEach(result);
+    });
+  }
+  function entry(p) {
+    var hit = cache.rows[p.project];
+    return { slug: p.project, name: p.brand || p.project, site: CB.host(p.site || '') || p.project,
+      queue: hit && hit.ok ? hit.q : null, failed: !!hit && !hit.ok };
+  }
+  function updateBadge(list) {
+    if (!CB.shell || !CB.shell.setInbox) return;
+    fresh();
+    var m = FD.inbox(list.map(entry));
+    CB.shell.setInbox(m.loading ? null : m.total, m.total);
+  }
+  var warming = null;
+  // Called on every page while the Full view is on, so the sidebar count is there before the inbox is opened.
+  function warm() {
+    if (!isFull() || warming) return;
+    warming = CB.history().then(function (r) { return read(r.projects || []); }).then(function () { warming = null; }, function () { warming = null; });
+  }
+
+  /* ---------- the Simple / Full switch ---------- */
+  function viewSwitch() {
+    var now = prefs().view;
+    var group = h('div', { class: 'seg fv-switch', role: 'group', 'aria-label': 'Dashboard view' });
+    [['simple', 'Simple view'], ['full', 'Full view']].forEach(function (o) {
+      group.appendChild(h('button', { type: 'button', 'data-view': o[0], 'aria-pressed': String(now === o[0]), text: o[1], onclick: function () {
+        if (prefs().view === o[0]) return;
+        setPrefs({ view: o[0], viewAsked: true });
+        CB.fullUI.changed();
+      } }));
+    });
+    return group;
+  }
+  // Shown once on the Projects page, only on the Simple view, when the account has 3 or more projects.
+  function suggestion(count) {
+    if (!FD.suggest(count, prefs())) return null;
+    var box = h('section', { class: 'card fv-suggest', 'aria-label': 'Try the Full view' },
+      h('div', {}, h('h2', { text: 'You have ' + count + ' projects' }),
+        h('p', { class: 'muted', text: 'The Full view puts them in one sortable table and gathers everything that needs your yes into one inbox. You can switch back any time.' })),
+      h('div', { class: 'fv-suggest-go' },
+        h('button', { type: 'button', class: 'btn small', text: 'Try the Full view', onclick: function () { setPrefs({ view: 'full', viewAsked: true }); CB.fullUI.changed(); } }),
+        h('button', { type: 'button', class: 'btn small ghost', text: 'No thanks', onclick: function () { setPrefs({ viewAsked: true }); box.remove(); } })));
+    return box;
+  }
+  function densitySwitch() {
+    var now = prefs().density, group = h('div', { class: 'seg fv-density', role: 'group', 'aria-label': 'Row spacing' });
+    [['comfortable', 'Comfortable'], ['compact', 'Compact']].forEach(function (o) {
+      group.appendChild(h('button', { type: 'button', 'data-density': o[0], 'aria-pressed': String(now === o[0]), text: o[1], onclick: function () {
+        setPrefs({ density: o[0] });
+        Array.from(group.children).forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.density === o[0])); });
+      } }));
+    });
+    return group;
+  }
+
+  /* ---------- Projects table ---------- */
+  var COLS = [['name', 'Project'], ['ai', 'Found by AI'], ['change', 'Since last check'], ['place', 'Place among rivals'],
+    ['health', 'Site health'], ['waiting', 'Needs your yes'], ['last', 'Last check']];
+  var view = { session: null, sort: 'name', dir: 1, q: '', filter: 'all' };
+
+  function directory(list, ctx) {
+    if (view.session !== CB.sessionId()) view = { session: CB.sessionId(), sort: 'name', dir: 1, q: '', filter: 'all' };
+    var body = h('tbody', {}), tiles = h('div', { class: 'fv-tiles' }), status = h('p', { class: 'fv-status muted', role: 'status', 'aria-live': 'polite' });
+    var pills = h('div', { class: 'fv-pills', role: 'group', 'aria-label': 'Filter projects' });
+    var count = h('span', { class: 'fv-count muted', role: 'status' });
+    var none = h('div', { class: 'portfolio-no-results', hidden: true }, h('strong', { text: 'No matching projects' }),
+      h('button', { type: 'button', class: 'btn small ghost', text: 'Clear filters', onclick: function () { view.q = ''; view.filter = 'all'; search.value = ''; draw(); } }));
+    var search = h('input', { type: 'search', placeholder: 'Search projects', 'aria-label': 'Search projects', value: view.q, autocomplete: 'off' });
+    var sortSel = h('select', { class: 'fv-sortsel', 'aria-label': 'Sort projects by' }, COLS.map(function (c) {
+      return h('option', { value: c[0], selected: view.sort === c[0], text: 'Sort by: ' + c[1] });
+    }));
+    var heads = COLS.map(function (c) {
+      var btn = h('button', { type: 'button', class: 'fv-sort', 'data-sort': c[0], onclick: function () { sortBy(c[0]); } }, c[1], CB.icon('updown'));
+      return h('th', { scope: 'col', 'aria-sort': 'none' }, btn);
+    });
+    var table = h('table', { class: 'fv-table', 'aria-label': 'All projects' },
+      h('thead', {}, h('tr', {}, heads, h('th', { scope: 'col' }, h('span', { class: 'sr-only', text: 'Actions' })))), body);
+
+    function sortBy(key) {
+      // First click: names and places A to Z / best first, numbers and dates biggest first. A second click flips it.
+      if (view.sort === key) view.dir = -view.dir; else { view.sort = key; view.dir = key === 'name' || key === 'place' ? 1 : -1; }
+      draw();
+    }
+    function rowsNow() {
+      fresh();
+      return list.map(function (p) { var hit = cache.rows[p.project]; return FD.row(p, hit && hit.ok ? hit.d : null, hit && hit.ok ? hit.q : null); });
+    }
+    function tr(r) {
+      var url = ctx.projectUrl(r.slug, 'home');
+      var needs = r.waiting == null ? dash(r) : r.waiting ? h('a', { class: 'pill fv-need', href: '#/inbox?project=' + encodeURIComponent(r.slug), text: r.waiting + (r.waiting === 1 ? ' needs you' : ' need you') })
+        : h('span', { class: 'pill fv-done', text: 'All done' });
+      function td(label, content) { return h('td', { 'data-label': label }, h('span', { class: 'portfolio-cell-label', 'aria-hidden': 'true', text: label }), content); }
+      return h('tr', { 'data-project': r.slug },
+        h('th', { scope: 'row' }, h('span', { class: 'fv-name' }, CB.journey.badge(r.name, 'sm'),
+          h('span', {}, h('a', { href: url, class: 'fv-open', text: r.name }), h('span', { class: 'portfolio-domain', text: r.site })))),
+        td('Found by AI', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : dash(r)),
+        td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
+        td('Place among rivals', r.place ? h('span', { class: 'num', text: r.place.text }) : dash(r)),
+        td('Site health', r.health == null ? dash(r, 'No site check saved') : h('span', {}, h('b', { class: 'num', text: String(r.health) }), h('span', { class: 'muted', text: '/100' }))),
+        td('Needs your yes', needs),
+        td('Last check', r.last ? h('time', { datetime: r.last, text: CB.short(r.last), title: CB.day(r.last) }) : dash(r, 'No check saved')),
+        h('td', { class: 'fv-act' }, h('button', { type: 'button', class: 'btn tiny ghost fv-share', 'aria-label': 'Share report for ' + r.name,
+          onclick: function () { CB.flows.report(r.slug); } }, CB.icon('share'), h('span', { text: 'Share' })),
+          h('a', { class: 'btn tiny ghost', href: url, 'aria-label': 'Open ' + r.name, text: 'Open' })));
+    }
+    function draw() {
+      var all = rowsNow(), sum = FD.summary(all);
+      var rows = FD.sort(FD.filter(FD.search(all, view.q), view.filter), view.sort, view.dir);
+      CB.clear(body); rows.forEach(function (r) { body.appendChild(tr(r)); });
+      table.hidden = !rows.length; none.hidden = !!rows.length;
+      heads.forEach(function (th, i) {
+        var on = COLS[i][0] === view.sort;
+        th.setAttribute('aria-sort', on ? (view.dir === 1 ? 'ascending' : 'descending') : 'none');
+        th.querySelector('.ic').replaceWith(CB.icon(on ? (view.dir === 1 ? 'asc' : 'desc') : 'updown'));
+      });
+      sortSel.value = view.sort; // the phone's sort menu; its change handler sets a first-click direction too
+      CB.clear(pills);
+      [['all', 'All', sum.projects], ['needs', 'Needs you', sum.needing], ['drop', 'Dropping', sum.dropping]].forEach(function (f) {
+        pills.appendChild(h('button', { type: 'button', class: 'fv-pill', 'data-filter': f[0], 'aria-pressed': String(view.filter === f[0]), onclick: function () { view.filter = f[0]; draw(); } },
+          f[1], h('span', { class: 'n', text: String(f[2]) })));
+      });
+      CB.clear(tiles).append(
+        tile('Projects', String(sum.projects), sum.loaded < sum.projects ? 'Reading details…' : 'All read'),
+        tile('Waiting for your yes', sum.queuesKnown ? String(sum.things) : '–', sum.queuesKnown ? 'in ' + sum.needing + (sum.needing === 1 ? ' project' : ' projects') : 'Reading…'),
+        tile('Dropping since last check', sum.loaded ? String(sum.dropping) : '–', sum.loaded ? 'AI score went down' : 'Reading…'));
+      count.textContent = rows.length === all.length ? '' : rows.length + ' of ' + all.length + ' shown';
+      var capped = list.length > FD.RULES.loadMost;
+      var failed = list.filter(function (p) { var hit = cache.rows[p.project]; return hit && !hit.ok; }).length;
+      status.textContent = (sum.loaded < Math.min(list.length, FD.RULES.loadMost) - failed ? 'Reading details for ' + sum.loaded + ' of ' + Math.min(list.length, FD.RULES.loadMost) + ' projects…' : '') +
+        (failed ? ' ' + failed + (failed === 1 ? ' project' : ' projects') + ' could not be read. Their cells show a dash.' : '') +
+        (capped ? ' Details are read for the first ' + FD.RULES.loadMost + ' projects only.' : '');
+    }
+    function tile(k, v, note) {
+      return h('div', { class: 'fv-tile' }, h('span', { class: 'fv-tile-k', text: k }), h('b', { class: 'fv-tile-v', text: v }), h('span', { class: 'fv-tile-n muted', text: note }));
+    }
+    search.addEventListener('input', function () { view.q = search.value; draw(); });
+    sortSel.addEventListener('change', function () { view.sort = sortSel.value; view.dir = view.sort === 'name' || view.sort === 'place' ? 1 : -1; draw(); });
+    draw();
+    var node = h('section', { class: 'fv-directory', 'aria-label': 'Project directory' }, tiles,
+      h('div', { class: 'card fv-card' },
+        h('div', { class: 'fv-tools' }, pills, h('label', { class: 'fv-search' }, CB.icon('search'), search), sortSel, densitySwitch(), count),
+        status, table, none));
+    read(list, function () { if (node.isConnected) draw(); }).then(function () { if (node.isConnected) draw(); });
+    return node;
+  }
+
+  /* ---------- Inbox ---------- */
+  function itemRow(item, slug, strong) {
+    var mark = item.site && CB.journey ? CB.journey.badge(item.site, 'hq')
+      : h('span', { class: 'hq-ic' + (item.logo ? ' has-logo' : ''), 'aria-hidden': 'true' }, item.logo && CB.logoTile ? CB.logoTile(item.logo, 'sm') : CB.icon('check'));
+    var meta = [item.who ? 'Owner: ' + item.who : '', item.when ? (item.group === 'emails' ? 'Draft saved ' : 'Updated ') + CB.short(item.when) : ''].filter(Boolean).join(' · ');
+    return h('li', { class: 'hq-item', 'data-queue-item': item.id },
+      mark,
+      h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', text: item.title }),
+        item.where ? h('p', { class: 'hq-where', text: item.where }) : null,
+        item.gain ? h('p', { class: 'hq-gain' }, CB.icon('trend'), h('span', { text: item.gain })) : null,
+        meta ? h('p', { class: 'hq-meta', text: meta }) : null),
+      h('a', { class: 'btn small hq-go' + (strong ? '' : ' ghost'), href: CB.nav.href(slug, item.action.section, item.action.query),
+        'aria-label': item.action.label + ': ' + item.title + ' (' + slug + ')', text: item.action.label }));
+  }
+  function inboxPage(main, list, url) {
+    var filter = 'all', only = new URLSearchParams((location.hash.split('?')[1] || '')).get('project') || '';
+    var holder = h('div', { class: 'fv-ib' }), pills = h('div', { class: 'fv-pills', role: 'group', 'aria-label': 'Filter by kind' });
+    var status = h('p', { class: 'fv-status muted', role: 'status', 'aria-live': 'polite' });
+    var title = h('h1', { text: 'Needs your yes' }), lead = h('p', { class: 'muted' });
+    var retry = h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: function () {
+      list.forEach(function (p) { var hit = cache.rows[p.project]; if (hit && !hit.ok) delete cache.rows[p.project]; });
+      start(true);
+    } });
+    var first = true;
+    function draw() {
+      fresh();
+      var entries = list.slice(0, FD.RULES.loadMost).map(entry);
+      if (only) entries = entries.filter(function (e) { return e.slug === only; });
+      var full = FD.inbox(entries), m = FD.inboxFilter(full, filter);
+      title.textContent = full.loading && !full.total ? 'Needs your yes' : full.total ? full.total + (full.total === 1 ? ' thing needs' : ' things need') + ' your yes' : 'Nothing needs your yes';
+      lead.textContent = 'Every project in one place, grouped by project. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.';
+      CB.clear(pills);
+      [['all', 'All', full.total], ['emails', 'Emails', full.kinds.emails], ['fixes', 'Fixes', full.kinds.fixes], ['connections', 'Connections', full.kinds.connections]].forEach(function (f) {
+        pills.appendChild(h('button', { type: 'button', class: 'fv-pill', 'data-filter': f[0], 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; draw(); } },
+          f[1], h('span', { class: 'n', text: String(f[2]) })));
+      });
+      CB.clear(holder);
+      if (only) holder.appendChild(h('p', { class: 'fv-only' }, 'Showing one project. ', h('a', { href: '#/inbox', text: 'Show all projects' })));
+      if (full.failed.length) holder.appendChild(h('section', { class: 'card fv-failed', role: 'alert' },
+        h('p', {}, h('b', { text: 'Could not read ' + full.failed.length + (full.failed.length === 1 ? ' project: ' : ' projects: ') }), full.failed.map(function (p, i) {
+          return [i ? ', ' : '', h('a', { href: url(p.slug, 'home'), text: p.name })];
+        })), retry));
+      var seen = false;
+      m.projects.forEach(function (p) {
+        var head = h('div', { class: 'fv-ib-head' }, CB.journey.badge(p.name, 'sm'),
+          h('div', { class: 'fv-ib-name' }, h('h2', { text: p.name }), h('span', { class: 'muted', text: p.site })),
+          h('span', { class: 'hq-cnt', 'aria-label': p.count + ' waiting for your yes', text: String(p.count) }),
+          h('a', { class: 'btn tiny ghost', href: url(p.slug, 'home'), 'aria-label': 'Open project ' + p.name, text: 'Open project' }));
+        var groups = p.groups.map(function (g) {
+          return h('section', { class: 'hq-group', 'data-queue-group': g.key, 'aria-label': p.name + ' ' + g.label },
+            h('div', { class: 'hq-group-head' }, CB.icon(g.icon), h('h3', { text: g.label }), h('span', { class: 'hq-cnt', text: String(g.count) })),
+            h('ul', { class: 'hq-list' }, g.items.map(function (item) { var strong = !seen; seen = true; return itemRow(item, p.slug, strong); })));
+        });
+        holder.appendChild(h('section', { class: 'card fv-ib-card', 'data-inbox-project': p.slug, 'aria-label': p.name }, head, groups));
+      });
+      if (full.loading) holder.appendChild(h('p', { class: 'muted fv-reading', text: 'Reading ' + full.loading + (full.loading === 1 ? ' more project…' : ' more projects…') }));
+      else if (!m.projects.length && !full.failed.length) holder.appendChild(h('section', { class: 'card hq-done is-done fv-ib-empty' },
+        h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
+        h('h2', { text: full.total ? 'Nothing of this kind is waiting' : 'All projects are caught up' }),
+        h('p', { class: 'sub', text: 'New emails and fixes show up here as soon as they are ready.' })));
+      status.textContent = list.length > FD.RULES.loadMost ? 'Reading the first ' + FD.RULES.loadMost + ' projects only.' : '';
+      updateBadge(list);
+    }
+    function start(force) {
+      if (force) draw();
+      read(list, function () { if (holder.isConnected) draw(); }).then(function () { if (holder.isConnected) draw(); });
+    }
+    main.appendChild(h('header', { class: 'portfolio-head fv-head' }, h('div', {}, title, lead), h('div', { class: 'portfolio-head-actions' }, densitySwitch())));
+    main.appendChild(pills); main.appendChild(status); main.appendChild(holder);
+    draw();
+    start(false);
+  }
+
+  /* ---------- Compare with a rival (project Home, Full view) ---------- */
+  function compare(d, slug) {
+    var names = FD.rivalNames(d);
+    if (!isFull() || !names.length) return null;
+    var out = h('div', { class: 'fv-cmp-out', 'aria-live': 'polite' });
+    var select = h('select', { class: 'fv-cmp-sel', id: 'fv-cmp-' + slug, 'data-compare': slug }, h('option', { value: '', text: 'No one' }),
+      names.map(function (n) { return h('option', { value: n, selected: comparePick[slug] === n, text: n }); }));
+    function bar(side, mine) {
+      var fill = h('span', { class: 'home-bar-fill' }); fill.style.width = Math.max(2, side.pct) + '%';
+      return h('li', { class: 'home-bar' + (mine ? ' me' : '') },
+        h('span', { class: 'home-bar-name', text: side.name }), h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
+        h('span', { class: 'home-bar-val', text: side.pct + '%' }));
+    }
+    function draw() {
+      CB.clear(out);
+      var m = select.value ? FD.compare(d, select.value) : null;
+      comparePick[slug] = select.value;
+      if (!m) return;
+      out.append(h('p', { class: 'fv-cmp-text', 'data-state': m.state, text: m.text }),
+        h('ul', { class: 'home-bars', 'aria-label': 'Share of AI answers naming each brand' }, bar(m.you, true), bar(m.rival, false)),
+        h('dl', { class: 'fv-cmp-facts' },
+          h('div', {}, h('dt', { text: m.you.name }), h('dd', {}, m.you.answers != null && m.total ? 'Named in ' + m.you.answers + ' of ' + m.total + ' answers' : m.you.pct + '% of answers', ' ', change(m.you.change))),
+          h('div', {}, h('dt', { text: m.rival.name }), h('dd', {}, m.rival.answers != null && m.total ? 'Named in ' + m.rival.answers + ' of ' + m.total + ' answers' : m.rival.pct + '% of answers', ' ', change(m.rival.change)))),
+        m.since ? h('p', { class: 'fv-cmp-since', text: m.since + (m.previous ? ' (' + CB.short(m.previous) + ' to ' + CB.short(m.round) + ')' : '') }) : h('p', { class: 'fv-cmp-since muted', text: 'There is no earlier check to compare with yet.' }),
+        h('p', { class: 'fv-cmp-note muted', text: 'This compares all AI tools together. How often each rival is named by each AI tool is not saved.' }));
+    }
+    select.addEventListener('change', draw);
+    draw();
+    return h('div', { class: 'fv-compare' }, h('label', { class: 'fv-cmp-pick', for: select.id }, h('span', { text: 'Compare with' }), select), out);
+  }
+
+  CB.fullUI = { isFull: isFull, viewSwitch: viewSwitch, suggestion: suggestion, directory: directory, inboxPage: inboxPage, compare: compare, warm: warm,
+    changed: function () {}, densitySwitch: densitySwitch };
+})();

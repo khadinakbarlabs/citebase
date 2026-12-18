@@ -48,7 +48,7 @@
   const root = document.documentElement;
   const accents = ['violet', 'blue', 'teal', 'rose', 'graphite'];
   const blocks = ['journey', 'charts'];
-  function fresh() { return { accent: 'violet', density: 'comfortable', tips: false, hide: [], projects: 'cards', setupHidden: [], resultSeen: [] }; }
+  function fresh() { return { accent: 'violet', density: 'comfortable', tips: false, hide: [], projects: 'cards', view: 'simple', viewAsked: false, setupHidden: [], resultSeen: [] }; }
   // Projects whose first-week card the user hid (app/setup-card.js) and whose first-result screen was seen
   // (app/first-result.js). Project names only, nothing else.
   const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
@@ -61,6 +61,10 @@
       tips: s.tips === true,
       hide: Array.isArray(s.hide) ? s.hide.filter(function (k) { return blocks.includes(k); }) : [],
       projects: s.projects === 'table' ? 'table' : 'cards',
+      // Simple view (the default) or Full view for people who run many projects.
+      // viewAsked: the one-time Full view suggestion was answered.
+      view: s.view === 'full' ? 'full' : 'simple',
+      viewAsked: s.viewAsked === true,
       setupHidden: slugs(s.setupHidden),
       resultSeen: slugs(s.resultSeen)
     };
@@ -72,6 +76,7 @@
   function apply() {
     root.dataset.accent = prefs.accent;
     root.dataset.density = prefs.density;
+    root.dataset.view = prefs.view;
     root.dataset.tips = prefs.tips ? 'on' : 'off';
     root.dataset.hide = prefs.hide.join(' ');
   }

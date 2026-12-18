@@ -15,7 +15,7 @@
   // Phone bottom bar: these pages, then More. Short labels fit five across at 360px.
   var BOTTOM = ['home', 'answers', 'google', 'site', 'outreach'];
   var SHORT = { answers: 'AI', site: 'Fixes' };
-  var state = { section: 'projects', project: null, tab: null, badges: {}, links: [] };
+  var state = { section: 'projects', project: null, tab: null, badges: {}, links: [], inbox: 0 };
   var countId = 0;
 
   function navLink(href, label, iconName, attrs) {
@@ -45,12 +45,24 @@
     state.section = section || 'projects';
     CB.clear(crumbs);
     crumbs.appendChild(h('p', { class: 'nav-sec', text: 'Workspace' }));
-    WORKSPACE.forEach(function (n) {
+    workspaceItems().forEach(function (n) {
       var key = n[1].toLowerCase();
       // Inside a project no workspace page is the current one.
-      crumbs.appendChild(navLink(n[0], n[1], n[2], { 'data-section': key, 'aria-current': !state.project && key === state.section ? 'page' : null }));
+      var link = crumbs.appendChild(navLink(n[0], n[1], n[2], { 'data-section': key, 'aria-current': !state.project && key === state.section ? 'page' : null }));
+      if (key === 'inbox') setCount(link, state.inbox);
     });
     drawBottom();
+  }
+  // The Full view adds one link: the cross-project inbox (full-ui.js). Simple view keeps the four links.
+  function workspaceItems() {
+    var full = window.CitebasePrefs && window.CitebasePrefs.get().view === 'full';
+    return full ? [WORKSPACE[0], ['#/inbox', 'Inbox', 'inbox']].concat(WORKSPACE.slice(1)) : WORKSPACE;
+  }
+  // total: things waiting in every project, or null while some projects are still being read (the last known number stays).
+  function setInbox(total, known) {
+    state.inbox = total == null ? Number(known) || 0 : total;
+    if (!document.body.classList.contains('is-in')) return;
+    workspace(state.section);
   }
 
   /* ---------- sidebar: project switcher and project pages ---------- */
@@ -118,7 +130,10 @@
     CB.clear(bottomSlot);
     var bar = h('nav', { class: 'bottombar', 'aria-label': state.project ? 'Project pages' : 'Workspace' });
     if (!state.project) {
-      WORKSPACE.forEach(function (n) { bar.appendChild(bottomLink(n[0], n[1], n[2], n[1].toLowerCase() === state.section)); });
+      workspaceItems().forEach(function (n) {
+        var link = bar.appendChild(bottomLink(n[0], n[1], n[2], n[1].toLowerCase() === state.section));
+        if (n[1] === 'Inbox') setCount(link, state.inbox);
+      });
       bottomSlot.appendChild(bar);
       return;
     }
@@ -138,7 +153,7 @@
         return link;
       }),
       h('p', { class: 'nav-sec', text: 'Workspace' }),
-      WORKSPACE.map(function (n) { return navLink(n[0], n[1], n[2]); }));
+      workspaceItems().map(function (n) { var link = navLink(n[0], n[1], n[2]); if (n[1] === 'Inbox') setCount(link, state.inbox); return link; }));
     // Pages inside More still show their count on the More button.
     setCount(summary, rest.reduce(function (n, p) { return n + countFor(p.key); }, 0));
     var more = h('details', { class: 'bb-more' }, summary, sheet);
@@ -173,5 +188,5 @@
     document.body.classList.remove('is-in');
   }
 
-  CB.shell = { signedIn: signedIn, signedOut: signedOut, workspace: workspace, project: project, clearProject: clearProject, setTools: setTools, accountFace: accountFace, groups: GROUPS };
+  CB.shell = { signedIn: signedIn, signedOut: signedOut, workspace: workspace, setInbox: setInbox, project: project, clearProject: clearProject, setTools: setTools, accountFace: accountFace, groups: GROUPS };
 })();

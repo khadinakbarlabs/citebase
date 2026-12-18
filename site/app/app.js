@@ -284,14 +284,17 @@
       // Sample dashboard: the same 3 setup steps as practice. Nothing is saved or charged.
       var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup steps', onclick: openNew }) : null;
       main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
-        list.length ? h('div', { class: 'portfolio-head-actions' }, tryBtn, newBtn) : null));
+        list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, newBtn) : null));
+      var suggest = CB.fullUI.suggestion(list.length);
+      if (suggest) main.appendChild(suggest);
       if (!CB.demo) main.appendChild(CB.guide.workspaceGuide(list, CB.justSignedIn));
       else if (!new URLSearchParams(location.search).has('tour')) main.appendChild(h('p',{class:'sample-tour-link'},h('a',{class:'ext',href:CB.guide.tourUrl,text:'Take the dashboard tour →'})));
       main.appendChild(CB.pages.waiting(list));
       if (!list.length) {
         main.appendChild(h('section', { class: 'portfolio-start' }, h('h2', { text: 'Add your first website' }),
           h('p', { text: 'Create a project to check your site and track how often AI answers recommend your brand.' }), newBtn));
-      } else main.appendChild(projectDirectory(list));
+      } else if (CB.fullUI.isFull()) main.appendChild(CB.fullUI.directory(list, { projectUrl: projectUrl }));
+      else main.appendChild(projectDirectory(list));
       // Setup for each project lives in one place: the setup card inside the project (setup-card.js).
       if (location.hash === '#/new') {
         history.replaceState(null, '', location.pathname + location.search + '#/');
@@ -299,6 +302,18 @@
       }
     }, function (e) { if (current()) failed(e, route); });
   }
+  // Full view: every project's "Needs your yes" in one place. Each button links to that project's own screen.
+  function inbox() {
+    var current = currentRequest();
+    topbar('inbox'); document.title = 'Inbox · Citebase';
+    loading('Opening your projects…');
+    CB.history().then(function (r) {
+      if (!current()) return;
+      page(); banner();
+      CB.fullUI.inboxPage(main, r.projects || [], projectUrl);
+    }, function (e) { if (current()) failed(e, route); });
+  }
+  CB.fullUI.changed = function () { if (access === 'in' || access === 'demo') { CB.shell.workspace(); route(); } };
   function openNew() {
     // A new project lands on its Home with whatever exists so far; the first-week card there shows the next step.
     // "Connect after setup" on the Google step lands on Settings › Connections instead.
@@ -1176,6 +1191,8 @@
       try { slug = decodeURIComponent(m[1]); } catch (_) { overview(); return; }
       project(slug, CB.nav.resolve(m[2], m[3])); return;
     }
+    if (path === '#/inbox') { inbox(); return; }
+    CB.fullUI.warm();
     var section = (/^#\/(activity|schedules|account)\/?$/.exec(path) || [])[1];
     if (!section) { overview(); return; }
     topbar(section); document.title = section.charAt(0).toUpperCase() + section.slice(1) + ' · Citebase';
