@@ -144,7 +144,7 @@ def full_dashboard(page, base, call, ops):
     legacy=call("get_history",{"project":"legacy-brand"})["brand"]
     assert legacy["site"]=="https://legacybrandfixture.com/" and "Previous name" in legacy["aliases"]
     page.goto(base + "/app/?demo=1#/p/acme-payroll/setup")
-    expect(page.get_by_text('This sample is read-only.', exact=False)).to_be_visible()
+    expect(page.get_by_text('Sample: sign in to save.', exact=False)).to_be_visible()
     page.get_by_role('button',name='View search terms').click()
     page.get_by_role('button',name='View research').click()
     expect(page.get_by_text('Fictional sample research.',exact=False)).to_be_visible()

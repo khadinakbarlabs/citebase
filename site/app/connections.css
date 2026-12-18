@@ -60,3 +60,6 @@
 .cn-card.is-target{outline:2px solid var(--solid);outline-offset:3px}
 .cn-card.is-target h3:focus{outline:none}
 .cn-signin { font-weight: 400; }
+.cn-demo-note{margin:0;color:var(--muted);font-size:var(--fs-md)}
+.cn-detail details summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
+.cn-detail details p{margin:.2rem 0 0}

@@ -198,8 +198,8 @@
     var meta = [item.who ? 'Owner: ' + item.who : '', item.when ? (item.group === 'emails' ? 'Draft saved ' : 'Updated ') + CB.short(item.when) : ''].filter(Boolean).join(' · ');
     return h('li', { class: 'hq-item', 'data-queue-item': item.id },
       mark,
-      h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', text: item.title }),
-        item.where ? h('p', { class: 'hq-where', text: item.where }) : null,
+      h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', title: item.where || null, text: item.title }),
+        item.where ? h('p', { class: 'hq-where sr-only', text: item.where }) : null,
         item.gain ? h('p', { class: 'hq-gain' }, CB.icon('trend'), h('span', { text: item.gain })) : null,
         meta ? h('p', { class: 'hq-meta', text: meta }) : null),
       h('a', { class: 'btn small hq-go' + (strong ? '' : ' ghost'),
@@ -223,7 +223,10 @@
       if (only) entries = entries.filter(function (e) { return e.slug === only; });
       var full = FD.inbox(entries), m = FD.inboxFilter(full, filter);
       // The count follows the chosen filter, not the total of every kind.
-      lead.textContent = (full.loading && !full.total ? '' : m.total ? m.total + (m.total === 1 ? ' thing needs' : ' things need') + ' your yes. ' : full.total ? 'Nothing of this kind needs your yes. ' : 'Nothing needs your yes. ') + 'Every project in one place, grouped by project. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.';
+      // The count leads. The how-it-works sentences stay for screen readers and on hover; the safety line stays short and visible.
+      CB.clear(lead).append(h('span', { text: full.loading && !full.total ? '' : m.total ? m.total + (m.total === 1 ? ' thing needs' : ' things need') + ' your yes. ' : full.total ? 'Nothing of this kind needs your yes. ' : 'Nothing needs your yes. ' }),
+        h('span', { class: 'sr-only', text: 'Every project in one place, grouped by project. Each button opens that project at the right screen. ' }),
+        h('span', { title: 'Every project in one place, grouped by project. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.', text: 'Nothing is sent until you say yes.' }));
       CB.clear(pills);
       [['all', 'All', full.total], ['emails', 'Emails', full.kinds.emails], ['fixes', 'Fixes', full.kinds.fixes], ['connections', 'Connections', full.kinds.connections]].forEach(function (f) {
         pills.appendChild(h('button', { type: 'button', class: 'fv-pill', 'data-filter': f[0], 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; draw(); } },
@@ -252,7 +255,7 @@
       else if (!m.projects.length && !full.failed.length) holder.appendChild(h('section', { class: 'card hq-done is-done fv-ib-empty' },
         h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
         h('h2', { text: full.total ? 'Nothing of this kind is waiting' : 'All projects are caught up' }),
-        h('p', { class: 'sub', text: 'New emails and fixes show up here as soon as they are ready.' })));
+        h('p', { class: 'sub', text: 'New items appear here when ready.' })));
       status.textContent = list.length > FD.RULES.loadMost ? 'Reading the first ' + FD.RULES.loadMost + ' projects only.' : '';
       updateBadge(list);
     }

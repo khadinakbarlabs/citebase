@@ -84,3 +84,13 @@
 .c6-card-foot{margin-top:auto}
 .c6-card .c6-money{margin-top:auto}
 .c6-card .c6-card-foot{margin-top:.4rem}
+
+/* Reports tiles: icon beside the title */
+.report-tile h2{display:flex;align-items:center;gap:.5rem}
+.report-ic{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--r-sm);background:var(--brand-soft);color:var(--brand)}
+.report-ic .ic{width:16px;height:16px}
+
+/* One-tap folds for price and caution lines */
+.c6-fold summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
+.c6-fold p{margin:.2rem 0 0}
+.billing-more summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
