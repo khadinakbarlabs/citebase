@@ -990,6 +990,21 @@
     });
     return box;
   }
+  // A Home queue link (…/outreach?open=<id>) opens that site's own next step: the existing approval window,
+  // the existing review-and-send window, or its row in the list. Nothing is approved or sent by the link itself.
+  function openRequest(project) {
+    if (!CB.nav || typeof location === 'undefined') return null;
+    const [path, query] = location.hash.split('?');
+    return path === CB.nav.href(project, 'outreach') ? new URLSearchParams(query || '').get('open') : null;
+  }
+  function openProspect(project, p, rowEl, refresh) {
+    const draft = p.draft, consumed = draft && p.closedDraftVersion === draft.version, stopped = p.suppressed || p.outcome === 'declined';
+    if (draft && !draft.approved && !consumed && !stopped) { approveDialog(project, p, refresh); return; }
+    if (draft && draft.approved && !consumed && p.citationVerified && CB.citationOutreach) { CB.citationOutreach.review(project, p); return; }
+    rowEl.setAttribute('tabindex', '-1');
+    rowEl.scrollIntoView({block:'center'});
+    rowEl.focus({preventScroll:true});
+  }
   function prospectRow(project,p,options,refresh) {
     const draft = p.draft, consumed = draft && p.closedDraftVersion === draft.version, stopped = p.suppressed || p.outcome === 'declined';
     const buttons = actions(button('Update site to contact',()=>prospectEditor(project,p,options,refresh)));
@@ -1064,6 +1079,7 @@
   };
   UI.outreach = function (body,d,project) {
     const approvals = h('div',{}), box = card('Sites to contact and drafts');
+    let wanted = openRequest(project);
     body.append(approvals,box,...(CB.linkedinPeople ? [CB.linkedinPeople.card(project)] : []),
       ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),digestBox(project),UI.weeklyTask(project));
     // The approval list is extra: if the queue cannot load, the prospect list still works.
@@ -1075,7 +1091,13 @@
       if (CB.replies) el.appendChild(CB.replies.summary(data.prospects));
       el.appendChild(button('Add a site to contact',()=>prospectEditor(project,{},data,refresh),true));
       if (!data.prospects.length) el.appendChild(note('Save a specific source page and its reader fit before drafting a pitch.'));
-      data.prospects.forEach(p=>el.appendChild(prospectRow(project,p,data,refresh)));
+      const rows = new Map(data.prospects.map(p => [p.id, el.appendChild(prospectRow(project,p,data,refresh))]));
+      rows.forEach((rowEl, id) => rowEl.setAttribute('data-prospect-id', id));
+      if (wanted && rows.has(wanted)) {
+        const id = wanted;
+        wanted = null;   // once per visit: a refresh after approving must not reopen the window
+        openProspect(project, data.prospects.find(p => p.id === id), rows.get(id), refresh);
+      }
     });
   };
   UI.overview = function (body,project,questions) {

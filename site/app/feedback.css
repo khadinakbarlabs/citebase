@@ -79,6 +79,7 @@ button[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius
 @media (prefers-reduced-motion:reduce){.bones i{animation:none}.route-bar{display:none}}
 
 /* inline form errors with an icon */
+div.form-err:empty{display:none}
 div.form-err{display:flex;gap:.5rem;align-items:flex-start;background:var(--bad-soft);border-radius:10px;padding:.6rem .75rem;margin-top:.6rem;line-height:1.45}
 div.form-err .fb-icon{margin-top:2px}
 div.form-err b{font-weight:600}

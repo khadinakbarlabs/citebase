@@ -399,6 +399,11 @@
     var page = where.page, tab = where.section, title = tab === page.sections[0][0] ? page.label : where.label;
     var contentHadFocus = shell.body.contains(document.activeElement);
     shell.tab = tab; shell.page = page.key; shell.navigation.show(page.key);
+    // Menu counts come from the Home queue. Home refreshes them; another first page asks once.
+    if (tab !== 'home' && !shell.counts && !shell.countsAsked && CB.hasProjectWork) {
+      shell.countsAsked = true;
+      CB.homeUI.counts(shell.slug, shell.data).then(function (counts) { if (!shell.counts) queueCounts(shell, counts); }, function () {});
+    }
     main.dataset.projectTab = tab;
     document.title = title + ' · ' + shell.name + ' · Citebase';
     shell.body.setAttribute('aria-label', title + ' for ' + shell.name);
@@ -464,13 +469,20 @@
     return { checkSite: function () { CB.flows.checkSite(slug, site, reload); }, aiCheck: function () { CB.flows.aiCheck(slug, d, reload); },
       schedule: function () { CB.flows.schedule(slug, reload); } };
   }
+  function queueCounts(shell, counts) {
+    if (shell !== mountedProject) return;
+    shell.counts = counts;
+    shell.navigation.badges(counts);
+  }
   // Home: the new first screen (home.js), with the older overview parts kept below it.
   function tabHome(body, d, slug) {
     var run = journeyActions(slug, d);
     // On phones the setup card sits at the top of Home (the sidebar is hidden there); CSS shows one or the other.
     var card = CB.setupCard.render(slug, d, { run: run, where: 'home' });
     if (card) body.appendChild(card);
-    CB.homeUI.render(body, d, slug, { run: run, more: function (host) { homeMore(host, d, slug, run); } });
+    var shell = mountedProject;
+    CB.homeUI.render(body, d, slug, { run: run, more: function (host) { homeMore(host, d, slug, run); },
+      badges: function (counts) { if (shell && shell.slug === slug) queueCounts(shell, counts); } });
   }
   function homeMore(body, d, slug, run) {
     var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),

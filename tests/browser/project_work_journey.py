@@ -27,7 +27,7 @@ from playwright.sync_api import expect, sync_playwright
 from starlette.testclient import TestClient
 
 from public_ui_journey import check_public_journey, fits_viewport
-from demo_setup_journey import check_demo_setup
+from demo_setup_journey import check_demo_queue, check_demo_setup
 from portfolio_journey import check_portfolio
 from connections_journey import check_connections
 
@@ -318,6 +318,11 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
         elif signed_in and req.method == "POST" and parts.path == "/api/slack/":
             # Project pages quietly flush queued Slack alerts; Slack is switched off on this test website.
             route.fulfill(json={"configured": False})
+        elif (signed_in and req.method == "POST" and parts.path in {"/api/google/", "/api/microsoft/"}
+              and (req.post_data_json or {}).get("action") == "status"
+              and (req.post_data_json or {}).get("service") in {"gmail", "outlook"}):
+            # Home asks whether a mail account is connected when an approved email waits; mail is switched off here.
+            route.fulfill(json={"configured": False})
         elif signed_in and req.method == "GET" and parts.netloc == "api.apify.com" and parts.path in {
             "/v2/users/me", "/v2/users/me/limits", "/v2/users/me/usage/monthly", "/v2/actor-runs"
         }:
@@ -535,6 +540,7 @@ def main():
             public = browser_page(browser, base, errors, signed_in=False)
             check_public_journey(public, base)
             check_demo_setup(public, base)
+            check_demo_queue(public, base)
             public.context.close()
             assert not ops and not errors, (ops, errors)
             print("PASS public samples, keyboard switching, mobile project navigation, read-only actions and practice setup with the setup card")

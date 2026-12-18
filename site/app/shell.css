@@ -37,6 +37,10 @@
 .nav-btn[aria-current="page"] .ic { color: var(--solid); }
 :root[data-theme="dark"] .nav-btn[aria-current="page"] .ic { color: var(--brand); }
 .nav-btn:focus-visible { outline-offset: -2px; }
+/* Count of things on that page waiting for the person's yes (shell.js setCount). */
+.nav-cnt { display: inline-grid; place-items: center; flex: none; min-width: 18px; height: 18px; margin-left: auto; padding: 0 5px; border-radius: var(--r-pill);
+  background: var(--card-2); color: var(--ink-2); font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
+.nav-btn[aria-current="page"] .nav-cnt { background: var(--brand-soft-2); color: var(--brand); }
 
 /* ---------- letter avatars ---------- */
 .avt { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; font-size: 11px; font-weight: 600; line-height: 1;
@@ -111,6 +115,8 @@
   .side .nav-btn { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 44px; padding: 6px 2px; font-size: 10.5px; text-align: center; }
   .side .nav-btn .ic { width: 18px; height: 18px; }
   .side .nav-btn .nav-l { max-width: 100%; }
+  .side .nav-btn { position: relative; }
+  .side .nav-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: 9.5px; }
   body.is-in .side-foot { align-items: center; padding: 8px 0 0; }
   body.is-in .who { flex-direction: column; gap: 4px; padding: 0; text-align: center; }
   body.is-in .who:has(.pill) { padding: 0; }
@@ -155,6 +161,9 @@
   .bb-btn[aria-current="page"] .ic { color: var(--solid); }
   :root[data-theme="dark"] .bb-btn[aria-current="page"] .ic { color: var(--brand); }
   .bb-btn:focus-visible { outline-offset: -2px; }
+  .bb-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: 9.5px; }
+  .bb-sheet .nav-btn { position: static; }
+  .bb-sheet .nav-btn .nav-cnt { position: static; min-width: 18px; height: 18px; margin-left: auto; padding: 0 5px; background: var(--card-2); color: var(--ink-2); font-size: 11px; }
   .bb-more { min-width: 0; }
   .bb-sheet { position: absolute; right: 8px; bottom: calc(100% + 8px); display: grid; gap: 2px; width: min(260px, calc(100vw - 16px)); padding: 6px;
     border: 1px solid var(--line); border-radius: var(--r); background: var(--card); box-shadow: var(--lifted); }
