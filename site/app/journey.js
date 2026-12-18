@@ -50,13 +50,13 @@
   function nextMove(p, slug, run) {
     var moves = {
       setup: { title: 'Add the questions your buyers ask AI',
-        text: 'Citebase asks AI assistants these questions to see if they recommend you. 5 to 10 is enough for a first look; a baseline you can compare month to month needs 20.',
+        text: 'Citebase asks AI assistants these questions to see if they recommend you. 5 to 10 is enough for a first look; a starting point you can compare month to month needs 20.',
         label: 'Add questions', run: function () { go(slug, 'questions'); } },
       site: { title: 'Check your website',
-        text: 'A free check scores your site out of 100 and lists what to fix so AI can read it.',
+        text: 'A site check scores your site out of 100 and lists what to fix so AI can read it. ' + CB.money.USAGE,
         label: 'Check site', run: run.checkSite },
       ai: { title: 'Ask AI about your brand',
-        text: 'Run your questions through AI assistants and see who they recommend. You see the price first.',
+        text: 'Run your questions through AI assistants and see who they recommend. You see the Apify price first. ' + CB.money.NO_FEE,
         label: 'Run AI check', run: run.aiCheck },
       fix: { title: 'Fix what holds you back',
         text: 'Work through the top items in Actions and mark them done as you go.',

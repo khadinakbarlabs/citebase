@@ -162,7 +162,7 @@
       var state;
       try { state = await call(project, 'status'); } catch (e) { state = e.data || { error: e.message }; }
       if (state.configured && state.connected && state.repo) return publish(project, {});
-      location.hash = '#/p/' + encodeURIComponent(project) + '/connections';
+      location.hash = CB.nav ? CB.nav.href(project, 'connections') : '#/p/' + encodeURIComponent(project) + '/settings/connections';
     });
     return b;
   }

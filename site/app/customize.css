@@ -46,10 +46,7 @@ header.bar .bar-tools [data-theme-toggle]{margin-inline-start:0}
 
 /* hidden overview blocks */
 :root[data-hide~="journey"] .cb-journey,
-:root[data-hide~="snapshot"] .visibility-snapshot,
-:root[data-hide~="focus"] .project-focus,
-:root[data-hide~="charts"] .overview-charts,
-:root[data-hide~="planning"] .project-planning{display:none}
+:root[data-hide~="charts"] .overview-charts{display:none}
 
 /* the Customize panel: a side sheet on desktop, a bottom sheet on phones */
 .cz-panel{margin:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(400px,100vw);padding:0;border:0;border-left:1px solid var(--line);

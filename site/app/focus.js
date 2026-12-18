@@ -38,13 +38,13 @@
     return h('div', {class: 'focus-links'},
       filter !== 'opportunity' ? h('a', {href: path(project, 'todo')}, 'View to-dos', icon('arrow')) : null,
       (!filter || filter === 'all' || filter === 'opportunity') ?
-        h('a', {href: path(project, 'evidence')}, 'View proof', icon('arrow')) : null);
+        h('a', {href: path(project, 'evidence')}, 'View opportunities', icon('arrow')) : null);
   }
   function sourceLink(project, value) {
     if (!words(value)) return null;
     const prefix = base(project);
     const sections = {answers: 'View AI answers', questions: 'View questions', site: 'View site check',
-      evidence: 'View saved proof', todo: 'View saved to-dos', traffic: 'View traffic'};
+      evidence: 'View saved findings', todo: 'View saved to-dos', traffic: 'View traffic'};
     if (value.startsWith(prefix)) {
       const section = value.slice(prefix.length);
       return Object.hasOwn(sections, section) ? h('a', {class: 'focus-source', href: path(project, section)},
@@ -135,7 +135,7 @@
       picker.hidden = result.total === 0 && filter === 'all';
       if (!result.matched) {
         const empty = {all: 'No next steps yet', review: 'No to-dos need review', overdue: 'No overdue to-dos',
-          open: 'No open to-dos in this group', opportunity: 'No opportunities in the saved proof'};
+          open: 'No open to-dos in this group', opportunity: 'No opportunities in your findings yet'};
         const message = filter === 'all' ? 'Add an action or review the evidence from your project checks.' :
           'Choose another priority to see the rest of your queue.';
         content.replaceChildren(h('div', {class: 'focus-message'}, h('h3', {text: empty[filter]}),
@@ -206,7 +206,7 @@
         show(result, filter);
       } catch (error) {
         if (current !== request) return;
-        const message = 'The project queue is unavailable. Try again or open To-do and Proof to check your saved records.';
+        const message = 'The project queue is unavailable. Try again or open To-do and Findings to check your saved records.';
         content.replaceChildren(h('div', {class: 'focus-message'}, h('p', {text: message}),
           h('div', {class: 'focus-recovery'}, h('button', {type: 'button', class: 'focus-more', text: 'Try again', onclick: load}),
             sectionLinks(project))));
@@ -243,7 +243,7 @@
       const finding = action.finding_id && findings.find(f => f.id === action.finding_id);
       const reason = action.evidence || action.rationale || (finding && finding.coverage) ||
         (priority === 'overdue' ? 'This action was still open after its due date.' :
-          priority === 'review' ? 'The requested page change still needs verification.' : 'No proof saved yet. Open the action and add why it matters.');
+          priority === 'review' ? 'The requested page change still needs verification.' : 'No reason saved yet. Open the action and add why it matters.');
       items.push({id: action.id, record_id: action.id, kind: 'action', section: 'todo', title: action.title,
         priority, reason, next_step: priority === 'review' ? 'Open the action and check the saved page against the requested change.' :
           action.acceptance_condition || (finding && finding.suggested_action) || 'Open the action to record the next change or update its progress.',

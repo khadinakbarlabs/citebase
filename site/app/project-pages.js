@@ -19,7 +19,7 @@
     grid.appendChild(tile('Share a report', 'Make a page with your latest results. Anyone with the link can open it.',
       button('Make a share link', function () { F.report(slug); })));
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
-      grid.appendChild(tile('Check a site', 'Make a short page for a prospect with the brand name and AI results. Good for a first sales call.',
+      grid.appendChild(tile('Check a site', 'Make a short page for a site you want to contact, with the brand name and AI results. Good for a first sales call.',
         button('Check a site', function () { F.report(slug, true); })));
     }
     grid.appendChild(tile('Download the project', 'Get every saved check as a file (JSON) and the AI checks as a spreadsheet (CSV).',

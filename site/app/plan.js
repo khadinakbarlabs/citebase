@@ -69,8 +69,8 @@
   }
 
   function render(container, slug) {
-    const box = h('section', {class:'card seo-plan', 'aria-label':'SEO plan'},
-      h('h3', {text:'Your SEO plan'}), h('p', {class:'loading', text:'Building your plan from saved results…'}));
+    const box = h('section', {class:'card seo-plan', 'aria-label':'Your plan'},
+      h('h3', {text:'Your plan'}), h('p', {class:'loading', text:'Building your plan from saved results…'}));
     container.append(box);
     Promise.all([CB.work(slug, 'seo_plan'), CB.demo ? Promise.resolve({actions:[]}) : CB.work(slug, 'actions_list').catch(() => ({actions:[]}))])
       .then(([plan, saved]) => {
@@ -91,11 +91,11 @@
             'aria-selected':String(i === 0), onclick:() => show(section)},
             section.label, h('span', {class:'plan-count', text:String(section.total)})));
         });
-        box.replaceChildren(h('h3', {text:'Your SEO plan'}), h('p', {class:'small-note', text:plan.note}), tabs, panel,
+        box.replaceChildren(h('h3', {text:'Your plan'}), h('p', {class:'small-note', text:plan.note}), tabs, panel,
           keywordMap(plan.keyword_map), contentQueue(plan.content_queue));
         show(plan.sections[0]);
       })
-      .catch(e => { box.replaceChildren(h('h3', {text:'Your SEO plan'}), h('p', {text:e.message || 'Could not build the plan.'})); });
+      .catch(e => { box.replaceChildren(h('h3', {text:'Your plan'}), h('p', {text:e.message || 'Could not build the plan.'})); });
     return box;
   }
 
@@ -130,7 +130,7 @@
       'Fix it on the affected page, then run the site audit again.', 'medium', {source:'Sample site audit', on:audit.date, url:site + 'site', next:'action_save'}));
     const section = (area, label, items) => ({area, label, items, total:items.length, guidelines:guidelines[area], missing_evidence:''});
     return {note:'Fictional sample plan. Signed in, it is built from your own saved results.',
-      sections:[section('on_page', 'On-page SEO', onPage), section('off_page', 'Off-page SEO', offPage), section('technical', 'Technical SEO', technical)],
+      sections:[section('on_page', 'On your pages', onPage), section('off_page', 'On other sites', offPage), section('technical', 'Technical fixes', technical)],
       keyword_map:{total:3, competing:1, notes:['1 search shows two of your pages. Pick one page for it; merge the other into it.',
         '1 tracked buyer search has no page in Google yet.'],
         rows:[{term:'payroll software for small business', page:'/payroll', position:6.2, impressions:840, competing_pages:['/blog/payroll-guide']},

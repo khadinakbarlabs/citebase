@@ -62,7 +62,6 @@
 
   /* ---------- page ---------- */
   var SOON = [
-    { key: 'speed', name: 'Google page speed', icon: 'health', text: 'How fast real visitors see your pages load, from Google’s Chrome data.' },
     { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
   ];
   function route(slug) { return CB.nav.href(slug, 'connections'); }
@@ -128,8 +127,8 @@
     if (live && CB.sheetsUI) { sheets.set(CB.sheetsUI.status(null));
       sheets.slot.appendChild(CB.sheetsUI.controls(slug, { returnTo: 'connections', setState: function (s) { sheets.set(CB.sheetsUI.status(s)); } }));
     } else offline(sheets, 'Google account');
-    var indexnow = card({ key: 'indexnow', name: 'IndexNow (Bing & others)', icon: 'search', manage: live, accountLabel: 'Site',
-      text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. Free, no sign-in.' });
+    var indexnow = card({ key: 'indexnow', name: 'Tell search engines about changes (IndexNow)', icon: 'search', manage: live, accountLabel: 'Site',
+      text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. No sign-in needed.' });
     if (live && CB.indexNow) CB.indexNow.manage(indexnow, slug); else offline(indexnow, 'site to IndexNow');
 
     var mailLive = Boolean(CB.outlookUI && CB.hasProjectWork && !CB.demo);

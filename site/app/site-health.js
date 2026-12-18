@@ -43,8 +43,8 @@
         const ask = 'Use Citebase project_work speed_plan for project "' + slug + '", tell me the cost and ask me before running it.';
         status.replaceWith(
           h('p', {class:'note', text:'Tests ' + plan.pages.length + (plan.pages.length === 1 ? ' page' : ' pages') +
-            ' on mobile with Google PageSpeed through Citebase’s own Apify Actor, on your Apify account. Most it can charge: ' +
-            CB.usage.usd(job.maxTotalChargeUsd) + (job.platform_usage_separate === false ? ' (platform usage included).' : ' plus a little platform usage.')}),
+            ' on mobile with Google PageSpeed through Citebase’s own Apify Actor, on your Apify account. ' +
+            CB.money.line(job.maxTotalChargeUsd, job.platform_usage_separate === false)}),
           h('ul', {class:'speed-pages'}, plan.pages.map(p => h('li', {text:path(p)}))),
           h('p', {class:'note', text:'Ask your AI assistant to run it, or paste this request:'}), CB.flows.copyBox(ask, 'Copy request'),
           importForm(slug, reload));

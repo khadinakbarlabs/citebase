@@ -85,7 +85,7 @@ def check_project_focus(page, base, call, ops):
             and req["arguments"]["project"] == slug and req["arguments"]["operation"] == "project_focus"
         ]
 
-    # To-dos live in Home › To-do and findings in AI answers › Proof.
+    # To-dos live in Home › To-do and findings in AI answers › Findings.
     pages = {"todo": "home/todo", "evidence": "answers/evidence"}
 
     def record_link(section, record):
@@ -106,16 +106,17 @@ def check_project_focus(page, base, call, ops):
     # The old Overview address opens Home; the next-steps queue moved to Home › To-do.
     page.goto(base + "/app/#/p/new-clinic/overview")
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home")
-    expect(page.get_by_text("No recommendation rate is available yet.", exact=True)).to_be_visible()
-    measures = page.get_by_role("group", name="Visibility measures")
-    expect(measures.get_by_role("button", name="Recommended Needs an AI check", exact=True)).to_be_visible()
+    # Before any AI check, Home's score card says so; the old snapshot tiles are gone from Home.
+    ai_card = page.get_by_role("region", name="AI recommends you")
+    expect(ai_card).to_contain_text("Not yet")
+    expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
     journey = page.get_by_role("region", name="Project progress")
     expect(journey.get_by_role("button", name="Add questions")).to_be_visible()
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home/todo")
     expect(focus.get_by_role("heading", name="No next steps yet")).to_be_visible()
     expect(focus.get_by_role("link", name="View to-dos")).to_have_attribute("href", "#/p/new-clinic/home/todo")
-    expect(focus.get_by_role("link", name="View proof")).to_have_attribute("href", "#/p/new-clinic/answers/evidence")
+    expect(focus.get_by_role("link", name="View opportunities")).to_have_attribute("href", "#/p/new-clinic/answers/evidence")
     expect(focus.get_by_role("link", name="Open to-do")).to_have_count(0)
 
     def unavailable(route):
@@ -189,13 +190,13 @@ def check_project_focus(page, base, call, ops):
     expect(page.locator("article[data-record-id]")).to_have_count(2)
 
     # A view first loads on selection, stays cached on tab changes, and can be bookmarked.
-    views = page.get_by_role("group", name="Proof view")
+    views = page.get_by_role("group", name="Findings view")
     views.get_by_role("button", name="Changes").press("Enter")
     expect(page).to_have_url(base + "/app/" + root + "/answers/evidence?view=changes")
     expect(page.get_by_role("heading", name=questions[0])).to_be_visible()
-    views.get_by_role("button", name="Run history").press("Enter")
+    views.get_by_role("button", name="Check history").press("Enter")
     expect(page).to_have_url(base + "/app/" + root + "/answers/evidence?view=runs")
-    expect(page.get_by_role("heading", name="baseline", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Starting point", exact=True)).to_be_visible()
     views.get_by_role("button", name="Changes").press("Enter")
     expect(page.get_by_role("heading", name=questions[0])).to_be_visible()
     assert evidence_reads().count("changes_list") == evidence_reads().count("runs_list") == 1
@@ -660,7 +661,7 @@ def main():
             page.reload()
             wait("Appointment page title")
             go("outreach")
-            btn("Add a prospect").click()
+            btn("Add a site to contact").click()
             label("Who is the recipient?").select_option("editor")
             for k, v in {
                 "Recipient email": "editor@example.org",
@@ -670,7 +671,7 @@ def main():
                 "Where you found the contact": "Byline",
             }.items():
                 label(k).fill(v)
-            btn("Save prospect").click()
+            btn("Save site").click()
             wait("editor@example.org")
             btn("Write draft").click()
             label("Subject").fill("Local data")
@@ -711,9 +712,9 @@ def main():
             btn("Preview schedule").click()
             paid_preview = page.get_by_role("dialog", name="Confirm schedule")
             expect(paid_preview).to_contain_text("Every Friday at 15:45 · Asia/Karachi")
-            expect(paid_preview).to_contain_text("One round per local calendar day")
+            expect(paid_preview).to_contain_text("One set of checks per local calendar day")
             expect(paid_preview).to_contain_text("1 question · ChatGPT")
-            expect(paid_preview).to_contain_text("2 checks · 1 full round")
+            expect(paid_preview).to_contain_text("2 checks · 1 full set of checks")
             paid_enable = paid_preview.get_by_role("button", name="Enable this schedule")
             expect(paid_enable).to_be_disabled()
             paid_preview.get_by_label("I approve recurring paid checks", exact=False).check()
@@ -751,8 +752,8 @@ def main():
             page.set_viewport_size({"width": 390, "height": 844})
             go("evidence")
             btn("Changes").click()
-            wait("Changes between saved rounds")
-            btn("Findings").click()
+            wait("Changes between saved AI checks")
+            btn("Opportunities").click()
             btn("Apply filters").click()
             fits_viewport(page)
             assert "[object Object]" not in page.locator("body").inner_text()

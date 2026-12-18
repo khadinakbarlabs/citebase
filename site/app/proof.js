@@ -112,7 +112,7 @@
     var head = me ? h('p', { class: 'board-head' },
       h('b', { text: '#' + (meAt + 1) }), ' of ' + brands.length + ' brands · ',
       h('b', { text: pct(me.share) }), ' of buying answers name you',
-      me.before != null ? h('span', {}, ' · ', arrow((me.share - me.before) * 100, ' pts'), ' since the round before') : null) : null;
+      me.before != null ? h('span', {}, ' · ', arrow((me.share - me.before) * 100, ' pts'), ' since the check before') : null) : null;
     var rows = brands.map(function (b, i) {
       var bar = h('span', { class: 'board-bar' + (b.you ? ' you' : '') }); bar.style.width = Math.max(2, b.share / top * 100) + '%';
       return h('tr', { class: b.you ? 'is-you' : null },
@@ -123,7 +123,7 @@
         h('td', { class: 'n' }, b.before == null ? h('span', { class: 'flat', text: '–' }) : arrow((b.share - b.before) * 100, ' pts')));
     });
     var table = h('div', { class: 'scroll' }, h('table', { class: 'board' },
-      h('thead', {}, h('tr', {}, ['Rank', 'Brand', 'Share of answers', 'Answers', 'Since last round'].map(function (t, i) {
+      h('thead', {}, h('tr', {}, ['Rank', 'Brand', 'Share of answers', 'Answers', 'Since last check'].map(function (t, i) {
         return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, text: t });
       }))),
       h('tbody', {}, rows)));

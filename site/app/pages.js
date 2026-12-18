@@ -60,7 +60,7 @@
     function render() {
       var request = ++revision;
       var project = projects.find(function (p) { return p.project === select.value; }) || projects[0];
-      function tab(name) { return function () { location.hash = '#/p/' + encodeURIComponent(project.project) + '/' + name; }; }
+      function tab(name) { return function () { location.hash = CB.nav.href(project.project, name); }; }
       function show(schedule) {
         if (request !== revision) return;
         var items = [{ done: true, title: 'Sign in with Apify' },

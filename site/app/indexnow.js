@@ -10,7 +10,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error };
     if (!state.set_up) return { tone: 'off', label: 'Not set up',
-      detail: 'Free. Choose Set up to get a small file for your site. No sign-in needed.' };
+      detail: 'Choose Set up to get a small file for your site. No sign-in needed.' };
     if (!state.verified) return { tone: 'action', label: 'Needs action',
       detail: state.check_message && state.checked_at ? state.check_message + ' Upload the file, then choose Check file.'
         : 'Upload the small file below to your site, then choose Check file.' };
@@ -78,7 +78,7 @@
   /* ---------- "Tell search engines" button for a published or fixed page ---------- */
   function tellButton(slug, urls, className) {
     var b = CB.h('button', { type: 'button', class: className || 'btn tiny', text: 'Tell search engines',
-      title: 'Ask Bing and other search engines to read this page again. Free.' });
+      title: 'Ask Bing and other search engines to read this page again.' });
     b.addEventListener('click', async function () {
       b.disabled = true;
       try {

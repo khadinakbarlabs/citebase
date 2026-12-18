@@ -290,8 +290,8 @@
         finding_id: origin, expected_revision: action.revision || 0}), refresh);
   }
   UI.pageReview = function (project, website) {
-    return card('Page review',actions(button('Review a page',()=>actionEditor(project,{page_url:website || ''},
-      ()=>{location.hash='#/p/'+encodeURIComponent(project)+'/todo';}),true),sectionLink(project,'evidence','See saved findings')));
+    return card('Page check',actions(button('Review a page',()=>actionEditor(project,{page_url:website || ''},
+      ()=>{location.hash=recordRoute(project,'todo');}),true),sectionLink(project,'evidence','See saved findings')));
   };
   // One click sets Done or Dismissed; the toast offers Undo, which puts the old status back.
   async function quickStatus(project, item, status, refresh) {
@@ -343,7 +343,7 @@
     const linkedFinding = /^[0-9a-f]{24}$/.test(item.finding_id) || (CB.demo && (item.finding_id || '').startsWith('sample/'));
     const finding = linkedFinding ?
       h('a',{class:'ext',href:recordRoute(project,'evidence',item.finding_id),text:'Open original finding'}) : null;
-    const facts = details([['Page',source(item.page_url)], ['Question',item.question], ['Proof',item.evidence],
+    const facts = details([['Page',source(item.page_url)], ['Question',item.question], ['What we saw',item.evidence],
       ['Source',source(item.evidence_url)], ['Reason for the edit',item.rationale], ['Recorded outcome',item.outcome], ['Acceptance',item.acceptance_condition],
       ['Current title',item.before_title], ['Proposed title',item.after_title],
       ['Current description',item.before_description], ['Proposed description',item.after_description],
@@ -357,7 +357,7 @@
       tags ? actionTagLine(tags) : null,
       tags && tags.evidence ? h('p',{class:'action-proof'},h('b',{text:'Why: '}),tags.evidence) : null,
       checked ? h('p',{class:'record-verification',text:'Page check: '+words(checked.status)+' · '+CB.day(checked.checked_at)}) : null,
-      facts || finding ? group('Proof and expected change',facts,finding) : null,
+      facts || finding ? group('What we saw and what should change',facts,finding) : null,
       item.history && item.history.length ? group('Revision history', h('ol',{},item.history.map(v=> h('li',{text:'Revision '+v.revision+' · '+v.title+' · '+words(v.status)})))) : null, buttons);
   }
   UI.actions = function (body, d, project) {
@@ -400,7 +400,7 @@
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.appendChild(h('div',{class:'record-toolbar'},field('Search to-dos',search),field('Show to-dos',filter),
-      button('New action', () => actionEditor(project, {}, refresh), true),sectionLink(project,'evidence','Find an opportunity'),
+      button('New action', () => actionEditor(project, {}, refresh), true),sectionLink(project,'evidence','See opportunities'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null));
     search.oninput = draw; filter.onchange = draw;
     refresh = reader(box, load, (content,data) => {items = data; content.append(kinds, summary, results); draw();});
@@ -447,8 +447,8 @@
       ['Rival snapshot limit',rivals.length && tracked.rivals_cost_usd != null ? 'Up to '+usd(tracked.rivals_cost_usd)+' a month, once a month' : null],
       ['Schedule',calendarRule(plan)+' · '+plan.timezone],
       ['Next planned check',plan.planned_next_check && timestamp(plan.planned_next_check,plan.timezone)+' · '+plan.timezone],
-      ['Same-day changes','One round per local calendar day. If the schedule already ran today, the new time applies on the next eligible date.'],
-      ['Checks per round', count], ['Monthly allowance',amountLabel(allowance,'check')+' · '+rounds+' full '+(rounds === 1 ? 'round' : 'rounds')+' · UTC'],
+      ['Same-day changes','One set of checks per local calendar day. If the schedule already ran today, the new time applies on the next eligible date.'],
+      ['Checks per set', count], ['Monthly allowance',amountLabel(allowance,'check')+' · '+rounds+' full '+(rounds === 1 ? 'set' : 'sets')+' of checks · UTC'],
       ['Monthly spending limit',plan.monthly_budget_usd != null ? usd(plan.monthly_budget_usd) : null],
       ['Most this can spend in a month',plan.max_month_usd != null ? usd(plan.max_month_usd)+' in data charges. Apify platform usage is separate.' : null],
       ['End date',plan.stop_date ? CB.day(plan.stop_date)+' (inclusive)' : 'Until paused'],
@@ -571,7 +571,7 @@
     controls.local_time.required = true; controls.timezone.required = true;
     controls.max_pages.min = 1; controls.max_pages.max = 30; controls.max_pages.required = true;
     controls.monthly_allowance.min = 1; controls.monthly_allowance.max = 100000;
-    controls.monthly_allowance.placeholder = 'One full round per UTC month';
+    controls.monthly_allowance.placeholder = 'One full set of checks per UTC month';
     const engines = scheduleSelection('AI tools','Use project AI tools',CB.ENGINES,initial.engines);
     const qOptions = new Map((questions || []).filter(q=>q.prompt_id).map(q=>[q.prompt_id,q.question || q.prompt || q.prompt_id]));
     (initial.prompt_ids || []).forEach(id=>{if (!qOptions.has(id)) qOptions.set(id,id);});
@@ -593,7 +593,7 @@
     const limit = tracking.controls.monthly_budget_usd;
     const allowanceUse = () => { controls.monthly_allowance.disabled = !!String(limit.value || '').trim(); };
     limit.oninput = allowanceUse; allowanceUse();
-    const stopHelp = note('Leave the allowance blank for one full round per UTC month. Each round includes one site check and any selected AI checks.');
+    const stopHelp = note('Leave the allowance blank for one full set of checks per UTC month. Each set includes one site check and any selected AI checks.');
     const parts = [current && targetPage ? note('This project already has a schedule. Confirming the revision changes its starting page and coverage.') : null,
       heading('When to run'),form.nodes[0],dayFields.weekday,dayFields.month_day,
       h('div',{class:'record-form-pair'},form.nodes[3],form.nodes[4]),heading('What to check'),...form.nodes.slice(5,8),
@@ -684,7 +684,7 @@
     const proof = h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=changes',text:'Review changes'});
     return h('aside',{class:'snapshot-alert'},heading('Recommendation change'),h('p',{text:alert.message}),
       alert.compared_questions ? note('Compared '+alert.compared_questions+' buying '+(alert.compared_questions === 1 ? 'question' : 'questions')+
-        ' across '+alert.compared_answers_per_round+' saved '+(alert.compared_answers_per_round === 1 ? 'answer' : 'answers')+' per round.') : null,
+        ' across '+alert.compared_answers_per_round+' saved '+(alert.compared_answers_per_round === 1 ? 'answer' : 'answers')+' per check.') : null,
       (alert.examples || []).length ? h('ul',{},alert.examples.map(example=>h('li',{text:example}))) : null,
       actions(proof,sectionLink(project,'questions','Open saved questions')));
   }
@@ -824,7 +824,7 @@
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),
-      projectEvidence(project,o.evidence_url,'Open proof')));
+      projectEvidence(project,o.evidence_url,'See where it came from')));
   }
   function score(sample) {
     if (!sample || !sample.answers) return 'No sample';
@@ -849,7 +849,7 @@
       const list = h('div',{});
       el.append(...(bar ? [bar] : []), list);
       recordList(list,found,{project,tab:'evidence',id:!filtered && selectedRecord(project,'evidence'),focus:enter,noun:'finding',
-        empty:filtered ? 'No saved findings match these filters.' : 'No findings yet. A saved site audit or AI answer round can surface the first opportunity.',
+        empty:filtered ? 'No saved findings match these filters.' : 'No findings yet. A saved site check or AI check can surface the first opportunity.',
         row:o=>opportunityRow(project,o)});
       enter = false;
     });
@@ -873,7 +873,7 @@
       projectEvidence(project,q.evidence_url,'Open saved evidence'));
   }
   function changesPanel(project) {
-    const weekly = card('Changes between saved rounds');
+    const weekly = card('Changes between saved AI checks');
     const date = h('input',{type:'date'});
     weekly.appendChild(field('Changes since',date));
     const reloadChanges = reader(weekly,()=>get(project,'changes_list',date.value ? {since:date.value} : {}),(el,r) => {
@@ -881,10 +881,10 @@
       const questions = r.questions || [], changed = r.changes || [];
       el.appendChild(h('p',{class:'record-signal',text:r.from_date && r.to_date ?
         'Comparing '+CB.day(r.from_date)+' with '+CB.day(r.to_date)+'.' : r.current_round ?
-          'One round is available for this comparison.' : 'No saved AI check in this period.'}));
+          'Only one AI check is available for this comparison.' : 'No saved AI check in this period.'}));
       if (c.stale) el.appendChild(note('The latest observation is over two weeks old.'));
-      el.appendChild(group('Dates and coverage',details([['Previous round',r.previous_round],['Current round',r.current_round],
-        ['Days apart',r.interval_days], ['Question set',words(c.panel)], ['Engines',(c.engines || []).map(CB.engine).join(', ')],
+      el.appendChild(group('Dates and coverage',details([['Previous check',r.previous_round && CB.roundName({snapshot:r.previous_round})],['Current check',r.current_round && CB.roundName({snapshot:r.current_round})],
+        ['Days apart',r.interval_days], ['Question set',words(c.panel)], ['AI tools',(c.engines || []).map(CB.engine).join(', ')],
         ['Missing questions',(c.unobserved_prompt_ids || []).join(', ')],['Coverage note',c.note]])));
       if (changed.length) el.appendChild(group(changed.length+' change'+(changed.length === 1 ? '' : 's')+' in this period',
         changed.map(v=>row(heading(v.title),note(v.detail),details([['Source',v.source],['Observed',v.observed_on]])))));
@@ -907,19 +907,19 @@
     return weekly;
   }
   function runsPanel(project) {
-    const runs = card('Project runs');
+    const runs = card('Past checks');
     reader(runs,()=>get(project,'runs_list'),(el,data) => {
       recordList(el,data.runs || [],{noun:'run',empty:'No saved run attributed to this project.',
-        row:v=>row(heading(v.snapshot || v.id),details([['Status',words(v.status)], ['Date',v.observed_on],
-          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'Open proof')]]))});
+        row:v=>row(heading(v.snapshot ? CB.roundName(v) : v.id),details([['Status',words(v.status)], ['Date',v.observed_on],
+          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'See where it came from')]]))});
     });
     return runs;
   }
   UI.evidence = function (body,d,project) {
-    const views = [['findings','Findings',findingsPanel],['changes','Changes',changesPanel],['runs','Run history',runsPanel]];
+    const views = [['findings','Opportunities',findingsPanel],['changes','Changes',changesPanel],['runs','Check history',runsPanel]];
     const options = new URLSearchParams(location.hash.split('?')[1] || '');
     const active = !options.has('record') && views.some(([key])=>key === options.get('view')) ? options.get('view') : 'findings';
-    const controls = h('div',{class:'record-switch',role:'group','aria-label':'Proof view'});
+    const controls = h('div',{class:'record-switch',role:'group','aria-label':'Findings view'});
     const panels = new Map();
     body.appendChild(controls);
     function show(key) {
@@ -957,8 +957,8 @@
     const guidance = note('');
     const update = () => {guidance.textContent = options.guidance[form.controls.recipientType.value] || '';};
     form.controls.recipientType.onchange = update; update();
-    formDialog(p.id ? 'Update prospect' : 'Add a prospect', [form.nodes[0],guidance,...form.nodes.slice(1)],
-      'Save prospect',() => write(project,'prospect_save',{...form.data(),id:p.id || undefined,expected_revision:p.revision || 0}),refresh);
+    formDialog(p.id ? 'Update site to contact' : 'Add a site to contact', [form.nodes[0],guidance,...form.nodes.slice(1)],
+      'Save site',() => write(project,'prospect_save',{...form.data(),id:p.id || undefined,expected_revision:p.revision || 0}),refresh);
   }
   function draftEditor(project,p,refresh) {
     const f = fields([['subject','Subject'],['body','Exact message','textarea']],p.draft || {});
@@ -985,14 +985,14 @@
       box.appendChild(row(h('div',{class:'record-meta'},h('span',{class:'record-state',text:'Waiting for approval'}),
         site ? h('span',{text:site}) : null), heading(item.email),
         draft ? details([['Subject',draft.subject]]) : null,
-        draft ? h('p',{class:'work-preview',text:shortText(draft.body,160)}) : note('Find this prospect in the list below to read the draft.'),
+        draft ? h('p',{class:'work-preview',text:shortText(draft.body,160)}) : note('Find this site in the list below to read the draft.'),
         draft ? actions(button('Read and approve',()=>approveDialog(project,p,refresh),true)) : null));
     });
     return box;
   }
   function prospectRow(project,p,options,refresh) {
     const draft = p.draft, consumed = draft && p.closedDraftVersion === draft.version, stopped = p.suppressed || p.outcome === 'declined';
-    const buttons = actions(button('Update prospect',()=>prospectEditor(project,p,options,refresh)));
+    const buttons = actions(button('Update site to contact',()=>prospectEditor(project,p,options,refresh)));
     if (p.citationVerified && draft?.approved && CB.citationOutreach) {
       buttons.appendChild(button('Review and send',()=>CB.citationOutreach.review(project,p)));
     }
@@ -1063,7 +1063,7 @@
     return box;
   };
   UI.outreach = function (body,d,project) {
-    const approvals = h('div',{}), box = card('Prospects and drafts');
+    const approvals = h('div',{}), box = card('Sites to contact and drafts');
     body.append(approvals,box,...(CB.linkedinPeople ? [CB.linkedinPeople.card(project)] : []),
       ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),digestBox(project),UI.weeklyTask(project));
     // The approval list is extra: if the queue cannot load, the prospect list still works.
@@ -1073,7 +1073,7 @@
       CB.clear(approvals);
       if (queue) approvals.appendChild(approvalQueue(project,queue,data.prospects,refresh));
       if (CB.replies) el.appendChild(CB.replies.summary(data.prospects));
-      el.appendChild(button('Add a prospect',()=>prospectEditor(project,{},data,refresh),true));
+      el.appendChild(button('Add a site to contact',()=>prospectEditor(project,{},data,refresh),true));
       if (!data.prospects.length) el.appendChild(note('Save a specific source page and its reader fit before drafting a pitch.'));
       data.prospects.forEach(p=>el.appendChild(prospectRow(project,p,data,refresh)));
     });
