@@ -66,7 +66,8 @@ def main():
                 for name in ["ChatGPT", "Hermes", "Codex", "Claude", "Claude Code", "Cursor", "Other"]:
                     page.get_by_label("Your assistant").select_option(label=name)
                     expect(page.get_by_role("region", name="Connection instructions")).to_contain_text(name)
-                    expect(page.get_by_role("button", name="Copy setup")).to_be_visible()
+                    # The button says what it copies, the same as on the Settings cards.
+                    expect(page.get_by_role("button", name=re.compile("^Copy (address|command|setup)$"))).to_be_visible()
                 expect(page.get_by_role("button", name="Copy first question")).to_be_visible()
                 page.get_by_role("link", name="Back to projects").click()
                 page.get_by_role("link", name="Account", exact=True).click()
@@ -161,7 +162,7 @@ def main():
                 ctx, page = open_browser()
                 page.goto(base + "/app/")
                 expect(page.get_by_role("heading", name="Do AI tools recommend your business?")).to_be_visible()
-                expect(page.get_by_text("One Apify account. Citebase charges no fee of its own.")).to_be_visible()
+                expect(page.get_by_text("Apify is the service that runs your checks. Creating an account is free. Citebase charges no fee of its own.")).to_be_visible()
                 expect(page.get_by_role("link", name="Try sample data")).to_have_attribute("href", "./?demo=1")
                 expect(page.get_by_role("status")).to_have_count(0)
                 page.wait_for_timeout(500)

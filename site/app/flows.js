@@ -167,7 +167,7 @@
     var err = h('div', { class: 'form-err', role: 'alert' });
     // One question per screen (CB.setupWizard). Only the website is required. Country, language and names wait
     // under "More options" so the first screen is one field.
-    var W = CB.setupWizard, at = 0, google = 'skip';
+    var W = CB.setupWizard, at = 0, google = 'skip', fromReview = false;
     function countryName() {
       var code = country.value === 'other' ? customCountry.value.trim() : country.value;
       if (!/^[a-z]{2}$/i.test(code)) return '';
@@ -182,7 +182,7 @@
           field('Language code', language, 'For example, en or fr.')), otherMarket));
     var money = h('p', { class: 'wiz-money', id: 'wiz-money-' + Date.now().toString(36) },
       h('b', { text: 'Create and check the site: ' }), CB.money.line(),
-      h('span', { text: ' Skip for now saves the project with no extra charge. You can check the site later.' }));
+      h('span', { text: ' Save without checking costs nothing extra. You can check the site later.' }));
     function points(title, icon, list) {
       return h('div', {}, h('h4', { text: title }), h('ul', {}, list.map(function (t) { return h('li', {}, CB.icon(icon), h('span', { text: t })); })));
     }
@@ -203,7 +203,7 @@
         var index = W.steps.findIndex(function (st) { return st.key === row.key; });
         reviewList.appendChild(h('li', {}, h('span', { class: 'wiz-review-ic', 'aria-hidden': 'true' }, CB.icon(row.icon)),
           h('div', { class: 'wiz-review-b' }, h('p', { class: 'wiz-review-k', text: row.label }), h('p', { class: 'wiz-review-v', text: row.value })),
-          h('button', { type: 'button', class: 'btn tiny', 'aria-label': 'Edit ' + row.label, text: 'Edit', onclick: function () { show(index); } })));
+          h('button', { type: 'button', class: 'btn tiny', 'aria-label': 'Edit ' + row.label, text: 'Edit', onclick: function () { fromReview = true; show(index); } })));
       });
     }
     var content = {
@@ -217,7 +217,9 @@
     var screens = W.steps.map(function (s) {
       return h('section', { class: 'wiz-screen', 'data-step': s.key }, h('h3', { tabindex: '-1', text: s.title }),
         h('p', { class: 'wiz-lead', text: s.lead }), content[s.key],
-        h('p', { class: 'wiz-tip' }, CB.icon(s.key === 'review' || s.key === 'website' ? 'shield' : 'bulb'), h('span', { text: s.tip })));
+        h('p', { class: 'wiz-tip' }, CB.icon(s.key === 'review' || s.key === 'website' ? 'shield' : 'bulb'), h('span', { text: s.tip })),
+        s.key === 'review' || s.key === 'website' ? h('p', { class: 'wiz-tip wiz-safe-phone' }, CB.icon('shield'),
+          h('span', { text: 'Nothing changes on your site. You approve every email and every fix.' })) : null);
     });
     var stepBar = h('div', { class: 'wiz-stepbar' }), railBox = h('div', {});
     var fields = h('fieldset', { class: 'project-form-fields wiz' }, screens);
@@ -229,11 +231,11 @@
       h('aside', { class: 'wiz-rail', 'aria-label': 'Setup steps' }, railBox,
         h('p', { class: 'wiz-safe' }, CB.icon('shield'), h('span', { text: 'Nothing changes on your site. You approve every email and every fix.' }))),
       h('div', { class: 'wiz-main' }, col), h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Create and check the site' }));
-    var CHECK = 'Create and check the site', SKIP = 'Skip for now';
-    var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true }, { label: 'Back', ghost: true, onclick: function () { show(at - 1); } },
+    var CHECK = 'Create and check the site', SKIP = 'Save without checking';
+    var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true, onclick: function (close) { if (askDiscard()) close(); } }, { label: 'Back', ghost: true, onclick: function () { show(at - 1); } },
       { label: 'Next', onclick: function () { next(); } },
-      { label: 'Connect after setup', onclick: function () { google = 'after'; show(at + 1); } },
-      { label: 'Skip this step', ghost: true, onclick: function () { google = 'skip'; show(at + 1); } },
+      { label: 'Connect after setup', onclick: function () { google = 'after'; show(afterEdit(at + 1)); } },
+      { label: 'Skip this step', ghost: true, onclick: function () { google = 'skip'; show(afterEdit(at + 1)); } },
       { label: SKIP, ghost: true, onclick: function (close, btn) { submit(close, btn, false); } },
       { label: CHECK, onclick: function (close, btn) { submit(close, btn, true); } }], { wide: true, full: true });
     var buttons = Array.from(d.foot.children), cancelBtn = buttons[0], backBtn = buttons[1], nextBtn = buttons[2];
@@ -249,12 +251,42 @@
     nextBtn.after(h('span', { class: 'wiz-kbd', 'aria-hidden': 'true' }, 'or press ', h('kbd', { text: 'Enter ↵' })));
     // The buttons sit under the question (and stick to the bottom on phones), not in a separate footer.
     col.appendChild(d.foot);
+    // Esc, the X and Cancel never throw away a filled form without asking first.
+    var discard = h('div', { class: 'wiz-discard', role: 'alertdialog', 'aria-label': 'Discard your setup?', hidden: true },
+      h('p', { text: 'Discard your setup? What you typed will be lost.' }),
+      h('div', { class: 'wiz-discard-go' },
+        h('button', { type: 'button', class: 'btn', text: 'Keep editing', onclick: function () { discard.hidden = true; screens[at].querySelector('h3').focus(); } }),
+        h('button', { type: 'button', class: 'btn ghost', text: 'Discard', onclick: function () { d.close(); } })));
+    col.insertBefore(discard, d.foot);
+    function dirty() {
+      return !savedProject && !fields.hidden && !!(site.value.trim() || picker.topics().length || qs.value.trim() || rivals.value.trim());
+    }
+    function askDiscard() {
+      if (!dirty()) return true;
+      discard.hidden = false;
+      discard.querySelector('button').focus();
+      return false;
+    }
+    d.el.addEventListener('cancel', function (event) {
+      if (askDiscard()) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+    }, true);
+    d.el.querySelector('.dlg-head .x').addEventListener('click', function (event) {
+      if (askDiscard()) return;
+      event.stopImmediatePropagation();
+    }, true);
     function show(i) {
       at = Math.max(0, Math.min(screens.length - 1, i));
       var key = W.steps[at].key, last = key === 'review', onGoogle = key === 'google';
       screens.forEach(function (s, n) { s.hidden = n !== at; });
       CB.clear(stepBar).appendChild(W.progress(at));
       CB.clear(railBox).appendChild(W.rail(at, show));
+      if (last) fromReview = false;
+      // After an Edit on the review, one button goes straight back to the review. Earlier choices are kept.
+      nextBtn.textContent = fromReview ? 'Save and back to review' : 'Next';
+      var keepGoogle = onGoogle && google === 'after';
+      connectBtn.lastChild.textContent = keepGoogle ? 'Keep: connect after setup' : 'Connect after setup';
+      passBtn.textContent = keepGoogle ? 'Do not connect Google' : 'Skip this step';
       backBtn.hidden = at === 0; nextBtn.hidden = last || onGoogle; connectBtn.hidden = passBtn.hidden = !onGoogle;
       skipBtn.hidden = !last; primary.hidden = !last;
       if (key === 'topics') picker.redraw();
@@ -263,6 +295,8 @@
       (at === 0 ? site : screens[at].querySelector('h3')).focus();
       form.querySelector('.wiz-main').scrollTop = 0;
     }
+    // On the way back from an Edit, the next screen is the review, not the following screen.
+    function afterEdit(i) { return fromReview ? screens.length - 1 : i; }
     function next() {
       CB.clear(err);
       if (at === 0) {
@@ -271,7 +305,7 @@
           invalid(customCountry, 'Enter the two-letter country code or choose a market.'); return;
         }
       }
-      show(at + 1);
+      show(afterEdit(at + 1));
     }
     // Enter moves on (the last screen starts with its main button); Esc goes back one screen, then closes.
     function advance() {
@@ -350,7 +384,7 @@
           status.appendChild(h('div', { class: 'audit-receipt', role: 'status' }, h('h3', { text: 'Practice finished' }),
             h('p', { text: 'This is the sample dashboard, so nothing was saved and nothing was charged. After your own first AI check you see your first result, like the sample below.' })));
           practiceResult();
-          cancelBtn.textContent = 'Close';
+          cancelBtn.hidden = true;
           return;
         }
         wait.set(i, 'doing'); i++;
@@ -530,7 +564,7 @@
     var prior = pending().find(function (j) {return j.project === project;});
     if (prior) {reviewStart(project, prior, done); return;}
     var body = h('div', {}, h('p', { class: 'muted', text: 'Getting the plan…' }));
-    var dlg = F.dialog('AI recommendation check', body, [{ label: 'Cancel', ghost: true }], { wide: true });
+    var dlg = F.dialog('AI check', body, [{ label: 'Cancel', ghost: true }], { wide: true });
     CB.tool('quote_cost', { pack: 'ai_check_pilot', project: project }).then(function (q) {
       CB.clear(body);
       var runs = q.ready_runs || [];
@@ -696,7 +730,7 @@
       CB.clear(body);
       if (r.tip) body.appendChild(h('p', { class: 'lead-s', text: r.tip }));
       body.appendChild(h('ol', { class: 'steplist' }, (r.steps || []).map(function (st) {
-        var add = h('button', { type: 'button', class: 'btn tiny', text: 'Create action' });
+        var add = h('button', { type: 'button', class: 'btn tiny', text: 'Create to-do' });
         add.addEventListener('click', function () {
           add.disabled = true;
           var title = st.step.slice(0, 200);
@@ -743,10 +777,11 @@
     load(0);
   };
 
-  F.report = function (project, prospect) {
+  // Nothing is made until the person presses the one clear button. Cancel, Close, X and Esc make nothing.
+  F.report = function (project, prospect, brand) {
     var body = h('div', {});
-    var title = prospect ? 'Check a site' : 'Shareable report';
-    var closeBtn = { label: 'Close', ghost: true };
+    var name = brand || project;
+    var title = prospect ? 'Report for a prospect' : 'Share a report';
     function create(btn) {
       busy(btn, true, 'Creating…');
       CB.clear(body).appendChild(h('p', { class: 'muted', text: 'Building the report page…' }));
@@ -755,22 +790,26 @@
         CB.clear(body);
         var shareUrl = CB.safeUrl(r.share_url);
         if (shareUrl) {
-          body.appendChild(h('p', { text: 'Anyone with this link can open the report.' }));
+          body.appendChild(h('p', { text: 'Your public link is ready. Anyone with this link can open the report.' }));
           body.appendChild(F.copyBox(shareUrl));
           body.appendChild(h('p', {}, h('a', { class: 'btn', href: shareUrl, target: '_blank',
-            rel: 'noopener noreferrer', text: 'Preview report ↗' })));
-        } else body.appendChild(h('p', { text: 'The report was saved, but no sharing link could be made.' }));
+            rel: 'noopener noreferrer', text: 'Open the report ↗' })));
+        } else body.appendChild(h('p', { text: 'The report was saved, but no link could be made.' }));
         if (r.note) body.appendChild(h('p', { class: 'muted', text: r.note }));
         if (btn) btn.remove();
-      }, function (e) { busy(btn, false, 'Create link'); errorIn(body, e); });
+      }, function (e) { busy(btn, false, 'Create public link'); errorIn(body, e); });
     }
-    if (prospect) {
-      body.appendChild(h('p', { text: 'Create a shareable page with the brand name and aggregate AI results. Anyone with the link can open it.' }));
-      F.dialog(title, body, [closeBtn, { label: 'Create link', onclick: function (close, btn) { create(btn); } }]);
-    } else {
-      F.dialog(title, body, [closeBtn]);
-      create();
+    if (CB.demo) {
+      body.appendChild(h('p', { text: 'This is a sample. Sign in with Apify to make a link anyone can open.' }));
+      F.dialog(title, body, [{ label: 'Close', ghost: true }]);
+      return;
     }
+    body.appendChild(h('p', { text: 'This makes a web page for ' + name + '. It will show:' }));
+    body.appendChild(h('ul', {},
+      h('li', { text: 'The brand name: ' + name }),
+      h('li', { text: prospect ? 'Your latest AI results, as totals only. No questions, answers or to-dos.' : 'Your latest AI results' })));
+    body.appendChild(h('p', { text: 'Anyone with the link can open it. You can make it again later.' }));
+    F.dialog(title, body, [{ label: 'Cancel', ghost: true }, { label: 'Create public link', onclick: function (close, btn) { create(btn); } }]);
   };
   F.addQuestions = function (project, done, suggestions) {
     if (sampleOnly()) return;

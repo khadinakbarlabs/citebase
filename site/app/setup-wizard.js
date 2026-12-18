@@ -10,7 +10,7 @@
   var steps = [
     { key: 'website', rail: 'Website', title: 'What is your website?',
       lead: 'Citebase reads it to learn what you sell.',
-      tip: 'Citebase reads up to 15 public pages of your site. Nothing on the site changes. The brand name comes from the address; change it under More options.' },
+      tip: 'Citebase reads up to 15 public pages of your site. The brand name comes from the address; change it under More options.' },
     { key: 'topics', rail: 'What buyers ask', title: 'What do you sell?',
       lead: 'Each topic becomes real buying questions for AI tools.',
       tip: 'Add a few topics, such as your main products or services. Each topic gives about 5 buying questions, so 5 topics give about 25. Short topics work best. The questions never name you, so they show whether AI tools find you on their own.' },
@@ -22,7 +22,7 @@
       tip: 'Optional. You connect on the Connections page once the project is saved, because Google needs a saved project to connect to. You can also do it any time later.' },
     { key: 'review', rail: 'Review', title: 'Ready to create your project',
       lead: 'Check the details, then choose how to start.',
-      tip: 'Nothing changes on your site. You approve every email and every fix.' }
+      tip: 'You can change any of this later in your project settings.' }
   ];
   // "Step 2 of 4" for the question screens; the review is the last screen, not a numbered question.
   function stepLabel(i) {
@@ -85,18 +85,49 @@
     return ' in ' + the + country;
   }
 
+  // The wording rule for one topic, with no DOM so tests can run it. A leading or stray "best" is dropped (the
+  // questions add their own). Three kinds of topic read differently:
+  //   place    "coffee shop in Leeds": already says where, so no country is added and no price question is asked
+  //   activity "invoicing", "bookkeeping": a job to get done, so the questions ask for a way, tool or service
+  //   thing    "payroll software", "running shoes": a product, singular or plural ("is/are", "does/do")
+  var NOT_ACTIVITY = /^(?:clothing|bedding|flooring|lighting|ring|earring|wedding|building|painting|hosting)$/i;
+  function topicParts(text) {
+    var t = String(text || '').replace(/\s+/g, ' ').trim();
+    t = t.replace(/^(?:the\s+)?best\s+/i, '').replace(/\s+best(?=\s|$)/gi, '').trim() || t;
+    var last = t.split(' ').pop();
+    var place = /\b(?:in|near|around|nearby)\s+\S/i.test(t) || /\bnear me$/i.test(t);
+    var activity = !place && /ing$/i.test(last) && last.length > 4 && t.split(' ').length <= 3 && !NOT_ACTIVITY.test(last);
+    var plural = !place && !activity && /s$/i.test(last) && !/(?:ss|us|is|ics)$/i.test(last);
+    return { topic: t, kind: place ? 'place' : activity ? 'activity' : 'thing', plural: plural };
+  }
+
   // Up to five buyer questions for one topic. None names the brand, so they measure discovery.
   function draft(topic, ctx) {
     ctx = ctx || {};
-    var w = where(ctx.country), rival = (ctx.rivals || [])[0];
-    var rows = [
-      ['What is the best ' + topic + w + '?', 'consideration'],
-      ['How do I choose the right ' + topic + '?', 'awareness'],
-      ['How much does ' + topic + ' cost' + w + '?', 'consideration'],
-      ['Which ' + topic + ' has the best reviews?', 'consideration'],
-      rival ? ['What are the best alternatives to ' + rival + ' for ' + topic + '?', 'consideration']
-        : ['Which ' + topic + ' would you recommend to a first-time buyer?', 'consideration']
-    ];
+    var p = topicParts(topic), t = p.topic, rival = (ctx.rivals || [])[0];
+    var w = p.kind === 'place' ? '' : where(ctx.country);
+    var rows;
+    if (p.kind === 'place') {
+      rows = [['What is the best ' + t + '?', 'consideration'],
+        ['How do I choose a good ' + t + '?', 'awareness'],
+        ['Which ' + t + ' has the best reviews?', 'consideration'],
+        ['Which ' + t + ' would you recommend to a first-time visitor?', 'consideration']];
+    } else if (p.kind === 'activity') {
+      rows = [['What is the best way to handle ' + t + w + '?', 'consideration'],
+        ['How do I choose the right tool or service for ' + t + '?', 'awareness'],
+        ['How much does it cost to get help with ' + t + w + '?', 'consideration'],
+        ['Which tools or services for ' + t + ' have the best reviews?', 'consideration'],
+        rival ? ['What are the best alternatives to ' + rival + ' for ' + t + '?', 'consideration']
+          : ['What would you recommend for ' + t + ' to a first-time buyer?', 'consideration']];
+    } else {
+      var be = p.plural ? 'are' : 'is', does = p.plural ? 'do' : 'does', has = p.plural ? 'have' : 'has';
+      rows = [['What ' + be + ' the best ' + t + w + '?', 'consideration'],
+        ['How do I choose the right ' + t + '?', 'awareness'],
+        ['How much ' + does + ' ' + t + ' cost' + w + '?', 'consideration'],
+        ['Which ' + t + ' ' + has + ' the best reviews?', 'consideration'],
+        rival ? ['What are the best alternatives to ' + rival + ' for ' + t + '?', 'consideration']
+          : ['Which ' + t + ' would you recommend to a first-time buyer?', 'consideration']];
+    }
     return rows.slice(0, PER_TOPIC).map(function (r) { return { prompt: r[0], type: r[1], topic: topic }; });
   }
 
@@ -131,7 +162,7 @@
     function draw() {
       chips.replaceChildren.apply(chips, topics.map(function (t) {
         return h('li', {}, h('span', { text: t }), h('button', { type: 'button', class: 'wiz-chip-x', 'aria-label': 'Remove topic ' + t, text: '×',
-          onclick: function () { topics = topics.filter(function (x) { return x !== t; }); draw(); } }));
+          onclick: function () { topics = topics.filter(function (x) { return x !== t; }); draw(); input.focus(); } }));
       }));
       list.replaceChildren.apply(list, topics.map(function (t) {
         return h('fieldset', { class: 'wiz-topic' }, h('legend', { text: t }), draft(t, ctx()).map(function (row) {
@@ -180,7 +211,7 @@
     }));
   }
 
-  CB.setupWizard = { steps: steps, cleanTopic: cleanTopic, addTopic: addTopic, addTopics: addTopics, draft: draft,
+  CB.setupWizard = { steps: steps, cleanTopic: cleanTopic, addTopic: addTopic, addTopics: addTopics, draft: draft, topicParts: topicParts,
     questionsFrom: questionsFrom, topicPicker: topicPicker, progress: progress, rail: rail,
     stepLabel: stepLabel, percent: percent, brandFrom: brandFrom, reviewRows: reviewRows,
     MAX_TOPICS: MAX_TOPICS };

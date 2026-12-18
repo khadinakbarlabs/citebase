@@ -95,7 +95,7 @@
       fixes.replaceChildren(h('p', { class: 'wf-hint', text: 'Loading approved fixes…' }));
       var list = (await call(project, 'fixes')).fixes;
       fixes.replaceChildren();
-      if (!list.length) { fixes.append(h('p', { class: 'wf-hint', text: 'No approved title or description changes yet. Approve them in Actions first.' })); return; }
+      if (!list.length) { fixes.append(h('p', { class: 'wf-hint', text: 'No approved title or description changes yet. Approve them in To-do first.' })); return; }
       list.forEach(function (f) {
         var row = h('div', { class: 'wf-row' }, h('b', { text: f.title }), h('p', { class: 'wf-hint', text: f.page_url }),
           f.after_title ? h('p', { text: 'New title: ' + f.after_title }) : null,

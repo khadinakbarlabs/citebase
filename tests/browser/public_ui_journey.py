@@ -1,5 +1,6 @@
 """Public landing workbench and read-only dashboard checks, run by project_work_journey.py."""
 
+import datetime
 import re
 from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect
@@ -41,8 +42,10 @@ def check_public_journey(page, base):
         if step < len(titles):
             tour.get_by_role("link", name="Next step", exact=True).click()
         else:
-            expect(page.get_by_text("Every Monday at 09:00 · UTC", exact=True).first).to_be_visible()
-            expect(page.get_by_text(re.compile("Feb 15, 2027")).first).to_be_visible()
+            # Sample dates follow today: the sample's next check is tomorrow, and it repeats on that weekday.
+            tomorrow = datetime.date.today() + datetime.timedelta(days=1)
+            expect(page.get_by_text(f"Every {tomorrow.strftime('%A')} at 09:00 · UTC", exact=True).first).to_be_visible()
+            expect(page.get_by_text(re.compile(tomorrow.strftime("%b ") + str(tomorrow.day) + tomorrow.strftime(", %Y"))).first).to_be_visible()
             expect(page.get_by_role("link", name="Manage in Console")).to_have_count(0)
     tour.get_by_role("button", name="Finish tour").click()
     expect(tour.get_by_role("link", name="Add my website")).to_have_attribute("href", "/api/session/?start")
@@ -65,7 +68,7 @@ def check_public_journey(page, base):
 
     buyer = tabs.get_by_role("tab", name="Buyer question")
     evidence = tabs.get_by_role("tab", name="Evidence")
-    actions_tab = tabs.get_by_role("tab", name="Next action")
+    actions_tab = tabs.get_by_role("tab", name="Next to-do")
     expect(tabs).to_have_attribute("aria-orientation", "vertical")
     buyer.press("ArrowDown")
     expect(evidence).to_be_focused()

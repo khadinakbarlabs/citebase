@@ -4,6 +4,8 @@
   const CB = window.CB;
   const section = (d, tab) => '#/p/'+encodeURIComponent(d.project)+'/'+tab;
   const last = list => (list || []).slice(-1)[0] || {};
+  // Sample dates written in this file move with today, the same way as the sample projects (see demo.js).
+  const dated = value => window.CB_DEMO.shift(value);
   function opportunities(d, filter) {
     const find = [], round = last(d.snapshots), audit = last(d.audits);
     for (const q of d.questions || []) {
@@ -167,7 +169,9 @@
       if(operation==='onboarding_get'){
         const local=project==='northwind-cafe', term=(queries[0]||{}).query || (local?'brunch near the station':'payroll software');
         const audience=local?'commuters and families':'small businesses', market=local?'United Kingdom':'United States';
-        const ideas=[`What is the best ${term} in the ${market}?`,`Which ${term} would you recommend for ${audience}?`,`How do I choose the right ${term}?`,
+        const W=CB.setupWizard, parts=W?W.topicParts(term):{topic:term,kind:'thing'};
+        const ideas=[...(W?W.draft(term,{country:parts.kind==='place'?'':market}).slice(0,2).map(r=>r.prompt):[`What is the best ${term}?`]),
+          `Which ${parts.topic} would you recommend for ${audience}?`,
           ...rivals.slice(0,2).map(r=>`What are the best alternatives to ${r}?`)]
           .filter(p=>!questions.some(q=>q.question===p)).map((prompt,i)=>({prompt,prompt_id:'idea-'+i,type:'consideration',reason:'Built from the sample business profile.'}));
         return {website:d.brand.site,brand:d.brand.name,revision:0,stage:'competitors',
@@ -201,24 +205,24 @@
     if (operation === 'runs_list') return {runs:(d.snapshots || []).slice().reverse().map(r => ({id:'round-'+r.snapshot,
       snapshot:r.snapshot,kind:'saved_round',status:'saved',observed_on:r.saved_on,evidence_url:section(d,'answers')}))};
     if (operation === 'offers_list') return {offer:null};
-    if (operation === 'schedule_list') return {schedules:project === 'acme-payroll' ? [{
+    if (operation === 'schedule_list') return dated({schedules:project === 'acme-payroll' ? [{
       schedule_id:'sc1',enabled:true,check_status:'active',scope:'site_only',site:d.brand.site,max_pages:3,
-      frequency:'weekly',weekday:0,local_time:'09:00',timezone:'UTC',checks_per_occurrence:1,
+      frequency:'weekly',weekday:(new Date(dated('2027-02-15') + 'T00:00:00Z').getUTCDay() + 6) % 7,local_time:'09:00',timezone:'UTC',checks_per_occurrence:1,
       monthly_allowance:4,checks_remaining:2,stop_date:'2027-02-28',planned_next_check:'2027-02-15T09:00:00Z',
       last_occurrence:{scheduled_at:'2027-02-08T09:00:00Z',status:'completed'},
       ...(({tracking,cap_per_occurrence_usd,max_month_usd}) => ({tracking,cap_per_occurrence_usd,max_month_usd}))(
         sampleTracking(d,{track_ranks:true,track_bing:true,track_rivals:true,
           rank_terms:['payroll for small teams','payroll software uk','best payroll software']}))
-    }] : []};
+    }] : []});
     if (operation === 'schedule_preview' && !data.include_ai) return {...data,project,scope:'site_only',site:(d.brand || {}).site,
       engines:[],plan_id:'sample',platform_usage:'Sample preview. A real schedule incurs Apify platform usage.',...sampleTracking(d,data)};
-    if (operation === 'alerts_list') return sampleAlerts(project);
+    if (operation === 'alerts_list') return dated(sampleAlerts(project));
     if (operation === 'assistant_tasks') return sampleTask(project,data);
-    if (operation === 'outreach_queue') return sampleQueue(project);
-    if (operation === 'prospects_list') return {prospects:sampleProspects(project),recipientTypes:['customer','editor','partner','creator','directory'],
-      outcomes:['new','contacted','declined','replied','opted_out','hard_bounce','complaint','placement_verified'],guidance:{}};
+    if (operation === 'outreach_queue') return dated(sampleQueue(project));
+    if (operation === 'prospects_list') return dated({prospects:sampleProspects(project),recipientTypes:['customer','editor','partner','creator','directory'],
+      outcomes:['new','contacted','declined','replied','opted_out','hard_bounce','complaint','placement_verified'],guidance:{}});
     if (operation === 'digest_get') return {enabled:false,recipients:[],muteUnchanged:true,preview:{whatChanged:'No dated activity in this sample week.',
-      needsDecision:'Review open actions in the sample project.',nextCheck:'Choose a date when you set up the project.'},handoff:'Review and share through your own email account.'};
+      needsDecision:'Review open to-dos in the sample project.',nextCheck:'Choose a date when you set up the project.'},handoff:'Review and share through your own email account.'};
     throw new Error('Sign in with Apify to use this operation. The sample is read-only.');
   };
 })();

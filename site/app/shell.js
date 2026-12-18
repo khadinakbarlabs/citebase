@@ -9,7 +9,7 @@
   var tools = document.querySelector('.bar-tools');
 
   // Workspace pages: the old top bar links, now one group in the sidebar.
-  var WORKSPACE = [['#/', 'Projects', 'grid'], ['#/activity', 'Activity', 'clock'], ['#/schedules', 'Schedules', 'calendar'], ['#/account', 'Account', 'user']];
+  var WORKSPACE = [['#/', 'Projects', 'grid'], ['#/activity', 'Activity', 'clock'], ['#/schedules', 'Automatic checks', 'calendar'], ['#/account', 'Account', 'user']];
   // Project pages, grouped the way people use them. Page keys come from nav-map.js.
   var GROUPS = [['Overview', ['home', 'answers', 'google', 'reports']], ['Grow', ['site', 'outreach']], ['Setup', ['settings']]];
   // Phone bottom bar: these pages, then More. Short labels fit five across at 360px.

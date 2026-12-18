@@ -28,6 +28,14 @@
   var APPROVED_LISTS = ['to_send', 'waiting_mail_app', 'waiting_reply', 'follow_up_due', 'to_reply'];
 
   function count(list) { return Array.isArray(list) ? list.length : 0; }
+  // Rivals count when they are saved on the project, measured in the latest AI check, or named in the answers.
+  function hasRivals(d, brand) {
+    if (count(brand.competitors) > 0) return true;
+    var measured = d.rivals && Array.isArray(d.rivals.brands) ? d.rivals.brands : [];
+    if (measured.some(function (b) { return b && b.name && !b.you; })) return true;
+    var sites = d.citation_gap && Array.isArray(d.citation_gap.sites) ? d.citation_gap.sites : [];
+    return sites.some(function (s) { return !!s && count(s.rivals_named) > 0; });
+  }
   // Questions, site check and AI check use the journey rules (journey.js), so the card and the project cards agree.
   function doneMap(d) {
     var brand = d.brand || {}, p = CB.journey && CB.journey.progress ? CB.journey.progress(d) : null;
@@ -35,19 +43,19 @@
     return {
       website: !!(brand.site || brand.domain),
       questions: p ? !!p.done.setup : questions > 0 || rounds > 0,
-      rivals: count(brand.competitors) > 0,
+      rivals: hasRivals(d, brand),
       site: p ? !!p.done.site : count(d.audits) > 0,
       ai: p ? !!p.done.ai : rounds > 0
     };
   }
   // Where each step goes. run: opens in place. section: the exact page (older tab keys work, see nav-map.js).
   // With project work on, Settings › Project setup reads the site and suggests rivals (Track or skip each one),
-  // search terms and questions, so the first three steps go there.
+  // search terms and questions, so the website and question steps go there; the rivals step opens Competitors.
   function target(key, projectWork) {
     return {
       website: { section: projectWork ? 'setup' : 'home' },
       questions: { section: projectWork ? 'setup' : 'questions' },
-      rivals: { section: projectWork ? 'setup' : 'answers' },
+      rivals: { section: projectWork ? 'competitors' : 'answers' },
       site: { run: 'checkSite' },
       ai: { run: 'aiCheck' }
     }[key];

@@ -84,8 +84,8 @@ def check_portfolio(page, base, call, ops):
     form.get_by_role("button", name="Next").click()
     form.get_by_role("button", name="Skip this step").click()
     expect(form.get_by_text("Last step", exact=True)).to_be_visible()
-    # "Skip for now" sits next to the paid button, and the money line is read with that button.
-    expect(form.get_by_role("button", name="Skip for now")).to_be_visible()
+    # "Save without checking" sits next to the paid button, and the money line is read with that button.
+    expect(form.get_by_role("button", name="Save without checking")).to_be_visible()
     expect(form.get_by_role("button", name="Create and check the site")).to_have_accessible_description(
         re.compile("Apify charges a small usage fee"))
     form.get_by_role("button", name="Create and check the site").click()
@@ -106,7 +106,7 @@ def finish_steps(dialog):
     for _ in range(3):
         dialog.get_by_role("button", name="Next").click()
     dialog.get_by_role("button", name="Skip this step").click()
-    expect(dialog.get_by_role("button", name="Skip for now")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Save without checking")).to_be_visible()
 
 
 def check_interrupted_creation(page, base, ops):

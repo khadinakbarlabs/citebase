@@ -257,6 +257,29 @@
     p.fact_check_summary = { snapshot: last.snapshot, answers_with_text: answers[k].length, missing_text: 0, 'true': 0, 'false': 0, unverified: 0,
       note: 'Sample data.' };
   });
+  // Sample dates follow today: the newest sample check (2027-02-14) becomes today, and every other date in the
+  // sample keeps its distance from it. Dates inside sentences and "YYYY-MM" month labels move the same way.
+  // Returns a copy; the given value is not changed.
+  var ANCHOR = Date.UTC(2027, 1, 14), DAY = 864e5;
+  function shiftDays() { var now = new Date(); return Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - ANCHOR) / DAY); }
+  function shiftText(text, days) {
+    return text.replace(/(?<![0-9])(20\d\d)-(\d\d)(?:-(\d\d))?(?![0-9])/g, function (all, y, m, d) {
+      var month = Number(m), day = d ? Number(d) : 15;
+      if (month < 1 || month > 12 || day < 1 || day > 31) return all;
+      var out = new Date(Date.UTC(Number(y), month - 1, day) + days * DAY).toISOString();
+      return d ? out.slice(0, 10) : out.slice(0, 7);
+    });
+  }
+  function shift(value, days) {
+    days = days == null ? shiftDays() : days;
+    if (typeof value === 'string') return shiftText(value, days);
+    if (Array.isArray(value)) return value.map(function (item) { return shift(item, days); });
+    if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+      return Object.keys(value).reduce(function (copy, key) { copy[shiftText(key, days)] = shift(value[key], days); return copy; }, {});
+    }
+    return value;
+  }
+  projects = shift(projects);
   function overview() {
     return { projects: Object.keys(projects).map(function (k) {
       var p = projects[k], a = p.audits[p.audits.length - 1], s = p.snapshots[p.snapshots.length - 1];
@@ -266,7 +289,7 @@
         updated: s ? s.saved_on : null, due: p.due, attributed_runs: p.attributed_runs || {} };
     }) };
   }
-  window.CB_DEMO = { call: function (tool, args) {
+  window.CB_DEMO = { shift: shift, call: function (tool, args) {
     if (tool === 'get_history') {
       if (!args.project) return overview();
       if (!projects[args.project]) throw new Error('No saved project called ' + args.project + '.');
@@ -286,9 +309,9 @@
     if (tool === 'audit_site') return { status: 'ok', health_score: 88 };
     if (tool === 'next_steps') {
       if (!projects[args.project]) throw new Error('Choose a sample project first.');
-      return {tip:'Review an open action for '+projects[args.project].brand.name+'.',steps:projects[args.project].todo
+      return {tip:'Review an open to-do for '+projects[args.project].brand.name+'.',steps:projects[args.project].todo
         .filter(function(t) { return t.status === 'open'; }).slice(0,args.max_steps || 6)
-        .map(function(t) { return {step:t.step,why:t.evidence || 'This action is open in the sample project.',who:t.owner || '',effort:'',urgency:''}; })};
+        .map(function(t) { return {step:t.step,why:t.evidence || 'This to-do is open in the sample project.',who:t.owner || '',effort:'',urgency:''}; })};
     }
     if (tool === 'make_report') return { share_url: null, note: 'In the sample there is no real report. Signed in, you get a link anyone can open.' };
     if (tool === 'quote_cost') return { total_usd: 0, ready_runs: [] };

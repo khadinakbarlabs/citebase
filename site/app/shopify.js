@@ -20,7 +20,7 @@
   function sentNote(result) {
     if (result.already) return 'Already sent earlier. Nothing changed.';
     return 'Sent. ' + (KIND[result.kind] || 'Page') + ' “' + result.handle + '” now has the new search title and description.' +
-      (result.activity_saved === false ? ' Citebase could not mark the action done; mark it done in Actions.' : '');
+      (result.activity_saved === false ? ' Citebase could not mark the to-do done; mark it done in To-do.' : '');
   }
 
   /* ---------- server calls ---------- */
@@ -103,7 +103,7 @@
       var panel = h('section', { class: 'shp-panel', 'aria-label': 'Send to Shopify' },
         h('h4', { tabindex: '-1', text: 'Approved and ready for ' + data.shop }));
       var fixes = data.fixes || [], articles = data.articles || [];
-      if (!fixes.length) panel.append(h('p', { class: 'shp-hint', text: 'No approved SEO fixes for product, collection or page addresses yet. Approve a fix in Actions to see it here.' }));
+      if (!fixes.length) panel.append(h('p', { class: 'shp-hint', text: 'No approved SEO fixes for product, collection or page addresses yet. Approve a fix in To-do to see it here.' }));
       fixes.forEach(function (fix) {
         var row = h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: fixLine(fix) }),
           fix.after_title ? h('p', { text: 'Search title: ' + fix.after_title }) : null,
@@ -116,10 +116,10 @@
       if (data.other_fixes) panel.append(h('p', { class: 'shp-hint', text: data.other_fixes + ' approved ' + (data.other_fixes === 1 ? 'fix is' : 'fixes are') + ' for other kinds of pages. Change those in Shopify yourself.' }));
       articles.forEach(function (item) {
         var row = h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: item.title }));
-        if (!item.approved) row.append(h('p', { class: 'shp-hint', text: 'Hidden draft in Shopify. Read it there, then approve this action in Actions to publish it.' }));
+        if (!item.approved) row.append(h('p', { class: 'shp-hint', text: 'Hidden draft in Shopify. Read it there, then approve this to-do in To-do to publish it.' }));
         else row.append(confirmRow(row, 'Publish “' + item.title + '” on your live blog now?', async function () {
           var r = await call(slug, 'article_publish', { action_id: item.id, revision: item.revision, confirm: true });
-          return 'Published.' + (r.activity_saved === false ? ' Mark the action done in Actions.' : '');
+          return 'Published.' + (r.activity_saved === false ? ' Mark the to-do done in To-do.' : '');
         }, 'Publish article'));
         panel.append(row);
       });
@@ -140,7 +140,7 @@
       field('body', 'Article text (paste the approved Citebase draft)', 'textarea', { required: true, rows: '8' });
       field('seo_title', 'Search title (optional)', 'input', { maxlength: '255' });
       field('seo_description', 'Search description (optional)', 'textarea', { rows: '2', maxlength: '320' });
-      form.append(h('p', { class: 'shp-hint', text: 'Shoppers will not see it. It appears in Actions so you can approve it before it is published.' }),
+      form.append(h('p', { class: 'shp-hint', text: 'Shoppers will not see it. It appears in To-do so you can approve it before it is published.' }),
         h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn', text: 'Create hidden draft' })));
       form.addEventListener('submit', async function (event) {
         event.preventDefault(); form.inert = true; note.textContent = 'Creating the hidden draft…';
@@ -148,8 +148,8 @@
         Object.keys(fields).forEach(function (k) { payload[k] = fields[k].value; });
         try {
           var r = await call(slug, 'article_draft', payload);
-          note.textContent = 'Hidden draft created in ' + (r.blog || 'your blog') + '. Approve it in Actions when it is ready to publish.' +
-            (r.activity_saved === false ? ' Citebase could not add it to Actions; publish it from Shopify when ready.' : '');
+          note.textContent = 'Hidden draft created in ' + (r.blog || 'your blog') + '. Approve it in To-do when it is ready to publish.' +
+            (r.activity_saved === false ? ' Citebase could not add it to To-do; publish it from Shopify when ready.' : '');
           form.reset();
         } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
       });

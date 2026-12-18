@@ -28,7 +28,9 @@ test('a row uses only saved data and shows null where nothing is loaded', () => 
   assert.equal(none.place, null);
   assert.equal(none.waiting, null);
   assert.equal(none.health, 88, 'site health comes from the projects list');
-  assert.equal(none.last, '2027-02-14');
+  // Sample dates follow today: the newest sample check is today's date.
+  const now = new Date(), pad = n => String(n).padStart(2, '0');
+  assert.equal(none.last, now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()));
   const full = F.row(acme, sample('acme-payroll'), {total: 3});
   assert.equal(full.ai.value, 31);
   assert.equal(full.ai.change, 8);
