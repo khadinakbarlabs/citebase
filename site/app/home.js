@@ -209,7 +209,11 @@
         h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
         h('span', { class: 'home-bar-val', text: CB.pct(r.share) })));
     });
-    card.append(bars, link(slug, CB.hasProjectWork ? 'competitors' : 'questions', '', 'See which questions you lose →'));
+    card.append(bars);
+    // Full view: pick one rival and see you against them (full-ui.js). Left out when the project has no rivals saved.
+    var cmp = CB.fullUI ? CB.fullUI.compare(d, slug) : null;
+    if (cmp) card.append(cmp);
+    card.append(link(slug, CB.hasProjectWork ? 'competitors' : 'questions', '', 'See which questions you lose →'));
     return card;
   }
 
@@ -320,5 +324,8 @@
     }
   }
 
-  CB.homeUI = { render: render, counts: counts, side: side };
+  // The whole "Needs your yes" queue of one project, for the Full view's cross-project inbox and projects table.
+  function queueFor(slug, d) { return loadQueue(slug, d).then(function (src) { return HQ.queue(d, src); }); }
+
+  CB.homeUI = { render: render, counts: counts, side: side, queueFor: queueFor };
 })();

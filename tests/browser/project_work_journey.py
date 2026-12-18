@@ -29,6 +29,7 @@ from starlette.testclient import TestClient
 from public_ui_journey import check_public_journey, fits_viewport
 from demo_setup_journey import check_demo_queue, check_demo_setup, check_signin
 from portfolio_journey import check_portfolio
+from full_view_journey import check_full_view
 from connections_journey import check_connections
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -550,6 +551,7 @@ def main():
             check_signin(public, base)
             check_demo_setup(public, base)
             check_demo_queue(public, base)
+            check_full_view(public, base)
             public.context.close()
             assert not ops and not errors, (ops, errors)
             print("PASS public samples, keyboard switching, mobile project navigation, read-only actions and practice setup with the setup card")
