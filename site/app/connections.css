@@ -56,3 +56,6 @@
   .cn-card{padding:.95rem .95rem 1rem 1.15rem}
   .cn-manage .actions .btn{flex:1 1 100%;justify-content:center}
 }
+
+.cn-card.is-target{outline:2px solid var(--solid);outline-offset:3px}
+.cn-card.is-target h3:focus{outline:none}

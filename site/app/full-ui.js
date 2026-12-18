@@ -202,7 +202,9 @@
         item.where ? h('p', { class: 'hq-where', text: item.where }) : null,
         item.gain ? h('p', { class: 'hq-gain' }, CB.icon('trend'), h('span', { text: item.gain })) : null,
         meta ? h('p', { class: 'hq-meta', text: meta }) : null),
-      h('a', { class: 'btn small hq-go' + (strong ? '' : ' ghost'), href: CB.nav.href(slug, item.action.section, item.action.query),
+      h('a', { class: 'btn small hq-go' + (strong ? '' : ' ghost'),
+        // A "Connect" button opens Connections at that service's own card (?card=…, see connections.js).
+        href: CB.nav.href(slug, item.action.section, item.action.query || (item.group === 'connections' && item.logo ? 'card=' + encodeURIComponent(item.logo) : '')),
         'aria-label': item.action.label + ': ' + item.title + ' (' + slug + ')', text: item.action.label }));
   }
   function inboxPage(main, list, url) {
@@ -220,7 +222,8 @@
       var entries = list.slice(0, FD.RULES.loadMost).map(entry);
       if (only) entries = entries.filter(function (e) { return e.slug === only; });
       var full = FD.inbox(entries), m = FD.inboxFilter(full, filter);
-      title.textContent = full.loading && !full.total ? 'Needs your yes' : full.total ? full.total + (full.total === 1 ? ' thing needs' : ' things need') + ' your yes' : 'Nothing needs your yes';
+      // The heading counts what is listed under the chosen filter, not the total of every kind.
+      title.textContent = full.loading && !full.total ? 'Needs your yes' : m.total ? m.total + (m.total === 1 ? ' thing needs' : ' things need') + ' your yes' : full.total ? 'Nothing of this kind needs your yes' : 'Nothing needs your yes';
       lead.textContent = 'Every project in one place, grouped by project. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.';
       CB.clear(pills);
       [['all', 'All', full.total], ['emails', 'Emails', full.kinds.emails], ['fixes', 'Fixes', full.kinds.fixes], ['connections', 'Connections', full.kinds.connections]].forEach(function (f) {

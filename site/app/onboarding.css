@@ -33,7 +33,7 @@
   background: transparent;
   color: var(--ink-2);
 }
-.setup-steps button[aria-current="step"] {
+.setup-steps button[aria-current="page"] {
   color: var(--brand);
   background: var(--card);
   border-color: var(--line);

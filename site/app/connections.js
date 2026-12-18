@@ -210,6 +210,20 @@
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
+    landOnCard(body);
+  }
+  // "?card=gmail" in the address (from the Inbox "Connect" buttons): scroll to that card, mark it and put focus on its name.
+  function landOnCard(body) {
+    var want = new URLSearchParams(location.hash.split('?')[1] || '').get('card');
+    var target = want && Array.from(body.querySelectorAll('[data-connection]')).find(function (n) { return n.dataset.connection === want; });
+    if (!target) return;
+    target.classList.add('is-target');
+    setTimeout(function () {
+      if (!target.isConnected) return;
+      target.scrollIntoView({ block: 'center' });
+      var name = target.querySelector('h3');
+      if (name) { name.tabIndex = -1; name.focus({ preventScroll: true }); }
+    }, 0);
   }
 
   // Gmail sending: status, connect and disconnect through CB.googleUI.gmail.

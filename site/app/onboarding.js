@@ -210,7 +210,7 @@
       const token = ++sequence;
       status.textContent='';
       const nav=h('nav',{class:'setup-steps','aria-label':'Project setup steps'});
-      stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','step');nav.append(b);});
+      stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','page');nav.append(b);});
       const panel=h('section',{class:'setup-card',tabindex:'-1'});
       content.replaceChildren(nav,panel);
       if(CB.demo)nav.append(button(practice?'Reset practice':'Practice setup',async()=>{

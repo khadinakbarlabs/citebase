@@ -56,7 +56,7 @@
   function accountBar() {
     CB.clear(who); CB.shell.signedIn();
     CB.shell.setTools([h('button', { class: 'icon-btn', type: 'button', title: 'Reload from Apify', 'aria-label': 'Reload from Apify',
-      onclick: function () { CB.refresh(); if (!CB.demo) CB.usage.read(true).catch(function () {}); route(); } }, CB.icon('reload'))]);
+      onclick: function () { CB.refresh(); if (!CB.demo) CB.usage.read(true).catch(function () {}); route(); CB.toast('Reloaded', { tone: 'info' }); } }, CB.icon('reload'))]);
     if (CB.demo) {
       who.appendChild(h('span', { class: 'pill', title: 'Sample projects. Sign in with Apify to save changes or start checks.', text: 'Sample data' }));
       if (CB.api) who.appendChild(h('a', { class: 'btn link',
@@ -257,7 +257,12 @@
       table.hidden = !rows.length || layout !== 'table'; grid.hidden = !rows.length || layout !== 'cards'; none.hidden = !!rows.length;
       layoutButtons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(['cards', 'table'][i] === layout)); });
       count.textContent = rows.length === list.length ? rows.length + (rows.length === 1 ? ' project' : ' projects') : rows.length + ' of ' + list.length + ' projects';
-      filters.forEach(function (button, i) { button.setAttribute('aria-pressed', String(portfolioFilters[i][0] === state.filter)); });
+      filters.forEach(function (button, i) {
+        button.setAttribute('aria-pressed', String(portfolioFilters[i][0] === state.filter));
+        // A tile that counts zero would only open an empty list: it stays as quiet text, not a button.
+        var empty = i > 0 && portfolioFilters[i][0] !== state.filter && !list.filter(portfolioFilters[i][2]).length;
+        button.disabled = empty; button.classList.toggle('is-zero', empty);
+      });
     }
     search.addEventListener('input', function () { state.search = search.value; draw(); });
     order.addEventListener('change', function () { state.sort = order.value; draw(); });
@@ -356,7 +361,15 @@
       directory.then(function (list) {
         if (current() && shell === mountedProject) projectSwitcher(shell, list);
       });
-    }, function (e) { if (current()) failed(e, route); });
+    }, function (e) { if (!current()) return; if (/^No saved project called/i.test(String(e && e.message))) notFound(); else failed(e, route); });
+  }
+  // A project address that matches no saved project: say so plainly. "Try again" could never help here.
+  function notFound() {
+    page(); document.title = 'Project not found · Citebase';
+    main.appendChild(h('section', { class: 'err2 is-other' }, h('div', { class: 'err-mark' }, CB.icon('alert')),
+      h('div', { class: 'err-body' }, h('h2', { text: 'We cannot find that project' }),
+        h('p', { text: 'It may have been removed, or the address has a typo. Your other projects are safe.' }),
+        h('div', { class: 'err-actions' }, h('a', { class: 'btn', href: '#/', text: 'Back to projects' })))));
   }
 
   function projectSwitcher(shell, projects) {
@@ -364,13 +377,14 @@
     shell.projects = projects;
     CB.clear(shell.switcher);
     if (projects.length < 2) return;
+    // "All projects" comes first and the project you are in is marked, so the invisible picker covers nothing that was clickable.
     var select = h('select', { class: 'project-switch', 'aria-label': 'Switch project' },
-      h('option', { value: '', selected: true, disabled: true, hidden: true, text: 'Switch project' }),
-      projects.map(function (p) { return h('option', { value: p.project, text: p.brand || p.project }); }));
+      h('option', { value: '', text: 'All projects' }),
+      projects.map(function (p) { return h('option', { value: p.project, selected: p.project === shell.slug, text: (p.brand || p.project) + (p.project === shell.slug ? ' (you are here)' : '') }); }));
     select.addEventListener('change', function () {
       var target = select.value;
-      select.value = '';
-      if (target) location.hash = projectUrl(target, shell.tab);
+      if (target === shell.slug) return;
+      location.hash = target ? projectUrl(target, shell.tab) : '#/';
     });
     shell.switcher.appendChild(select);
   }
@@ -1192,7 +1206,11 @@
     if (path === '#/inbox') { inbox(); return; }
     CB.fullUI.warm();
     var section = (/^#\/(activity|schedules|account)\/?$/.exec(path) || [])[1];
-    if (!section) { overview(); return; }
+    if (!section) {
+      // An address that matches no page goes to Projects, and the address bar says so.
+      if (/^#\/./.test(path) && path !== '#/new' && path !== '#/') history.replaceState(history.state, '', location.pathname + location.search + '#/');
+      overview(); return;
+    }
     topbar(section); document.title = section.charAt(0).toUpperCase() + section.slice(1) + ' · Citebase';
     var current = currentRequest();
     function mount(list) {
