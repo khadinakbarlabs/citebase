@@ -1,6 +1,5 @@
-/* Citebase project journey: one picture of where a project stands and the one next move.
-   Five steps: add questions, check the site, ask AI, fix, check again.
-   Also draws the project badge, the project cards on the Projects page and richer empty states.
+/* Citebase project journey: where a project stands. Five steps: add questions, check the site, ask AI, fix,
+   check again. progress() also feeds the setup card (setup-card.js). Draws the project badge, the project cards on the Projects page and richer empty states.
    Text is always set with textContent; styles go through the CSSOM (CSP blocks inline styles). */
 (function () {
   'use strict';
@@ -11,7 +10,6 @@
   }
   function count(list) { return Array.isArray(list) ? list.length : 0; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function go(slug, tab) { location.hash = CB.nav.href(slug, tab); }
 
   /* ---------- project badge: initials on a colour picked from the name ---------- */
   function hue(text) {
@@ -47,63 +45,6 @@
     return { done: done, questions: questions, audits: audits, rounds: rounds, current: current ? current.key : null };
   }
   // The single move to suggest for the current step.
-  function nextMove(p, slug, run) {
-    var moves = {
-      setup: { title: 'Add the questions your buyers ask AI',
-        text: 'Citebase asks AI assistants these questions to see if they recommend you. 5 to 10 is enough for a first look; a starting point you can compare month to month needs 20.',
-        label: 'Add questions', run: function () { go(slug, 'questions'); } },
-      site: { title: 'Check your website',
-        text: 'A site check scores your site out of 100 and lists what to fix so AI can read it. ' + CB.money.USAGE,
-        label: 'Check site', run: run.checkSite },
-      ai: { title: 'Ask AI about your brand',
-        text: 'Run your questions through AI assistants and see who they recommend. You see the Apify price first. ' + CB.money.NO_FEE,
-        label: 'Run AI check', run: run.aiCheck },
-      fix: { title: 'Fix what holds you back',
-        text: 'Work through the top items in Actions and mark them done as you go.',
-        label: 'Open to-dos', run: function () { go(slug, 'todo'); } },
-      again: { title: 'Check again to see what changed',
-        text: 'A second check shows whether your fixes moved the numbers.',
-        label: p.rounds > 0 ? 'Run AI check' : 'Check site', run: p.rounds > 0 ? run.aiCheck : run.checkSite }
-    };
-    return p.current ? moves[p.current] : { title: 'Every step is done',
-      text: 'Keep a regular schedule so changes show up on their own.', label: 'Schedule checks', run: run.schedule };
-  }
-
-  function stepper(p) {
-    var doneCount = STEPS.filter(function (st) { return p.done[st.key]; }).length;
-    var list = h('ol', { class: 'jr-steps' });
-    STEPS.forEach(function (st, i) {
-      var state = p.done[st.key] ? 'done' : st.key === p.current ? 'now' : 'todo';
-      var li = h('li', { class: 'jr-step is-' + state },
-        h('span', { class: 'jr-dot' }, icon(state === 'done' ? 'check' : st.icon)),
-        h('span', { class: 'jr-label' }, h('span', { class: 'jr-num', text: 'Step ' + (i + 1) }), h('b', { text: st.label })),
-        h('span', { class: 'jr-sr', text: state === 'done' ? ', done' : state === 'now' ? ', next' : ', not started' }));
-      if (state === 'now') li.setAttribute('aria-current', 'step');
-      list.appendChild(li);
-    });
-    var fill = h('i', { class: 'jr-fill' });
-    var inOrder = 0;
-    while (inOrder < STEPS.length && p.done[STEPS[inOrder].key]) inOrder++;
-    // The line fills only across steps finished in order, reaching halfway toward the next one.
-    fill.style.setProperty('--jr-done', String(inOrder ? Math.min(1, (inOrder - (inOrder < STEPS.length ? 0.5 : 1)) / (STEPS.length - 1)) : 0));
-    return { node: h('div', { class: 'jr-track' }, h('span', { class: 'jr-rail', 'aria-hidden': 'true' }, fill), list), doneCount: doneCount };
-  }
-
-  // Journey bar shown under the project title on every project page.
-  function bar(slug, d, run) {
-    var p = progress(d), steps = stepper(p), move = nextMove(p, slug, run);
-    var cta = h('button', { type: 'button', class: 'btn jr-cta' }, h('span', { text: move.label }), icon('arrow-right', 'jr-icon sm'));
-    cta.addEventListener('click', function () { move.run(); });
-    return h('section', { class: 'cb-journey' + (p.current ? '' : ' is-complete'), 'aria-label': 'Project progress' },
-      steps.node,
-      h('div', { class: 'jr-next' },
-        h('span', { class: 'jr-count', 'aria-hidden': 'true' }, h('b', { text: String(steps.doneCount) }), h('span', { text: '/' + STEPS.length })),
-        h('div', { class: 'jr-next-text' },
-          h('span', { class: 'jr-eyebrow', text: p.current ? steps.doneCount + ' of ' + STEPS.length + ' steps done · next' : 'All ' + STEPS.length + ' steps done' }),
-          h('strong', { text: move.title }), h('p', { text: move.text })), cta));
-  }
-
-  /* ---------- the Projects page: one card per project ---------- */
   function summary(item) {
     var health = typeof item.health_score === 'number' && item.health_score >= 0 && item.health_score <= 100 ? item.health_score : null;
     var site = !!item.last_site_check || health !== null, rounds = item.rounds || 0, open = item.open_todos || 0;
@@ -163,5 +104,5 @@
         opts.actions && opts.actions.length ? actions : null, opts.note ? h('p', { class: 'es-note', text: opts.note }) : null));
   }
 
-  CB.journey = { bar: bar, progress: progress, badge: badge, cards: cards, emptyState: emptyState, icon: icon };
+  CB.journey = { progress: progress, badge: badge, cards: cards, emptyState: emptyState, icon: icon };
 })();

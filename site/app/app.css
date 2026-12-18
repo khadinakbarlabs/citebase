@@ -333,23 +333,6 @@ td.none{text-align:center;color:var(--muted);padding:1.2rem}
 .hero-empty{text-align:center;padding:2.4rem 1.4rem}
 .hero-empty p{color:var(--ink-2);max-width:32em;margin:.6rem auto 1.4rem}
 
-/* onboarding */
-.onboard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.2rem 1.3rem;margin-bottom:1.2rem;box-shadow:var(--shadow)}
-.onboard-head{display:flex;align-items:center;gap:1.2rem;justify-content:space-between;margin-bottom:.9rem}
-.onboard-head h2{font-size:1.25rem}
-.onboard-head p{margin:.15rem 0 0;color:var(--muted);font-size:.85rem}
-.onboard-head .track{flex:0 0 200px;height:8px;border-radius:4px;background:var(--card-2);overflow:hidden;border:1px solid var(--line)}
-.onboard-head .fill{display:block;height:100%;background:linear-gradient(90deg,var(--brand),var(--good))}
-.onboard-list{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
-.onboard-list li{display:flex;align-items:center;gap:.85rem;padding:.6rem .7rem;border-radius:12px}
-.onboard-list li.next{background:var(--info-soft)}
-.onboard-list li>div{flex:1;min-width:0}
-.onboard-list b{font-size:.94rem}
-.onboard-list p{margin:.1rem 0 0;font-size:.84rem;color:var(--muted)}
-.onboard-list li.done b{color:var(--muted);text-decoration:line-through}
-.tick{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:.78rem;font-weight:700}
-.onboard-list li.done .tick{background:var(--good);border-color:var(--good);color:var(--on-status)}
-.onboard-list li.next .tick{border-color:var(--brand)}
 
 /* dialogs and forms */
 dialog.dlg{border:0;border-radius:20px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);background:var(--card);color:var(--ink);
@@ -679,7 +662,6 @@ header.bar .who .pill { background: var(--brand-soft); color: var(--brand); bord
 .reading-definition { margin-top: .13rem; }
 .project-planning { padding-inline: .9rem; background: var(--card); border: 1px solid var(--line); border-radius: 15px; }
 .portfolio-head { padding-block: .5rem; }
-.portfolio-setup { padding-inline: 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--glass); }
 .signin { margin-top: clamp(1.6rem, 6vw, 5rem); padding: clamp(1.3rem, 3vw, 2.6rem); border: 1px solid var(--line); border-radius: 26px; background: var(--glass); box-shadow: var(--lifted); }
 .signin-symbol { width: 50px; height: 50px; display: grid; place-items: center; margin: 0 auto 1rem; border-radius: 16px; color: var(--brand); background: var(--brand-soft); }
 .signin-symbol svg { width: 27px; height: 27px; }

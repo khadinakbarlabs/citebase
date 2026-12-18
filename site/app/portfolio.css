@@ -81,9 +81,7 @@
 .portfolio-no-results, .portfolio-start { padding: clamp(1.5rem, 5vw, 3.25rem); text-align: center; }
 .portfolio-no-results:not([hidden]) { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: .7rem; }
 .portfolio-start p, .audit-first p { color: var(--ink-2); margin: .42rem 0 1rem; }
-.portfolio-setup { margin-top: 1.25rem; border-block: 1px solid var(--line); padding: .15rem .15rem; }
-.portfolio-setup > summary, .audit-passed > summary { padding: .75rem .15rem; font-weight: 600; cursor: pointer; }
-.portfolio-setup .onboard { margin-top: .3rem; }
+.audit-passed > summary { padding: .75rem .15rem; font-weight: 600; cursor: pointer; }
 
 .audit-heading { margin: .1rem 0 1rem; }
 .audit-heading h2 { font-size: clamp(1.65rem, 3vw, 2.2rem); font-weight: 550; letter-spacing: -.035em; }

@@ -1,31 +1,18 @@
-/* Sign-up steps for a new project: one question per screen, a brand-or-agency choice and topic chips that
-   draft buying questions from fixed patterns (no AI). Used by CB.flows.newProject. */
+/* Sign-up steps for a new project: three short screens (website, topics, rivals). Topic chips draft buying
+   questions from fixed patterns (no AI), all ticked by default. Used by CB.flows.newProject. */
 (function () {
   var CB = window.CB;
   var MAX_TOPICS = 10, PER_TOPIC = 5;
 
+  // Three short steps. Only the website is needed; topics and rivals can wait.
   var steps = [
     { key: 'website', title: 'What is your website?',
-      tip: 'Citebase reads up to 15 public pages to suggest rivals, search terms and buying questions. Nothing on the site changes.' },
-    { key: 'role', title: 'Who is this project for?',
-      tip: 'Agencies: make one project per client. Each project keeps its own questions, results and actions.' },
-    { key: 'market', title: 'Where do buyers find you?',
-      tip: 'AI answers change by country. Pick the main market. Make another project for each other market you care about.' },
-    { key: 'rivals', title: 'Who do buyers compare you with?',
-      tip: 'Name the brands buyers weigh up against you. Citebase checks whether AI recommends them instead. You can change rivals later.' },
+      tip: 'Citebase reads up to 15 public pages of your site. Nothing on the site changes. The brand name comes from the address; change it under More options.' },
     { key: 'topics', title: 'What do you sell?',
-      tip: 'Add up to 10 topics, such as products or services. Each one drafts up to 5 buying questions from fixed patterns. They never name you, so they show whether AI finds you on its own.' }
+      tip: 'Add a few topics, such as your main products or services. Each topic gives about 5 buying questions, so 5 topics give about 25. Short topics work best. The questions never name you, so they show whether AI tools find you on their own.' },
+    { key: 'rivals', title: 'Who do buyers compare you with?',
+      tip: 'Optional. Name the brands buyers weigh up against you. Citebase checks whether AI tools recommend them instead. Citebase can also suggest rivals after it reads your site.' }
   ];
-
-  function words(role) {
-    var agency = role === 'agency';
-    return {
-      website: agency ? "What is your client's website?" : 'What is your website?',
-      brandLabel: agency ? "Client's brand name" : 'Brand name',
-      rivals: agency ? 'Who do buyers compare your client with?' : 'Who do buyers compare you with?',
-      topics: agency ? 'What does your client sell?' : 'What do you sell?'
-    };
-  }
 
   function cleanTopic(text) {
     var t = String(text || '').replace(/\s+/g, ' ').trim().replace(/[?.!,;:]+$/g, '').trim();
@@ -83,18 +70,6 @@
 
   /* ---------- screen parts (browser only) ---------- */
 
-  function roleChoice(current, onChange) {
-    var h = CB.h, box = h('div', { class: 'wiz-roles', role: 'radiogroup', 'aria-label': 'Who is this project for?' });
-    [['brand', 'My own business', 'Track how AI talks about your brand.'],
-      ['agency', 'A client (I am an agency)', 'Track a client. Make one project per client.']].forEach(function (opt) {
-      var input = h('input', { type: 'radio', name: 'wiz-role', value: opt[0] });
-      input.checked = current === opt[0];
-      input.addEventListener('change', function () { if (input.checked) onChange(opt[0]); });
-      box.appendChild(h('label', { class: 'wiz-role' }, input, h('b', { text: opt[1] }), h('small', { text: opt[2] })));
-    });
-    return box;
-  }
-
   // Topic chips plus the questions they draft. ctx() returns the current country name and rivals.
   function topicPicker(ctx) {
     var h = CB.h, topics = [], unticked = new Set();
@@ -145,7 +120,7 @@
     return h('div', { class: 'wiz-progress' }, h('span', { text: 'Step ' + (index + 1) + ' of ' + total }), h('span', { class: 'wiz-dots', 'aria-hidden': 'true' }, dots));
   }
 
-  CB.setupWizard = { steps: steps, words: words, cleanTopic: cleanTopic, addTopic: addTopic, addTopics: addTopics, draft: draft,
-    questionsFrom: questionsFrom, roleChoice: roleChoice, topicPicker: topicPicker, progress: progress,
+  CB.setupWizard = { steps: steps, cleanTopic: cleanTopic, addTopic: addTopic, addTopics: addTopics, draft: draft,
+    questionsFrom: questionsFrom, topicPicker: topicPicker, progress: progress,
     MAX_TOPICS: MAX_TOPICS };
 })();

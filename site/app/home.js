@@ -1,4 +1,5 @@
-/* Project Home: the week in one sentence, three scores, one "Do this next" list, rivals, outreach and set-up cards.
+/* Project Home: the week in one sentence, three scores, one "Do this next" list, rivals and outreach. Setup steps
+   live in the one setup card (setup-card.js), which app.js puts at the top of Home on phones.
    Numbers come from CB.homeData (home-data.js). ctx from app.js: {go(section, query), run: {checkSite, aiCheck}, more(host)}. */
 (function () {
   'use strict';
@@ -30,10 +31,21 @@
     return s('svg', { class: 'home-spark', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label, preserveAspectRatio: 'none' },
       s('path', { d: d }), s('path', { class: 'home-spark-end', d: 'M' + W + ' ' + y(pts[pts.length - 1]) + 'l0 0' }));
   }
+  function checking(slug) {
+    try { return !!(CB.flows && CB.flows.pending && CB.flows.pending().some(function (x) { return x.project === slug; })); }
+    catch (_) { return false; }
+  }
   function scoreCard(sc, slug) {
     var tip = helpTip(sc.help, sc.label.toLowerCase());
     var top = h('div', { class: 'home-score-top' }, h('h3', { text: sc.label }), tip.button);
     var card = h('section', { class: 'home-score' + (sc.has ? ' tone-' + sc.tone : ' is-empty'), 'aria-label': sc.label }, top, tip.text);
+    if (!sc.has && sc.key === 'ai' && checking(slug)) {
+      // The first AI check is running: say so in words, never an empty chart.
+      card.classList.add('is-checking');
+      card.append(h('p', { class: 'home-big muted-big', text: 'Checking now…' }),
+        h('p', { class: 'home-delta', text: 'Your first number shows here when the AI check finishes.' }));
+      return card;
+    }
     if (!sc.has) {
       card.append(h('p', { class: 'home-big muted-big', text: 'Not yet' }), h('p', { class: 'home-delta', text: sc.empty }));
       return card;
@@ -45,6 +57,7 @@
         h('span', { class: 'home-word tone-' + sc.tone, text: sc.word })),
       h('p', { class: 'home-delta', text: sc.changeText }));
     if (spark) card.append(spark); // append(null) would print the word "null".
+    else card.append(h('p', { class: 'home-trend-note', text: 'Your trend line starts after your next check.' }));
     return card;
   }
 
@@ -123,22 +136,6 @@
     return card;
   }
 
-  function setupCard(title, text, label, href) {
-    return h('section', { class: 'home-setup' }, h('div', {}, h('h3', { text: title }), h('p', { text: text })),
-      h('a', { class: 'btn small ghost', href: href, text: label }));
-  }
-  function setupCards(d, slug, sources) {
-    var host = h('div', { class: 'home-setups' });
-    sources.then(function (src) {
-      var fp = src.research && src.research.first_party, synced = fp && fp.gsc && fp.gsc.provenance === 'google_sync';
-      if (src.research && !synced) host.appendChild(setupCard('Connect Google Search Console', 'See real clicks, not guesses. Takes 1 minute.',
-        'Connect', CB.nav.href(slug, 'connections')));
-      if (!((d.ranks || {}).positions || []).length) host.appendChild(setupCard('Track your Google positions',
-        'Add the searches that matter and see each week if you reach page one.', 'Plan checks', CB.nav.href(slug, 'schedules')));
-    });
-    return host;
-  }
-
   function load(slug) {
     if (!CB.hasProjectWork) return Promise.resolve({ projectWork: false });
     var soft = function (op, data) { return CB.work(slug, op, data || {}).catch(function () { return null; }); };
@@ -164,7 +161,6 @@
     body.appendChild(h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug); })));
     var side = h('div', { class: 'home-side' }, rivalsCard(d, slug));
     if (CB.hasProjectWork) side.appendChild(outreachCard(slug, sources));
-    side.appendChild(setupCards(d, slug, sources));
     body.appendChild(h('div', { class: 'home-grid' }, nextCard(d, ctx, sources), side));
     if (ctx.more) {
       var more = h('section', { class: 'home-more', 'aria-label': 'More about this project' });

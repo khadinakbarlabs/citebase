@@ -6,7 +6,7 @@
   var ACCENTS = [['violet', 'Violet', '#6d31ed'], ['blue', 'Blue', '#2a62e8'], ['teal', 'Teal', '#0e8577'],
     ['rose', 'Rose', '#d12c6c'], ['graphite', 'Graphite', '#2f2b36']];
   // Only blocks that still sit on Home. "snapshot", "focus" and "planning" were removed when Home was rebuilt.
-  var BLOCKS = [['journey', 'Progress steps'], ['charts', 'Recommendation by AI tool']];
+  var BLOCKS = [['journey', 'Setup card'], ['charts', 'Recommendation by AI tool']];
   // Saved and applied before paint by ../appearance.js (window.CitebasePrefs).
   var store = window.CitebasePrefs || { get: function () { return { accent: 'violet', density: 'comfortable', tips: false, hide: [] }; },
     set: function () {}, reset: function () {} };

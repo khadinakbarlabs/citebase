@@ -63,11 +63,11 @@ test('questions from all topics skip unticked ones and stay within the limit', (
   assert.equal(W.questionsFrom(many, {}, new Set()).length, 50);
 });
 
-test('agency projects get client wording, brands get their own', () => {
-  assert.equal(W.words('brand').brandLabel, 'Brand name');
-  assert.equal(W.words('agency').brandLabel, "Client's brand name");
-  assert.match(W.words('agency').website, /client/);
-  assert.equal(W.steps.length, 5);
-  assert.deepEqual(plain(W.steps.map(s => s.key)), ['website', 'role', 'market', 'rivals', 'topics']);
+test('new project setup is 3 short steps: website, topics, rivals', () => {
+  assert.equal(W.steps.length, 3);
+  assert.deepEqual(plain(W.steps.map(s => s.key)), ['website', 'topics', 'rivals']);
   assert.ok(W.steps.every(s => s.tip && s.title));
+  // The topic tip carries the "about 5 questions per topic" rule of thumb.
+  assert.match(W.steps[1].tip, /about 5 buying questions/);
+  assert.match(W.steps[2].tip, /^Optional/);
 });

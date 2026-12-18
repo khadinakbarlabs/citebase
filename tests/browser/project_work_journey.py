@@ -27,6 +27,7 @@ from playwright.sync_api import expect, sync_playwright
 from starlette.testclient import TestClient
 
 from public_ui_journey import check_public_journey, fits_viewport
+from demo_setup_journey import check_demo_setup
 from portfolio_journey import check_portfolio
 from connections_journey import check_connections
 
@@ -110,8 +111,10 @@ def check_project_focus(page, base, call, ops):
     ai_card = page.get_by_role("region", name="AI recommends you")
     expect(ai_card).to_contain_text("Not yet")
     expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
-    journey = page.get_by_role("region", name="Project progress")
-    expect(journey.get_by_role("button", name="Add questions")).to_be_visible()
+    # One setup card in the sidebar: website saved, questions next.
+    setup = page.get_by_role("region", name="Project setup")
+    expect(setup).to_contain_text("1 of 5 done")
+    expect(setup.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/new-clinic/settings")
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home/todo")
     expect(focus.get_by_role("heading", name="No next steps yet")).to_be_visible()
@@ -531,9 +534,10 @@ def main():
             errors = []
             public = browser_page(browser, base, errors, signed_in=False)
             check_public_journey(public, base)
+            check_demo_setup(public, base)
             public.context.close()
             assert not ops and not errors, (ops, errors)
-            print("PASS public samples, keyboard switching, mobile project navigation and read-only actions")
+            print("PASS public samples, keyboard switching, mobile project navigation, read-only actions and practice setup with the setup card")
             interrupted_requests = set()
             check_account_billing(browser, base, errors)
             page = browser_page(browser, base, errors, signed_in=True, interrupted_requests=interrupted_requests)
@@ -567,30 +571,29 @@ def main():
             btn("+ New project").click()
             new_project_op = len(ops)
             label("Website").fill("https://name:password@weblog.example")
-            btn("Create and check the site").click()
+            btn("Next").click()
             wait("Use a website address without a username or password.")
             assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[new_project_op:])
             label("Website").fill("weblog.example")
-            page.get_by_text("Brand and project name", exact=True).click()
+            page.get_by_text("More options", exact=True).click()
             expect(label("Brand name")).to_have_value("weblog.example")
             expect(page.get_by_placeholder("yourbrand-com")).to_have_value(
                 "weblog-example"
             )
             new_project = page.get_by_role("dialog", name="New project")
-            btn("Next").click()
-            expect(new_project.get_by_text("Who is this project for?", exact=True)).to_be_visible()
-            new_project.get_by_text("A client (I am an agency)", exact=True).click()
-            btn("Next").click()
+            # Country and language wait under More options on the first step.
             new_project.get_by_role("combobox", name=re.compile("^Country")).select_option(label="Pakistan")
             page.get_by_label("Language code", exact=False).fill("en")
+            expect(btn("Create and check the site")).to_be_hidden()
             btn("Next").click()
-            expect(new_project.get_by_text("Who do buyers compare your client with?", exact=True)).to_be_visible()
-            btn("Next").click()
+            expect(new_project.get_by_text("What do you sell?", exact=True)).to_be_visible()
             new_project.get_by_label("Add a topic").fill("blog hosting")
             new_project.get_by_label("Add a topic").press("Enter")
             expect(new_project.get_by_text("What is the best blog hosting in Pakistan?", exact=True)).to_be_visible()
             new_project.get_by_text("Which blog hosting has the best reviews?", exact=True).click()
             expect(new_project.get_by_text("4 buying questions ready from 1 topic.", exact=True)).to_be_visible()
+            btn("Next").click()
+            expect(new_project.get_by_text("Who do buyers compare you with?", exact=True)).to_be_visible()
             btn("Create and check the site").click()
             btn("Open the project").click()
             expect(

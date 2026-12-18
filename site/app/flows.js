@@ -104,8 +104,11 @@
     return url;
   }
   F.projectWebsite = projectWebsite;
+  // New project: 3 short screens (website, topics, rivals), then the site check only after the user clicks
+  // "Create and check the site". "Skip for now" saves the project with no check. In the sample dashboard the
+  // same screens run as practice: nothing is saved, nothing is charged.
   F.newProject = function (done, onDirectoryChange) {
-    if (sampleOnly()) return;
+    var practice = !!CB.demo;
     var account = CB.sessionId();
     var site = h('input', { type: 'text', inputmode: 'url', required: true, autocapitalize: 'none', spellcheck: 'false', placeholder: 'yourbrand.com', autocomplete: 'url' });
     var name = h('input', { type: 'text', placeholder: 'Your brand', maxlength: 200, autocomplete: 'organization' });
@@ -133,9 +136,9 @@
       if (!touched) slug.value = slugify(host);
     });
     var err = h('div', { class: 'form-err', role: 'alert' });
-    // One question per screen (CB.setupWizard). Only the website is required; "Create" works from any screen.
-    var W = CB.setupWizard, role = 'brand', at = 0;
-    var nameField = field('Brand name', name);
+    // One question per screen (CB.setupWizard). Only the website is required. Country, language and names wait
+    // under "More options" so the first screen is one field.
+    var W = CB.setupWizard, at = 0;
     function countryName() {
       var code = country.value === 'other' ? customCountry.value.trim() : country.value;
       if (!/^[a-z]{2}$/i.test(code)) return '';
@@ -143,54 +146,59 @@
     }
     function rivalNames() { return rivals.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
     var picker = W.topicPicker(function () { return { country: countryName(), rivals: rivalNames() }; });
+    var options = h('details', { class: 'work-details project-options' }, h('summary', { text: 'More options' }),
+      h('div', { class: 'project-options-fields' },
+        h('div', { class: 'two' }, field('Brand name', name), field('Project name', slug, '3 to 40 letters, numbers or dashes.')),
+        h('div', { class: 'two' }, field('Country', country, 'AI answers change by country. Leave it empty for any market.'),
+          field('Language code', language, 'For example, en or fr.')), otherMarket));
+    var money = h('p', { class: 'wiz-money', id: 'wiz-money-' + Date.now().toString(36) },
+      h('b', { text: 'Create and check the site: ' }), CB.money.line(),
+      h('span', { text: ' Skip for now saves the project with no extra charge. You can check the site later.' }));
     var content = {
-      website: [field('Website', site), h('details', { class: 'work-details project-options' }, h('summary', { text: 'Brand and project name' }),
-        h('div', { class: 'project-options-fields' }, h('div', { class: 'two' }, nameField, field('Project name', slug, '3 to 40 letters, numbers or dashes.'))))],
-      role: [W.roleChoice(role, function (r) { role = r; wording(); })],
-      market: [h('div', { class: 'two' }, field('Country', country), field('Language code', language, 'For example, en or fr.')), otherMarket],
-      rivals: [field('Competitors', rivals, 'Separate brand names with commas. Optional: you can add them later.')],
+      website: [field('Website', site), options],
       topics: [picker.el, h('details', { class: 'work-details project-options' }, h('summary', { text: 'Write your own questions' }),
-        h('div', { class: 'project-options-fields' }, field('Buying questions', qs, 'One per line, as a customer would ask an AI.')))]
+        h('div', { class: 'project-options-fields' }, field('Buying questions', qs, 'One per line, as a customer would ask an AI.')))],
+      rivals: [field('Competitors', rivals, 'Optional. Separate brand names with commas. You can add rivals later.'), money]
     };
     var screens = W.steps.map(function (s) { return h('section', { class: 'wiz-screen', 'data-step': s.key }, h('h3', { text: s.title }), content[s.key]); });
     var tipText = h('p', {}), stepBar = h('div', {});
     var fields = h('fieldset', { class: 'project-form-fields wiz' }, stepBar,
       h('div', { class: 'wiz-grid' }, h('div', { class: 'wiz-body' }, screens), h('aside', { class: 'wiz-tip' }, h('b', { text: 'Tip' }), tipText)));
-    function wording() {
-      var w = W.words(role);
-      nameField.firstChild.textContent = w.brandLabel;
-      screens[0].firstChild.textContent = w.website;
-      screens[3].firstChild.textContent = w.rivals;
-      screens[4].firstChild.textContent = w.topics;
-    }
     var status = h('div', { class: 'project-create-status', hidden: true });
     var form = h('form', { class: 'form project-create', novalidate: true },
-      h('p', { class: 'audit-intro', text: 'Save your website and audit up to 15 public pages. ' + CB.money.line() }),
+      practice ? h('p', { class: 'wiz-practice', text: 'Practice: this is the sample dashboard, so nothing is saved and nothing is charged.' }) : null,
       fields, status, err, h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Create and check the site' }));
+    var CHECK = 'Create and check the site', SKIP = 'Skip for now';
     var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true }, { label: 'Back', ghost: true, onclick: function () { show(at - 1); } },
-      { label: 'Next', onclick: function () { next(); } }, { label: 'Create and check the site', onclick: submit }], { wide: true });
+      { label: 'Next', onclick: function () { next(); } }, { label: SKIP, ghost: true, onclick: function (close, btn) { submit(close, btn, false); } },
+      { label: CHECK, onclick: function (close, btn) { submit(close, btn, true); } }], { wide: true });
     var primary = d.foot.lastElementChild, savedProject = '', directoryChanged = false;
-    var backBtn = d.foot.children[1], nextBtn = d.foot.children[2];
+    var backBtn = d.foot.children[1], nextBtn = d.foot.children[2], skipBtn = d.foot.children[3];
+    // The money line sits right above the button that starts the paid check, and screen readers hear it with the button.
+    primary.setAttribute('aria-describedby', money.id);
+    skipBtn.classList.add('wiz-skip');
     function show(i) {
       at = Math.max(0, Math.min(screens.length - 1, i));
+      var last = at === screens.length - 1;
       screens.forEach(function (s, n) { s.hidden = n !== at; });
       CB.clear(stepBar).appendChild(W.progress(at, screens.length));
       tipText.textContent = W.steps[at].tip;
-      backBtn.hidden = at === 0; nextBtn.hidden = at === screens.length - 1;
-      primary.classList.toggle('ghost', at < screens.length - 1);
+      backBtn.hidden = at === 0; nextBtn.hidden = last; skipBtn.hidden = !last; primary.hidden = !last;
       if (W.steps[at].key === 'topics') picker.redraw();
       var first = screens[at].querySelector('input:not([type=radio]):not([type=checkbox]), select, input:checked');
       if (first) first.focus();
     }
     function next() {
       CB.clear(err);
-      if (at === 0) { try { projectWebsite(site.value); } catch (error) { invalid(site, error.message); return; } }
-      if (W.steps[at].key === 'market' && country.value === 'other' && !/^[a-z]{2}$/i.test(customCountry.value.trim())) {
-        invalid(customCountry, 'Enter the two-letter country code or choose a market.'); return;
+      if (at === 0) {
+        try { projectWebsite(site.value); } catch (error) { invalid(site, error.message); return; }
+        if (country.value === 'other' && !/^[a-z]{2}$/i.test(customCountry.value.trim())) {
+          invalid(customCountry, 'Enter the two-letter country code or choose a market.'); return;
+        }
       }
       show(at + 1);
     }
-    wording(); show(0);
+    show(0);
     function active() { return account === CB.sessionId() && d.el.isConnected; }
     function refreshDirectory() {
       if (directoryChanged && account === CB.sessionId() && !d.el.isConnected && onDirectoryChange) {
@@ -213,13 +221,46 @@
     }
     function canOpen(p) {
       savedProject = p;
+      skipBtn.hidden = true;
       busy(primary, false, 'Open the project');
+      primary.removeAttribute('aria-describedby');
       d.foot.firstElementChild.textContent = 'Close';
     }
-    async function submit(close, btn) {
+    function steps(questions, check) {
+      return ['Save your project'].concat(questions ? ['Save your buying questions'] : [], check ? ['Check your site'] : []);
+    }
+    function waitFor(list) {
+      var wait = CB.waiting.panel({ title: list.length > 1 ? 'Setting up your project' : 'Saving your project', steps: list });
+      fields.hidden = true; status.hidden = false; CB.clear(status).appendChild(wait.el);
+      if (wait.el.scrollIntoView) wait.el.scrollIntoView({ block: 'nearest' });
+      backBtn.hidden = nextBtn.hidden = skipBtn.hidden = true; primary.classList.remove('ghost');
+      return wait;
+    }
+    // Sample dashboard: show the same waiting screen, then say plainly that nothing was saved.
+    function practiceRun(btn, check) {
+      var questions = picker.questions().length + lines(qs.value).length, list = steps(questions, check);
+      var wait = waitFor(list), i = 0;
+      busy(btn, true, check ? 'Checking…' : 'Saving…'); primary.hidden = btn !== primary;
+      (function tick() {
+        if (!d.el.isConnected) return;
+        if (i > 0) wait.set(i - 1, 'done');
+        if (i === list.length) {
+          savedProject = 'practice'; btn.hidden = true;
+          status.appendChild(h('div', { class: 'audit-receipt', role: 'status' }, h('h3', { text: 'Practice finished' }),
+            h('p', { text: 'This is the sample dashboard, so nothing was saved and nothing was charged. Sign in with Apify to set up your own website.' }),
+            h('a', { class: 'btn', href: './?signin=1#/new', text: 'Sign in with Apify' })));
+          d.foot.firstElementChild.textContent = 'Close';
+          return;
+        }
+        wait.set(i, 'doing'); i++;
+        setTimeout(tick, 900);
+      })();
+    }
+    async function submit(close, btn, check) {
       if (btn.disabled) return;
-      if (savedProject) { close(); done(savedProject); return; }
+      if (savedProject) { close(); if (savedProject !== 'practice') done(savedProject); return; }
       CB.clear(err);
+      var label = check ? CHECK : SKIP;
       var parsed;
       try { parsed = projectWebsite(site.value); }
       catch (error) { invalid(site, error.message); return; }
@@ -229,35 +270,36 @@
       if (!name.value.trim()) name.value = CB.host(url);
       if (language.value.trim() && !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(language.value.trim())) { invalid(language, 'Use a language code such as en or fr.'); return; }
       if (p.length < 3) { invalid(slug, 'The project name needs at least 3 letters or numbers.'); return; }
-      var competitors = rivals.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      var competitors = rivalNames();
       if (competitors.length > 20) { invalid(rivals, 'Enter up to 20 competitors.'); return; }
       var brand = { name: name.value.trim(), domain: parsed.hostname.replace(/^www\./, ''), site: url,
         competitors: competitors };
       var own = lines(qs.value);
       if (own.length > 60) { invalid(qs, 'Enter up to 60 buying questions.'); return; }
+      if (practice) { practiceRun(btn, check); return; }
       // Topic questions keep their type and topic; own questions stay "consideration". Same wording is saved once.
       var seen = new Set(), questions = picker.questions().concat(own.map(function (q) { return { prompt: q, type: 'consideration', topic: '' }; }))
         .filter(function (q) { var k = q.prompt.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
       var payload = { project: p, brand: brand, settings: { country: market, language: language.value.trim().toLowerCase() } };
       if (CB.hasProjectWork) payload.create_only = true;
-      fields.disabled = true;
+      var other = btn === primary ? skipBtn : primary;
+      fields.disabled = true; other.disabled = true;
       busy(btn, true, 'Checking project name…');
+      function restore() { fields.disabled = false; other.disabled = false; busy(btn, false, label); }
       try {
         var directory = await CB.history(undefined, true);
         if (!active()) return;
         if ((directory.projects || []).some(function (item) { return item.project === p; })) {
-          fields.disabled = false; busy(btn, false, 'Create and check the site'); existing(p); return;
+          restore(); existing(p); return;
         }
       } catch (error) {
         if (!active()) return;
-        fields.disabled = false; busy(btn, false, 'Create and check the site'); errorIn(err, error); return;
+        restore(); errorIn(err, error); return;
       }
-      busy(btn, true, 'Creating project…');
-      var pr = progress(questions.length ? ['Save project', 'Save buying questions', 'Audit website'] : ['Save project', 'Audit website']);
-      var auditStep = questions.length ? 2 : 1, step = 0, created = false;
-      pr.el.setAttribute('aria-live', 'polite');
-      fields.hidden = true; status.hidden = false; CB.clear(status).appendChild(pr.el);
-      backBtn.hidden = nextBtn.hidden = true; primary.classList.remove('ghost');
+      busy(btn, true, check ? 'Creating project…' : 'Saving…');
+      var list = steps(questions.length, check), pr = waitFor(list);
+      var auditStep = list.length - 1, step = 0, created = false;
+      if (btn !== primary) primary.hidden = true;
       pr.set(0, 'doing');
       try {
         await CB.tool('save_results', payload);
@@ -271,7 +313,11 @@
           pr.set(step, 'done', questions.length + (questions.length === 1 ? ' question saved' : ' questions saved'));
           if ((saved.warnings || []).length) status.appendChild(h('ul', { class: 'notes' }, saved.warnings.map(function (w) { return h('li', { text: w }); })));
         }
-        step = auditStep; pr.set(step, 'doing', 'Reading public pages…'); busy(btn, true, 'Auditing site…');
+        if (!check) {
+          // No paid step: go straight to the new project's Home.
+          pr.stop(); savedProject = p; close(); done(p); return;
+        }
+        step = auditStep; pr.set(step, 'doing', 'Reading public pages…'); busy(btn, true, 'Checking your site…');
         var audit = await runSiteAudit(p, url, 15);
         directoryChanged = true; refreshDirectory();
         if (!active()) return;
@@ -280,7 +326,7 @@
       } catch (error) {
         if (!active()) return;
         pr.set(step, 'fail'); errorIn(err, error);
-        if (created) { canOpen(p); return; }
+        if (created) { primary.hidden = false; canOpen(p); return; }
         // The first save may have reached Apify even if the browser lost its reply.
         var found = false;
         try {
@@ -288,8 +334,7 @@
           found = (latest.projects || []).some(function (item) { return item.project === p; });
         } catch (_) { /* The next submission checks the directory again before making any write. */ }
         if (!active()) return;
-        fields.hidden = false; fields.disabled = false; status.hidden = true; show(at);
-        busy(btn, false, 'Create and check the site');
+        fields.hidden = false; status.hidden = true; restore(); show(at);
         if (found) { directoryChanged = true; existing(p); }
       }
     }

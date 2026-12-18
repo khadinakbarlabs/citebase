@@ -1,4 +1,4 @@
-/* Project journey bar, project badge, project cards and richer empty states. Drawn by journey.js. */
+/* Project badge, project cards and richer empty states. Drawn by journey.js. */
 .jr-icon{width:20px;height:20px;flex:none}
 .jr-icon.sm{width:16px;height:16px}
 .jr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -12,52 +12,7 @@
 .project-identity.has-badge{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.9rem;align-items:center}
 .project-identity.has-badge .jr-badge{grid-row:span 2}
 
-/* journey bar */
-.cb-journey{position:relative;margin:0 0 1.4rem;padding:1.1rem 1.2rem 1rem;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:var(--shadow);
-  display:grid;gap:1.1rem;animation:jr-in .35s cubic-bezier(.16,1,.3,1) both}
 @keyframes jr-in{from{opacity:0;transform:translateY(6px)}}
-.jr-track{position:relative}
-.jr-rail{position:absolute;left:10%;right:10%;top:17px;height:3px;border-radius:9px;background:var(--grid);overflow:hidden}
-.jr-fill{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(var(--jr-done,0));background:linear-gradient(90deg,var(--good),var(--brand));
-  transition:transform .9s cubic-bezier(.16,1,.3,1)}
-.jr-steps{position:relative;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem}
-.jr-step{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.4rem;min-width:0}
-.jr-dot{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:2px solid var(--line);color:var(--muted)}
-.jr-dot .jr-icon{width:17px;height:17px}
-.jr-step.is-done .jr-dot{background:var(--good);border-color:var(--good);color:var(--on-status)}
-.jr-step.is-now .jr-dot{border-color:var(--brand);color:var(--brand);background:var(--brand-soft);box-shadow:0 0 0 5px color-mix(in srgb,var(--brand) 14%,transparent);animation:jr-pulse 2.4s ease-in-out infinite}
-@keyframes jr-pulse{50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--brand) 5%,transparent)}}
-.jr-label{display:grid;gap:.05rem;min-width:0;max-width:100%}
-.jr-num{font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.jr-label b{font-size:.86rem;font-weight:650;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jr-step.is-now .jr-label b{color:var(--brand)}
-.jr-step.is-todo .jr-label b{color:var(--muted);font-weight:550}
-.jr-next{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:1rem;padding:.85rem 1rem;border-radius:14px;
-  background:linear-gradient(110deg,var(--brand-soft),color-mix(in srgb,var(--brand-soft) 35%,var(--card)))}
-.jr-count{display:flex;align-items:baseline;justify-content:center;width:56px;height:56px;padding-top:15px;border-radius:50%;background:var(--card);
-  box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--brand) 30%,transparent);font-family:var(--display);color:var(--brand)}
-.jr-count b{font-size:1.3rem;line-height:1}
-.jr-count span{font-size:.78rem;font-weight:650;opacity:.75}
-.jr-next-text{display:grid;gap:.15rem;min-width:0}
-.jr-eyebrow{font-size:.72rem;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--brand)}
-.jr-next-text strong{font:700 1.08rem/1.3 var(--display);color:var(--ink)}
-.jr-next-text p{margin:0;color:var(--ink-2);font-size:.88rem;line-height:1.45}
-.jr-cta{white-space:nowrap;gap:.45rem}
-.jr-cta .jr-icon{transition:transform .2s}
-.jr-cta:hover .jr-icon{transform:translateX(3px)}
-.cb-journey.is-complete .jr-next{background:linear-gradient(110deg,var(--good-soft),color-mix(in srgb,var(--good-soft) 35%,var(--card)))}
-.cb-journey.is-complete .jr-eyebrow,.cb-journey.is-complete .jr-count{color:var(--good)}
-:root[data-density="compact"] .cb-journey{padding:.8rem .9rem;gap:.8rem}
-@media (max-width:700px){
-  .cb-journey{padding:.9rem .75rem;border-radius:16px}
-  .jr-num{display:none}
-  .jr-label b{font-size:.72rem;white-space:normal;line-height:1.2}
-  .jr-dot{width:30px;height:30px}.jr-rail{top:14px}
-  .jr-next{grid-template-columns:minmax(0,1fr);gap:.7rem;padding:.8rem}
-  .jr-count{display:none}
-  .jr-cta{width:100%;justify-content:center}
-}
-@media (prefers-reduced-motion:reduce){.cb-journey,.jr-step.is-now .jr-dot{animation:none}.jr-fill{transition:none}}
 
 /* Projects page: cards or table */
 .portfolio-view{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:11px;background:var(--card)}

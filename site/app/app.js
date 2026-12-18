@@ -263,7 +263,10 @@
       var list = r.projects || [];
       var newBtn = CB.demo && CB.api ? h('a', { class: 'btn', href: './?signin=1#/new', text: 'Add your own project' }) :
         h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: openNew });
-      main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }), list.length ? newBtn : null));
+      // Sample dashboard: the same 3 setup steps as practice. Nothing is saved or charged.
+      var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup steps', onclick: openNew }) : null;
+      main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
+        list.length ? h('div', { class: 'portfolio-head-actions' }, tryBtn, newBtn) : null));
       if (!CB.demo) main.appendChild(CB.guide.workspaceGuide(list, CB.justSignedIn));
       else if (!new URLSearchParams(location.search).has('tour')) main.appendChild(h('p',{class:'sample-tour-link'},h('a',{class:'ext',href:CB.guide.tourUrl,text:'Take the dashboard tour →'})));
       main.appendChild(CB.pages.waiting(list));
@@ -271,21 +274,16 @@
         main.appendChild(h('section', { class: 'portfolio-start' }, h('h2', { text: 'Add your first website' }),
           h('p', { text: 'Create a project to check your site and track how often AI answers recommend your brand.' }), newBtn));
       } else main.appendChild(projectDirectory(list));
-      if (!CB.demo) {
-        var setup = h('details', { class: 'portfolio-setup' }, h('summary', { text: 'Project setup checklist' }));
-        setup.addEventListener('toggle', function () {
-          if (setup.open && setup.children.length === 1) setup.appendChild(CB.pages.onboarding(list, openNew));
-        });
-        main.appendChild(setup);
-      }
-      if (!CB.demo && location.hash === '#/new') {
+      // Setup for each project lives in one place: the setup card inside the project (setup-card.js).
+      if (location.hash === '#/new') {
         history.replaceState(null, '', location.pathname + location.search + '#/');
         openNew();
       }
     }, function (e) { if (current()) failed(e, route); });
   }
   function openNew() {
-    CB.flows.newProject(function (p) { if(CB.hasProjectWork) CB.newSetupProject=p; location.hash = projectUrl(p, CB.hasProjectWork ? 'setup' : 'overview'); }, function () {
+    // A new project lands on its Home with whatever exists so far; the setup card there shows the next step.
+    CB.flows.newProject(function (p) { if(CB.hasProjectWork) CB.newSetupProject=p; location.hash = projectUrl(p, 'home'); }, function () {
       if (access === 'in' && (!location.hash || location.hash === '#/')) route();
     });
   }
@@ -404,8 +402,11 @@
         h('div', { class: 'project-meta' }, site ? h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' })) : h('span', { text: slug }), switcher)),
       h('div', { class: 'project-commands' },
         h('button', { type: 'button', class: 'btn start-check', text: 'Run AI check', onclick: function () { CB.flows.aiCheck(slug, d, reload); } }),
-        CB.hasProjectWork ? h('a', { class: 'btn ghost resume-setup', href: projectUrl(slug, 'setup') }, h('span', null, 'Resume ', h('span', { class: 'wide-only', text: 'project ' }), 'setup')) : null, projectTools(slug, d, site, reload))));
+        projectTools(slug, d, site, reload))));
     var navigation = projectNavigation(slug), body = h('div', { class: 'tabbody', role: 'region', tabindex: '-1' });
+    // One setup card in the sidebar until setup is done or hidden. It replaces the old "Resume setup" button.
+    var setupCard = CB.setupCard.render(slug, d, { run: journeyActions(slug, d), where: 'side' });
+    if (setupCard) navigation.node.appendChild(setupCard);
     var live = h('div', { class: 'live', role: 'status' });
     main.appendChild(h('div', { class: 'project-layout' }, navigation.node, h('div', { class: 'project-content' }, live, body)));
     return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live };
@@ -459,8 +460,11 @@
         return;
       }
       var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(st.done / st.total * 100) + '%';
+      // Real job progress: runs finished out of runs started. A tip changes every few seconds while it waits.
       live.appendChild(h('div', { class: 'livebox' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
-        h('div', {}, h('b', { text: 'AI check running: ' + st.done + ' of ' + st.total + ' runs finished' }), h('span', { text: 'Results are saved here automatically when all runs finish. You can leave this page.' })),
+        h('div', {}, h('b', { text: CB.waiting.counter('Checking AI tools', st.done, st.total) }),
+          h('span', { text: 'Results are saved here by themselves when all runs finish. You can leave this page.' }),
+          CB.waiting.tip().el),
         h('span', { class: 'track' }, bar)));
       watchTimer = setTimeout(function () { watchRuns(slug, live); }, 15000);
     }, function (e) {
@@ -490,6 +494,9 @@
   // Home: the new first screen (home.js), with the older overview parts kept below it.
   function tabHome(body, d, slug) {
     var run = journeyActions(slug, d);
+    // On phones the setup card sits at the top of Home (the sidebar is hidden there); CSS shows one or the other.
+    var card = CB.setupCard.render(slug, d, { run: run, where: 'home' });
+    if (card) body.appendChild(card);
     CB.homeUI.render(body, d, slug, { run: run, more: function (host) { homeMore(host, d, slug, run); } });
   }
   function homeMore(body, d, slug, run) {
@@ -501,8 +508,7 @@
     // The to-do queue lives in Home › To-do, sheets in Reports and planning in Settings › Schedules.
     // The old "Visibility snapshot" tiles and trend left Home: the 3 score cards show the same numbers,
     // and the trends over time live on AI answers and Site fixes.
-    body.appendChild(h('h2', { class: 'home-section-title', text: 'Your progress' }));
-    body.appendChild(CB.journey.bar(slug, d, run));
+    // Setup progress lives in the one setup card (setup-card.js), not in a second progress bar here.
     var snaps = d.snapshots || [];
     body.appendChild(h('div', { class: 'overview-charts' }, engineBoard(snaps[snaps.length - 1], slug, d)));
   }

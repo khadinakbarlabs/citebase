@@ -108,6 +108,8 @@ def main():
                 page.get_by_role("button", name="+ New project", exact=True).click()
                 form = page.get_by_role("dialog", name="New project")
                 form.get_by_label("Website", exact=True).fill("first-relay.example")
+                form.get_by_role("button", name="Next").click()
+                form.get_by_role("button", name="Next").click()
                 form.get_by_role("button", name="Create and check the site").click()
                 expect(form.get_by_role("heading", name="Site audit saved")).to_be_visible()
                 form.get_by_role("button", name="Close", exact=True).last.click()
