@@ -8,6 +8,11 @@
   const CB = window.CB, h = CB.h, UI = CB.workUI, K = UI.kit, M = CB.pageModels;
   const PILL = {waiting:'wait', approved:'info', sent:'mute', replied:'ok', won:'ok', stopped:'mute', none:'mute'};
 
+  // What to do once an email has gone out. Follow-up scheduling is not built yet, so the next step is said in words.
+  const NEXT_WORDS = {
+    sent:'Next step: wait for a reply. If none comes in about a week, ask your AI assistant to write a follow-up. It shows up here as a draft for your yes.',
+    replied:'Next step: read the reply in your own mail. Then press Record the result to say if they agreed, said no, or the link is live.',
+    won:'The link is live. Nothing more to do here. Keep the page up to date.'};
   const siteOf = p => (p.sourceUrl && CB.host(p.sourceUrl)) || p.email || 'this site';
   const icon = name => (CB.icon ? CB.icon(name, 'ic') : null);
   const avatar = name => (CB.journey && CB.journey.badge ? CB.journey.badge(name, 'xs') : null);
@@ -20,6 +25,28 @@
     return path === CB.nav.href(project, 'outreach') ? new URLSearchParams(query || '').get('open') : null;
   }
 
+  // A link such as …/outreach?add=example.com opens "Add a site to contact" with that site already filled in.
+  function addRequest(project) {
+    if (!CB.nav || typeof location === 'undefined') return null;
+    const [path, query] = location.hash.split('?');
+    return path === CB.nav.href(project, 'outreach') ? new URLSearchParams(query || '').get('add') : null;
+  }
+  function clearQuery(project, name) {
+    if (!CB.nav || typeof location === 'undefined' || typeof history === 'undefined') return;
+    const [path, query] = location.hash.split('?'), params = new URLSearchParams(query || '');
+    if (path !== CB.nav.href(project, 'outreach') || !params.has(name)) return;
+    params.delete(name);
+    history.replaceState(null, '', location.pathname + location.search + path + (params.toString() ? '?' + params : ''));
+  }
+  // Closing a panel that a link opened removes ?open=… from the address, so a reload does not open it again.
+  function clearOpenRequest(project) {
+    if (!CB.nav || typeof location === 'undefined' || typeof history === 'undefined') return;
+    const [path, query] = location.hash.split('?'), params = new URLSearchParams(query || '');
+    if (path !== CB.nav.href(project, 'outreach') || !params.has('open')) return;
+    params.delete('open');
+    history.replaceState(null, '', location.pathname + location.search + path + (params.toString() ? '?' + params : ''));
+  }
+
   /* ---------- mail connection: asked only when a panel needs it; the sample has none ---------- */
   function mailState(project) {
     if (CB.demo) return Promise.resolve({gmail:false, outlook:false});
@@ -30,9 +57,9 @@
   }
 
   /* ---------- the two-step panel ---------- */
-  function openPanel(project, p, refresh) {
+  function openPanel(project, p, refresh, options) {
     const site = siteOf(p);
-    const panel = CB.sidePanel.open({title:'Email to ' + site, sub:p.readerFit ? K.shortText(p.readerFit, 140) : '', lead:avatar(site), cls:'c4-draft-panel'});
+    const panel = CB.sidePanel.open({title:'Email to ' + site, sub:p.readerFit ? K.shortText(p.readerFit, 140) : '', lead:avatar(site), cls:'c4-draft-panel', onClose:() => clearOpenRequest(project)});
     const status = h('p', {class:'form-err c4-panel-err', role:'alert'});
     let mail = null, current = p;
     function step(n, title, done, ...content) {
@@ -86,7 +113,10 @@
         two = h('section', {class:'c4-step is-done', 'aria-label':'Sent'}, h('p', {class:'c4-step-n', text:M.stageLabel(stage)}),
           h('p', {class:'c4-step-t', text:current.lastContact ? 'Last contact ' + CB.day(current.lastContact) : 'This email has gone out.'}),
           CB.replies && CB.replies.label(current) ? h('p', {class:'c4-small', text:CB.replies.label(current)}) : null,
-          current.proofUrl ? h('p', {class:'c4-small'}, 'They named you: ', K.source(current.proofUrl)) : null);
+          current.proofUrl ? h('p', {class:'c4-small'}, 'They named you: ', K.source(current.proofUrl)) : null,
+          h('p', {class:'c4-small c4-next', text:NEXT_WORDS[stage] || NEXT_WORDS.sent}),
+          options ? h('button', {type:'button', class:'btn small ghost', text:'Record the result',
+            onclick:() => { panel.close(); K.prospectEditor(project, current, options, refresh); }}) : null);
       } else {
         two = step(2, 'Send it from your own email', false, ...(waitingMail
           ? [h('p', {class:'c4-small', role:'status', text:'Checking your mail connection…'})] : sendPart(send)));
@@ -103,10 +133,10 @@
   /* ---------- one row per saved site ---------- */
   function siteRow(project, p, options, refresh, lead) {
     const stage = M.stageOf(p), draft = p.draft, main = M.mainAction(p), site = siteOf(p);
-    const run = main.key === 'panel' ? () => openPanel(project, p, refresh)
+    const run = main.key === 'panel' ? () => openPanel(project, p, refresh, options)
       : main.key === 'write' ? () => K.draftEditor(project, p, refresh) : () => K.prospectEditor(project, p, options, refresh);
     const more = K.actions(K.button('Update site to contact', () => K.prospectEditor(project, p, options, refresh)));
-    if (stage !== 'stopped' && main.key !== 'write') more.appendChild(K.button(draft ? 'Edit draft' : 'Write draft', () => K.draftEditor(project, p, refresh)));
+    if (stage !== 'stopped' && stage !== 'sent' && stage !== 'replied' && stage !== 'won' && main.key !== 'write') more.appendChild(K.button(draft ? 'Edit draft' : 'Write draft', () => K.draftEditor(project, p, refresh)));
     const consumed = draft && p.closedDraftVersion === draft.version;
     const docs = CB.googleDocs && options.docs && draft && stage !== 'stopped' && !consumed ? CB.googleDocs.buttons(project, 'outreach', p.id, options.docs[p.id], refresh) : null;
     const reply = CB.replies ? CB.replies.label(p) : null;
@@ -115,10 +145,11 @@
         h('div', {class:'c4-site-main'}, h('h4', {text:site}),
           h('p', {class:'c4-site-sub', text:[p.email !== site ? p.email : null, draft ? draft.subject : null, reply].filter(Boolean).join(' · ')})),
         pill(stage),
-        h('button', {type:'button', class:'btn small' + (lead ? '' : ' ghost'), 'data-open-draft':main.key === 'panel' ? p.id : null, text:main.label, onclick:run})),
-      K.group('Details and other actions', K.details([['Recipient type', K.words(p.recipientType)], ['Outcome', K.words(p.outcome)],
+        h('button', {type:'button', class:'btn small' + (lead ? '' : ' ghost'), 'data-open-draft':main.key === 'panel' ? p.id : null, text:main.label,
+          'aria-label':main.label + ' ' + site, onclick:run})),
+      K.group('Details and other actions', K.details([['Recipient type', K.typeLabel(p.recipientType)], ['What happened', K.outcomeLabel(p.outcome)],
         ['Source', K.source(p.sourceUrl)], ['Reader fit', p.readerFit], ['Asset', p.asset], ['Contact source', p.contactProvenance],
-        ['Last contact', p.lastContact], ['Reply', reply], ['Verified placement', K.source(p.proofUrl)],
+        ['Last contact', p.lastContact ? CB.day(p.lastContact) : null], ['Reply', reply], ['Verified placement', K.source(p.proofUrl)],
         ['Draft', draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]), more, docs));
     return el;
   }
@@ -126,7 +157,7 @@
   /* ---------- the page ---------- */
   UI.outreach = function (body, d, project) {
     const strip = h('div', {class:'c4-pipe-host'}), box = K.card('Sites to contact'), extras = h('div', {class:'c4-pair c4-out-extras'});
-    let wanted = openRequest(project), filter = null;
+    let wanted = openRequest(project), adding = addRequest(project), filter = null;
     body.append(strip, box, extras, ...(CB.linkedinPeople ? [CB.linkedinPeople.card(project)] : []),
       ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []), K.digestBox(project), UI.weeklyTask(project));
     // The queue is extra: if it cannot load, the list of sites still works.
@@ -168,16 +199,26 @@
           h('div', {class:'c4-mini-text'}, h('b', {text:f.site}), h('small', {text:[f.email, f.due ? 'Follow-up due ' + CB.day(f.due) : 'Follow-up due',
             f.sent ? f.sent + (f.sent === 1 ? ' follow-up' : ' follow-ups') + ' sent so far' : null].filter(Boolean).join(' · ')})),
           h('button', {type:'button', class:'btn ghost small', text:'Open', 'aria-label':'Open ' + f.site,
-            onclick:() => { const p = prospects.find(x => x.id === f.id); if (p) openPanel(project, p, refresh); }})))),
+            onclick:() => { const p = prospects.find(x => x.id === f.id); if (p) openPanel(project, p, refresh, data); }})))),
           K.note('Ask your AI assistant to write the follow-up. It lands here as a draft for your yes.')) : null,
         stopped.length ? K.card('Do not contact', K.note('Citebase never drafts or sends to these.'), h('ul', {class:'c4-mini'}, stopped.map(s => h('li', {},
           h('div', {class:'c4-mini-text'}, h('b', {text:s.email || s.site}), h('small', {text:[s.site && s.email ? s.site : null, s.why].filter(Boolean).join(' · ')})))))) : null
       ].filter(Boolean));
       extras.hidden = !due.length && !stopped.length;
+      if (adding) {
+        const host = adding.replace(/^https?:\/\//, '').replace(/[^a-z0-9.-].*$/i, '');
+        adding = null; clearQuery(project, 'add');
+        if (host) K.prospectEditor(project, {sourceUrl:'https://' + host + '/'}, data, refresh);
+      }
+      if (wanted && !prospects.some(p => p.id === wanted)) {
+        wanted = null;
+        clearOpenRequest(project);
+        CB.toast('That draft was not found. It may have been removed.', {tone:'info'});
+      }
       if (wanted && prospects.some(p => p.id === wanted)) {
         const p = prospects.find(x => x.id === wanted), rowEl = byId.get(wanted);
         wanted = null;   // once per visit: a refresh after approving must not reopen the panel
-        if (p.draft && M.stageOf(p) !== 'stopped') openPanel(project, p, refresh);
+        if (p.draft && M.stageOf(p) !== 'stopped') openPanel(project, p, refresh, data);
         else if (rowEl) { rowEl.setAttribute('tabindex', '-1'); rowEl.scrollIntoView({block:'center'}); rowEl.focus({preventScroll:true}); }
       }
     });

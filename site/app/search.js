@@ -285,7 +285,7 @@
       h('ul', { class: 'c4-mini' }, MORE.map(function (m) {
         return h('li', { 'data-conn': m[0] }, (CB.logoTile && CB.logoTile(m[0])) || null,
           h('div', { class: 'c4-mini-text' }, h('b', { text: m[1] }), h('small', { text: m[2] })),
-          href ? h('a', { class: 'btn ghost small', href: href, 'aria-label': 'Set up ' + m[1] + ' in Connections', text: 'Set up' }) : null);
+          href ? h('a', { class: 'btn ghost small', href: href + (href.indexOf('?') < 0 ? '?' : '&') + 'item=' + m[0], 'aria-label': 'Set up ' + m[1] + ' in Connections', text: 'Set up' }) : null);
       }))));
   }
   function hasData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }

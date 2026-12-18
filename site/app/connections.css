@@ -56,3 +56,5 @@
   .cn-card{padding:.95rem .95rem 1rem 1.15rem}
   .cn-manage .actions .btn{flex:1 1 100%;justify-content:center}
 }
+.cn-card.is-picked { box-shadow: 0 0 0 2px var(--brand, #5b3df5); }
+.cn-signin { font-weight: 400; }

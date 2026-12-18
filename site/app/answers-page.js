@@ -85,7 +85,7 @@
       return h('li', {}, avatar(s.host),
         h('div', { class: 'c4-site-text' }, link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: s.host }) : h('b', { text: s.host }),
           h('small', { text: s.note })),
-        s.getListed && outreachHref ? h('a', { class: 'btn ghost small c4-get', href: outreachHref, 'aria-label': 'Get listed on ' + s.host + '. Opens Outreach.', text: 'Get listed' }) : null);
+        s.getListed && outreachHref ? h('a', { class: 'btn ghost small c4-get', href: outreachHref + (outreachHref.indexOf('?') < 0 ? '?' : '&') + 'add=' + encodeURIComponent(s.host), 'aria-label': 'Get listed on ' + s.host + '. Opens Outreach with this site filled in.', text: 'Get listed' }) : null);
     })) : h('p', { class: 'note', text: 'This answer has no links in its saved wording.' });
     return [
       h('div', { class: 'c4-verdict' }, h('span', { class: 'c4-pill ' + (model.namesYou ? 'ok' : 'wait'), text: model.verdict }),
@@ -95,7 +95,7 @@
       model.truncated ? h('p', { class: 'note', text: 'Only part of this answer was saved.' }) : null,
       h('h3', { class: 'c4-h', text: 'Sites it quoted' }), sites,
       model.sites.some(function (s) { return s.getListed; }) && outreachHref
-        ? h('p', { class: 'note', text: '“Get listed” opens Outreach, where you save the site and write a draft. Nothing is sent from here.' }) : null];
+        ? h('p', { class: 'note', text: '“Get listed” opens Outreach with that site filled in, where you save it and write a draft. Nothing is sent from here.' }) : null];
   }
   function openAnswer(answer, ctx) {
     var check = CB.sources.checkAnswer(answer.text, ctx);
