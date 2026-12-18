@@ -134,26 +134,7 @@
     return CB.hasProjectWork ? CB.workUI.schedules(main, projects) : CB.historyUI.schedules(main, projects);
   };
 
-  /* ---------- account and connection ---------- */
-  P.account = function (main) {
-    main.appendChild(head('Account', 'Your Apify account and how to connect your assistant.'));
-    var top = h('div', { class: 'grid2 even' }, h('p', { class: 'muted', text: 'Loading…' }));
-    main.appendChild(top);
-    CB.usage.read().then(function (account) {
-      CB.clear(top);
-      if (CB.prepaid.available()) top.appendChild(CB.prepaid.card(account));
-      top.appendChild(card('Apify account', null, h('div', {}, h('dl', { class: 'facts' },
-        h('div', {}, h('dt', { text: 'Signed in as' }), h('dd', { text: account.username || 'Unavailable' })),
-        h('div', {}, h('dt', { text: 'Plan' }), h('dd', { text: account.plan || 'Unavailable' })),
-        h('div', {}, h('dt', { text: 'Data kept for' }), h('dd', { text: account.retention == null ? 'Unavailable' : account.retention + ' days' })),
-        h('div', {}, h('dt', { text: 'Usage cycle' }), h('dd', { text: account.start && account.end ? CB.short(account.start) + ' – ' + CB.short(account.end) : 'Unavailable' }))))));
-      top.appendChild(card('Apify usage and credits', 'Monthly figures from your Apify account, in USD.', CB.usage.summary(account)));
-      top.appendChild(card('Where your projects live', null, h('div', {},
-        h('p', { text: 'Citebase saves projects, private answers and shareable reports in your Apify account.' }),
-        h('p', {}, h('a', { class: 'ext', href: 'https://console.apify.com/storage/key-value-stores',
-          target: '_blank', rel: 'noopener noreferrer', text: 'Open storage in Apify Console ↗' })))));
-    }, function (e) { failBox(top, e); });
-    main.appendChild(card('Connect your assistant', 'Open a saved project from the AI assistant you already use.',
-      h('a',{class:'btn ghost',href:CB.guide.assistantRoute(),text:'Connect an AI assistant'})));
-  };
+  /* ---------- account ---------- */
+  // Drawn in settings-ui.js: spend bar, Apify account, sign out, credits and the assistant link.
+  P.account = function (main) { return CB.settingsUI.account(main); };
 })();

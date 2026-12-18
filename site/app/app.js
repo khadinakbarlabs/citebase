@@ -127,9 +127,7 @@
         h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
         h('p', { class: 'signin-trust' }, CB.icon('shield'), h('span', { text: 'One Apify account. Citebase charges no fee of its own.' })),
         h('details', { class: 'more' }, h('summary', { text: 'What does signing in allow?' }),
-          h('p', { text: 'Citebase uses your Apify account to keep your projects private. Apify checks it is you, then sends you back here. Citebase can then read your projects and save the changes you choose. ' +
-            (CB.cfg.oauth && CB.cfg.oauth.session === false ? 'This local development session lasts until you close the tab.' : 'This browser remembers your sign-in for up to 90 days. You can sign out any time.') }),
-          h('p', { text: 'Opening a project starts Citebase in your Apify account for a few seconds, which uses a little of your Apify platform usage. Paid AI checks require your confirmation.' }))),
+          CB.settingsModels.signInAllows(CB.cfg.oauth && CB.cfg.oauth.session === false).map(function (text) { return h('p', { text: text }); }))),
       signinExample()));
     if (leaving) { window.scrollTo(0, 0); signIn.focus({ preventScroll: true }); }
   }
@@ -440,7 +438,7 @@
     else { CB.historyUI.focus(body, d, slug); CB.historyUI.actions(body, d, slug, reload); }
   }
   function renderSection(shell, where) {
-    var page = where.page, tab = where.section, title = tab === page.sections[0][0] ? page.label : where.label;
+    var page = where.page, tab = where.section, title = tab === CB.nav.first(page) ? page.label : where.label;
     var contentHadFocus = shell.body.contains(document.activeElement);
     shell.tab = tab; shell.page = page.key; shell.navigation.show(page.key);
     // Menu counts come from the Home queue. Home refreshes them; another first page asks once.
@@ -462,7 +460,7 @@
     var views = { setup: CB.onboarding, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
       todo: tabTodo, evidence: CB.workUI.evidence, outreach: CB.workUI.outreach, connections: CB.connectionsUI.render,
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
-      schedules: CB.projectPages.schedules,
+      schedules: CB.projectPages.schedules, all: CB.settingsUI.all, assistants: CB.settingsUI.assistants,
       competitors: function (body, d, slug) { CB.competitorsUI.render(body, d, slug, { rivalsCard: rivalsCard, gapCard: gapCard,
         aiCheck: function () { journeyActions(slug, d).aiCheck(); } }); } };
     var host = tabs ? shell.body.appendChild(h('div', { class: 'section-body' })) : shell.body;
