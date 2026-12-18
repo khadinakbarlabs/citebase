@@ -75,8 +75,8 @@
     return h('div',{class:'billing-summary'},
       text ? h('p',{class:'billing-notice',text}) : null,
       h('dl',{class:'facts billing-figures'},rows.map(([label,value])=>h('div',{},h('dt',{text:label}),h('dd',{text:value})))),
-      h('p',{class:'muted',text:a.annual ? 'Annual plans pool prepaid usage across the year. Apify Billing shows your available credit.'
-        : 'The estimate subtracts this cycle’s usage from the monthly plan allowance. Annual billing and credits can change your available balance.'}),
+      (function (t) { return short ? h('details',{class:'billing-more'},h('summary',{text:'How this is worked out'}),h('p',{class:'muted',text:t})) : h('p',{class:'muted',text:t}); })(a.annual ? 'Annual plans pool prepaid usage across the year. Apify Billing shows your available credit.'
+        : 'The estimate subtracts this cycle’s usage from the monthly plan allowance. Annual billing and credits can change your available balance.'),
       a.restricted ? h('p',{class:'muted',text:'This sign-in has limited access to billing details.'}) : null,
       short ? null : billingLink());
   }

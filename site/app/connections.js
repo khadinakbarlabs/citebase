@@ -62,7 +62,7 @@
 
   /* ---------- page ---------- */
   var SOON = [
-    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
+    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', short: 'AI bot stats, no log file', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
   ];
   function route(slug) { return CB.nav.href(slug, 'connections'); }
   // Cards whose key is not itself a mark name. null: no brand mark (the card is not one service).
@@ -88,14 +88,14 @@
     function refreshSummary() { total.textContent = summary(cards.map(function (c) { return c.tone; })); }
 
     function card(opts) {
-      var badge = h('span', { class: 'cn-badge' }), detail = h('p', { class: 'cn-detail' });
+      var badge = h('span', { class: 'cn-badge' }), detail = h('div', { class: 'cn-detail' });
       // The service's own mark when there is one (logos.js); a plain line icon for the rest.
       var mark = CB.logo && LOGO_FOR[opts.key] !== null ? CB.logo(LOGO_FOR[opts.key] || opts.key, 20) : null;
       var account = h('p', { class: 'cn-fact' }), sync = h('p', { class: 'cn-fact' });
       var node = h('article', { class: 'cn-card', 'data-connection': opts.key, 'aria-labelledby': 'cn-' + opts.key },
         h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')),
           h('h3', { id: 'cn-' + opts.key, text: opts.name }), badge),
-        h('p', { class: 'cn-what', text: opts.text }), h('div', { class: 'cn-status' }, account, sync, detail));
+        h('p', { class: 'cn-what', title: opts.text }, h('span', { 'aria-hidden': 'true', text: opts.short || opts.text }), h('span', { class: 'sr-only', text: opts.text })), h('div', { class: 'cn-status' }, account, sync, detail));
       var entry = { node: node, tone: 'checking', slot: null };
       entry.set = function (s) {
         // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.
@@ -103,7 +103,10 @@
         badge.textContent = s.label;
         account.hidden = !s.account; account.textContent = s.account ? (opts.accountLabel || 'Account') + ': ' + s.account : '';
         sync.hidden = !s.sync; sync.textContent = s.sync || '';
-        detail.hidden = !s.detail; detail.textContent = s.detail || '';
+        detail.hidden = !s.detail; CB.clear(detail);
+        // Long, calm explanations sit behind one tap; problems stay in view.
+        if (s.detail && s.tone !== 'action' && s.detail.split(/\s+/).length > 9) detail.appendChild(h('details', {}, h('summary', { text: 'How it works' }), h('p', { text: s.detail })));
+        else if (s.detail) detail.appendChild(h('p', { text: s.detail }));
         refreshSummary();
       };
       if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); if (mark) markButtons(entry.slot, LOGO_FOR[opts.key] || opts.key); }
@@ -116,80 +119,80 @@
         h('div', { class: 'cn-grid' }, list.map(function (c) { return c.node; })));
     }
     function offline(c, what) {
-      c.set(CB.demo ? { tone: 'off', label: 'Not set up', detail: 'Sign in to connect your own ' + what + '.' }
+      c.set(CB.demo ? { tone: 'off', label: 'Not set up', detail: '' }
         : { tone: 'off', label: 'Not available', detail: 'Connect ' + what + ' from the signed-in Citebase website.' });
       // The sample shows the button too, so a visitor can see where connecting happens.
       if (CB.demo) c.node.appendChild(h('div', { class: 'cn-manage' }, h('button', { type: 'button', class: 'btn ghost small', disabled: true,
-        title: 'Sign in to connect', 'aria-label': 'Connect ' + what + '. Sign in to connect.' }, h('span', { text: 'Connect' }), h('small', { class: 'cn-signin', text: ' · Sign in to connect' }))));
+        title: 'Sign in to connect', 'aria-label': 'Connect ' + what + '. Sign in to connect.' }, h('span', { text: 'Connect' }), h('span', { class: 'sr-only', text: ' · Sign in to connect' }))));
     }
 
     // Google reporting: each card hosts the existing Google panel actions for one service.
-    function googleCard(service, name, logo, text) {
+    function googleCard(service, name, logo, text, short) {
       var local = service === 'gbp';
-      var c = card({ key: service, name: name, icon: logo, logo: true, text: text, manage: live, accountLabel: local ? 'Business' : 'Property' });
+      var c = card({ key: service, name: name, icon: logo, logo: true, text: text, short: short, manage: live, accountLabel: local ? 'Business' : 'Property' });
       if (!live) { offline(c, 'Google account'); return c; }
       c.set(googleStatus(null));
       c.slot.appendChild(CB.googleUI.panel(slug, { only: service, returnTo: 'connections',
         onState: function (state) { c.set(googleStatus(state, local ? 'location' : 'property')); } }));
       return c;
     }
-    var gsc = googleCard('gsc', 'Google Search Console', 'logo-gsc', 'The Google searches that show your site, with views, clicks and position.');
-    var ga4 = googleCard('ga4', 'Google Analytics 4', 'logo-ga', 'Visits to your site, including people who click through from ChatGPT, Perplexity and other AI assistants.');
-    var gbp = googleCard('gbp', 'Google Business Profile', 'logo-google', 'For local businesses: your Google profile, calls, direction requests, website clicks and reviews.');
+    var gsc = googleCard('gsc', 'Google Search Console', 'logo-gsc', 'The Google searches that show your site, with views, clicks and position.', 'Searches, clicks and position');
+    var ga4 = googleCard('ga4', 'Google Analytics 4', 'logo-ga', 'Visits to your site, including people who click through from ChatGPT, Perplexity and other AI assistants.', 'Visits, including from AI');
+    var gbp = googleCard('gbp', 'Google Business Profile', 'logo-google', 'For local businesses: your Google profile, calls, direction requests, website clicks and reviews.', 'Local profile, calls, reviews');
 
     var gmail = card({ key: 'gmail', name: 'Gmail sending', icon: 'logo-google', logo: true, manage: live,
-      text: 'Sends the outreach emails you approve in Outreach, from your own Gmail address.' });
+      short: 'Send approved outreach emails', text: 'Sends the outreach emails you approve in Outreach, from your own Gmail address.' });
     if (live) gmailActions(gmail, slug); else offline(gmail, 'Gmail');
     var docs = card({ key: 'docs', name: 'Google Docs', icon: 'logo-google', logo: true, manage: live && !!CB.googleDocs,
-      text: 'Open your content and email drafts in Google Docs, edit them there and bring the edits back.' });
+      short: 'Edit drafts in Google Docs', text: 'Open your content and email drafts in Google Docs, edit them there and bring the edits back.' });
     if (live && CB.googleDocs) CB.googleDocs.connectionActions(docs, slug); else offline(docs, 'Google Docs');
 
     var sheets = card({ key: 'sheets', name: 'Google Sheets', icon: 'logo-google', logo: true, manage: live,
-      text: 'Copies this project into one Google Sheet you own. Citebase can only open the sheets it made.' });
+      short: 'Copy this project to Sheets', text: 'Copies this project into one Google Sheet you own. Citebase can only open the sheets it made.' });
     if (live && CB.sheetsUI) { sheets.set(CB.sheetsUI.status(null));
       sheets.slot.appendChild(CB.sheetsUI.controls(slug, { returnTo: 'connections', setState: function (s) { sheets.set(CB.sheetsUI.status(s)); } }));
     } else offline(sheets, 'Google account');
     var indexnow = card({ key: 'indexnow', name: 'Tell search engines about changes (IndexNow)', icon: 'search', manage: live, accountLabel: 'Site',
-      text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. No sign-in needed.' });
+      short: 'Tell search engines at once', text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. No sign-in needed.' });
     if (live && CB.indexNow) CB.indexNow.manage(indexnow, slug); else offline(indexnow, 'site to IndexNow');
 
     var mailLive = Boolean(CB.outlookUI && CB.hasProjectWork && !CB.demo);
     var outlook = card({ key: 'outlook', name: 'Outlook', icon: 'outreach', manage: mailLive, accountLabel: 'Mailbox',
-      text: 'Sends the outreach emails you approve from your own Outlook or Microsoft 365 address, and shows replies to them.' });
+      short: 'Send approved emails, see replies', text: 'Sends the outreach emails you approve from your own Outlook or Microsoft 365 address, and shows replies to them.' });
     if (mailLive) CB.outlookUI.manage(outlook, slug); else offline(outlook, 'Outlook');
 
     // Bing Webmaster Tools: status and actions live in bing.js (CB.bingUI).
     var bing = card({ key: 'bing', name: 'Bing Webmaster Tools', icon: 'search', manage: Boolean(CB.bingUI && CB.hasProjectWork && !CB.demo), accountLabel: 'Site',
-      text: 'Searches that show your site on Bing, which also feeds Copilot answers.' });
+      short: 'Bing searches, feeding Copilot', text: 'Searches that show your site on Bing, which also feeds Copilot answers.' });
     if (bing.slot) { bing.set(CB.bingUI.status(null)); bing.slot.appendChild(CB.bingUI.panel(slug, { returnTo: 'connections',
       onState: function (state) { bing.set(CB.bingUI.status(state)); } })); } else offline(bing, 'Bing account');
     var github = card({ key: 'github', name: 'GitHub', icon: 'plug', manage: live && Boolean(CB.githubUI), accountLabel: 'Repository',
-      text: 'Sends the fixes you approve to your website code as a pull request. Nothing goes live until it is merged.' });
+      short: 'Approved fixes as pull requests', text: 'Sends the fixes you approve to your website code as a pull request. Nothing goes live until it is merged.' });
     if (live && CB.githubUI) CB.githubUI.manage(github, slug); else offline(github, 'GitHub');
 
     var slack = card({ key: 'slack', name: 'Slack alerts', icon: 'alert', manage: live && !!CB.slackUI, accountLabel: 'Channel',
-      text: 'Posts drops, AI answer changes, outreach replies and a weekly summary to one Slack channel you pick.' });
+      short: 'Alerts in one Slack channel', text: 'Posts drops, AI answer changes, outreach replies and a weekly summary to one Slack channel you pick.' });
     if (live && CB.slackUI) CB.slackUI.actions(slack, slug); else offline(slack, 'Slack');
     var shopify = card({ key: 'shopify', name: 'Shopify', icon: 'site', manage: live && !!CB.shopifyUI,
-      text: 'Sends the SEO fixes and blog articles you approve to your Shopify store.', accountLabel: 'Store' });
+      short: 'Approved fixes to Shopify', text: 'Sends the SEO fixes and blog articles you approve to your Shopify store.', accountLabel: 'Store' });
     if (live && CB.shopifyUI) CB.shopifyUI.mount(shopify, slug); else offline(shopify, 'Shopify store');
 
     var webflow = card({ key: 'webflow', name: 'Webflow', icon: 'site', manage: live && Boolean(CB.webflowUI),
-      text: 'Sends the page fixes and articles you approve to your Webflow site. Articles arrive as drafts.' });
+      short: 'Approved fixes to Webflow', text: 'Sends the page fixes and articles you approve to your Webflow site. Articles arrive as drafts.' });
     if (live && CB.webflowUI) CB.webflowUI.manage(webflow, slug); else offline(webflow, 'Webflow');
 
     var wordpress = card({ key: 'wordpress', name: 'WordPress', icon: 'site', manage: live && Boolean(CB.wordpressUI),
-      text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
+      short: 'Drafts and fixes to WordPress', text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
     if (live && CB.wordpressUI) CB.wordpressUI.manage(wordpress, slug); else offline(wordpress, 'WordPress site');
 
-    var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
+    var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', short: 'AI crawler visits', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
     bots.set(savedStatus('bots', d && d.ai_bot_visits));
-    var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
+    var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', short: 'Monthly AI visits', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
     traffic.set(savedStatus('traffic', d && d.ai_traffic));
 
     // Email replies: the user's own assistant reads their mail; Citebase never does (site/app/replies.js).
     var replies = card({ key: 'replies', name: 'Email replies', icon: 'outreach',
-      text: 'Your AI assistant checks your Gmail or Outlook for replies to your outreach emails and saves them here.' });
+      short: 'Replies to your outreach', text: 'Your AI assistant checks your Gmail or Outlook for replies to your outreach emails and saves them here.' });
     if (!CB.replies) replies.set({ tone: 'off', label: 'Not used yet', detail: 'Ask your AI assistant to check replies to your outreach emails.' });
     else if (!CB.hasProjectWork || CB.demo || !CB.work) replies.set(CB.replies.status([]));
     else {
@@ -199,18 +202,19 @@
     }
 
     var soon = SOON.map(function (s) {
-      var c = card({ key: s.key, name: s.name, icon: s.icon, text: s.text });
+      var c = card({ key: s.key, name: s.name, icon: s.icon, short: s.short, text: s.text });
       c.node.classList.add('is-soon'); c.node.setAttribute('aria-disabled', 'true');
-      c.set({ tone: 'soon', label: 'Coming soon', detail: 'Not available yet. Nothing to set up for now.' });
+      c.set({ tone: 'soon', label: 'Coming soon', detail: '' });
       return c;
     });
 
     body.appendChild(h('div', { class: 'cn-page' },
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
-        h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
-      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
-      group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
-      group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
+        h('p', { class: 'cn-lede sr-only', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total,
+        CB.demo ? h('p', { class: 'cn-demo-note', text: 'Sample: sign in to connect your own accounts.' }) : null),
+      group('Live connections', 'Read-only. You approve sending. Disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
+      group('Through your AI assistant', 'Citebase never reads your inbox.', [replies]),
+      group('Data you paste in a chat', 'Paste a file into a chat. No sign-in.', [bots, traffic]),
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
