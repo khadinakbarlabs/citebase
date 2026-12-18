@@ -96,7 +96,7 @@ def check_connections(page, base, slug, errors):
     sheets = card("sheets")
     expect(sheets.locator(".cn-badge")).to_have_text("Connected")
     expect(sheets).to_contain_text("No export yet")
-    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 14 not set up")
+    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 13 not set up")
     assert {c["service"] for c in calls} == {"gsc", "ga4", "gbp", "gmail", "sheets", "docs"}
     sheets.get_by_role("button", name="Export to Google Sheets").click()
     expect(sheets.get_by_role("link", name="Open your Google Sheet")).to_have_attribute("href", SHEET_URL)
@@ -113,7 +113,7 @@ def check_connections(page, base, slug, errors):
     expect(gsc.locator(".cn-badge")).to_have_text("Needs action")
     expect(gsc).to_contain_text("If it keeps happening, choose Reconnect.")
     expect(gsc.get_by_role("button", name="Reconnect")).to_be_visible()
-    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 14 not set up")
+    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 13 not set up")
     # The refused import above is the only expected failure: one HTTP 400 and Chrome's matching console line.
     refused = [e for e in errors if "/api/google/" in e and ("HTTP 400 " in e or "status of 400" in e)]
     assert len(refused) == 2, errors
