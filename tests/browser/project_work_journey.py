@@ -280,7 +280,7 @@ def check_project_focus(page, base, call, ops):
     expect(focus.get_by_role("heading", name="Check clinic listing 0")).to_be_visible()
     more = focus.get_by_role("button", name="Show 4 more")
     more.press("Enter")
-    expect(focus.get_by_text(re.compile(r"^Showing 8 of 23( \(.*\))?$"))).to_be_visible()
+    expect(focus.get_by_text(re.compile(r"^8 of 23$"))).to_be_visible()
     priority.select_option("opportunity")
     expect(focus.get_by_role("link", name="Open opportunity")).to_be_visible()
     assert [req.get("priority") for req in focus_requests(busy)] == [None, "opportunity"]

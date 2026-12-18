@@ -256,7 +256,7 @@
       if (!address || !main.controls.page_url.reportValidity()) {
         CB.clear(inspected).appendChild(note('Enter the affected page URL first.')); return;
       }
-      b.disabled = true; CB.clear(inspected).appendChild(note('Reading the selected public page…'));
+      b.disabled = true; CB.clear(inspected).appendChild(note('Reading the page…'));
       try {
         const {page:reading} = await get(project,'page_inspect',{page_url:address});
         if (main.controls.page_url.value.trim() !== address) return;
@@ -265,7 +265,7 @@
         inspected.appendChild(h('div',{},details([['Observed URL',source(reading.page_url)], ['Checked',reading.checked_at],
           ['HTTP status',reading.http_status],['Observed title',reading.title || '(absent)'], ['Observed description',reading.description || '(absent)'],
           ['Canonical', source(reading.canonical)],['Headings',(reading.h1 || []).join(' · ')],['Coverage',reading.coverage]]),
-          note(({keep_current:'The page already has a title. Keep it if it answers the customer question.',review_heading:'The page has no title. Review its heading as a possible title.',draft_needed:'There is no observed title or heading to suggest. Draft a title using a verified source.'})[reading.title_guidance] || 'Review the observed metadata against the customer question.')));
+          note(({keep_current:'Has a title. Keep it if it fits.',review_heading:'No title. Try its heading.',draft_needed:'No title or heading found. Draft one.'})[reading.title_guidance] || 'Check this against the customer question.')));
         // Preserve every user edit. Use the observation directly only when the current-value field is empty.
         for (const [name,value] of [['before_title',reading.title],['before_description',reading.description]]) {
           const input=page.controls[name];
@@ -322,7 +322,7 @@
       tags.priority ? chip('prio prio-' + tags.priority.key, tags.priority.label + ' priority', tags.priority.why) : null,
       chip('kind kind-' + tags.kind, tags.kindLabel),
       who ? chip('owner who-' + who, CB.pageModels.whoLabel(who)) : null,
-      tags.size ? chip('size', tags.size) : null);
+      tags.size ? h('span', {class:'sr-only', text:tags.size}) : null);
   }
   const statePill = {open:'wait', in_progress:'info', approved:'ok', done:'mute', skipped:'mute'};
   // One main button per row; `lead` marks the single solid button of the list. Every other button is quiet.
@@ -372,11 +372,10 @@
         h('span',{class:'c4-pill record-state ' + (statePill[item.status] || 'mute'),text:status})),
       meta.length ? h('div',{class:'record-meta'},...meta) : null,
       tags ? actionTagLine(tags, who) : null,
-      tags && tags.evidence ? h('p',{class:'action-proof'},h('b',{text:'Why: '}),tags.evidence) : null,
-      canPublish ? h('p',{class:'c4-fix-hint'},'The new wording is ready. Connect WordPress or Webflow and Citebase can publish it after your yes. ',
-        h('a',{class:'ext',href:CB.nav.href(project,'connections'),text:'Open Connections'})) : null,
+      canPublish ? h('p',{class:'c4-fix-hint',title:'The new wording is ready. Connect WordPress or Webflow and Citebase can publish it after your yes.'},'New wording ready · ',
+        h('a',{class:'ext',href:CB.nav.href(project,'connections'),text:'Connect a site'})) : null,
       checked ? h('p',{class:'record-verification',text:'Page check: '+words(checked.status)+' · '+CB.day(checked.checked_at)}) : null,
-      facts || finding ? group('What we saw and what should change',facts,finding) : null,
+      tags && tags.evidence || facts || finding ? group('Details',tags && tags.evidence ? h('p',{class:'action-proof'},h('b',{text:'Why: '}),tags.evidence) : null,tags && tags.size ? h('p',{class:'muted',text:tags.size}) : null,facts,finding) : null,
       item.history && item.history.length ? group('Revision history', h('ol',{},item.history.map(v=> h('li',{text:'Revision '+v.revision+' · '+v.title+' · '+words(v.status)})))) : null, buttons);
   }
   // Which sites Citebase can publish to right now. Asked only when a to-do has new page copy; the sample has none.
@@ -392,22 +391,22 @@
     if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
     let items = [], refresh, enter = true, kind = 'all', who = 'all';
-    const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
+    const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count sr-only'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
     // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
     function whoTabs() {
       const groups = PM ? PM.whoGroups(items) : [];
       if (!groups.some(g => g.key !== 'unsorted')) {
         if (who !== 'all') who = 'all';
-        return groups.length ? [h('p',{class:'c4-who-note muted',text:'These to-dos do not say who should do them yet, so they are not grouped.'})] : [];
+        return groups.length ? [] : [];
       }
       if (who !== 'all' && !groups.some(g => g.key === who)) who = 'all';
       const total = groups.reduce((n, g) => n + g.count, 0);
-      const tab = (key, label, count) => h('button',{type:'button',class:'c4-tab','data-who':key,'aria-pressed':String(who === key),
+      const tab = (key, label, count) => h('button',{type:'button',class:'c4-tab','data-who':key,title:key === 'unsorted' ? 'The saved to-do does not say who should do it.' : '','aria-pressed':String(who === key),
         onclick:() => { who = key; draw(); }}, h('span',{text:label}), h('b',{text:String(count)}));
       return [h('p',{class:'sumbar-label',text:'Who can do it'}),
         h('div',{class:'c4-tabs',role:'group','aria-label':'Filter to-dos by who can do them'}, tab('all','All open',total), ...groups.map(g => tab(g.key,g.label,g.count))),
-        groups.some(g => g.key === 'unsorted') ? h('p',{class:'c4-who-note muted',text:'“Not sorted yet” means the saved to-do does not say who should do it.'}) : null].filter(Boolean);
+        ].filter(Boolean);
     }
     const stateTone = {open:'brand', in_progress:'spark', approved:'e1', done:'good', skipped:'muted'};
     const kindTone = {on_page:'brand', off_page:'spark', technical:'e1', general:'muted'};

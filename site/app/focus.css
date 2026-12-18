@@ -195,3 +195,7 @@
   .focus-primary { border: 1px solid ButtonText; }
   .focus-step { border-color: CanvasText; }
 }
+
+/* The reason, next step and dates fold behind one tap on the featured card. */
+.focus-more-info { margin: 0 0 var(--s-3, 12px); }
+.focus-more-info summary { cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; font: 600 var(--fs-sm)/1.4 var(--sans); color: var(--ink-2); }

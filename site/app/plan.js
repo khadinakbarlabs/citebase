@@ -8,16 +8,17 @@
     const card = h('article', {class:'plan-item plan-' + item.priority},
       h('span', {class:'plan-priority', text:PRIORITY[item.priority] || item.priority}),
       h('h4', {text:item.title}),
-      h('p', {class:'plan-why', text:item.why}),
-      h('p', {class:'plan-how'}, h('b', {text:'How: '}), item.how));
-    card.append(h('small', {class:'plan-source', text:item.source + (item.observed_on ? ' · ' + item.observed_on : '')}));
-    if (item.pages && item.pages.length) card.append(h('small', {class:'plan-pages', text:'Pages: ' + item.pages.join(', ')}));
+      h('details', {class:'plan-more'}, h('summary', {text:'Details'}),
+        h('p', {class:'plan-why', text:item.why}),
+        h('p', {class:'plan-how'}, h('b', {text:'How: '}), item.how),
+        h('small', {class:'plan-source', text:item.source + (item.observed_on ? ' · ' + item.observed_on : '')}),
+        item.pages && item.pages.length ? h('small', {class:'plan-pages', text:'Pages: ' + item.pages.join(', ')}) : null));
     const actions = h('div', {class:'plan-actions'});
     const link = item.evidence_url && (item.evidence_url.startsWith('#/') ? item.evidence_url : CB.safeUrl(item.evidence_url));
     if (link) actions.append(h('a', {class:'ext', href:link, target:link.startsWith('#/') ? null : '_blank',
       rel:'noopener noreferrer', text:'View evidence'}));
     if (CB.demo) {
-      actions.append(h('small', {text:'Sign in to track this as a to-do.'}));
+      actions.append(h('small', {text:'Sign in to track', title:'Sign in to track this as a to-do.'}));
     } else if (item.next_step === 'citation_contact' && CB.citationOutreach && link && !link.startsWith('#/')) {
       actions.append(h('button', {type:'button', class:'btn small', text:'Find the author and draft a pitch',
         onclick:() => CB.citationOutreach.open(slug, {url:link, term:item.title})}));
@@ -91,7 +92,7 @@
             'aria-selected':String(i === 0), onclick:() => show(section)},
             section.label, h('span', {class:'plan-count', text:String(section.total)})));
         });
-        box.replaceChildren(h('h3', {text:'Your plan'}), h('p', {class:'small-note', text:plan.note}), tabs, panel,
+        box.replaceChildren(h('h3', {text:'Your plan'}), h('details', {class:'plan-guidelines'}, h('summary', {text:'About this plan'}), h('p', {class:'small-note', text:plan.note})), tabs, panel,
           keywordMap(plan.keyword_map), contentQueue(plan.content_queue));
         show(plan.sections[0]);
       })
