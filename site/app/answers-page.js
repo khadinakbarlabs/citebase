@@ -46,7 +46,7 @@
           h('p', { class: 'c4-k', text: 'Recommended by AI · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') }),
           h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big', text: top.pct + '%' }), change(top.change, ' pts', 'since the check before')),
           top.low != null && top.high != null ? h('p', { class: 'c4-range', text: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) + '.' }) : null,
-          yard ? h('p', { class: 'c4-yard', text: yard.text }) : null),
+          yard ? h('p', { class: 'c4-yard', text: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text }) : null),
         bars.length ? h('div', { class: 'c4-lead-tools' },
           h('p', { class: 'c4-k', text: 'By AI tool · choose one to filter this page' }), group) : null));
     return { node: card, sync: function () {
@@ -73,7 +73,7 @@
     return h('div', { class: 'leaderboard c4-board' },
       h('p', { class: 'c4-place' }, h('b', { text: spot.head }), ' ' + spot.text.slice(spot.head.length + 1)),
       h('div', { class: 'scroll' }, h('table', { class: 'board' },
-        h('thead', {}, h('tr', {}, ['Place', 'Brand', 'Share of answers', 'Answers', 'Since last check'].map(function (t, i) {
+        h('thead', {}, h('tr', {}, ['Place', 'Brand', 'Named in answers', 'Answers', 'Named, since last check'].map(function (t, i) {
           return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, text: t });
         }))), h('tbody', {}, rows))));
   }

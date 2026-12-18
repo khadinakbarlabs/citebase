@@ -262,7 +262,7 @@
       var p = projects[k], a = p.audits[p.audits.length - 1], s = p.snapshots[p.snapshots.length - 1];
       return { project: k, site: p.brand.site, brand: p.brand.name, rounds: p.snapshots.length, health_score: a ? a.health_score : null,
         last_site_check: a ? a.date : null,
-        last_round_saved: s ? s.saved_on : null, open_todos: p.todo.filter(function (t) { return t.status === 'open'; }).length,
+        last_round_saved: s ? s.saved_on : null, open_todos: p.todo.filter(function (t) { return t.status === 'open' || t.status === 'in_progress' || t.status === 'approved'; }).length,
         updated: s ? s.saved_on : null, due: p.due, attributed_runs: p.attributed_runs || {} };
     }) };
   }

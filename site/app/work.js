@@ -383,7 +383,7 @@
     if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
     let items = [], refresh, enter = true, kind = 'all', who = 'all';
-    const results = h('div', {}), summary = h('div', {}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
+    const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
     // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
     function whoTabs() {
@@ -411,6 +411,7 @@
         count:items.filter(item => item._tags.kind === key).length})), kind, key => { kind = key; draw(); }, 'Filter actions by kind of work');
       kinds.replaceChildren(...(kindBar ? [h('p',{class:'sumbar-label',text:'Kind of work'}), kindBar] : []));
       whos.replaceChildren(...whoTabs());
+      tally.textContent = PM ? PM.todoTally(items).text : '';
       const term = search.value.trim().toLowerCase();
       const filtered = !!term || filter.value !== 'all' || kind !== 'all' || who !== 'all';
       const shown = items.filter(item => (filter.value === 'all' || item.status === filter.value)
@@ -443,7 +444,7 @@
       button('New action', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null));
     search.oninput = draw; filter.onchange = draw;
-    refresh = reader(box, load, (content,data) => {items = data; content.append(whos, kinds, summary, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; content.append(tally, whos, kinds, summary, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));

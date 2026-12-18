@@ -201,6 +201,20 @@
       return { key: w[0], label: w[1], count: open.filter(function (a) { return a._who === w[0]; }).length };
     }).filter(function (g) { return g.count; });
   }
+  /* ---------- one meaning of "open to-do" ----------
+     An open to-do is a saved action that is open, in progress or approved (not done, not skipped).
+     Everything else that Citebase suggests (findings nobody has turned into a to-do yet) is an "idea". */
+  function openTodoCount(actions) { return list(actions).filter(function (a) { return a && OPEN[a.status || 'open']; }).length; }
+  function todoTally(actions) {
+    var all = list(actions), open = openTodoCount(all);
+    return { open: open, closed: all.length - open, text: plural(open, 'open to-do', 'open to-dos') + (all.length > open ? ' · ' + (all.length - open) + ' done or skipped' : '') };
+  }
+  // The queue on the To-do page counts to-dos (needs review, overdue, open) and ideas (findings). counts: {review, overdue, open, opportunity}.
+  function queueSplit(counts) {
+    counts = counts || {};
+    var todos = (counts.review || 0) + (counts.overdue || 0) + (counts.open || 0), ideas = counts.opportunity || 0;
+    return { todos: todos, ideas: ideas, text: plural(todos, 'to-do', 'to-dos') + ' and ' + plural(ideas, 'idea', 'ideas') };
+  }
   function whoLabel(key) { var w = WHO.find(function (x) { return x[0] === key; }); return w ? w[2] : ''; }
   // The one main button of a to-do row.
   function fixAction(action) {
@@ -232,6 +246,6 @@
 
   CB.pageModels = { RULES: PAGE_RULES, STAGES: STAGES, WHO: WHO, ordinal: ordinal, lead: lead, toolBars: toolBars, place: place,
     answerPanel: answerPanel, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep,
-    followUps: followUps, doNotContact: doNotContact, whoCanDo: whoCanDo, whoGroups: whoGroups, whoLabel: whoLabel, fixAction: fixAction,
+    followUps: followUps, doNotContact: doNotContact, whoCanDo: whoCanDo, whoGroups: whoGroups, whoLabel: whoLabel, fixAction: fixAction, openTodoCount: openTodoCount, todoTally: todoTally, queueSplit: queueSplit,
     reportSummary: reportSummary };
 })();

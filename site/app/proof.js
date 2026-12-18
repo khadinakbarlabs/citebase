@@ -123,7 +123,7 @@
         h('td', { class: 'n' }, b.before == null ? h('span', { class: 'flat', text: '–' }) : arrow((b.share - b.before) * 100, ' pts')));
     });
     var table = h('div', { class: 'scroll' }, h('table', { class: 'board' },
-      h('thead', {}, h('tr', {}, ['Rank', 'Brand', 'Share of answers', 'Answers', 'Since last check'].map(function (t, i) {
+      h('thead', {}, h('tr', {}, ['Rank', 'Brand', 'Named in answers', 'Answers', 'Named, since last check'].map(function (t, i) {
         return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, text: t });
       }))),
       h('tbody', {}, rows)));

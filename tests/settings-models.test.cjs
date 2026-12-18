@@ -113,3 +113,17 @@ test('what signing in allows has the same two paragraphs for hosted and local se
   assert.match(M.signInAllows(false)[0], /up to 90 days/);
   assert.match(M.signInAllows(true)[0], /until you close the tab/);
 });
+
+test('the rival snapshot shows its own monthly timing, not the weekly schedule', () => {
+  const rivals = card(M.checkCards(entry, null), 'rivals');
+  assert.equal(rivals.how, 'First check of each month');
+  assert.equal(rivals.next, ''); assert.equal(rivals.last, '');
+});
+
+test('the month price follows runs a month, or says the limit is what stops it', () => {
+  assert.match(M.scheduleHeader(entry).month, /up to \$1\.00 in a month.*monthly limit/);
+  const open = {...entry, max_month_usd: undefined};
+  assert.match(M.monthLine(open), /5 runs a month.*up to \$1\.25/);
+  assert.equal(M.monthLine({...open, frequency: 'monthly'}), '');
+  assert.match(M.monthLine({...entry, max_month_usd: 5}), /up to \$5\.00 in a month for the paid checks/);
+});

@@ -88,7 +88,7 @@
     return c;
   }
   function brandCard(model) {
-    var c = card('Brand and other searches', 'Clicks from people who searched your name, and from everyone else.');
+    var c = card('Brand and other searches', 'Clicks from people who searched your name, and from everyone else, last ' + days(model) + ' days.');
     if (!model.terms.length) { c.append(h('p', { class: 'note', text: 'Add your brand name in project setup to split brand searches from the rest.' })); return c; }
     var brand = model.rows.filter(function (r) { return D.isBranded(r.term, model.terms); });
     var other = model.rows.filter(function (r) { return !D.isBranded(r.term, model.terms); });

@@ -1060,7 +1060,7 @@
     var sd = d.search_demand;
     if (sd && (sd.gaps || sd.top_questions)) {
       var list = (sd.gaps && sd.gaps.length) ? sd.gaps : (sd.top_questions || []);
-      body.appendChild(card('What people search on Google', num(sd.clicks) + ' clicks from ' + num(sd.impressions) + ' views (Search Console).' + (sd.gaps && sd.gaps.length ? ' These searches see you but rarely pick you: write a page that answers each one.' : ''),
+      body.appendChild(card('What people search on Google', num(sd.clicks) + ' clicks from ' + num(sd.impressions) + ' views' + (sd.period ? ' (' + sd.period + ')' : ' in the Search Console report saved with this project. The Google page shows the latest 28 days, so its numbers can differ.') + (sd.gaps && sd.gaps.length ? ' These searches see you but rarely pick you: write a page that answers each one.' : ''),
         h('div', {}, CB.table([{ key: 'query', label: 'Search' }, { key: 'impressions', label: 'Views', num: true, render: function (x) { return num(x.impressions); } },
           { key: 'clicks', label: 'Clicks', num: true, render: function (x) { return num(x.clicks); } }, { key: 'ctr', label: 'Click rate', num: true, render: function (x) { return (x.ctr * 100).toFixed(1) + '%'; } },
           { key: 'position', label: 'Position', num: true }], list, { sort: 'impressions' }),

@@ -160,7 +160,8 @@
         const added = result.items.slice(visible, end).map(item => queueRow(project, item));
         queue.append(...added);
         visible = end;
-        countLabel.textContent = completeFirstPage ? '' : 'Showing ' + CB.num(visible) + ' of ' + CB.num(result.matched);
+        countLabel.textContent = completeFirstPage ? '' : 'Showing ' + CB.num(visible) + ' of ' + CB.num(result.matched) +
+          (filter === 'all' && CB.pageModels ? ' (' + CB.pageModels.queueSplit(result.counts).text + ')' : '');
         const remaining = result.items.length - visible;
         more.hidden = !remaining;
         if (remaining) more.replaceChildren('Show ' + Math.min(remaining, PAGE_SIZE) + ' more', icon('down'));
