@@ -165,7 +165,7 @@
     }
     var status = h('div', { class: 'project-create-status', hidden: true });
     var form = h('form', { class: 'form project-create', novalidate: true },
-      h('p', { class: 'audit-intro', text: 'Save your website and audit up to 15 public pages. Apify platform usage applies.' }),
+      h('p', { class: 'audit-intro', text: 'Save your website and audit up to 15 public pages. ' + CB.money.line() }),
       fields, status, err, h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Create and check the site' }));
     var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true }, { label: 'Back', ghost: true, onclick: function () { show(at - 1); } },
       { label: 'Next', onclick: function () { next(); } }, { label: 'Create and check the site', onclick: submit }], { wide: true });
@@ -208,7 +208,7 @@
     }
     function existing(p) {
       invalid(slug, 'A project with this name is already saved. Choose another name or open it below.');
-      err.appendChild(h('a', { class: 'existing-project', href: '#/p/' + encodeURIComponent(p) + '/overview',
+      err.appendChild(h('a', { class: 'existing-project', href: CB.nav ? CB.nav.href(p, 'home') : '#/p/' + encodeURIComponent(p) + '/home',
         text: 'Open existing project', onclick: function () { d.close(); } }));
     }
     function canOpen(p) {
@@ -314,7 +314,7 @@
     var fields = h('fieldset', { class: 'project-form-fields' },
       target ? h('p', { class: 'audit-target' }, h('b', { text: 'Website' }), h('span', { text: target })) : field('Website', input),
       field('Maximum pages', pages, 'Choose 1 to 30 public pages.'),
-      h('p', { class: 'audit-intro', text: 'Citebase reads the HTML and saves the audit to this project. Apify platform usage applies.' }));
+      h('p', { class: 'audit-intro', text: 'Citebase reads the HTML and saves the audit to this project. ' + CB.money.line() }));
     var body = h('form', { class: 'form audit-run-form', novalidate: true }, fields, status, err,
       h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Start audit' }));
     var dialog = F.dialog('Site audit', body, [{ label: 'Close', ghost: true }, { label: 'Start audit', onclick: async function (close, btn) {
@@ -364,8 +364,8 @@
     if (unresolvedStart) explanation = 'A previous start has an unknown outcome. Review the account activity and import its finished results before clearing this notice.';
     if (job.startState === 'partial') explanation = 'Apify accepted the runs listed below and declined the next start for billing. Review their results in Activity before clearing this notice.';
     if (job.importState) explanation = unresolvedImport
-      ? 'An earlier import needs review. Compare the saved round with the finished runs in Activity before clearing this notice.'
-      : 'Citebase is importing the finished runs into the saved round.';
+      ? 'An earlier import needs review. Compare the saved AI check with the finished runs in Activity before clearing this notice.'
+      : 'Citebase is importing the finished runs into the saved AI check.';
     var controls = [{label:'Close', ghost:true}];
     if (unresolvedStart || unresolvedImport) controls.push({label:unresolvedImport ? 'I reviewed this import in Activity' : 'I reconciled these starts in Activity', onclick:function (close) {
       close();
@@ -399,7 +399,7 @@
       var snaps = d.snapshots || [], now = new Date();
       var round = snaps.length ? now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') : 'baseline';
       var exists = snaps.some(function (s) { return s.snapshot === round; });
-      body.appendChild(h('p', { class: 'lead-s', text: 'This is a paid check billed to your own Apify account. It asks the AI tools your questions and saves the answers as AI check "' + round + '".' }));
+      body.appendChild(h('p', { class: 'lead-s', text: CB.money.line(cap) + ' It asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
       body.appendChild(h('ul', { class: 'runlist' }, runs.map(function (r) { return h('li', {}, h('b', { text: r.name }), h('span', { text: r.actor })); })));
       body.appendChild(usage.node);
       var costLine = h('div', { class: 'cost', 'aria-live':'polite' });
@@ -498,7 +498,7 @@
         save:true, snapshot:job.round, append:!!job.append });
     } catch (e) {
       if (!currentJob(account, job)) return null;
-      status.error = 'Review the saved round and Activity before importing again. ' + e.message;
+      status.error = 'Review the saved AI check and Activity before importing again. ' + e.message;
       return status;
     }
     if (!currentJob(account, job)) return null;
@@ -512,7 +512,7 @@
     if (watching.has(key)) return watching.get(key);
     var job = pending().find(function (j) { return j.project === project; });
     if (!job) return Promise.resolve(null);
-    if (job.importState) return Promise.resolve({job:job, error:'An earlier import needs review. Compare the saved round with Activity, then open Run AI check to clear the notice.'});
+    if (job.importState) return Promise.resolve({job:job, error:'An earlier import needs review. Compare the saved AI check with Activity, then open Run AI check to clear the notice.'});
     if (job.startState) {
       if (starting.has(key)) return Promise.resolve({job:job, runs:[], done:0, total:1});
       if (job.startState === 'partial') return Promise.resolve({job:job, error:'Apify declined part of the check for billing. Open Run AI check to review the accepted runs in Activity.'});
@@ -529,8 +529,8 @@
     var add = h('input', { type: 'checkbox' });
     var err = h('p', { class: 'form-err', role: 'alert' });
     F.dialog('Import results', h('div', { class: 'form' },
-      h('p', { class: 'muted', text: runs.length + ' finished run' + (runs.length > 1 ? 's' : '') + ' will be read from your Apify account and saved as one round.' }),
-      field('Project', sel), field('Round name', round, 'For example baseline or 2026-11.'), h('label', { class: 'check' }, add, ' Add to this round if it already exists'), err),
+      h('p', { class: 'muted', text: runs.length + ' finished run' + (runs.length > 1 ? 's' : '') + ' will be read from your Apify account and saved as one AI check.' }),
+      field('Project', sel), field('Check name', round, 'For example 2026-11.'), h('label', { class: 'check' }, add, ' Add to this check if it already exists'), err),
       [{ label: 'Cancel', ghost: true }, { label: 'Import', onclick: function (close, btn) {
         busy(btn, true, 'Importing…');
         CB.tool('import_ai_results', { project: sel.value, dataset_ids: runs.map(function (r) { return r.defaultDatasetId; }), save: true, snapshot: round.value.trim(), append: add.checked })
@@ -590,7 +590,7 @@
           });
           body.appendChild(details);
         });
-        if (!review.answers.length) body.appendChild(h('p', { class: 'note', text: 'No answer text is available in this round.' }));
+        if (!review.answers.length) body.appendChild(h('p', { class: 'note', text: 'No answer text is available in this AI check.' }));
         if (review.next_offset != null) body.appendChild(h('button', { class: 'btn', type: 'button', text: 'Next answers',
           onclick: function () { load(review.next_offset); } }));
       }).catch(function (e) { errorIn(body, e); });
@@ -638,7 +638,7 @@
     var err = h('p', { class: 'form-err', role: 'alert' }), review = h('div', {});
     var ready = false;
     F.dialog('Add test questions', h('div', { class: 'form' },
-      h('p', { class: 'muted', text: 'Write them as a buyer would ask an AI, without your brand name. 20 or more gives a reliable number. The list is frozen once saved, so every round stays comparable.' }),
+      h('p', { class: 'muted', text: 'Write them as a buyer would ask an AI, without your brand name. 20 or more gives a reliable number. The list is frozen once saved, so every check stays comparable.' }),
       ideas, qs, review, err), [{ label: 'Cancel', ghost: true }, { label: 'Check the list', onclick: function (close, btn) {
         var list = lines(qs.value).slice(0, 60);
         if (!list.length) { err.textContent = 'Add at least one question.'; return; }

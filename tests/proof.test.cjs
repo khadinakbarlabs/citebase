@@ -90,7 +90,7 @@ test('leaderboard ranks by share, marks you and states your rank and change', ()
     {name: 'Acme', answers: 99, share: 0.5, you: true, before: 0.41},
     {name: 'Gusto', answers: 112, share: 0.566, you: false, before: 0.61},
     {name: 'ADP', answers: 44, share: 0.222, you: false, before: null}]}, v => Math.round(v * 100) + '%', arrow);
-  assert.match(text(find(board, 'board-head')[0]), /^#2 of 3 brands · 50% of buying answers name you · ▲ 9 pts since the round before$/);
+  assert.match(text(find(board, 'board-head')[0]), /^#2 of 3 brands · 50% of buying answers name you · ▲ 9 pts since the check before$/);
   const names = find(board, 'board-name').map(text);
   assert.deepEqual(names, ['Gusto', 'AcmeYou', 'ADP']);
   assert.equal(find(board, 'board-bar').filter(b => b.attrs.class.includes('you')).length, 1);

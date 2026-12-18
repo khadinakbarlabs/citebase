@@ -137,7 +137,7 @@
       found.contacts.forEach(c => {
         const asset = h('input');
         main.append(h('section',{},h('strong',{text:c.name + ' · ' + c.email}),source(c.sourceUrl),
-          field('What evidence can you offer these readers?',asset), action('Save prospect and draft',async () => {
+          field('What evidence can you offer these readers?',asset), action('Save site and draft',async () => {
             const {prospect} = await call('citation_prospect_save',{url,term,email:c.email,asset:asset.value});
             compose(prospect,c);
           })));

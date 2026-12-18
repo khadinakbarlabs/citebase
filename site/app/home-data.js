@@ -67,7 +67,7 @@
     var audits = (d.audits || []).filter(function (a) { return finite(a.health_score); }), cur = last(audits);
     var base = { key: 'site', label: 'Site health', unit: '/100' };
     if (!cur) return Object.assign(base, { has: false, help: 'How easy your site is for Google and AI tools to read, out of 100.',
-      empty: 'Shows up after your first free site check.' });
+      empty: 'Shows up after your first site check.' });
     var prev = audits.length > 1 ? audits[audits.length - 2] : null, change = prev ? cur.health_score - prev.health_score : null;
     var v = cur.health_score, word = v >= HOME_RULES.siteGood ? ['Good', 'good'] : v >= HOME_RULES.siteFair ? ['Fair', 'warn'] : ['Poor', 'bad'];
     var problems = siteProblems(d), left = problems.length ? ' · ' + plural(problems.length, 'fix', 'fixes') + ' left' : '';
@@ -109,20 +109,20 @@
     var out = [], questions = (d.questions || []).length || Number(d.panel_prompts) || 0, rounds = (d.snapshots || []).length;
     if (!questions && !rounds) out.push(item({ id: 'setup-questions', score: HOME_RULES.score.setup + 2, title: 'Add the questions your buyers ask AI tools',
       text: 'Citebase asks AI tools these questions to see who they recommend. 5 to 10 is enough to start.',
-      help: 'Big help', time: '5 min', cost: 'Free', action: { label: 'Add questions', section: projectWork ? 'setup' : 'questions' } }));
-    if (!(d.audits || []).length) out.push(item({ id: 'setup-site', score: HOME_RULES.score.setup + 1, title: 'Check your website for free',
+      help: 'Big help', time: '5 min', cost: CB.money.NONE, action: { label: 'Add questions', section: projectWork ? 'setup' : 'questions' } }));
+    if (!(d.audits || []).length) out.push(item({ id: 'setup-site', score: HOME_RULES.score.setup + 1, title: 'Check your website',
       text: 'Get a score out of 100 and a list of what to fix so AI tools and Google can read your site.',
-      help: 'Big help', time: '1 min', cost: 'Free', action: { label: 'Check my site', run: 'checkSite' } }));
+      help: 'Big help', time: '1 min', cost: CB.money.USAGE_CHIP, action: { label: 'Check my site', run: 'checkSite' } }));
     if (!rounds) out.push(item({ id: 'setup-ai', score: HOME_RULES.score.setup, title: 'Ask AI tools about your business',
       text: 'Run your questions through AI tools and see who they recommend.',
-      help: 'Big help', time: '2 min', cost: 'Paid · price shown first', action: { label: 'Run AI check', run: 'aiCheck' } }));
+      help: 'Big help', time: '2 min', cost: CB.money.PRICED, action: { label: 'Run AI check', run: 'aiCheck' } }));
     return out;
   }
   function approvalItems(queue) {
     var n = queue && Array.isArray(queue.to_approve) ? queue.to_approve.length : 0;
     if (!n) return [];
     return [item({ id: 'approve', score: HOME_RULES.score.approve, title: 'Approve ' + plural(n, 'email', 'emails') + ' to sites that AI tools quote',
-      text: 'The drafts are ready. Nothing is sent without your OK.', help: 'Big help', time: '2 min', cost: 'Free',
+      text: 'The drafts are ready. Nothing is sent without your OK.', help: 'Big help', time: '2 min', cost: CB.money.NONE,
       action: { label: n === 1 ? 'Review email' : 'Review emails', section: 'outreach' } })];
   }
   var ALERT_SECTIONS = [[/rank|position/, 'search'], [/backlink|link/, 'traffic'], [/ai|recommend|answer/, 'evidence']];
@@ -132,7 +132,7 @@
       var first = (a.items || [])[0];
       return item({ id: 'alert-' + i, score: HOME_RULES.score.alert - i, title: a.title,
         text: a.detail || (first ? String(first) : 'Something moved since the last check.'),
-        help: 'Big help', time: '10 min', cost: 'Free', action: { label: 'See what changed', section: match ? match[1] : 'home', query: match && match[1] === 'evidence' ? 'view=changes' : '' } });
+        help: 'Big help', time: '10 min', cost: CB.money.NONE, action: { label: 'See what changed', section: match ? match[1] : 'home', query: match && match[1] === 'evidence' ? 'view=changes' : '' } });
     });
   }
   function siteItems(d) {
@@ -142,7 +142,7 @@
     return [item({ id: 'site-fixes', score: fails.length ? HOME_RULES.score.siteFail : HOME_RULES.score.siteWarn,
       title: 'Fix ' + plural(problems.length, 'site problem', 'site problems') + ' Google and AI tools can see',
       text: main.detail || main.check || 'The latest site check found pages to fix.', help: fails.length ? 'Big help' : 'Some help',
-      time: '15 min', cost: 'Free', action: { label: 'See fixes', section: 'site' } })];
+      time: '15 min', cost: CB.money.NONE, action: { label: 'See fixes', section: 'site' } })];
   }
   var FOCUS = { review: ['review', 'Some help', '5 min'], overdue: ['overdue', 'Big help', '15 min'], open: ['open', 'Some help', '15 min'],
     opportunity: ['opportunity', 'Some help', '20 min'] };
@@ -150,7 +150,7 @@
     return ((focus && focus.items) || []).filter(function (x) { return x && FOCUS[x.priority] && x.title; }).map(function (x, i) {
       var f = FOCUS[x.priority];
       return item({ id: 'focus-' + x.record_id, score: HOME_RULES.score[f[0]] - i * 0.01, title: x.title,
-        text: x.next_step || x.reason || '', help: f[1], time: f[2], cost: 'Free',
+        text: x.next_step || x.reason || '', help: f[1], time: f[2], cost: CB.money.NONE,
         action: { label: x.kind === 'action' ? 'Open to-do' : 'Open', section: x.kind === 'action' ? 'todo' : 'evidence', query: 'record=' + encodeURIComponent(x.record_id) } });
     });
   }
@@ -158,22 +158,21 @@
     // Projects without project work keep a simple to-do list in their history.
     return (d.todo || []).filter(function (t) { return t && t.status === 'open' && t.step; }).slice(0, 3).map(function (t, i) {
       return item({ id: 'todo-' + i, score: HOME_RULES.score.open - i * 0.01, title: t.step, text: t.evidence || 'Open your to-do list to work on it or mark it done.',
-        help: 'Some help', time: '15 min', cost: 'Free', action: { label: 'Open to-do', section: 'todo' } });
+        help: 'Some help', time: '15 min', cost: CB.money.NONE, action: { label: 'Open to-do', section: 'todo' } });
     });
   }
   function dueItems(d) {
     return (d.due || []).slice(0, 1).map(function (message) {
       var ai = /\bAI\b|recommend/i.test(message);
       return item({ id: 'due', score: HOME_RULES.score.due, title: ai ? 'Your next AI check is due' : 'A check is due',
-        text: message, help: 'Some help', time: '2 min', cost: ai ? 'Paid · price shown first' : 'Free',
+        text: message, help: 'Some help', time: '2 min', cost: ai ? CB.money.PRICED : CB.money.USAGE_CHIP,
         action: ai ? { label: 'Run AI check', run: 'aiCheck' } : { label: 'Check my site', run: 'checkSite' } });
     });
   }
   function againItem(d) {
-    var rounds = (d.snapshots || []).length;
     return item({ id: 'again', score: HOME_RULES.score.again, title: 'Keep a regular check schedule',
       text: 'A schedule checks again on its own, so changes show up here without you starting them.',
-      help: 'Some help', time: '2 min', cost: rounds ? 'Free to plan' : 'Free', action: { label: 'Plan checks', section: 'schedules' } });
+      help: 'Some help', time: '2 min', cost: CB.money.NONE, action: { label: 'Plan checks', section: 'schedules' } });
   }
   // sources: {projectWork, focus, queue, alerts}. Returns {top, total}.
   function nextSteps(d, sources) {

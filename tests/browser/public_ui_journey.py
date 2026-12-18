@@ -106,16 +106,12 @@ def check_public_journey(page, base):
     expect(sections.get_by_role("link", name="AI answers")).to_have_attribute("aria-current", "page")
     sections.get_by_role("link", name="Home").press("Enter")
     expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/home")
-    measures = page.get_by_role("group", name="Visibility measures")
-    health = measures.get_by_role("button", name=re.compile("Site health"))
+    # Home shows each number once: the 3 score cards. The old "Visibility snapshot" tiles and trend are gone.
+    health = page.locator("section.home-score", has=page.get_by_role("heading", name="Site health"))
     # The latest saved site check for the café sample scores 74.
     expect(health).to_contain_text("74")
-    health.press("Enter")
-    expect(health).to_have_attribute("aria-pressed", "true")
-    expect(page.get_by_role("heading", name="Site health over time")).to_be_visible()
-    expect(page.get_by_role("link", name="Explore site checks")).to_have_attribute(
-        "href", "#/p/northwind-cafe/site"
-    )
+    expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Visibility snapshot")).to_have_count(0)
     page.locator("summary", has_text="Project tools").press("Enter")
     page.get_by_role("button", name="Next steps", exact=True).click()
     steps = page.get_by_role("dialog", name="Next steps")

@@ -211,8 +211,7 @@
           language ? note('Language: ' + language) : null,
           job.actor === serpActor ? note('The check reads the first Google results page for each search term.') : null,
           options.discovery ? note('Ranking sites are candidates. You choose which ones to track.') : null,
-          note(job.platform_usage_separate===false ? 'Apify will bill your account up to this data charge cap. This Actor includes platform usage in its price.' :
-            'Apify will bill your account. The data charge cap applies to this run. Apify bills compute and other platform usage separately.'),
+          note(CB.money.line(cap, job.platform_usage_separate===false)),
           usage.node, status);
         const dialog = CB.flows.dialog('Review ' + (job.purpose || 'measurement'), body, [{label:'Cancel', ghost:true}], {wide:true});
         let submitting = false;

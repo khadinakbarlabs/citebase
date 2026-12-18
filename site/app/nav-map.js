@@ -9,7 +9,7 @@
     var list = [
       { key: 'home', label: 'Home', icon: 'overview', sections: [['home', 'This week'], ['todo', 'To-do']] },
       { key: 'answers', label: 'AI answers', icon: 'answers', sections: [['answers', 'AI answers'], ['questions', 'Questions']]
-        .concat(projectWork ? [['competitors', 'Competitors'], ['evidence', 'Proof']] : []) },
+        .concat(projectWork ? [['competitors', 'Competitors'], ['evidence', 'Findings']] : []) },
       { key: 'google', label: 'Google', icon: 'search', sections: [['search', 'Search'], ['traffic', 'Traffic']] },
       { key: 'site', label: 'Site fixes', icon: 'site', sections: [['site', 'Site fixes']] },
       { key: 'outreach', label: 'Outreach', icon: 'outreach', sections: projectWork ? [['outreach', 'Outreach']] : [] },

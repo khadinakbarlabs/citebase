@@ -81,7 +81,7 @@ def check_portfolio(page, base, call, ops):
     expect(form.get_by_text("Step 2 of 5", exact=True)).to_be_visible()
     form.get_by_role("button", name="Create and check the site").click()
     existing = form.get_by_role("link", name="Open existing project")
-    expect(existing).to_have_attribute("href", "#/p/harbor-example/overview")
+    expect(existing).to_have_attribute("href", "#/p/harbor-example/home")
     assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[offset:])
     expect(form.get_by_placeholder("yourbrand-com")).to_be_focused()
     existing.click()

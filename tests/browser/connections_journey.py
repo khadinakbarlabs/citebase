@@ -83,7 +83,9 @@ def check_connections(page, base, slug, errors):
     expect(card("bots").locator(".cn-badge")).to_have_text("Not set up")
     expect(card("bots")).to_contain_text("access log")
     expect(card("traffic")).to_contain_text("analytics tool")
-    for key in ("speed", "cloudflare"):
+    # Page speed already works (Site fixes), so it is no longer listed as coming soon.
+    expect(card("speed")).to_have_count(0)
+    for key in ("cloudflare",):
         expect(card(key).locator(".cn-badge")).to_have_text("Coming soon")
         expect(card(key).get_by_role("button")).to_have_count(0)
         expect(card(key)).to_have_attribute("aria-disabled", "true")

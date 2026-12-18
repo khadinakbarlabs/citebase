@@ -144,7 +144,7 @@
         evidence: 'Google shows the site at position 12 for this search; AI named two rivals for the same question.' },
       { step: 'Claim the Google Business Profile', status: 'open', updated: '2027-02-02',
         evidence: 'Google AI Overviews cited Google Maps listings in most local answers.' }],
-    due: ['AI recommendation re-check is due (last round 2027-02-02).'], questions: cafeQuestions(),
+    due: ['AI recommendation re-check is due (last check 2027-02-02).'], questions: cafeQuestions(),
     rivals: { round: '2027-02', answers: 60, previous_round: '2027-01', avg_position: 2.6, sentiment: { positive: 70, neutral: 24, mixed: 4, negative: 2 },
       note: 'Harbour Roasters is named in more buying answers than you.', brands: [
         { name: 'Harbour Roasters', answers: 25, share: .417, you: false, before: .45 },

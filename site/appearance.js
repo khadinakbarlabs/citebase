@@ -47,7 +47,7 @@
   const key = 'citebase.prefs';
   const root = document.documentElement;
   const accents = ['violet', 'blue', 'teal', 'rose', 'graphite'];
-  const blocks = ['journey', 'snapshot', 'focus', 'charts', 'planning'];
+  const blocks = ['journey', 'charts'];
   function fresh() { return { accent: 'violet', density: 'comfortable', tips: false, hide: [], projects: 'cards' }; }
   function clean(saved) {
     const s = saved && typeof saved === 'object' ? saved : {};

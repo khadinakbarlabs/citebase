@@ -37,8 +37,8 @@
     if (finding && ANSWER_CHANNELS.has(finding.channel) && Number(finding.observations) >= MANY_ANSWERS) {
       return {key: 'high', label: 'High', why: finding.observations + ' saved answers behind it'};
     }
-    if (finding || text(action.evidence)) return {key: 'medium', label: 'Medium', why: 'Saved proof'};
-    return {key: 'low', label: 'Low', why: 'No saved proof yet'};
+    if (finding || text(action.evidence)) return {key: 'medium', label: 'Medium', why: 'Saved reason'};
+    return {key: 'low', label: 'Low', why: 'No saved reason yet'};
   }
 
   function workOf(action, kind) {

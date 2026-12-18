@@ -24,6 +24,7 @@ function load(work) {
   const CB = {h:(tag, attrs, ...children) => new Node(tag, attrs || {}, children), safeUrl:u => u,
     work:async (slug, op, data) => { calls.push([slug, op, data]); return work(op, data); }, refresh() {},
     flows:{copyBox:text => new Node('div', {text}, [])}, usage:{usd:n => '$' + n}};
+  vm.runInNewContext(fs.readFileSync('site/app/money.js', 'utf8'), {window:{CB}});
   vm.runInNewContext(fs.readFileSync('site/app/site-health.js', 'utf8'), {window:{CB}, URL});
   return {CB, calls};
 }

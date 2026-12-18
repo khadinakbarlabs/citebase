@@ -39,11 +39,12 @@
       return card;
     }
     var value = sc.key === 'ai' ? sc.value + '%' : String(sc.value);
+    var spark = sparkline(sc.trend || [], sc.max, sc.label + ' over the last checks');
     card.append(
       h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : null),
         h('span', { class: 'home-word tone-' + sc.tone, text: sc.word })),
-      h('p', { class: 'home-delta', text: sc.changeText }),
-      sparkline(sc.trend || [], sc.max, sc.label + ' over the last checks'));
+      h('p', { class: 'home-delta', text: sc.changeText }));
+    if (spark) card.append(spark); // append(null) would print the word "null".
     return card;
   }
 
@@ -56,7 +57,7 @@
       h('span', { class: 'home-next-n', 'aria-hidden': 'true', text: String(i + 1) }),
       h('div', { class: 'home-next-body' },
         h('h4', { text: item.title }), item.text ? h('p', { text: item.text }) : null,
-        h('div', { class: 'home-chips' }, chip(item.help, item.help === 'Big help' ? 'big' : ''), chip(item.time), chip(item.cost, /Paid/.test(item.cost) ? 'paid' : 'free'))),
+        h('div', { class: 'home-chips' }, chip(item.help, item.help === 'Big help' ? 'big' : ''), chip(item.time), chip(item.cost, CB.money.isPaid(item.cost) ? 'paid' : 'free'))),
       h('div', { class: 'home-next-go' }, main));
   }
   function nextCard(d, ctx, sources) {

@@ -166,7 +166,7 @@
     // Tracked questions: remove any, add suggested ones or write your own.
     function questionsCard() {
       const card=h('section',{class:'setup-card questions-card'},h('h3',{text:'Questions AI assistants are asked'}),
-        h('p',{class:'small-note',text:'Citebase asks these in each AI check. Reports compare only the questions two rounds share, so changes stay fair.'}));
+        h('p',{class:'small-note',text:'Citebase asks these in each AI check. Reports compare only the questions two checks share, so changes stay fair.'}));
       const tracked=state.questions || [], ideas=state.question_ideas || [];
       async function update(change){
         if(CB.demo){

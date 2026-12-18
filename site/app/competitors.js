@@ -150,7 +150,7 @@
       listCard.replaceChildren(
         h('div', { class: 'card-top' }, h('div', {}, h('h3', { id: 'cx-list-title', text: 'Your competitors' }),
           h('p', { class: 'sub', text: 'Tracked competitors are looked for in every AI check. Switch one off to pause it.' })),
-          h('div', { class: 'tools' }, h('a', { class: 'btn ghost small', href: '#/p/' + encodeURIComponent(slug) + '/setup', text: 'Get suggestions' }))),
+          h('div', { class: 'tools' }, h('a', { class: 'btn ghost small', href: CB.nav ? CB.nav.href(slug, 'setup') : '#/p/' + encodeURIComponent(slug) + '/settings', text: 'Get suggestions' }))),
         grid, addForm(), status);
     }
 

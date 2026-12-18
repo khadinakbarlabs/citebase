@@ -245,7 +245,7 @@
       if (rows.length > state.shown) { state.shown += PAGE; draw(); } else { state.shown += PAGE; load(); }
     };
     box.append(h('div', {class: 'ans-controls'}, seg), list, more,
-      h('p', {class: 'note', text: 'Exact wording saved by your AI checks (' + (facts.snapshot === 'baseline' ? 'baseline' : 'round ' + facts.snapshot) +
+      h('p', {class: 'note', text: 'Exact wording saved by your AI checks (' + (facts.snapshot === 'baseline' ? 'starting point' : facts.snapshot) +
         '). “Names you” means your brand name or website appears in the wording.'}));
     load();
     return box;

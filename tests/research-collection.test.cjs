@@ -61,6 +61,7 @@ function fixture(ambiguous = false, verify = async () => {}, jobs = [job,{...job
       crypto:{subtle:{digest:async (_, data) => createHash('sha256').update(data).digest()}}, localStorage:{getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value),
       removeItem:key=>values.delete(key)}, navigator:{locks:{request:(_,fn)=>fn()}}, setTimeout, clearTimeout};
     vm.runInNewContext(fs.readFileSync('site/app/session.js','utf8'),context);
+    vm.runInNewContext(fs.readFileSync('site/app/money.js','utf8'),context);
     vm.runInNewContext(fs.readFileSync('site/app/research-collection.js','utf8'),context);
     return CB.researchCollection.panel('chairs',{jobs:planned},undefined,options);
   };

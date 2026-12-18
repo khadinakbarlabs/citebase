@@ -52,8 +52,10 @@
   function engineRow(k) { return CB.ENGINES.filter(function (x) { return x[0] === k; })[0]; }
   CB.engine = function (k) { var e = engineRow(k); return e ? e[1] : k; };
   CB.ecls = function (k) { var e = engineRow(k); return e ? e[2] : 'e7'; };
-  CB.roundName = function (x) { return x.snapshot === 'baseline' ? 'Baseline' : x.snapshot; };
-  CB.roundLabel = function (x) { return x.snapshot === 'baseline' ? 'Baseline' : CB.short(x.saved_on) || x.snapshot; };
+  // Saved AI checks keep the id "baseline" for the first one; people see "Starting point".
+  CB.roundName = function (x) { return x.snapshot === 'baseline' ? 'Starting point' : x.snapshot; };
+  CB.roundLabel = function (x) { return x.snapshot === 'baseline' ? 'Starting point' : CB.short(x.saved_on) || x.snapshot; };
+
 
   /* ---------- tooltip and toast ---------- */
   var tipEl = document.getElementById('tip');

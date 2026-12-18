@@ -47,7 +47,7 @@
     const interval = previous.saved_on ? (Date.parse(current.saved_on)-Date.parse(previous.saved_on))/86400000 : null;
     return {current_round:current.snapshot,previous_round:previous.snapshot,from_date:previous.saved_on,to_date:current.saved_on,
       interval_days:interval,comparison:interval === null ? 'baseline_needed' : 'round_to_round',
-      questions:[],changes:observed,coverage:{engines:current.engines || [],note:'This example includes round totals. Open AI answers to compare the sample engines.'}};
+      questions:[],changes:observed,coverage:{engines:current.engines || [],note:'This example includes check totals. Open AI answers to compare the sample AI tools.'}};
   }
   function prospect(project) {
     const local = project === 'northwind-cafe';
