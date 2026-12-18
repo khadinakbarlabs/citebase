@@ -62,5 +62,22 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchHeadings); else watchHeadings();
   }
 
-  CB.a11y = { headingLevels: headingLevels, wrapTarget: wrapTarget, trap: trap, fixHeadings: fixHeadings };
+  // Touch screens have no hover: a tap on a shortened line shows its full explanation (the title) as a short notice.
+  var INTERACTIVE = 'a, button, input, select, textarea, summary, label, [role="button"], [role="switch"], [role="tab"]';
+  function hintFor(target) {
+    if (!target || !target.closest) return '';
+    var el = target.closest('main [title]');
+    if (!el || target.closest(INTERACTIVE)) return '';
+    var text = (el.getAttribute('title') || '').trim();
+    return text.split(/\s+/).length >= 4 ? text : '';
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', function (e) {
+      if (!window.matchMedia || !window.matchMedia('(hover: none)').matches) return;
+      var text = hintFor(e.target);
+      if (text && CB.toast) CB.toast(text, { ms: 6000 });
+    });
+  }
+
+  CB.a11y = { hintFor: hintFor, headingLevels: headingLevels, wrapTarget: wrapTarget, trap: trap, fixHeadings: fixHeadings };
 })();
