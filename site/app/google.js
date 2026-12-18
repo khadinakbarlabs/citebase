@@ -6,7 +6,7 @@
  const SYNC_EVERY_DAYS=7;
  const ageDays=day=>day?(Date.now()-Date.parse(day+'T00:00:00Z'))/86400000:Infinity;
  // Product logo placed before an element's text (CSS order), skipped where SVG helpers are unavailable.
- const withLogo=(el,name,cls)=>{if(CB.s)el.append(CB.s('svg',{class:cls||'g-logo','aria-hidden':'true',focusable:'false'},CB.s('use',{href:'../assets/icons.svg#'+name})));return el;};
+ const withLogo=(el,name,cls)=>{const mark=CB.logo&&CB.logo(name,18,cls||'g-logo');if(mark)el.append(mark);return el;};
  const LOGOS={gsc:'logo-gsc',ga4:'logo-ga',gbp:'logo-google'};
  // Plain-language explanation when no Google property covers the project's website.
  function emptyHelp(service,found){

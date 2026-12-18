@@ -9,6 +9,7 @@
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="preload" href="../assets/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../appearance.css">
+<link rel="stylesheet" href="theme.css">
 <script src="../appearance.js"></script>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="records.css">
@@ -28,25 +29,38 @@
 <link rel="stylesheet" href="shopify.css">
 <link rel="stylesheet" href="search.css">
 <link rel="stylesheet" href="home.css">
-<meta name="theme-color" content="#faf9ff">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="system.css">
+<meta name="theme-color" content="#fafafb">
 </head>
 <body>
 <a class="skip-link" id="skip-content" href="#main">Skip to content</a>
-<header class="bar">
-  <a class="brand" href="../"><img src="../favicon.svg" alt="" width="26" height="26"><span>Citebase</span></a>
-  <nav id="crumbs" aria-label="Workspace"></nav>
-  <div class="bar-tools">
-    <button type="button" class="customize-open" aria-label="Customize dashboard" aria-haspopup="dialog" title="Customize dashboard"><svg aria-hidden="true"><use href="../assets/icons.svg#sliders"></use></svg></button>
-  <button type="button" data-theme-toggle hidden aria-label="Dark appearance" aria-pressed="false"><svg aria-hidden="true"><use href="../assets/icons.svg#moon"></use></svg></button>
+<header class="side" id="side">
+  <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M16.5 7.8a6 6 0 1 0 0 8.4"></path></svg></span><span>Citebase</span></a>
+  <div id="side-project" class="side-project"></div>
+  <div class="side-scroll">
+    <div id="side-nav" class="side-nav-slot"></div>
+    <nav id="crumbs" class="side-nav" aria-label="Workspace"></nav>
   </div>
-  <div id="who" class="who"></div>
+  <div class="side-foot">
+    <div id="who" class="who"></div>
+    <div class="bar-tools">
+      <button type="button" class="customize-open" aria-label="Customize dashboard" aria-haspopup="dialog" title="Customize dashboard"><svg aria-hidden="true"><use href="../assets/icons.svg#sliders"></use></svg></button>
+      <button type="button" data-theme-toggle hidden aria-label="Dark appearance" aria-pressed="false"><svg aria-hidden="true"><use href="../assets/icons.svg#moon"></use></svg></button>
+    </div>
+  </div>
 </header>
+<div class="app-main">
 <section id="workspace-guide" class="tour-guide" aria-label="Guided dashboard tour" hidden></section>
 <main id="main" tabindex="-1"></main>
+</div>
+<div id="bottombar" class="bottombar-slot"></div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
 <script src="config.js"></script>
 <script src="session.js"></script>
 <script src="core.js"></script>
+<script src="icons.js"></script>
+<script src="logos.js"></script>
 <script src="nav-map.js"></script>
 <script src="money.js"></script>
 <script src="feedback.js"></script>
@@ -96,6 +110,7 @@
 <script src="home-data.js"></script>
 <script src="home.js"></script>
 <script src="project-pages.js"></script>
+<script src="shell.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

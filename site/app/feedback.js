@@ -6,10 +6,8 @@
   var CB = window.CB, h = CB.h, s = CB.s;
   var ICON = { ok: 'check', bad: 'alert', info: 'info', offline: 'wifi-off' };
 
-  function icon(name, cls) {
-    return s('svg', { class: cls || 'fb-icon', 'aria-hidden': 'true' }, s('use', { href: '../assets/icons.svg#' + name }));
-  }
-  CB.icon = icon;
+  // Icons come from the shared set in icons.js; feedback parts use the 20px size by default.
+  function icon(name, cls) { return CB.icon(name, cls || 'fb-icon'); }
 
   /* ---------- toasts: stacked, with tone, icon, optional action and dismiss ---------- */
   // Two live regions (polite and assertive) share one dock in the corner.

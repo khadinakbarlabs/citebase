@@ -101,7 +101,7 @@
 }
 .setup-metrics b {
   color: var(--brand);
-  font: 720 1.5rem/1 var(--display);
+  font:600 1.5rem/1 var(--display);
   font-variant-numeric: tabular-nums;
 }
 .setup-metrics small, .setup-record dt { color: var(--muted); }
@@ -113,11 +113,11 @@
 .setup-record h4 { font-size: 1rem; line-height: 1.4; }
 .setup-record dl { display: flex; flex-wrap: wrap; gap: .7rem 1.75rem; margin: .5rem 0; }
 .setup-record dt { font-size: .8rem; }
-.setup-record dd { margin: .15rem 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.setup-record dd { margin: .15rem 0 0; font-weight:600; font-variant-numeric: tabular-nums; }
 .setup-source { display: block; margin: .5rem 0; color: var(--muted); }
 
 /* Business profile, tracked questions and the SEO plan. */
-.profile-card { background: linear-gradient(150deg, var(--brand-soft), var(--card) 60%); }
+.profile-card { background: var(--card); }
 .profile-summary { font-size: 1.05rem; color: var(--ink); max-width: 70ch; }
 .profile-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .5rem 0; }
 .profile-row b { font-size: .82rem; color: var(--muted); min-width: 7rem; }
@@ -141,7 +141,7 @@
 .plan-item::before { content: ""; position: absolute; left: 0; top: .6rem; bottom: .6rem; width: 4px; border-radius: 4px; background: var(--line); }
 .plan-item.plan-high::before { background: var(--bad); }
 .plan-item.plan-medium::before { background: var(--brand); }
-.plan-priority { font-size: .74rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.plan-priority { font-size: .74rem; font-weight:600; color: var(--muted); letter-spacing:.01em; }
 .plan-item h4 { margin: .2rem 0 .35rem; font-size: 1rem; }
 .plan-why, .plan-how { margin: .25rem 0; font-size: .92rem; color: var(--ink-2); }
 .plan-source, .plan-pages { display: block; color: var(--muted); margin-top: .35rem; overflow-wrap: anywhere; }

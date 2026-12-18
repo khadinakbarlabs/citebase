@@ -1,0 +1,55 @@
+/* Dashboard design tokens (wave C1): near-white canvas, white cards, hairline borders, ink + greys, one accent.
+   Loaded right after ../appearance.css, so the dashboard overrides the shared landing-page tokens here and
+   nowhere else. Every colour, radius and timing is a variable: the rebrand only has to edit this file.
+   Accent choices from Customize (customize.css) still win over the default accent below. */
+:root {
+  --sans: Geist, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: var(--sans);
+
+  /* surfaces and text */
+  --paper: #fafafb; --card: #fff; --card-2: #f4f4f7; --fill-2: #ebebf0;
+  --ink: #111118; --ink-2: #3c3c4a; --muted: #6b6b79; --faint: #a1a1ae;
+  --line: #ececf1; --line-2: #dcdce5; --grid: #ececf1;
+
+  /* the one accent */
+  --brand: #5b3df0; --brand-soft: #f3f0ff; --brand-soft-2: #e2daff;
+  --solid: #6d4aff; --solid-hover: #5b38f0; --on-solid: #fff; --on-status: #fff;
+  --wash: #f3f0ff; --info-soft: #f4f4f7;
+
+  /* change only: green up, red down, amber waiting */
+  --good: #0f7a37; --good-soft: #eff9f2; --good-line: #d3eddb; --good-dot: #16a34a;
+  --warn: #8a5200; --warn-soft: #fff6e5; --warn-dot: #e0a100;
+  --bad: #c4314b; --bad-soft: #fdf0f2;
+  --spark: #f0bd48;
+
+  /* older surface names kept so every page follows the new look */
+  --grid-line: transparent; --glass: var(--card);
+  --panel-ink: var(--card-2); --panel-text: var(--ink); --panel-soft: var(--muted);
+  --panel-track: var(--fill-2); --panel-signal: var(--solid);
+
+  /* shape, depth, motion */
+  --r: 12px; --r-md: 10px; --r-sm: 8px; --r-xs: 6px; --r-pill: 999px;
+  --shadow: none;
+  --lifted: 0 0 0 1px rgb(17 17 24 / .04), 0 12px 36px rgb(17 17 24 / .12);
+  --ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--solid);
+  --fast: 150ms; --ease: cubic-bezier(.16, 1, .3, 1);
+
+  /* shell sizes */
+  --side-w: 232px; --rail-w: 76px; --bottom-h: 58px;
+}
+:root[data-theme="dark"] {
+  --paper: #0e0e12; --card: #16161b; --card-2: #1e1e25; --fill-2: #282831;
+  --ink: #f2f2f6; --ink-2: #c6c6d1; --muted: #9797a6; --faint: #6c6c7b;
+  --line: #25252e; --line-2: #35353f; --grid: #25252e;
+  --brand: #b3a1ff; --brand-soft: #211c38; --brand-soft-2: #33295c;
+  --solid: #6d4aff; --solid-hover: #7d5eff; --on-solid: #fff; --on-status: #14141a;
+  --wash: #211c38; --info-soft: #1e1e25;
+  --good: #63d391; --good-soft: #13271c; --good-line: #1f4030; --good-dot: #3ecf7a;
+  --warn: #f0bb62; --warn-soft: #2b2211; --warn-dot: #e0a100;
+  --bad: #ff8fa3; --bad-soft: #33161d;
+  --grid-line: transparent; --glass: var(--card);
+  --panel-ink: var(--card-2); --panel-text: var(--ink); --panel-soft: var(--muted);
+  --panel-track: var(--fill-2); --panel-signal: var(--brand);
+  --shadow: none;
+  --lifted: 0 0 0 1px rgb(255 255 255 / .06), 0 16px 40px rgb(0 0 0 / .55);
+}
