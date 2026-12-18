@@ -138,6 +138,7 @@
   }
   var cafe = {
     project: 'northwind-cafe', brand: { name: 'Northwind Café', site: 'https://northwindcafe.example', domain: 'northwindcafe.example' }, panel_prompts: 22,
+    sample_search: false,   // this sample has no Search Console connected: its Google page shows the empty state
     snapshots: [cafeRound('baseline', '2026-12-02', .05, .15, .05, .07, .02), cafeRound('2027-01', '2027-01-02', .09, .22, .07, .12, .05),
       cafeRound('2027-02', '2027-02-02', .14, .31, .1, .18, .09)],
     audits: [{ date: '2026-12-01', health_score: 64, subscores: { 'ai-search': 58, 'on-page': 71, technical: 62 } },

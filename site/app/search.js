@@ -254,12 +254,39 @@
       long.hiddenCard ? long.hiddenCard(report) : null, pagesCard(model), placesCard(model), winsCard(model), model.rows.length ? queriesCard(model, slug) : null, connection(slug)]
       .forEach(function (node) { if (node) body.append(node); });
   }
+  // Not connected: one main card with the single Connect button over a soft chart labelled "Sample",
+  // then the other free connections as quiet rows. The sample chart is a fixed shape, not anyone's numbers.
+  var SAMPLE_SHAPE = [18, 21, 20, 24, 23, 27, 26, 30, 29, 33, 35, 34, 38, 41];
+  var MORE = [['ga4', 'Google Analytics 4', 'Count the visits that come from ChatGPT and other AI tools.'],
+    ['gbp', 'Google Business Profile', 'See your stars and reviews from Google Maps.'],
+    ['bing', 'Bing Webmaster Tools', 'Add Bing searches. Bing also feeds some AI tools.']];
   function empty(body, slug) {
     body.append(h('header', { class: 'sr-head' }, h('div', {}, h('h2', { text: 'Google Search' }),
       h('p', { class: 'sub', text: 'Clicks, positions, pages and searches from your own Search Console.' }))));
-    body.append(CB.journey.emptyState({ icon: 'search', title: 'Connect Search Console to fill this page',
-      text: 'Read-only. Citebase imports the last 28 days and the 28 days before, so you can see what changed. You can disconnect any time.' }));
-    if (CB.googleUI && !CB.demo) body.append(h('section', { class: 'card sr-card' }, CB.googleUI.panel(slug, { only: 'gsc', returnTo: 'search' })));
+    var action;
+    if (CB.googleUI && !CB.demo) action = CB.googleUI.panel(slug, { only: 'gsc', returnTo: 'search' });
+    else action = h('button', { type: 'button', class: 'btn c4-connect', onclick: function () {
+      if (CB.toast) CB.toast(CB.demo ? 'This is the sample. Sign in with Apify to connect your own Search Console.' : 'Search Console is not available here yet.');
+    } }, CB.logo && CB.logo('gsc', 16, 'g-logo sm'), h('span', { text: 'Connect Search Console' }));
+    var chart = CB.lineChart({ labels: SAMPLE_SHAPE.map(function () { return ''; }), height: 230, width: 820, max: 50,
+      aria: 'Sample chart', series: [{ name: 'Sample', cls: 'cb', vals: SAMPLE_SHAPE }], fmt: function () { return ''; } });
+    body.append(h('section', { class: 'card sr-card c4-hero c4-gsc-empty', 'aria-label': 'Connect Search Console' },
+      h('div', { class: 'c4-sample', 'aria-hidden': 'true' }, chart),
+      h('span', { class: 'c4-pill sample c4-sample-tag', text: 'Sample' }),
+      h('div', { class: 'c4-empty-over' }, (CB.logoTile && CB.logoTile('gsc', 'xl')) || null,
+        h('h3', { text: 'Connect Search Console to fill this page' }),
+        h('p', { text: 'See which Google searches bring people to you. The chart behind this is a sample of what you get. Citebase only reads your numbers. It can’t change anything in Google.' }),
+        action,
+        h('p', { class: 'c4-small', text: 'No charge · read-only · disconnect any time' }))));
+    var href = CB.nav ? CB.nav.href(slug, 'connections') : null;
+    body.append(h('section', { class: 'card sr-card c4-more', 'aria-label': 'More numbers you can add' },
+      h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'More numbers you can add' }),
+        h('p', { class: 'sub', text: 'No charge. Add them when you are ready, in Settings › Connections.' }))),
+      h('ul', { class: 'c4-mini' }, MORE.map(function (m) {
+        return h('li', { 'data-conn': m[0] }, (CB.logoTile && CB.logoTile(m[0])) || null,
+          h('div', { class: 'c4-mini-text' }, h('b', { text: m[1] }), h('small', { text: m[2] })),
+          href ? h('a', { class: 'btn ghost small', href: href, 'aria-label': 'Set up ' + m[1] + ' in Connections', text: 'Set up' }) : null);
+      }))));
   }
   function hasData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }
   CB.searchUI = {
@@ -271,8 +298,10 @@
       return load.then(function (report) {
         if (!holder.isConnected) return;
         holder.replaceChildren();
-        if (hasData(report)) draw(holder, report, d || {}, slug); else empty(holder, slug);
-        if (CB.bingUI) holder.append(CB.bingUI.searchSection(slug));
+        var filled = hasData(report);
+        if (filled) draw(holder, report, d || {}, slug); else empty(holder, slug);
+        // While the page is empty, Bing stays a quiet row unless it already has a report to show.
+        if (CB.bingUI) holder.append(CB.bingUI.searchSection(slug, { quiet: !filled }));
       }).catch(function () {
         if (holder.isConnected) put(holder, h('p', { class: 'note', text: 'Your Google Search report could not be loaded. Try again in a moment.' }));
       });
@@ -283,6 +312,8 @@
   function seeded(seed) { return function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
   function iso(t) { return new Date(t).toISOString().slice(0, 10); }
   CB.searchSample = function (d) {
+    // A sample project marked sample_search: false has no Search Console connected, so its Google page shows the empty state.
+    if (d && d.sample_search === false) return null;
     var brand = d.brand || {}, site = brand.site || 'https://example.com', name = String(brand.name || 'Example').toLowerCase();
     var host = CB.host(site) || 'example.com', rnd = seeded(name.length * 7919 + 17), DAY = 86400000;
     var end = Date.now() - 3 * DAY, start = end - 27 * DAY;

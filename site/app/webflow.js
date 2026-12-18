@@ -211,5 +211,7 @@
     load().catch(function (e) { fail(e.message); });
   }
 
-  CB.webflowUI = { manage: manage, fixButton: fixButton, sendDialog: sendDialog, status: webflowStatus, sentLabel: sentLabel };
+  // True when Webflow is signed in and a site is chosen (the same rule the "Send to Webflow" button uses).
+  function isConnected(project) { return status(project).then(function (state) { return !!(state && state.connected && state.site); }, function () { return false; }); }
+  CB.webflowUI = { manage: manage, fixButton: fixButton, isConnected: isConnected, sendDialog: sendDialog, status: webflowStatus, sentLabel: sentLabel };
 })();

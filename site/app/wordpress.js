@@ -224,5 +224,5 @@
     } });
   }
 
-  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, list: list, connectDialog: connectDialog, codeDialog: codeDialog, BLOCKED: BLOCKED };
+  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, isConnected: isConnected, list: list, connectDialog: connectDialog, codeDialog: codeDialog, BLOCKED: BLOCKED };
 })();

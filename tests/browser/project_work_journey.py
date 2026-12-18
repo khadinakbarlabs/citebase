@@ -327,6 +327,10 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
               and (req.post_data_json or {}).get("service") in {"gmail", "outlook"}):
             # Home asks whether a mail account is connected when an approved email waits; mail is switched off here.
             route.fulfill(json={"configured": False})
+        elif (signed_in and req.method == "POST" and parts.path in {"/api/wordpress/", "/api/webflow/"}
+              and (req.post_data_json or {}).get("action") == "status"):
+            # To-do asks whether a publishing connection exists when a to-do has new page wording; both are off here.
+            route.fulfill(json={"configured": False})
         elif signed_in and req.method == "GET" and parts.netloc == "api.apify.com" and parts.path in {
             "/v2/users/me", "/v2/users/me/limits", "/v2/users/me/usage/monthly", "/v2/actor-runs"
         }:
@@ -698,9 +702,12 @@ def main():
                 "We have survey data for your article. If this isn't relevant, just tell me and I won't write again.\n\nAli Example\nExample Research"
             )
             btn("Save draft").click()
-            btn("Review for approval").click()
-            btn("Approve draft").click()
+            # C4: the draft opens in a side panel with both steps; approving keeps it open on the send step.
+            btn("Read and approve").click()
+            btn("Approve this exact draft").click()
             wait("Approved for this version")
+            page.get_by_role("dialog").get_by_role("button", name="Close", exact=True).click()
+            expect(page.get_by_role("dialog")).to_have_count(0)
             btn("Summary settings").click()
             label("Enable the weekly summary").check()
             label("Mute unchanged weeks").uncheck()

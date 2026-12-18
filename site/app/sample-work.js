@@ -66,11 +66,25 @@
     const to = 'hello@smallbizguide.example';
     return {id:'sample-guide',revision:2,recipientType:'editor',email:to,outcome:'new',sourceUrl:'https://smallbizguide.example/payroll-tools',
       readerFit:'Owners choosing their first payroll tool need a short list of what to check.',asset:'A payroll switching checklist.',
-      contactProvenance:'Fictional editorial contact in the sample project.',
+      contactProvenance:'Fictional editorial contact in the sample project.',citationVerified:true,
       draft:{version:'sample-v2',revision:2,approved:true,updated:'2027-02-11',to,subject:'A checklist for your payroll tools guide',
         body:'Hello, your guide to payroll tools helps first-time owners. Would a one-page checklist for switching providers be useful to add?\n\nAcme Payroll'}};
   }
-  const sampleProspects = project => project === 'acme-payroll' ? [prospect(project), approvedProspect()] : [prospect(project)];
+  // Two more fictional sites for Acme, further along: one email sent with a follow-up due, one that replied (Outreach steps).
+  function laterProspects() {
+    const base = {revision:3,recipientType:'editor',asset:'A payroll switching checklist.',contactProvenance:'Fictional editorial contact in the sample project.'};
+    return [
+      {...base,id:'sample-sent',email:'tips@payrollweekly.example',outcome:'contacted',lastContact:'2027-02-04',sourceUrl:'https://payrollweekly.example/best-payroll',
+        readerFit:'Readers comparing payroll tools want a short checklist before they switch.',closedDraftVersion:'sample-v3',
+        draft:{version:'sample-v3',revision:3,approved:true,updated:'2027-02-03',to:'tips@payrollweekly.example',subject:'A switching checklist for your payroll roundup',
+          body:'Hello, your payroll roundup is a helpful start for small teams. Would a one-page switching checklist be useful for your readers?\n\nAcme Payroll'}},
+      {...base,id:'sample-replied',email:'jo@foundersdesk.example',outcome:'replied',lastContact:'2027-02-01',sourceUrl:'https://foundersdesk.example/tools/payroll',
+        readerFit:'Founders hiring their first employees need to know what payroll costs.',closedDraftVersion:'sample-v4',
+        lastReply:{classification:'interested',date:'2027-02-06',observedOn:'2027-02-07'},
+        draft:{version:'sample-v4',revision:4,approved:true,updated:'2027-01-31',to:'jo@foundersdesk.example',subject:'Payroll costs for first hires',
+          body:'Hello, your tools page helps founders with their first hires. Would a plain cost table for payroll be useful to add?\n\nAcme Payroll'}}];
+  }
+  const sampleProspects = project => project === 'acme-payroll' ? [prospect(project), approvedProspect(), ...laterProspects()] : [prospect(project)];
   // Fictional prices for the sample only: each tracked check has its own small cap.
   function sampleTracking(d, data) {
     const searching = data.track_ranks || data.track_bing;
@@ -139,7 +153,8 @@
     const lists = ['follow_up_due','to_reply','to_send','to_approve','to_write','to_find_contact','waiting_mail_app','waiting_reply','link_check_due','hand_actions','paid_offers'];
     return {...Object.fromEntries(lists.map(name => [name,[]])),
       to_approve:[{prospectId:p.id,email:p.email,outcome:p.outcome,sourceUrl:p.sourceUrl,followUps:0,nextFollowUp:null}],
-      to_send:sampleProspects(project).filter(x => x.draft.approved).map(x => ({prospectId:x.id,email:x.email,outcome:x.outcome,sourceUrl:x.sourceUrl,followUps:0,nextFollowUp:null})),
+      follow_up_due:sampleProspects(project).filter(x => x.outcome === 'contacted').map(x => ({prospectId:x.id,email:x.email,outcome:x.outcome,sourceUrl:x.sourceUrl,followUps:0,nextFollowUp:'2027-02-11'})),
+      to_send:sampleProspects(project).filter(x => x.draft.approved && !x.closedDraftVersion).map(x => ({prospectId:x.id,email:x.email,outcome:x.outcome,sourceUrl:x.sourceUrl,followUps:0,nextFollowUp:null})),
       limits:{settings:{mode:'approval'}},next:'Sample queue.'};
   }
   // Only explicitly modelled reads resolve in the sample. Writes and public-page checks require a signed-in project.

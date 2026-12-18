@@ -1,0 +1,186 @@
+/* Outreach page (wave C4): the pipeline strip, one row per saved site with a single main button, and the
+   two-step panel for a draft (Step 1 approve this exact draft, Step 2 send it from your own mail).
+   Page structure only: approving, editing and sending use the same saved operations and the same
+   review-and-send window as before (work.js and citation-outreach.js). Rules live in page-models.js.
+   Uses window.CB and the helpers work.js shares as CB.workUI.kit. */
+(function () {
+  'use strict';
+  const CB = window.CB, h = CB.h, UI = CB.workUI, K = UI.kit, M = CB.pageModels;
+  const PILL = {waiting:'wait', approved:'info', sent:'mute', replied:'ok', won:'ok', stopped:'mute', none:'mute'};
+
+  const siteOf = p => (p.sourceUrl && CB.host(p.sourceUrl)) || p.email || 'this site';
+  const icon = name => (CB.icon ? CB.icon(name, 'ic') : null);
+  const avatar = name => (CB.journey && CB.journey.badge ? CB.journey.badge(name, 'xs') : null);
+  const pill = (stage, extra) => h('span', {class:'c4-pill ' + (PILL[stage] || 'mute'), text:extra || M.stageLabel(stage)});
+
+  // A Home queue link (…/outreach?open=<id>) opens that site's own panel. Nothing is approved or sent by the link itself.
+  function openRequest(project) {
+    if (!CB.nav || typeof location === 'undefined') return null;
+    const [path, query] = location.hash.split('?');
+    return path === CB.nav.href(project, 'outreach') ? new URLSearchParams(query || '').get('open') : null;
+  }
+
+  /* ---------- mail connection: asked only when a panel needs it; the sample has none ---------- */
+  function mailState(project) {
+    if (CB.demo) return Promise.resolve({gmail:false, outlook:false});
+    const read = fn => (fn ? Promise.resolve().then(fn).then(st => (st && st.configured !== false && !st.error ? !!st.connected : null), () => null) : Promise.resolve(null));
+    const gmail = CB.googleUI && CB.googleUI.gmail, outlook = CB.outlookUI;
+    return Promise.all([read(gmail && (() => gmail.status(project))), read(outlook && (() => outlook.state(project)))])
+      .then(([g, o]) => ({gmail:g, outlook:o}));
+  }
+
+  /* ---------- the two-step panel ---------- */
+  function openPanel(project, p, refresh) {
+    const site = siteOf(p);
+    const panel = CB.sidePanel.open({title:'Email to ' + site, sub:p.readerFit ? K.shortText(p.readerFit, 140) : '', lead:avatar(site), cls:'c4-draft-panel'});
+    const status = h('p', {class:'form-err c4-panel-err', role:'alert'});
+    let mail = null, current = p;
+    function step(n, title, done, ...content) {
+      return h('section', {class:'c4-step' + (done ? ' is-done' : ''), 'aria-label':'Step ' + n + ': ' + title},
+        h('p', {class:'c4-step-n', text:'Step ' + n + (done ? ' · done' : '')}), h('p', {class:'c4-step-t', text:title}), ...content);
+    }
+    function sendPart(send) {
+      const why = send.reason ? h('p', {class:'c4-reason', id:'c4-send-why', text:send.reason}) : null;
+      if (send.state === 'ready') {
+        return [h('button', {type:'button', class:'btn', onclick:() => { panel.close(); CB.citationOutreach.review(project, current); }},
+          CB.logo ? CB.logo(send.from === 'Outlook' ? 'outlook' : 'gmail', 16, 'g-logo sm') : null, h('span', {text:send.label})), why];
+      }
+      if (send.state === 'by-hand') {
+        return [why, h('button', {type:'button', class:'btn ghost', text:send.label,
+          onclick:e => CB.flows.copy(current.draft.subject + '\n\n' + current.draft.body, e.currentTarget)})];
+      }
+      const blocked = h('button', {type:'button', class:'btn', disabled:true, 'aria-describedby':why ? 'c4-send-why' : null},
+        CB.logo ? CB.logo('gmail', 16, 'g-logo sm') : null, h('span', {text:send.label}));
+      return [blocked, why, send.state === 'connect'
+        ? h('a', {class:'btn ghost small c4-connect-mail', href:CB.nav.href(project, 'connections'), text:'Connect Gmail or Outlook'}) : null];
+    }
+    function draw() {
+      const draft = current.draft, stage = M.stageOf(current);
+      if (!draft) { panel.setBody(K.note('No draft is saved for this site yet.')); return; }
+      const closed = stage === 'sent' || stage === 'replied' || stage === 'won' || stage === 'stopped';
+      const email = h('section', {class:'c4-email', 'aria-label':'Email draft'},
+        h('dl', {class:'c4-email-meta'}, h('dt', {text:'To'}), h('dd', {text:draft.to || current.email}), h('dt', {text:'Subject'}), h('dd', {text:draft.subject})),
+        h('p', {class:'c4-email-body work-preview', text:draft.body}),
+        closed ? null : h('div', {class:'c4-email-foot'}, h('button', {type:'button', class:'btn tiny', text:'Edit draft',
+          onclick:() => { panel.close(); K.draftEditor(project, current, refresh); }}),
+          h('span', {class:'c4-small', text:'A change to the draft means you approve again.'})));
+      const approved = !!draft.approved;
+      const one = closed ? null : step(1, 'Approve this exact draft', approved, approved
+        ? h('p', {class:'c4-done'}, icon('check'), h('span', {text:'Approved for this version'}))
+        : h('button', {type:'button', class:'btn', text:'Approve this exact draft', onclick:async e => {
+          const btn = e.currentTarget;
+          btn.disabled = true; status.textContent = '';
+          try {
+            const result = await K.approveDraft(project, current);
+            current = {...current, draft:(result && result.draft) || {...draft, approved:true}};
+            if (refresh) refresh();
+            draw();
+          } catch (err) { status.textContent = err.message || 'Could not approve. Try again.'; btn.disabled = false; }
+        }}),
+        approved ? null : h('p', {class:'c4-small', text:'Approval records this version. Nothing is sent by approving.'}));
+      const send = M.sendStep(current, mail || {});
+      const waitingMail = !mail && approved && current.citationVerified && !closed;
+      let two;
+      if (stage === 'stopped') two = h('p', {class:'c4-reason', text:send.reason});
+      else if (send.state === 'done') {
+        two = h('section', {class:'c4-step is-done', 'aria-label':'Sent'}, h('p', {class:'c4-step-n', text:M.stageLabel(stage)}),
+          h('p', {class:'c4-step-t', text:current.lastContact ? 'Last contact ' + CB.day(current.lastContact) : 'This email has gone out.'}),
+          CB.replies && CB.replies.label(current) ? h('p', {class:'c4-small', text:CB.replies.label(current)}) : null,
+          current.proofUrl ? h('p', {class:'c4-small'}, 'They named you: ', K.source(current.proofUrl)) : null);
+      } else {
+        two = step(2, 'Send it from your own email', false, ...(waitingMail
+          ? [h('p', {class:'c4-small', role:'status', text:'Checking your mail connection…'})] : sendPart(send)));
+      }
+      panel.setBody(email, h('div', {class:'c4-steps'}, one, two), status);
+    }
+    draw();
+    if (p.draft && p.citationVerified) {
+      mailState(project).then(state => { mail = state; if (panel.el.isConnected) draw(); });
+    } else mail = {};
+    return panel;
+  }
+
+  /* ---------- one row per saved site ---------- */
+  function siteRow(project, p, options, refresh, lead) {
+    const stage = M.stageOf(p), draft = p.draft, main = M.mainAction(p), site = siteOf(p);
+    const run = main.key === 'panel' ? () => openPanel(project, p, refresh)
+      : main.key === 'write' ? () => K.draftEditor(project, p, refresh) : () => K.prospectEditor(project, p, options, refresh);
+    const more = K.actions(K.button('Update site to contact', () => K.prospectEditor(project, p, options, refresh)));
+    if (stage !== 'stopped' && main.key !== 'write') more.appendChild(K.button(draft ? 'Edit draft' : 'Write draft', () => K.draftEditor(project, p, refresh)));
+    const consumed = draft && p.closedDraftVersion === draft.version;
+    const docs = CB.googleDocs && options.docs && draft && stage !== 'stopped' && !consumed ? CB.googleDocs.buttons(project, 'outreach', p.id, options.docs[p.id], refresh) : null;
+    const reply = CB.replies ? CB.replies.label(p) : null;
+    const el = h('article', {class:'work-row c4-site', 'data-prospect-id':p.id, 'data-stage':stage},
+      h('div', {class:'c4-site-top'}, avatar(site),
+        h('div', {class:'c4-site-main'}, h('h4', {text:site}),
+          h('p', {class:'c4-site-sub', text:[p.email !== site ? p.email : null, draft ? draft.subject : null, reply].filter(Boolean).join(' · ')})),
+        pill(stage),
+        h('button', {type:'button', class:'btn small' + (lead ? '' : ' ghost'), 'data-open-draft':main.key === 'panel' ? p.id : null, text:main.label, onclick:run})),
+      K.group('Details and other actions', K.details([['Recipient type', K.words(p.recipientType)], ['Outcome', K.words(p.outcome)],
+        ['Source', K.source(p.sourceUrl)], ['Reader fit', p.readerFit], ['Asset', p.asset], ['Contact source', p.contactProvenance],
+        ['Last contact', p.lastContact], ['Reply', reply], ['Verified placement', K.source(p.proofUrl)],
+        ['Draft', draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]), more, docs));
+    return el;
+  }
+
+  /* ---------- the page ---------- */
+  UI.outreach = function (body, d, project) {
+    const strip = h('div', {class:'c4-pipe-host'}), box = K.card('Sites to contact'), extras = h('div', {class:'c4-pair c4-out-extras'});
+    let wanted = openRequest(project), filter = null;
+    body.append(strip, box, extras, ...(CB.linkedinPeople ? [CB.linkedinPeople.card(project)] : []),
+      ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []), K.digestBox(project), UI.weeklyTask(project));
+    // The queue is extra: if it cannot load, the list of sites still works.
+    K.reader(box, () => Promise.all([K.get(project, 'prospects_list'), K.get(project, 'outreach_queue').catch(() => null),
+      CB.googleDocs && !CB.demo ? K.get(project, 'content_drafts_list').catch(() => null) : null]), (el, [data, queue, docs], refresh) => {
+      if (docs) data = {...data, docs:docs.outreach_docs || {}};
+      const prospects = data.prospects || [], pipe = M.pipeline(prospects), rows = h('div', {class:'c4-sites-list'});
+      const head = box.children[0];
+      function drawStrip() {
+        strip.replaceChildren(h('div', {class:'c4-pipe', role:'group', 'aria-label':'Steps. Choose one to filter the list.'}, pipe.stages.map((s, i) =>
+          h('button', {type:'button', class:'c4-pipe-s', 'data-stage':s.key, 'aria-pressed':String(filter === s.key),
+            'aria-label':s.label + ': ' + s.count + (filter === s.key ? '. Showing only these. Choose again to show all.' : '. Show only these.'),
+            onclick:() => { filter = filter === s.key ? null : s.key; drawStrip(); drawRows(); }},
+            h('span', {class:'c4-pipe-l', text:s.label}), h('span', {class:'c4-pipe-n', text:String(s.count)}),
+            i < pipe.stages.length - 1 ? h('span', {class:'c4-pipe-arrow', 'aria-hidden':'true'}, icon('chev')) : null))));
+      }
+      const byId = new Map();
+      function drawRows() {
+        const shown = prospects.filter(p => !filter || M.stageOf(p) === filter);
+        const first = shown.find(p => M.stageOf(p) === 'waiting') || shown.find(p => M.stageOf(p) === 'approved') || null;
+        byId.clear();
+        const label = filter ? pipe.stages.find(s => s.key === filter).label : '';
+        if (head) head.textContent = filter ? 'Sites: ' + label.charAt(0).toLowerCase() + label.slice(1) : 'Sites to contact';
+        rows.replaceChildren(...(shown.length ? shown.map(p => { const r = siteRow(project, p, data, refresh, p === first); byId.set(p.id, r); return r; })
+          : [K.note(prospects.length ? 'No sites at this step yet.' : 'Save a specific source page and its reader fit before drafting a pitch.')]),
+          ...(filter ? [K.button('Show all steps', () => { filter = null; drawStrip(); drawRows(); })] : []));
+      }
+      drawStrip();
+      el.appendChild(h('p', {class:'c4-out-lede muted', text:'Every email needs two yeses from you: approve the exact text, then send it from your own mail. Citebase never sends by itself.'}));
+      if (CB.replies) el.appendChild(CB.replies.summary(prospects));
+      el.appendChild(h('div', {class:'c4-out-tools'}, h('button', {type:'button', class:'btn small ghost', text:'Add a site to contact',
+        onclick:() => K.prospectEditor(project, {}, data, refresh)})));
+      el.appendChild(rows);
+      drawRows();
+      // Follow-ups and do-not-contact show only when the saved data has them.
+      const due = M.followUps(queue, prospects), stopped = M.doNotContact(prospects);
+      extras.replaceChildren(...[
+        due.length ? K.card('Follow-ups due', h('ul', {class:'c4-mini'}, due.map(f => h('li', {},
+          h('div', {class:'c4-mini-text'}, h('b', {text:f.site}), h('small', {text:[f.email, f.due ? 'Follow-up due ' + CB.day(f.due) : 'Follow-up due',
+            f.sent ? f.sent + (f.sent === 1 ? ' follow-up' : ' follow-ups') + ' sent so far' : null].filter(Boolean).join(' · ')})),
+          h('button', {type:'button', class:'btn ghost small', text:'Open', 'aria-label':'Open ' + f.site,
+            onclick:() => { const p = prospects.find(x => x.id === f.id); if (p) openPanel(project, p, refresh); }})))),
+          K.note('Ask your AI assistant to write the follow-up. It lands here as a draft for your yes.')) : null,
+        stopped.length ? K.card('Do not contact', K.note('Citebase never drafts or sends to these.'), h('ul', {class:'c4-mini'}, stopped.map(s => h('li', {},
+          h('div', {class:'c4-mini-text'}, h('b', {text:s.email || s.site}), h('small', {text:[s.site && s.email ? s.site : null, s.why].filter(Boolean).join(' · ')})))))) : null
+      ].filter(Boolean));
+      extras.hidden = !due.length && !stopped.length;
+      if (wanted && prospects.some(p => p.id === wanted)) {
+        const p = prospects.find(x => x.id === wanted), rowEl = byId.get(wanted);
+        wanted = null;   // once per visit: a refresh after approving must not reopen the panel
+        if (p.draft && M.stageOf(p) !== 'stopped') openPanel(project, p, refresh);
+        else if (rowEl) { rowEl.setAttribute('tabindex', '-1'); rowEl.scrollIntoView({block:'center'}); rowEl.focus({preventScroll:true}); }
+      }
+    });
+  };
+  CB.outreachPage = {openPanel: openPanel, siteRow: siteRow, mailState: mailState};
+})();

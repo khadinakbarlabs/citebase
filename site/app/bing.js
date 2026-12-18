@@ -168,20 +168,22 @@
     return card;
   }
   // The Bing part of the Search page: the latest import if there is one, and the connection panel.
-  function searchSection(project) {
-    var h = CB.h, holder = h('div', { class: 'bing-search' });
+  // opts.quiet: keep the connection panel out of the way until there is a Bing report to show.
+  function searchSection(project, opts) {
+    var h = CB.h, holder = h('div', { class: 'bing-search' }), quiet = !!(opts && opts.quiet);
     if (CB.demo) return holder;
     var slot = h('div', {}), manage = h('section', { class: 'card sr-card' }, h('div', { class: 'card-top' }, h('div', {},
       h('h3', { text: 'Bing Webmaster Tools' }), h('p', { class: 'sub', text: 'Read-only. Imports the last 28 days and the 28 days before.' }))));
     function show() {
       return call(project, 'report').then(function (r) {
         slot.replaceChildren();
-        if (r.report) slot.append(reportCard(r.report));
+        if (r.report) { slot.append(reportCard(r.report)); manage.hidden = false; }
       }).catch(function () { /* the panel below explains any problem */ });
     }
     // Switched off on this deployment: say nothing on the Search page. Connections explains it.
     manage.append(panel(project, { returnTo: 'search', onImport: show,
       onState: function (state) { holder.hidden = !!state && state.configured === false; } }));
+    manage.hidden = quiet;
     holder.append(slot, manage);
     show();
     return holder;
