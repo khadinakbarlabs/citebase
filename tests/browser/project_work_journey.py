@@ -246,9 +246,13 @@ def check_project_focus(page, base, call, ops):
     todo_tab = page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do")
     nav.get_by_role("link", name="Home").press("Enter")
     expect(page).to_have_url(f"{base}/app/{root}/home")
+    # The address changes before the page redraws. Wait for the redrawn tabs, or the key press lands on a
+    # link from the old page that is about to be replaced.
     expect(todo_tab).to_be_visible()
+    expect(todo_tab).not_to_have_attribute("aria-current", "page")
     todo_tab.press("Enter")
     expect(page).to_have_url(f"{base}/app/{root}/home/todo")
+    expect(todo_tab).to_have_attribute("aria-current", "page")
     expect(focus.get_by_role("heading", name=urgent["title"])).to_be_visible()
     before_edit = len(focus_requests(project))
     open_selected(focus.get_by_role("link", name="Open to-do"), record_link("todo", urgent), urgent)
