@@ -7,6 +7,7 @@ Needs action. Set CITEBASE_SCREENSHOTS to a folder to keep desktop, phone and da
 
 import json
 import os
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -27,6 +28,7 @@ def check_connections(page, base, slug, errors):
         "ga4": {"configured": True, "connected": True, "property": None, "last_import": None},
         "gmail": {"configured": True, "connected": False, "property": None, "last_import": None},
         "sheets": {"configured": True, "connected": True, "sheet": None},
+        "docs": {"configured": True, "connected": False},
         "gbp": {"configured": False, "error": "Google Business Profile is not switched on for this Citebase website yet."},
     }
 
@@ -50,9 +52,16 @@ def check_connections(page, base, slug, errors):
     # Webflow ships switched off until the owner registers the app: the card says Not available.
     page.route("**/api/webflow/", lambda route: route.fulfill(json={"configured": False}))
     page.route("**/api/wordpress/", lambda route: route.fulfill(json={"configured": True, "connected": False, "website": "example.com"}))
+    # Bing, Outlook, GitHub, Slack and Shopify are switched off on this test website: each card says Not available.
+    for name in ("bing", "microsoft", "github", "slack", "shopify"):
+        page.route(re.compile(rf"/api/{name}/(\?.*)?$"), lambda route: route.fulfill(json={"configured": False}))
     page.goto(base + "/app/#/p/" + slug + "/connections")
-    nav = page.get_by_role("navigation", name="Project sections")
-    expect(nav.get_by_role("link", name="Connections")).to_have_attribute("aria-current", "page")
+    # Connections is now a tab inside Settings; the old address moves there.
+    expect(page).to_have_url(base + "/app/#/p/" + slug + "/settings/connections")
+    nav = page.get_by_role("navigation", name="Project pages")
+    expect(nav.get_by_role("link", name="Settings")).to_have_attribute("aria-current", "page")
+    tabs = page.get_by_role("navigation", name="Settings sections")
+    expect(tabs.get_by_role("link", name="Connections")).to_have_attribute("aria-current", "page")
 
     def card(key):
         return page.locator(f'[data-connection="{key}"]')
@@ -74,17 +83,19 @@ def check_connections(page, base, slug, errors):
     expect(card("bots").locator(".cn-badge")).to_have_text("Not set up")
     expect(card("bots")).to_contain_text("access log")
     expect(card("traffic")).to_contain_text("analytics tool")
-    for key in ("bing", "speed", "cloudflare"):
+    for key in ("speed", "cloudflare"):
         expect(card(key).locator(".cn-badge")).to_have_text("Coming soon")
         expect(card(key).get_by_role("button")).to_have_count(0)
         expect(card(key)).to_have_attribute("aria-disabled", "true")
-    expect(card("webflow").locator(".cn-badge")).to_have_text("Not available")
-    expect(card("webflow").get_by_role("button")).to_have_count(0)
+    for key in ("webflow", "bing", "outlook", "github", "slack", "shopify"):
+        expect(card(key).locator(".cn-badge")).to_have_text("Not available")
+        expect(card(key).get_by_role("button")).to_have_count(0)
+    expect(card("docs").locator(".cn-badge")).to_have_text("Not set up")
     sheets = card("sheets")
     expect(sheets.locator(".cn-badge")).to_have_text("Connected")
     expect(sheets).to_contain_text("No export yet")
-    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 5 not set up")
-    assert {c["service"] for c in calls} == {"gsc", "ga4", "gbp", "gmail", "sheets"}
+    expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 14 not set up")
+    assert {c["service"] for c in calls} == {"gsc", "ga4", "gbp", "gmail", "sheets", "docs"}
     sheets.get_by_role("button", name="Export to Google Sheets").click()
     expect(sheets.get_by_role("link", name="Open your Google Sheet")).to_have_attribute("href", SHEET_URL)
     expect(sheets).to_contain_text("Last export Nov 19, 2026")
@@ -100,7 +111,7 @@ def check_connections(page, base, slug, errors):
     expect(gsc.locator(".cn-badge")).to_have_text("Needs action")
     expect(gsc).to_contain_text("If it keeps happening, choose Reconnect.")
     expect(gsc.get_by_role("button", name="Reconnect")).to_be_visible()
-    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 5 not set up")
+    expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 14 not set up")
     # The refused import above is the only expected failure: one HTTP 400 and Chrome's matching console line.
     refused = [e for e in errors if "/api/google/" in e and ("HTTP 400 " in e or "status of 400" in e)]
     assert len(refused) == 2, errors

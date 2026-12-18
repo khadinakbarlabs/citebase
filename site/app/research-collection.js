@@ -202,7 +202,7 @@
         const scopeLabel = ai ? 'Questions' : ranked ? 'Domain' : provider.field === 'domain' ? 'Domains' : 'Search terms';
         const body = h('div', {}, note(job.purpose || 'Competitor measurement'),
           note(scopeLabel + ': ' + scope.join(', ')),
-          ai ? note('AI engine: ' + engines[engine]) : null,
+          ai ? note('AI tool: ' + engines[engine]) : null,
           ai ? note('Brand: ' + input.brandName) : null,
           ai && input.competitors.length ? note('Competitors: ' + input.competitors.join(', ')) : null,
           ai ? note('This samples one answer per question. The wording and rankings can vary across answers.') : null,

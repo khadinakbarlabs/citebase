@@ -13,8 +13,8 @@
     const due = data.due || [];
     body.appendChild(card('What needs attention',
       h('p', {text: open.length ? open[0].step : due[0] || 'Choose a next step based on your latest checks.'}),
-      h('div', {class: 'tools'}, h('a', {class: 'btn', href: '#/p/' + encodeURIComponent(project) + '/todo',
-        text: open.length ? 'View open actions (' + open.length + ')' : 'View actions'}),
+      h('div', {class: 'tools'}, h('a', {class: 'btn', href: CB.nav.href(project, 'todo'),
+        text: open.length ? 'View open to-dos (' + open.length + ')' : 'View to-dos'}),
         button('Get recommendations', () => CB.flows.nextSteps(project, () => { if (body.isConnected) location.reload(); })))));
   }
 
@@ -50,7 +50,7 @@
       else row.append(change('Reopen', 'open'));
       list.append(row);
     }
-    body.appendChild(card('Project actions', items.length ? list : h('p', {text: 'Add your first action or get a recommendation from your latest checks.'}),
+    body.appendChild(card('Project to-dos', items.length ? list : h('p', {text: 'Add your first to-do or get a recommendation from your latest checks.'}),
       form, message, button('Get recommendations', () => CB.flows.nextSteps(project, reload))));
     if ((data.due || []).length) body.appendChild(card('Checks due', h('ul', {}, data.due.map(text => h('li', {text})))));
     if ((data.experiments || []).length) body.appendChild(card('Logged changes', h('ul', {}, data.experiments.slice().reverse()

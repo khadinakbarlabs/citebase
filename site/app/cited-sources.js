@@ -99,7 +99,7 @@
         rationale: type.how};
       if (finding && CB.safeUrl(finding.evidence_url)) payload.evidence_url = finding.evidence_url;
       await CB.work(ctx.project, 'action_save', payload);
-      btn.replaceWith(h('span', {class: 'src-done', text: '✓ In your Actions'}));
+      btn.replaceWith(h('span', {class: 'src-done', text: '✓ In your To-do'}));
     } catch (e) {
       btn.disabled = false;
       btn.textContent = label;

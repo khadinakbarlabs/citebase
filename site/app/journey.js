@@ -11,7 +11,7 @@
   }
   function count(list) { return Array.isArray(list) ? list.length : 0; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function go(slug, tab) { location.hash = '#/p/' + encodeURIComponent(slug) + '/' + tab; }
+  function go(slug, tab) { location.hash = CB.nav.href(slug, tab); }
 
   /* ---------- project badge: initials on a colour picked from the name ---------- */
   function hue(text) {
@@ -60,7 +60,7 @@
         label: 'Run AI check', run: run.aiCheck },
       fix: { title: 'Fix what holds you back',
         text: 'Work through the top items in Actions and mark them done as you go.',
-        label: 'Open actions', run: function () { go(slug, 'todo'); } },
+        label: 'Open to-dos', run: function () { go(slug, 'todo'); } },
       again: { title: 'Check again to see what changed',
         text: 'A second check shows whether your fixes moved the numbers.',
         label: p.rounds > 0 ? 'Run AI check' : 'Check site', run: p.rounds > 0 ? run.aiCheck : run.checkSite }
@@ -110,7 +110,7 @@
     var due = item.due || [];
     var steps = [site, rounds > 0, rounds > 0 && site && (open === 0 || rounds >= 2), rounds >= 2];
     var next = !site ? 'Check the website' : !rounds ? 'Run the first AI check' : due.length ? due[0]
-      : open ? plural(open, 'open action', 'open actions') + ' to work on' : rounds < 2 ? 'Check again to see progress' : 'On track';
+      : open ? plural(open, 'open to-do', 'open to-dos') + ' to work on' : rounds < 2 ? 'Check again to see progress' : 'On track';
     return { health: health, rounds: rounds, open: open, steps: steps, next: next, due: due.length };
   }
   function ring(score) {
@@ -134,7 +134,7 @@
       h('div', { class: 'pc-stats' },
         h('div', { class: 'pc-stat' }, ring(sm.health), h('span', { class: 'pc-k', text: 'Site health' })),
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.rounds) }), h('span', { class: 'pc-k', text: sm.rounds === 1 ? 'AI check' : 'AI checks' })),
-        h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.open) }), h('span', { class: 'pc-k', text: 'Open actions' }))),
+        h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.open) }), h('span', { class: 'pc-k', text: 'Open to-dos' }))),
       h('div', { class: 'pc-progress' }, dots, h('span', { text: stepsDone + ' of 4 steps' })),
       h('p', { class: 'pc-next' }, h('span', { class: 'pc-next-k', text: 'Next' }), h('span', { class: 'pc-next-v', text: sm.next }), icon('arrow-right', 'jr-icon sm')));
   }

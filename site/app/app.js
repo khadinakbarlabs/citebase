@@ -3,20 +3,13 @@
   'use strict';
   var CB = window.CB, h = CB.h, pct = CB.pct, num = CB.num, day = CB.day, short = CB.short;
   var main = document.getElementById('main'), crumbs = document.getElementById('crumbs'), who = document.getElementById('who');
-  var SECTIONS = [
-    { tabs: (CB.hasProjectWork ? [['overview', 'Overview'], ['setup', 'Project setup']] : [['overview', 'Overview']]).concat([['connections', 'Connections']]) },
-    { label: 'Measure', tabs: [['answers', 'AI answers'], ['questions', 'Questions'], ['site', 'Site'], ['search', 'Search'], ['traffic', 'Traffic']]
-      .concat(CB.hasProjectWork ? [['competitors', 'Competitors']] : []) },
-    { label: 'Act', tabs: CB.hasProjectWork ? [['evidence', 'Evidence'], ['todo', 'Actions'], ['outreach', 'Outreach']] : [['todo', 'Actions']] }
-  ];
-  var TABS = SECTIONS.reduce(function (tabs, group) { return tabs.concat(group.tabs); }, []);
+  // The project menu (7 pages, each with one or more sections) lives in nav-map.js.
+  var PAGES = CB.nav.pages;
   var METRICS = [['recommendation_share', 'Recommended'], ['mentioned_rate', 'Mentioned'], ['cited_rate', 'Cited']];
   function interfaceIcon(name) {
     return CB.s('svg', { class: 'interface-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' },
       CB.s('use', { href: '../assets/icons.svg#' + name }));
   }
-  var sectionIcons = { overview:'overview', setup:'setup', answers:'answers', questions:'questions', site:'site',
-    search:'search', traffic:'traffic', competitors:'target', evidence:'evidence', todo:'action', outreach:'outreach', connections:'plug' };
   var metricIcons = { recommendation_share:'results', mentioned_rate:'mention', cited_rate:'sources', site_health:'health' };
   function initialView() { return { metric: 'recommendation_share', engines: null, qFilter: 'all', qTopic: '', qSearch: '' }; }
   var view = initialView(), viewProject = null;
@@ -84,14 +77,23 @@
       catch (_) { signOut.disabled = false; CB.toast('Could not sign out. Check your connection and try again.', true); }
     } });
     var account = CB.sessionId();
-    var usage = h('a', {class:'usage-shortcut',href:'#/account',text:'Apify usage',title:'View account credits and spending limit'});
-    var whoName = h('span', {class:'me'});
-    who.append(usage, whoName, signOut);
+    // Account menu: who is signed in, Apify usage and sign out, out of the way of the page.
+    var usage = h('a', {class:'account-usage',href:'#/account',text:'Apify usage',title:'View account credits and spending limit'});
+    var whoName = h('span', {class:'me', text:'Account'});
+    var menu = h('details', {class:'account-menu'}, h('summary', {class:'account-trigger','aria-label':'Account menu'}, whoName),
+      h('div', {class:'account-list'}, h('p', {class:'account-label', text:'Apify usage this month'}), usage,
+        h('a', {href:'#/account', text:'Account and limits'}), signOut));
+    menu.addEventListener('click', function (event) { if (event.target.closest('a')) menu.open = false; });
+    menu.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); event.preventDefault(); }
+    });
+    document.addEventListener('pointerdown', function (event) { if (menu.open && !menu.contains(event.target)) menu.open = false; });
+    who.append(menu);
     function current() { return account === CB.sessionId() && who.contains(signOut); }
     function showName(name) {
       if (!current() || !name) return;
       whoName.textContent = name;
-      whoName.title = 'Signed in to Apify as ' + name;
+      menu.querySelector('summary').setAttribute('aria-label', 'Account menu for ' + name);
     }
     CB.usage.onUpdate = function (snapshot) {
       if (!current()) return;
@@ -173,7 +175,7 @@
     ['all', 'All projects', function () { return true; }],
     ['due', 'Due for a check', function (p) { return !!(p.due || []).length; }],
     ['unaudited', 'No site audit', function (p) { return !hasSiteAudit(p); }],
-    ['unmeasured', 'No AI rounds', function (p) { return !p.rounds; }]
+    ['unmeasured', 'No AI checks', function (p) { return !p.rounds; }]
   ];
   var portfolioOrders = {
     priority: function (a, b) { return (b.due || []).length - (a.due || []).length || String(b.updated || '').localeCompare(String(a.updated || '')); },
@@ -196,10 +198,10 @@
           h('meter', { min: '0', max: '100', low: '60', high: '80', optimum: '100', value: String(score), 'aria-hidden': 'true' }))),
       cell('Last site audit', p.last_site_check ? h('time', { datetime: p.last_site_check, text: day(p.last_site_check) }) :
         h('span', { class: 'portfolio-missing', text: score === null ? 'None saved' : 'Date unavailable' })),
-      cell('AI rounds', h('span', { class: 'portfolio-rounds' }, h('b', { text: String(p.rounds || 0) }),
+      cell('AI checks', h('span', { class: 'portfolio-rounds' }, h('b', { text: String(p.rounds || 0) }),
         p.last_round_saved ? h('small', { text: short(p.last_round_saved), title: day(p.last_round_saved) }) : null)),
       h('td', { class: 'portfolio-links' }, h('div', { role: 'group', 'aria-label': 'Open sections for ' + name },
-        section('site', 'Site audit'), section('answers', 'AI answers'), section('todo', 'Actions'))));
+        section('site', 'Site audit'), section('answers', 'AI answers'), section('todo', 'To-do'))));
   }
   function projectDirectory(list) {
     if (!portfolioView || portfolioView.session !== CB.sessionId()) {
@@ -227,7 +229,7 @@
       } }, CB.journey.icon(item[2]), h('span', { text: item[1] }));
     });
     var table = h('table', { class: 'portfolio-table', role: 'table', 'aria-label': 'Saved projects' },
-      h('thead', {}, h('tr', {}, ['Project', 'Site health', 'Last site audit', 'AI rounds', 'Open section'].map(function (label) {
+      h('thead', {}, h('tr', {}, ['Project', 'Site health', 'Last site audit', 'AI checks', 'Open section'].map(function (label) {
         return h('th', { scope: 'col', text: label });
       }))), body);
     function draw() {
@@ -298,9 +300,10 @@
   }
 
   /* ---------- one project ---------- */
-  function projectUrl(slug, tab) { return '#/p/' + encodeURIComponent(slug) + '/' + tab; }
+  // Any older tab key (overview, todo, evidence?view=…) or page key gives the new menu address.
+  function projectUrl(slug, tab) { return CB.nav.href(slug, tab); }
 
-  function project(slug, tab) {
+  function project(slug, where) {
     var current = currentRequest();
     if (viewProject !== slug) { viewProject = slug; view = initialView(); }
     if (!mountedProject || mountedProject.slug !== slug) {
@@ -316,7 +319,7 @@
         mountedProject = projectShell(slug, d);
       }
       var shell = mountedProject;
-      renderSection(shell, tab);
+      renderSection(shell, where);
       main.removeAttribute('aria-busy');
       directory.then(function (list) {
         if (current() && shell === mountedProject) projectSwitcher(shell, list);
@@ -341,20 +344,20 @@
   }
 
   function projectTools(slug, d, site, reload) {
-    var F = CB.flows, summary = h('summary', { class: 'project-tool-trigger', text: 'Project tools' });
+    var F = CB.flows, summary = h('summary', { class: 'project-tool-trigger' }, h('span', null, h('span', { class: 'wide-only', text: 'Project ' }), h('span', { class: 'phone-cap', text: 'tools' })));
     var list = h('div', { class: 'project-tool-list' }), menu = h('details', { class: 'project-tools' }, summary, list);
     function action(label, run) {
       list.appendChild(h('button', { type: 'button', text: label, onclick: function () {
         menu.open = false; summary.focus(); run();
       } }));
     }
-    action('Check site', function () { F.checkSite(slug, site, reload); });
+    action('Check my site', function () { F.checkSite(slug, site, reload); });
     action('Next steps', function () { F.nextSteps(slug, reload); });
     action('Schedule', function () { F.schedule(slug, reload); });
     action('Connect an AI assistant', function () { location.hash = CB.guide.assistantRoute(slug); });
     action('Share report', function () { F.report(slug); });
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
-      action('Prospect audit', function () { F.report(slug, true); });
+      action('Check a site', function () { F.report(slug, true); });
     }
     action('Export', function () { exportProject(slug, d); });
     menu.addEventListener('keydown', function (event) {
@@ -370,23 +373,16 @@
     if (menu && !menu.contains(event.target)) menu.open = false;
   });
 
+  // One link per page. On phones the same links become a horizontal strip (app.css), so nothing is hidden in a picker.
   function projectNavigation(slug) {
-    var links = [], select = h('select', { 'aria-label': 'Project section' });
-    var desktop = h('div', { class: 'project-nav-links' });
-    SECTIONS.forEach(function (group) {
-      var section = h('div', { class: 'project-nav-group' }, group.label ? h('span', { class: 'project-nav-label', text: group.label }) : null);
-      var options = group.label ? h('optgroup', { label: group.label }) : select;
-      group.tabs.forEach(function (t) {
-        var link = h('a', { href: projectUrl(slug, t[0]), 'data-tab': t[0] }, interfaceIcon(sectionIcons[t[0]]), t[1]);
-        links.push(link); section.appendChild(link);
-        options.appendChild(h('option', { value: t[0], text: t[1] }));
-      });
-      if (group.label) select.appendChild(options);
-      desktop.appendChild(section);
+    var links = [], desktop = h('div', { class: 'project-nav-links' });
+    var groups = { main: h('div', { class: 'project-nav-group' }), more: h('div', { class: 'project-nav-group project-nav-more' }) };
+    PAGES.forEach(function (p) {
+      var link = h('a', { href: CB.nav.path(slug, p.key), 'data-tab': p.key }, interfaceIcon(p.icon), p.label);
+      links.push(link); groups[p.group || 'main'].appendChild(link);
     });
-    select.addEventListener('change', function () { location.hash = projectUrl(slug, select.value); });
-    var mobile = h('label', { class: 'project-section-picker' }, h('span', { text: 'Project section' }), select);
-    return { node: h('nav', { class: 'project-navigation', 'aria-label': 'Project sections' }, desktop, mobile),
+    desktop.append(groups.main, groups.more);
+    return { node: h('nav', { class: 'project-navigation', 'aria-label': 'Project pages' }, desktop),
       show: function (tab) {
         links.forEach(function (link) {
           if (link.dataset.tab === tab) {
@@ -396,7 +392,6 @@
           }
           else link.removeAttribute('aria-current');
         });
-        select.value = tab;
       } };
   }
   function projectShell(slug, d) {
@@ -410,25 +405,41 @@
         h('div', { class: 'project-meta' }, site ? h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' })) : h('span', { text: slug }), switcher)),
       h('div', { class: 'project-commands' },
         h('button', { type: 'button', class: 'btn start-check', text: 'Run AI check', onclick: function () { CB.flows.aiCheck(slug, d, reload); } }),
-        CB.hasProjectWork ? h('a', { class: 'btn ghost resume-setup', href: projectUrl(slug, 'setup'), text: 'Resume project setup' }) : null, projectTools(slug, d, site, reload))));
+        CB.hasProjectWork ? h('a', { class: 'btn ghost resume-setup', href: projectUrl(slug, 'setup') }, h('span', null, 'Resume ', h('span', { class: 'wide-only', text: 'project ' }), 'setup')) : null, projectTools(slug, d, site, reload))));
     var navigation = projectNavigation(slug), body = h('div', { class: 'tabbody', role: 'region', tabindex: '-1' });
     var live = h('div', { class: 'live', role: 'status' });
     main.appendChild(h('div', { class: 'project-layout' }, navigation.node, h('div', { class: 'project-content' }, live, body)));
     return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live };
   }
-  function renderSection(shell, tab) {
-    var selected = TABS.find(function (t) { return t[0] === tab; }) || TABS[0];
+  // Small tabs inside a page that holds more than one older section (AI answers, Google, Settings, Home › To-do).
+  function sectionTabs(slug, page, section) {
+    if (page.sections.length < 2) return null;
+    return h('nav', { class: 'section-tabs', 'aria-label': page.label + ' sections' }, page.sections.map(function (s) {
+      return h('a', { href: CB.nav.path(slug, page.key, s[0]), 'aria-current': s[0] === section ? 'page' : null, text: s[1] });
+    }));
+  }
+  function tabTodo(body, d, slug, reload) {
+    if (CB.hasProjectWork) { CB.focusUI.mount(body, d, slug); CB.workUI.actions(body, d, slug, reload); }
+    else { CB.historyUI.focus(body, d, slug); CB.historyUI.actions(body, d, slug, reload); }
+  }
+  function renderSection(shell, where) {
+    var page = where.page, tab = where.section, title = tab === page.sections[0][0] ? page.label : where.label;
     var contentHadFocus = shell.body.contains(document.activeElement);
-    shell.tab = selected[0]; shell.navigation.show(shell.tab);
-    main.dataset.projectTab = shell.tab;
-    document.title = selected[1] + ' · ' + shell.name + ' · Citebase';
-    shell.body.setAttribute('aria-label', selected[1] + ' for ' + shell.name);
+    shell.tab = tab; shell.page = page.key; shell.navigation.show(page.key);
+    main.dataset.projectTab = tab;
+    document.title = title + ' · ' + shell.name + ' · Citebase';
+    shell.body.setAttribute('aria-label', title + ' for ' + shell.name);
     CB.clear(shell.body); CB.untip();
-    var views = { setup: CB.onboarding, overview: tabOverview, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
-      todo: CB.hasProjectWork ? CB.workUI.actions : CB.historyUI.actions, evidence: CB.workUI.evidence, outreach: CB.workUI.outreach, connections: CB.connectionsUI.render,
+    var tabs = sectionTabs(shell.slug, page, tab);
+    if (tabs) shell.body.appendChild(tabs);
+    var views = { setup: CB.onboarding, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
+      todo: tabTodo, evidence: CB.workUI.evidence, outreach: CB.workUI.outreach, connections: CB.connectionsUI.render,
+      reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
+      schedules: CB.projectPages.schedules,
       competitors: function (body, d, slug) { CB.competitorsUI.render(body, d, slug, { rivalsCard: rivalsCard, gapCard: gapCard,
         aiCheck: function () { journeyActions(slug, d).aiCheck(); } }); } };
-    views[shell.tab](shell.body, shell.data, shell.slug, route);
+    var host = tabs ? shell.body.appendChild(h('div', { class: 'section-body' })) : shell.body;
+    views[tab](host, shell.data, shell.slug, route);
     if (contentHadFocus && !new URLSearchParams(location.hash.split('?')[1]).has('record')) shell.body.focus({ preventScroll: true });
     watchRuns(shell.slug, shell.live);
   }
@@ -444,7 +455,7 @@
       CB.clear(live);
       if (st.imported || st.error) {
         live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
-          h('span', { text: st.error || 'Saved as round "' + st.job.round + '". The charts below are up to date.' })));
+          h('span', { text: st.error || 'Saved as AI check "' + st.job.round + '". The charts below are up to date.' })));
         if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected) route(); }, 1200);
         return;
       }
@@ -551,7 +562,7 @@
       var site = reading.key === 'site_health';
       buttons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(readings[i] === reading)); });
       stamp.textContent = site ? audit && audit.date ? 'Site check · ' + day(audit.date) : 'No dated site check'
-        : last && last.saved_on ? 'AI round · ' + day(last.saved_on) : 'No dated AI round';
+        : last && last.saved_on ? 'AI check · ' + day(last.saved_on) : 'No dated AI check';
       headline.textContent = reading.headline; detail.textContent = reading.detail;
       scope.textContent = site ? audits.length + (audits.length === 1 ? ' saved site check' : ' saved site checks') : roundScope(last);
       link.href = projectUrl(slug, site ? 'site' : 'answers');
@@ -567,7 +578,7 @@
           reading.unit ? h('small', { text: reading.unit }) : null),
         reading.change == null || reading.value === '–' ? null : h('span', { class: 'metric-change' },
           arrow(reading.change, reading.key === 'site_health' ? '' : ' pts'),
-          h('span', { class: 'metric-since', text: reading.key === 'site_health' ? ' since last check' : ' since last round' })));
+          h('span', { class: 'metric-since', text: reading.key === 'site_health' ? ' since last check' : ' since last AI check' })));
       if (reading.value === '–') button.classList.add('is-empty');
       buttons.push(button); metrics.appendChild(button);
     });
@@ -610,12 +621,16 @@
     return { checkSite: function () { CB.flows.checkSite(slug, site, reload); }, aiCheck: function () { CB.flows.aiCheck(slug, d, reload); },
       schedule: function () { CB.flows.schedule(slug, reload); } };
   }
-  function tabOverview(body, d, slug) {
-    body.appendChild(CB.journey.bar(slug, d, journeyActions(slug, d)));
+  // Home: the new first screen (home.js), with the older overview parts kept below it.
+  function tabHome(body, d, slug) {
+    var run = journeyActions(slug, d);
+    CB.homeUI.render(body, d, slug, { run: run, more: function (host) { homeMore(host, d, slug, run); } });
+  }
+  function homeMore(body, d, slug, run) {
     var trend = h('div', { class: 'overview-trend', id: 'overview-trend' });
     var trendKey = null;
     function drawTrend(key) { trendKey = key; CB.clear(trend).appendChild(trendChart(d, key)); }
-    body.appendChild(visibilitySnapshot(d, slug, drawTrend));
+    var snapshot = visibilitySnapshot(d, slug, drawTrend);
     if (CB.hasProjectWork && !CB.demo && !d._doneActions) {
       CB.work(slug, 'actions_list').then(function (r) {
         d._doneActions = ((r && r.actions) || []).filter(function (a) { return a.status === 'done'; });
@@ -627,28 +642,20 @@
     // The alerts list includes the AI loss, so it replaces this notice once it loads.
     if (CB.hasProjectWork) body.appendChild(CB.workUI.alerts(slug, aiAlert));
     else if (aiAlert) body.appendChild(aiAlert);
-    if (CB.hasProjectWork) CB.focusUI.mount(body, d, slug);
-    else CB.historyUI.focus(body, d, slug);
+    // The to-do queue now lives in Home › To-do, sheets in Reports and planning in Settings › Schedules.
+    body.appendChild(h('h2', { class: 'home-section-title', text: 'Your progress' }));
+    body.appendChild(CB.journey.bar(slug, d, run));
+    body.appendChild(h('h2', { class: 'home-section-title', text: 'Trends' }));
+    body.appendChild(snapshot);
     var snaps = d.snapshots || [];
     body.appendChild(h('div', { class: 'overview-charts' }, trend, engineBoard(snaps[snaps.length - 1], slug, d)));
-    if (!CB.hasProjectWork) return;
-    if (CB.sheetsUI) body.appendChild(CB.sheetsUI.overview(slug));
-    var planningBody = h('div', { class: 'planning-body' }), due = d.due || [];
-    var planning = h('details', { class: 'project-planning' }, h('summary', {},
-        h('span', { text: 'Project planning' }), h('small', { text: due.length ? due.length + (due.length === 1 ? ' check due' : ' checks due') : 'Brief, schedules and reminders' })), planningBody);
-    planning.addEventListener('toggle', function () {
-      if (!planning.open || planningBody.childElementCount) return;
-      if (due.length) planningBody.appendChild(h('ul', { class: 'planning-due' }, due.map(function (message) { return h('li', { text: message }); })));
-      planningBody.appendChild(CB.workUI.brief(slug)); CB.workUI.overview(planningBody, slug, d.questions || []);
-    });
-    body.appendChild(planning);
   }
 
   function engineBoard(last, slug, d) {
     if (!last && d) {
       var start = h('button', { type: 'button', class: 'btn' }, CB.journey.icon('spark', 'jr-icon sm'), h('span', { text: 'Run AI check' }));
       start.addEventListener('click', function () { journeyActions(slug, d).aiCheck(); });
-      return card('Recommendation by engine', 'How often each AI assistant recommends you.', h('div', {},
+      return card('Recommendation by AI tool', 'How often each AI assistant recommends you.', h('div', {},
         h('div', { class: 'engine-preview', 'aria-label': 'AI assistants Citebase can check' }, CB.ENGINES.map(function (e) {
           return h('span', {}, h('i', { class: 'dot ' + CB.ecls(e[0]), 'aria-hidden': 'true' }), CB.engine(e[0]));
         })), h('p', { class: 'note', text: 'Your first AI check fills this in. You see the price before anything runs.' }), start));
@@ -658,12 +665,12 @@
     if (!keys.length) {
       var ctx = (last && last.context) || {};
       keys = Object.keys(ctx).filter(function (k) { return measured(ctx[k].answers); });
-      if (!keys.length) return empty('Recommendation by engine', last ? 'This round has no current per-engine rates.' : 'Your first saved AI round will appear here.');
-      return card('Answers checked', 'Saved answers per engine in the latest round.', CB.barChart({ aria: 'Answers per engine', labelWidth: 160,
+      if (!keys.length) return empty('Recommendation by AI tool', last ? 'This AI check has no current rates per AI tool.' : 'Your first saved AI check will appear here.');
+      return card('Answers checked', 'Saved answers per AI tool in the latest AI check.', CB.barChart({ aria: 'Answers per AI tool', labelWidth: 160,
         items: keys.map(function (k) { return { label: CB.engine(k), value: ctx[k].answers, cls: CB.ecls(k) }; }) }));
     }
     keys.sort(function (a, b) { return be[b].recommendation_share - be[a].recommendation_share; });
-    return card('Recommendation by engine', 'Select an engine to explore its saved rounds.',
+    return card('Recommendation by AI tool', 'Select an AI tool to explore its saved checks.',
       h('ul', { class: 'engine-readings' }, keys.map(function (k) {
         var value = be[k].recommendation_share;
         return h('li', {}, h('a', { href: projectUrl(slug, 'answers'), 'aria-label': CB.engine(k) + ', ' + pct(value) + ' recommendation share',
@@ -683,9 +690,9 @@
     function hasRange(s) { return value(s, s) != null && rate(s.rs_low) && rate(s.rs_high) && s.rs_low <= s.rs_high; }
     var series, band = null, leg;
     if (!engines || !engines.length) {
-      series = [{ name: 'All engines', cls: 'cb', vals: snaps.map(function (x) { return value(x, x); }) }];
+      series = [{ name: 'All AI tools', cls: 'cb', vals: snaps.map(function (x) { return value(x, x); }) }];
       if (recommendation && snaps.every(hasRange)) band = { lo: snaps.map(function (x) { return x.rs_low; }), hi: snaps.map(function (x) { return x.rs_high; }) };
-      leg = legend([['All engines', 'cb']].concat(band ? [['Likely range', 'band']] : []));
+      leg = legend([['All AI tools', 'cb']].concat(band ? [['Likely range', 'band']] : []));
     } else {
       series = engines.map(function (k) { return { name: CB.engine(k), cls: CB.ecls(k), vals: snaps.map(function (x) { return value(x, x.by_engine && x.by_engine[k]); }) }; });
       leg = legend(engines.map(function (k) { return [CB.engine(k), CB.ecls(k)]; }));
@@ -732,7 +739,7 @@
       draw();
     }, 'Measure');
     function engineSelected(key) { return key ? !!(view.engines && view.engines.includes(key)) : !view.engines; }
-    if (!engines.length) chips.appendChild(h('span', { class: 'note', text: 'These rounds have no saved per-engine rates.' }));
+    if (!engines.length) chips.appendChild(h('span', { class: 'note', text: 'These AI checks have no saved rates per AI tool.' }));
     else {
       [''].concat(engines).forEach(function (key) {
         chips.appendChild(h('button', { type: 'button', class: 'chip-btn', 'data-engine': key, 'aria-pressed': String(engineSelected(key)), onclick: function () {
@@ -743,7 +750,7 @@
           }
           Array.from(chips.children).forEach(function (button) { button.setAttribute('aria-pressed', String(engineSelected(button.dataset.engine))); });
           draw();
-        } }, key ? h('i', { class: 'dot ' + CB.ecls(key) }) : null, key ? CB.engine(key) : 'All engines'));
+        } }, key ? h('i', { class: 'dot ' + CB.ecls(key) }) : null, key ? CB.engine(key) : 'All AI tools'));
       });
     }
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
@@ -763,7 +770,7 @@
     return card('Fact checks', 'Reviewed claims in the latest round', h('p', { text: message }), open);
   }
   function rivalsCard(rv) {
-    if (!rv || !rv.brands || rv.brands.length < 2) return empty('You vs rivals', rv ? rv.note : 'Shown after the first AI round. Add competitors to the project so the checks look for them.');
+    if (!rv || !rv.brands || rv.brands.length < 2) return empty('You vs rivals', rv ? rv.note : 'Shown after the first AI check. Add competitors to the project so the checks look for them.');
     var chart = CB.barChart({ aria: 'Share of buying answers that name each brand', width: 820, labelWidth: 200, fmt: pct, max: 1,
       items: rv.brands.map(function (b) {
         return { label: b.you ? b.name + ' (you)' : b.name, value: b.share, cls: b.you ? '' : 'dim',
@@ -792,7 +799,7 @@
     })]);
   }
   function compareCard(snaps, engines, project) {
-    if (snaps.length < 2) return empty('Compare two rounds', 'Needs two AI rounds. Re-check in about a month to see what moved.');
+    if (snaps.length < 2) return empty('Compare two AI checks', 'Needs two AI checks. Re-check in about a month to see what moved.');
     var a = h('select', { 'aria-label': 'First round' }), b = h('select', { 'aria-label': 'Second round' });
     snaps.forEach(function (x, i) {
       a.appendChild(h('option', { value: String(i), selected: i === 0, text: CB.roundName(x) + ' (' + short(x.saved_on) + ')' }));
@@ -806,14 +813,14 @@
       var sameCoverage = roundCoverage(A) === roundCoverage(B);
       if (A === B) verdict = ['info', 'Pick two different rounds.'];
       else if (!sameMethod) verdict = ['warn', 'These rounds use an earlier or different counting method. Their rates are shown separately.'];
-      else if (!sameCoverage) verdict = ['warn', 'Question, engine or answer coverage differs between these rounds. Their rates are shown separately.'];
+      else if (!sameCoverage) verdict = ['warn', 'Question, AI tool or answer coverage differs between these checks. Their rates are shown separately.'];
       else if ([A.rs_low, A.rs_high, B.rs_low, B.rs_high].every(rate)) {
         verdict = ['info', 'The recommendation range was ' + pct(A.rs_low) + '–' + pct(A.rs_high) + ' in ' + CB.roundName(A) +
           ' and ' + pct(B.rs_low) + '–' + pct(B.rs_high) + ' in ' + CB.roundName(B) + '.'];
       } else verdict = ['info', 'The table shows the saved rates. A likely range is missing from one or both rounds.'];
       out.appendChild(h('p', { class: 'verdict ' + verdict[0] }, verdict[1],
         CB.hasProjectWork && project && A !== B ? h('a', { class: 'comparison-evidence', href: projectUrl(project, 'evidence') + '?view=changes', text: 'See the latest matched questions →' }) : null));
-      var rows = [{ name: 'All engines', a: A.recommendation_share, b: B.recommendation_share, am: A.mentioned_rate, bm: B.mentioned_rate }];
+      var rows = [{ name: 'All AI tools', a: A.recommendation_share, b: B.recommendation_share, am: A.mentioned_rate, bm: B.mentioned_rate }];
       engines.forEach(function (k) {
         var ea = (A.by_engine || {})[k], eb = (B.by_engine || {})[k];
         if (ea || eb) rows.push({ name: CB.engine(k), a: ea ? ea.recommendation_share : null, b: eb ? eb.recommendation_share : null, am: ea ? ea.mentioned_rate : null, bm: eb ? eb.mentioned_rate : null });
@@ -826,10 +833,10 @@
         { key: 'mchg', label: 'Mentioned', num: true, sortValue: function (r) { return chg(r.am, r.bm); }, render: function (r) { var c = chg(r.am, r.bm); return c == null ? '–' : arrow(c * 100, ' pts'); } }], rows, { plain: true }));
     }
     a.addEventListener('change', draw); b.addEventListener('change', draw); draw();
-    return card('Compare two rounds', 'Pick any two rounds to see what moved, overall and per engine.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));
+    return card('Compare two AI checks', 'Pick any two AI checks to see what moved, overall and per AI tool.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));
   }
   function gapCard(gap, d) {
-    if (!(gap && gap.sites && gap.sites.length)) return empty('Cited for rivals, not you', gap ? gap.note : 'Shown after the first AI round.');
+    if (!(gap && gap.sites && gap.sites.length)) return empty('Cited for rivals, not you', gap ? gap.note : 'Shown after the first AI check.');
     d = d || {};
     var rivals = ((d.rivals && d.rivals.brands) || []).filter(function (b) { return !b.you; }).map(function (b) { return b.name; });
     gap.sites.forEach(function (x) { (x.rivals_named || []).forEach(function (r) { if (rivals.indexOf(r) < 0) rivals.push(r); }); });
@@ -1229,6 +1236,9 @@
     CB.untip();
     clearTimeout(watchTimer);
     if (event && event.type === 'hashchange') window.scrollTo(0, 0);
+    // Older project addresses (overview, todo, questions, evidence, …) move to the new page and section.
+    var moved = CB.nav.redirect(location.hash);
+    if (moved) history.replaceState(history.state, '', moved);
     var path = location.hash.split('?')[0];
     CB.guide.renderTour();
     if (path === '#/assistants') {
@@ -1237,11 +1247,11 @@
       CB.guide.assistantPage(main,/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(requested) ? requested : '');
       return;
     }
-    var m = /^#\/p\/([^/]+)(?:\/(\w+))?\/?$/.exec(path);
+    var m = /^#\/p\/([^/]+)(?:\/(\w+))?(?:\/(\w+))?\/?$/.exec(path);
     if (m) {
       var slug;
       try { slug = decodeURIComponent(m[1]); } catch (_) { overview(); return; }
-      project(slug, m[2] || 'overview'); return;
+      project(slug, CB.nav.resolve(m[2], m[3])); return;
     }
     var section = (/^#\/(activity|schedules|account)\/?$/.exec(path) || [])[1];
     if (!section) { overview(); return; }

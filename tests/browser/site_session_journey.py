@@ -12,6 +12,17 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 
+def expect_signed_in(page):
+    # Sign out now sits inside the closed Account menu: the menu shows, and the button is there once.
+    expect(page.locator("summary.account-trigger")).to_be_visible()
+    expect(page.get_by_role("button", name="Sign out", include_hidden=True)).to_have_count(1)
+
+
+def sign_out(page):
+    page.locator("summary.account-trigger").click()
+    page.get_by_role("button", name="Sign out").click()
+
+
 def main():
     script = Path(__file__).with_name("site_session_fixture.cjs")
     with tempfile.TemporaryDirectory() as output, tempfile.TemporaryDirectory() as profile:
@@ -45,7 +56,7 @@ def main():
                 assert query["redirect_uri"] == [base + "/app/"]
                 assert query["client_id"] == [base + "/oauth-client.json"]
                 page.get_by_role("link", name="Allow fixture").click()
-                expect(page.get_by_role("button", name="Sign out")).to_be_visible()
+                expect_signed_in(page)
                 expect(page).to_have_url(base + "/app/")
                 expect(page.get_by_text("fixture-owner-1", exact=True)).to_be_visible()
                 setup = page.get_by_role("region", name="Workspace guide")
@@ -66,7 +77,7 @@ def main():
                 credit.get_by_label("Billing period ends").fill(str(date.today() + timedelta(days=40)))
                 credit.get_by_role("button", name="Save checked balance").click()
                 expect(credit).to_contain_text("$23.45")
-                expect(page.locator(".usage-shortcut")).to_contain_text("$23.45")
+                expect(page.locator(".account-usage")).to_contain_text("$23.45")
                 page.reload()
                 expect(credit).to_contain_text("$23.45")
                 credit.get_by_role("button", name="Update balance").click()
@@ -76,7 +87,9 @@ def main():
                 page.get_by_role("link", name="Projects", exact=True).click()
                 desktop_size = page.viewport_size
                 page.set_viewport_size({"width": 800, "height": 850})
-                expect(page.locator(".usage-shortcut")).to_be_visible()
+                page.locator(".account-trigger").click()
+                expect(page.locator(".account-usage")).to_be_visible()
+                page.keyboard.press("Escape")
                 assert page.locator("#crumbs").evaluate("(nav) => nav.scrollWidth <= nav.clientWidth")
                 page.set_viewport_size(desktop_size)
                 assert page.evaluate("!document.cookie && !sessionStorage.getItem('cb.t') && !sessionStorage.getItem('cb.r') && !localStorage.length")
@@ -113,18 +126,18 @@ def main():
                 ctx, page = open_browser(no_channel=True)
                 expect(page.locator("[data-account-link]").and_(page.get_by_role("link", name="Dashboard", exact=True))).to_have_count(2)
                 page.get_by_role("link", name="Dashboard", exact=True).first.click()
-                expect(page.get_by_role("button", name="Sign out")).to_be_visible()
+                expect_signed_in(page)
                 expect(page).to_have_url(base + "/app/")
                 other = ctx.new_page()
                 other.goto(base + "/app/")
-                expect(other.get_by_role("button", name="Sign out")).to_be_visible()
+                expect_signed_in(other)
                 # Simulate a suspended tab missing both cross-tab events and foreground checks.
                 stale = ctx.new_page()
                 stale.add_init_script("""for (const type of ['storage','focus','visibilitychange'])
                     window.addEventListener(type, e => e.stopImmediatePropagation(), true)""")
                 stale.goto(base + "/app/")
                 expect(stale.get_by_text("fixture-owner-1", exact=True)).to_be_visible()
-                page.get_by_role("button", name="Sign out").click()
+                sign_out(page)
                 expect(page.get_by_role("button", name="Sign in with Apify")).to_be_visible()
                 expect(other.get_by_role("button", name="Sign in with Apify")).to_be_visible()
                 page.goto(base)
@@ -137,7 +150,7 @@ def main():
                 expect(stale.get_by_text("fixture-owner-2", exact=True)).to_be_visible()
                 # A fresh, verified owner can perform the same simulated write exactly once.
                 page.evaluate("""() => CB.apify('POST', 'acts/fixture~offline/runs', {})""")
-                page.get_by_role("button", name="Sign out").click()
+                sign_out(page)
                 expect(page.get_by_role("button", name="Sign in with Apify")).to_be_visible()
                 ctx.close()
 

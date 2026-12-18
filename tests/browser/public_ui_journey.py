@@ -17,15 +17,15 @@ def check_public_journey(page, base):
     expect(tour_link).to_be_visible()
     tour_link.click()
     tour = page.get_by_role("region", name="Guided dashboard tour")
-    titles = ["Read your visibility snapshot", "Choose the competitors to track", "Follow a buyer question",
-              "Inspect a website finding", "Choose the next action", "Review a schedule"]
+    titles = ["Read your week at a glance", "Choose the competitors to track", "Follow a buyer question",
+              "Inspect a website finding", "Choose the next to-do", "Review a schedule"]
     for step, title in enumerate(titles, 1):
         expect(tour.get_by_role("heading", name=title)).to_be_visible()
         expect(tour).to_contain_text(f"Step {step} of 6 · your turn")
         expect(page.locator("#main .tour-target")).to_have_count(1)
         if step == 1:
             # The visitor's own click on the highlighted control completes the step.
-            page.locator("#main .snapshot-metric", has_text="Site health").click()
+            page.get_by_role("button", name="What is site health?").click()
         else:
             if step == 2:
                 # A reload keeps the step; Back and Skip move between unfinished steps.
@@ -92,28 +92,35 @@ def check_public_journey(page, base):
     fits_viewport(page)
     assert page.locator("#crumbs").evaluate("(nav) => nav.scrollWidth <= nav.clientWidth")
     page.set_viewport_size(desktop_view)
-    sections = page.get_by_role("navigation", name="Project sections")
-    expect(page.get_by_label("Project section", exact=True)).to_be_hidden()
+    sections = page.get_by_role("navigation", name="Project pages")
+    # The old section picker is gone: every page is a plain link on desktop and phone.
+    expect(page.get_by_label("Project section", exact=True)).to_have_count(0)
     expect(sections.get_by_role("link", name="AI answers")).to_have_attribute("aria-current", "page")
-    questions = sections.get_by_role("link", name="Questions")
+    answer_tabs = page.get_by_role("navigation", name="AI answers sections")
+    expect(answer_tabs.get_by_role("link", name="AI answers")).to_have_attribute("aria-current", "page")
+    questions = answer_tabs.get_by_role("link", name="Questions")
     questions.focus()
     page.keyboard.press("Enter")
-    expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/questions")
+    expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/answers/questions")
     expect(questions).to_have_attribute("aria-current", "page")
-    sections.get_by_role("link", name="Overview").press("Enter")
+    expect(sections.get_by_role("link", name="AI answers")).to_have_attribute("aria-current", "page")
+    sections.get_by_role("link", name="Home").press("Enter")
+    expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/home")
     measures = page.get_by_role("group", name="Visibility measures")
     health = measures.get_by_role("button", name=re.compile("Site health"))
-    expect(health).to_contain_text("64")
+    # The latest saved site check for the café sample scores 74.
+    expect(health).to_contain_text("74")
     health.press("Enter")
     expect(health).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_role("heading", name="Site health over time")).to_be_visible()
     expect(page.get_by_role("link", name="Explore site checks")).to_have_attribute(
         "href", "#/p/northwind-cafe/site"
     )
-    page.get_by_text("Project tools", exact=True).press("Enter")
+    page.locator("summary", has_text="Project tools").press("Enter")
     page.get_by_role("button", name="Next steps", exact=True).click()
     steps = page.get_by_role("dialog", name="Next steps")
-    expect(steps.get_by_text("Add opening hours and menu as text, not images", exact=True)).to_be_visible()
+    # Next steps lists the café sample's own open to-dos (the menu fix is already done).
+    expect(steps.get_by_text("Pitch timeout.com for its brunch round-up", exact=True)).to_be_visible()
     expect(steps).not_to_contain_text("payroll")
     steps.press("Escape")
     expect(steps).to_have_count(0)
@@ -144,13 +151,14 @@ def check_public_journey(page, base):
     panel_link("acme-payroll", "answers")
     actions_tab.click()
     panel_link("acme-payroll", "todo?record=sample-2").click()
-    expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/todo?record=sample-2")
+    # The old To-do address moves to Home › To-do and keeps the record.
+    expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo?record=sample-2")
     expect(page.get_by_role("heading", name="Acme Payroll", exact=True)).to_be_visible()
     selected = page.locator("article[data-selected-record]")
     expect(selected).to_have_attribute("data-record-id", "sample-2")
     expect(selected.get_by_role("heading")).to_have_text("Pitch capterra.com for the payroll comparison")
     expect(selected).to_be_focused()
-    expect(page.get_by_text("Fix the slow image on the home page", exact=True)).to_be_visible()
+    expect(page.locator("article[data-record-id]").get_by_text("Fix the slow image on the home page", exact=True)).to_be_visible()
     fits_viewport(page)
     page.get_by_role("button", name="Run AI check", exact=True).click()
     expect(page.get_by_text("Sign in with Apify to save your own project or run a check.")).to_be_visible()
@@ -163,20 +171,23 @@ def check_public_journey(page, base):
     message = "Sign in with Apify to save changes to your own project. The sample is read-only."
     expect(page.get_by_role("alert").filter(has_text=message)).to_be_visible()
     page.reload()
-    expect(page.get_by_text("Fix the slow image on the home page", exact=True)).to_be_visible()
+    expect(page.locator("article[data-record-id]").get_by_text("Fix the slow image on the home page", exact=True)).to_be_visible()
     expect(page.get_by_text("Private fixture write", exact=True)).to_have_count(0)
 
-    expect(page.get_by_label("Project section", exact=True)).to_be_hidden()
-    questions_chip = sections.get_by_role("link", name="Questions")
+    expect(page.get_by_label("Project section", exact=True)).to_have_count(0)
+    sections.get_by_role("link", name="AI answers").click()
+    questions_chip = page.get_by_role("navigation", name="AI answers sections").get_by_role("link", name="Questions")
     questions_chip.click()
-    expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/questions")
+    expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/answers/questions")
     expect(questions_chip).to_have_attribute("aria-current", "page")
     expect(page.get_by_text("best payroll software for a 10 person company", exact=True)).to_be_visible()
     fits_viewport(page)
-    sections.get_by_role("link", name="Overview").click()
+    sections.get_by_role("link", name="Home").click()
+    page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
+    expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo")
     focus = page.get_by_role("region", name="What to do next")
     focus.get_by_label("Filter by priority").select_option("opportunity")
-    finding_href = "#/p/acme-payroll/evidence?record=sample%2Fsite%2FThin%20pricing%20page"
+    finding_href = "#/p/acme-payroll/answers/evidence?record=sample%2Fsite%2FThin%20pricing%20page"
     focus.locator(f'a[href="{finding_href}"]').click()
     expect(page).to_have_url(base + "/app/?demo=1" + finding_href)
     expect(selected.get_by_role("heading")).to_have_text("Thin pricing page")

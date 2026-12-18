@@ -6,11 +6,13 @@
   const groups = [
     {key: 'review', label: 'Needs review', state: 'Needs review'},
     {key: 'overdue', label: 'Overdue', state: 'Overdue action'},
-    {key: 'open', label: 'Open actions', state: 'Open action'},
+    {key: 'open', label: 'Open to-dos', state: 'Open to-do'},
     {key: 'opportunity', label: 'Opportunities', state: 'Opportunity'}
   ];
   const groupFor = key => groups.find(group => group.key === key);
-  const path = (project, section) => '#/p/' + encodeURIComponent(project) + '/' + section;
+  const base = project => '#/p/' + encodeURIComponent(project) + '/';
+  // New menu addresses (nav-map.js); saved sources still use the older one-word section names.
+  const path = (project, section) => CB.nav.href(project, section);
   const count = value => Number.isSafeInteger(value) && value >= 0;
   const words = value => typeof value === 'string' && value.trim();
   const icons = {
@@ -34,15 +36,15 @@
   }
   function sectionLinks(project, filter) {
     return h('div', {class: 'focus-links'},
-      filter !== 'opportunity' ? h('a', {href: path(project, 'todo')}, 'View actions', icon('arrow')) : null,
+      filter !== 'opportunity' ? h('a', {href: path(project, 'todo')}, 'View to-dos', icon('arrow')) : null,
       (!filter || filter === 'all' || filter === 'opportunity') ?
-        h('a', {href: path(project, 'evidence')}, 'View evidence', icon('arrow')) : null);
+        h('a', {href: path(project, 'evidence')}, 'View proof', icon('arrow')) : null);
   }
   function sourceLink(project, value) {
     if (!words(value)) return null;
-    const prefix = path(project, '');
+    const prefix = base(project);
     const sections = {answers: 'View AI answers', questions: 'View questions', site: 'View site check',
-      evidence: 'View saved evidence', todo: 'View saved actions', traffic: 'View traffic'};
+      evidence: 'View saved proof', todo: 'View saved to-dos', traffic: 'View traffic'};
     if (value.startsWith(prefix)) {
       const section = value.slice(prefix.length);
       return Object.hasOwn(sections, section) ? h('a', {class: 'focus-source', href: path(project, section)},
@@ -88,7 +90,7 @@
     return path ? [' ', h('span', {class: 'focus-page', text: 'on ' + (path.length > 40 ? path.slice(0, 39) + '…' : path)})] : null;
   }
   function primary(project, item) {
-    const cta = item.kind === 'action' ? 'Open action' : 'Open opportunity';
+    const cta = item.kind === 'action' ? 'Open to-do' : 'Open opportunity';
     return h('article', {class: 'focus-feature'}, status(item), h('h3', {}, item.title, pageTag(item)),
       why(item), next(item), metadata(item),
       h('div', {class: 'focus-choices'}, recordLink(project, item, 'focus-primary', cta, true), sourceLink(project, item.evidence_url)));
@@ -132,8 +134,8 @@
       });
       picker.hidden = result.total === 0 && filter === 'all';
       if (!result.matched) {
-        const empty = {all: 'No next steps yet', review: 'No actions need review', overdue: 'No overdue actions',
-          open: 'No open actions in this group', opportunity: 'No opportunities in the saved evidence'};
+        const empty = {all: 'No next steps yet', review: 'No to-dos need review', overdue: 'No overdue to-dos',
+          open: 'No open to-dos in this group', opportunity: 'No opportunities in the saved proof'};
         const message = filter === 'all' ? 'Add an action or review the evidence from your project checks.' :
           'Choose another priority to see the rest of your queue.';
         content.replaceChildren(h('div', {class: 'focus-message'}, h('h3', {text: empty[filter]}),
@@ -204,7 +206,7 @@
         show(result, filter);
       } catch (error) {
         if (current !== request) return;
-        const message = 'The project queue is unavailable. Try again or open Actions and Evidence to check your saved records.';
+        const message = 'The project queue is unavailable. Try again or open To-do and Proof to check your saved records.';
         content.replaceChildren(h('div', {class: 'focus-message'}, h('p', {text: message}),
           h('div', {class: 'focus-recovery'}, h('button', {type: 'button', class: 'focus-more', text: 'Try again', onclick: load}),
             sectionLinks(project))));

@@ -65,7 +65,7 @@
     { key: 'speed', name: 'Google page speed', icon: 'health', text: 'How fast real visitors see your pages load, from Google’s Chrome data.' },
     { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
   ];
-  function route(slug) { return '#/p/' + encodeURIComponent(slug) + '/connections'; }
+  function route(slug) { return CB.nav.href(slug, 'connections'); }
 
   function render(body, d, slug) {
     var h = CB.h, icon = CB.journey.icon, live = Boolean(CB.googleUI && CB.hasProjectWork && !CB.demo);

@@ -8,15 +8,15 @@
   // Each step points at one real control, notices when the visitor uses it, and can do it for them.
   // [route, title, instruction, find target, event that completes it, check, "Show me" action, result]
   const steps = [
-    [project + 'overview', 'Read your visibility snapshot', 'Click the highlighted Site health card. The chart switches and explains how the number was measured.',
-      () => [...document.querySelectorAll('#main .snapshot-metric')].find(b => /Site health/.test(b.textContent)), 'click', () => true,
-      el => el.click(), 'The chart now shows site health. Every card works the same way.'],
-    [project + 'setup', 'Choose the competitors to track', 'Choose Practice setup, then tick a competitor. Citebase suggests rivals from your site and public sources, and you decide which ones count.',
+    [project + 'home', 'Read your week at a glance', 'Press the highlighted ? next to Site health. It explains the number in one plain sentence.',
+      () => $('.home-help[aria-label="What is site health?"]'), 'click', () => true,
+      el => el.click(), 'Every score has a ? like this. Below it, Do this next picks the 3 steps that help most.'],
+    [project + 'settings', 'Choose the competitors to track', 'Choose Practice setup, then tick a competitor. Citebase suggests rivals from your site and public sources, and you decide which ones count.',
       () => $('input[type=checkbox]:not([disabled])') || [...document.querySelectorAll('#main button')].find(b => b.textContent === 'Practice setup'),
       'change', () => true,
       el => { if (el.tagName === 'BUTTON') { el.click(); setTimeout(() => { const box = $('input[type=checkbox]:not([disabled])'); if (box) box.click(); }, 300); } else el.click(); },
       'Citebase now compares answers against your pick. In your workspace it also suggests search terms, markets, buyer types and the questions to track.'],
-    [project + 'questions', 'Follow a buyer question', 'Type “10 person” in the highlighted search box. Read across the row to see which assistants recommended Acme.',
+    [project + 'answers/questions', 'Follow a buyer question', 'Type “10 person” in the highlighted search box. Read across the row to see which assistants recommended Acme.',
       () => $('input.search'), 'input', el => el.value.trim().length >= 2,
       el => { el.value = '10 person'; fire(el, 'input'); }, 'Each row is one buyer question, checked in every assistant.'],
     [project + 'site', 'Inspect a website finding', 'Filter the audit to high-priority findings, then open one to see the page and evidence.',
@@ -24,9 +24,9 @@
       el => { const option = [...el.options].find(o => /high/i.test(o.textContent)); if (option) el.value = option.value; fire(el, 'change');
         setTimeout(() => { const finding = $('details.audit-finding'); if (finding) finding.open = true; }, 150); },
       'Findings are grouped as on-page, technical and off-page, with the evidence behind each.'],
-    [project + 'todo', 'Choose the next action', 'Open the highlighted evidence. See the suggested fix, who owns it and how the team will check the change.',
+    [project + 'home/todo', 'Choose the next to-do', 'Open the highlighted proof. See the suggested fix, who owns it and how the team will check the change.',
       () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
-      'Actions link back to the finding or AI answer that justified them.'],
+      'Each to-do links back to the finding or AI answer behind it.'],
     ['#/schedules', 'Review a schedule', 'Open the scope of the sample schedule. In your workspace you set limits and an end date before a check runs.',
       () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
       'Schedules repeat a check you already approved, within the limits you set.']

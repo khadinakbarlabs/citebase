@@ -306,7 +306,7 @@
           keywords:['Search traffic','Import a search report or collect monthly search volumes.'],
           competitors:['Competitor research','Collect or import a traffic estimate for a confirmed rival.'],
           pages:['Ranking pages','Collect search results for a selected term to see which pages rank.'],
-          ai:['AI rank by engine','Run an AI check to measure answers for your tracked questions.'],
+          ai:['AI rank by AI tool','Run an AI check to measure answers for your tracked questions.'],
           citations:['Citations and outreach','Import a measured citation or run an AI check with source links.']
         };
         const coverage=h('section',{class:'setup-card'},h('h3',{text:'Research coverage'}),h('div',{class:'setup-metrics'},
