@@ -2,34 +2,34 @@
 .chart .mark-ln{stroke:var(--spark);stroke-width:1.5;stroke-dasharray:4 3;opacity:.9}
 .chart .mark{cursor:help;outline:none}
 .chart .mark-dot{fill:var(--card);stroke:color-mix(in srgb,var(--spark) 70%,var(--ink));stroke-width:2;transition:transform var(--duration-fast,150ms) ease;transform-box:fill-box;transform-origin:center}
-.chart .mark-num{fill:var(--ink);font:600 10px var(--sans);pointer-events:none}
+.chart .mark-num{fill:var(--ink);font:600 var(--fs-micro) var(--sans);pointer-events:none}
 .chart .mark:hover .mark-dot,.chart .mark:focus-visible .mark-dot{fill:var(--spark);transform:scale(1.15)}
 .legend i.mark{width:0;height:12px;border-left:2px dashed var(--spark);border-radius:0;background:none}
 
 .proof-list{margin-top:1rem;padding-top:.9rem;border-top:1px solid var(--line)}
-.proof-head{margin:0 0 .5rem;font-size:.72rem;letter-spacing:.01em;color:var(--muted)}
+.proof-head{margin:0 0 .5rem;font-size:var(--fs-xs);letter-spacing:.01em;color:var(--muted)}
 .proof-list ol{list-style:none;margin:0;padding:0;display:grid;gap:.45rem}
 .proof-item{display:grid;grid-template-columns:1.5rem 1fr;column-gap:.6rem;row-gap:.1rem;align-items:start}
-.proof-num{display:inline-grid;place-items:center;width:1.25rem;height:1.25rem;border-radius:50%;font:600 .68rem/1 var(--sans);
+.proof-num{display:inline-grid;place-items:center;width:1.25rem;height:1.25rem;border-radius:50%;font:600 var(--fs-micro)/1 var(--sans);
   border:2px solid color-mix(in srgb,var(--spark) 70%,var(--ink));background:var(--card)}
 .proof-item.off .proof-num{border-color:var(--line);color:var(--muted)}
 .proof-what{display:flex;flex-wrap:wrap;gap:.15rem .5rem;align-items:baseline;min-width:0}
-.proof-what b{font-weight:600;font-size:.88rem}
-.proof-what small{color:var(--muted);font-size:.76rem}
-.proof-effect{grid-column:2;font-size:.8rem;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.proof-what b{font-weight:600;font-size:var(--fs-md)}
+.proof-what small{color:var(--muted);font-size:var(--fs-xs)}
+.proof-effect{grid-column:2;font-size:var(--fs-sm);color:var(--ink-2);font-variant-numeric:tabular-nums}
 .proof-effect.up{color:var(--good)}.proof-effect.down{color:var(--bad)}
 .proof-item.off .proof-effect{color:var(--muted)}
-.proof-note{margin:.7rem 0 0;font-size:.74rem;color:var(--muted)}
+.proof-note{margin:.7rem 0 0;font-size:var(--fs-xs);color:var(--muted)}
 
-.board-head{margin:0 0 .8rem;font-size:.92rem;color:var(--ink-2)}
+.board-head{margin:0 0 .8rem;font-size:var(--fs-lg);color:var(--ink-2)}
 .board-head b{color:var(--ink);font-weight:600}
 .board{width:100%;border-collapse:collapse}
 .board th,.board td{padding:.55rem .6rem;border-bottom:1px solid var(--line);text-align:left;font-variant-numeric:tabular-nums}
-.board thead th{font-size:.72rem;letter-spacing:.01em;color:var(--muted);font-weight:600}
+.board thead th{font-size:var(--fs-xs);letter-spacing:.01em;color:var(--muted);font-weight:600}
 .board .n{text-align:right}
 .board-rank{width:3rem;color:var(--muted);font-weight:600}
-.board tbody th.board-name{font-weight:600;white-space:nowrap;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink);background:none}
-.board-name .you-tag{margin-left:.45rem;padding:.08rem .45rem;border-radius:999px;font-size:.68rem;font-weight:600;
+.board tbody th.board-name{font-weight:600;white-space:nowrap;text-transform:none;letter-spacing:0;font-size:var(--fs-md);color:var(--ink);background:none}
+.board-name .you-tag{margin-left:.45rem;padding:.08rem .45rem;border-radius:var(--r-pill);font-size:var(--fs-micro);font-weight:600;
   background:var(--brand);color:var(--card);vertical-align:1px}
 .board-share{min-width:12rem}
 .board-track{display:inline-block;width:calc(100% - 3.6rem);height:.5rem;border-radius:4px;background:var(--line);vertical-align:middle;overflow:hidden}
@@ -41,5 +41,5 @@
 .board tbody tr:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 .board tbody tr.is-you:hover{background:color-mix(in srgb,var(--brand) 12%,transparent)}
 @media (max-width:640px){.board th,.board td{padding:.5rem .35rem}.board-rank{width:2rem}.board-share{min-width:0}.board-track{display:none}
-  .board tbody th.board-name{white-space:normal}.board thead th{white-space:normal;letter-spacing:.02em;font-size:.64rem;line-height:1.25}.board th:nth-child(4),.board td:nth-child(4){display:none}}
+  .board tbody th.board-name{white-space:normal}.board thead th{white-space:normal;letter-spacing:.02em;font-size:var(--fs-micro);line-height:1.25}.board th:nth-child(4),.board td:nth-child(4){display:none}}
 .board tbody tr:last-child > *{border-bottom:0}

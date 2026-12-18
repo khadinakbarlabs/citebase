@@ -1,21 +1,21 @@
 /* Shopify card on the Connections page (shopify.js). Colors come from appearance.css tokens. */
 .shp{display:grid;gap:.6rem}
 .shp-form{display:grid;gap:.35rem}
-.shp-form label{font-size:.84rem;font-weight:600;color:var(--ink)}
-.shp-form input,.shp-form select,.shp-form textarea{width:100%;box-sizing:border-box;padding:.5rem .65rem;border:1px solid var(--line);border-radius:10px;
-  background:var(--card);color:var(--ink);font:inherit;font-size:.9rem}
+.shp-form label{font-size:var(--fs-md);font-weight:600;color:var(--ink)}
+.shp-form input,.shp-form select,.shp-form textarea{width:100%;box-sizing:border-box;padding:.5rem .65rem;border:1px solid var(--line);border-radius:var(--r-md);
+  background:var(--card);color:var(--ink);font:inherit;font-size:var(--fs-md)}
 .shp-form input:focus-visible,.shp-form select:focus-visible,.shp-form textarea:focus-visible{outline:2px solid var(--brand);outline-offset:1px;border-color:var(--brand)}
 .shp-form textarea{resize:vertical;min-height:3rem}
-.shp-hint,.shp-note{margin:0;font-size:.84rem;line-height:1.45;color:var(--muted)}
+.shp-hint,.shp-note{margin:0;font-size:var(--fs-md);line-height:1.45;color:var(--muted)}
 .shp-note:empty{display:none}
 .shp-panel{display:grid;gap:.7rem;padding-top:.7rem;border-top:1px solid var(--grid)}
-.shp-panel h4{margin:0;font:600 .95rem/1.3 var(--display)}
+.shp-panel h4{margin:0;font:600 var(--fs-lg)/1.3 var(--display)}
 .shp-panel h4:focus{outline:none}
-.shp-panel h5{margin:.4rem 0 0;font:600 .9rem/1.3 var(--display)}
-.shp-item{display:grid;gap:.3rem;padding:.65rem .75rem;border:1px solid var(--grid);border-radius:12px;background:var(--card-2)}
-.shp-item p{margin:0;font-size:.86rem;line-height:1.45;overflow-wrap:anywhere}
+.shp-panel h5{margin:.4rem 0 0;font:600 var(--fs-md)/1.3 var(--display)}
+.shp-item{display:grid;gap:.3rem;padding:.65rem .75rem;border:1px solid var(--grid);border-radius:var(--r);background:var(--card-2)}
+.shp-item p{margin:0;font-size:var(--fs-md);line-height:1.45;overflow-wrap:anywhere}
 .shp-what{font-weight:600;color:var(--ink)}
-.shp-confirm{display:grid;gap:.4rem;padding:.5rem .6rem;border-radius:10px;background:var(--warn-soft);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
+.shp-confirm{display:grid;gap:.4rem;padding:.5rem .6rem;border-radius:var(--r-md);background:var(--warn-soft);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
 .shp-done{color:var(--good);font-weight:600}
 .shp .actions{display:flex;flex-wrap:wrap;gap:.45rem}
 @media (max-width:560px){.shp .actions .btn{flex:1 1 100%;justify-content:center}}
