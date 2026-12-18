@@ -182,10 +182,12 @@
   }
 
   // Signed out: no menu, only the brand and the look controls in a slim top bar (shell.css).
-  function signedIn() { document.body.classList.add('is-in'); }
+  // `shell-ready` says the sign-in check has finished, so the page can show in its final layout (see shell.css).
+  function signedIn() { document.body.classList.add('is-in', 'shell-ready'); }
   function signedOut() {
     clearProject(); CB.clear(crumbs); CB.clear(bottomSlot); setTools([]);
     document.body.classList.remove('is-in');
+    document.body.classList.add('shell-ready');
   }
 
   CB.shell = { signedIn: signedIn, signedOut: signedOut, workspace: workspace, setInbox: setInbox, project: project, clearProject: clearProject, setTools: setTools, accountFace: accountFace, groups: GROUPS };

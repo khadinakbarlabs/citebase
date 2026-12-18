@@ -32,6 +32,7 @@
     if (buttons && buttons.length) dlg.appendChild(foot);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
     dlg.addEventListener('cb-route', close);
+    if (CB.a11y) CB.a11y.trap(dlg); // Tab stays inside the window
     document.body.appendChild(dlg); dlg.showModal();
     return { close: close, el: dlg, foot: foot };
   };

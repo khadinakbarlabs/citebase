@@ -1,6 +1,8 @@
 @import url("portfolio.css");
 
 *{box-sizing:border-box}
+/* A control with the hidden attribute is gone for everyone: a class that sets display must not bring it back into the tab order. */
+[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* Base (wave C1): near-white canvas, ink text, one type family. Tokens live in theme.css. */
 body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans);letter-spacing:-.003em;-webkit-font-smoothing:antialiased;overflow-x:hidden}

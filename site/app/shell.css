@@ -2,6 +2,11 @@
    Built by shell.js into the fixed slots in index.html. Tokens come from theme.css.
    Three widths: full sidebar above 1000px, an icon rail from 601 to 1000px, top bar + bottom bar on phones. */
 
+/* Until the sign-in check finishes the layout is not known (top bar or sidebar), so the page waits unseen instead of
+   jumping when the sidebar appears. If the check never finishes, the page shows itself after a short wait. */
+body:not(.shell-ready) :is(.side, .app-main, .bottombar-slot) { visibility: hidden; animation: shell-reveal 0s 1.2s forwards; }
+@keyframes shell-reveal { to { visibility: visible; } }
+
 /* ---------- signed out: brand and look controls in one quiet row ---------- */
 .side { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--paper); }
 .brand { display: flex; align-items: center; gap: 8px; flex: none; padding: 2px 8px 2px 0; color: var(--ink); text-decoration: none;
@@ -86,6 +91,12 @@
   body.is-in .brand { padding: 2px 8px 12px; }
   body.is-in .side-project { margin-bottom: 6px; }
   body.is-in .side-scroll { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; margin: 0 -6px; padding: 0 6px 6px; overflow-y: auto; scrollbar-width: thin; }
+  /* A soft shadow at the top or bottom edge shows that more links are hidden there (the footer never covers them). */
+  body.is-in .side-scroll { background:
+    linear-gradient(var(--paper) 30%, transparent) 0 0 / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--paper) 70%) 0 100% / 100% 28px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent), transparent) 0 0 / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--ink) 16%, transparent)) 0 100% / 100% 10px no-repeat scroll; }
   body.is-in .side-nav-slot .nav-sec:first-child, body:not(.in-project) #crumbs .nav-sec:first-child { padding-top: 6px; }
   /* Inside a project the workspace links sit at the bottom of the menu, next to the account. */
   body.in-project #crumbs { margin-top: auto; padding-top: 10px; }
@@ -97,6 +108,14 @@
   body.is-in .bar-tools { position: absolute; top: 11px; right: 8px; }
   /* The setup card lives under the project pages. */
   .side .cb-setup { margin: 10px 2px 2px; padding: 12px; }
+}
+
+/* Shorter windows: tighter menu rows so all four workspace links, Account included, stay in reach. */
+@media (min-width: 601px) and (max-height: 940px) {
+  body.is-in .brand { padding-bottom: 8px; }
+  .nav-sec { padding-top: 8px; }
+  .nav-btn { height: 30px; }
+  .side .cb-setup { margin-top: 6px; padding: 10px 12px; }
 }
 
 /* ---------- 601 to 1000px: icon rail ---------- */
@@ -130,6 +149,12 @@
   .side .cb-setup { display: none; }
 }
 
+/* Rail on short windows: smaller buttons so the footer leaves room for every link. */
+@media (min-width: 601px) and (max-width: 1000px) and (max-height: 940px) {
+  .side .nav-btn { min-height: 34px; padding-block: 3px; }
+  .side .nav-btn .ic { width: 17px; height: 17px; }
+}
+
 /* ---------- phones: slim top bar and a bottom bar with More ---------- */
 @media (max-width: 600px) {
   .side { position: sticky; top: 0; z-index: 6; gap: 6px; min-height: 48px; padding: 8px 16px; }
@@ -145,7 +170,14 @@
   .account-trigger { padding: 2px; }
   .account-trigger .ps-t { display: none; }
   .account-list { max-width: calc(100vw - 32px); }
+  /* The project Tools menu sits at the left edge here, so it opens from the left and stays inside the screen. */
+  .project-tool-list { right: auto; left: 0; max-width: calc(100vw - 32px); }
   body.in-project .who .pill { display: none; }
+  /* Sample mode on a very narrow phone: the "Use my data" link would crowd the buttons, so the project name gets its own row. */
+  @media (max-width: 420px) {
+    body.is-in .side:has(.who .btn.link) { flex-wrap: wrap; }
+    body.is-in .side:has(.who .btn.link) .side-project { order: 9; flex: 1 1 100%; }
+  }
 
   body.is-in .bottombar-slot { display: block; }
   body.is-in main { padding-bottom: calc(var(--bottom-h) + 46px); }
