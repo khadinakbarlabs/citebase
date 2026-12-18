@@ -593,12 +593,22 @@
       return out;
     }};
   }
-  function scheduleEditor(project, done, current, questions, targetPage) {
+  // The time zones a person can pick from. The one already saved is always in the list.
+  function zoneList(saved) {
+    let zones = [];
+    try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = []; }
+    if (!zones.length) zones = ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Paris','Europe/Berlin','Asia/Dubai','Asia/Karachi','Asia/Kolkata','Asia/Singapore','Asia/Tokyo','Australia/Sydney'];
+    const all = new Set(['UTC', ...zones]); if (saved) all.add(saved);
+    return [...all].map(zone => [zone, zone === 'UTC' ? 'UTC (no daylight saving)' : zone.replace(/_/g,' ')]);
+  }
+  // Which check "Turn on" was pressed for: the window opens with that check ticked and says what is being turned on.
+  const TURN_ON_TITLES = {ai:'Turn on AI check',positions:'Turn on search positions',links:'Turn on backlinks',rivals:'Turn on rival snapshot'};
+  function scheduleEditor(project, done, current, questions, targetPage, turnOn) {
     const initial = current || {};
     const form = fields([
       ['frequency','Frequency','select',[['monthly','Monthly'],['weekly','Weekly'],['daily','Daily']]],
       ['weekday','Day of the week','select',weekdays.map((day,i)=>[String(i),day])],
-      ['month_day','Day of the month (1–28)','number'], ['local_time','Local start time','time'], ['timezone','Time zone'],
+      ['month_day','Day of the month (1–28)','number'], ['local_time','Local start time','time'], ['timezone','Time zone','select',zoneList(initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')],
       ['url','Starting page (defaults to the project website)','url'], ['max_pages','Maximum pages per site check','number'],
       ['include_ai','Include paid AI question checks','checkbox'],
       ['monthly_allowance','Monthly allowance in checks','number'], ['stop_date','Last date for site and AI checks (optional)','date']
@@ -628,7 +638,11 @@
         dayFields[name].hidden = controls[name].disabled;
       }
     }
-    controls.frequency.onchange = toggle; controls.include_ai.onchange = toggle; toggle();
+    controls.frequency.onchange = toggle; controls.include_ai.onchange = toggle;
+    // "Turn on" for one check: tick it here so the button keeps its promise. Nothing is saved until the person confirms.
+    const tc = tracking.controls, ticks = {ai:controls.include_ai,positions:tc.track_ranks,links:tc.track_backlinks,rivals:tc.track_rivals};
+    if (turnOn && ticks[turnOn]) { ticks[turnOn].checked = true; if (ticks[turnOn].onchange) ticks[turnOn].onchange(); }
+    toggle();
     // A spending limit sets the number of checks, so the allowance is not used with it.
     const limit = tracking.controls.monthly_budget_usd;
     const allowanceUse = () => { controls.monthly_allowance.disabled = !!String(limit.value || '').trim(); };
@@ -640,7 +654,7 @@
       aiFields,heading('Track over time'),...tracking.track,note('Each tracked check is a small paid check. You see the most it can cost before you confirm.'),
       heading('Limits'),tracking.budget,note('With a spending limit, Citebase works out how many checks fit in it each month.'),
       form.nodes[8],stopHelp,form.nodes[9]];
-    formDialog(current ? 'Revise schedule' : 'Plan a check', parts, 'Preview schedule', async () => {
+    formDialog(TURN_ON_TITLES[turnOn] || (current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
       const data = form.data();
       for (const name of ['stop_date','url','monthly_allowance']) if (!controls[name].value.trim()) delete data[name];
       Object.assign(data, tracking.data());
@@ -888,12 +902,19 @@
     reset.hidden = true;
     const filterForm = h('form',{class:'work-filters'}, filter.nodes, h('button',{class:'btn small',type:'submit',text:'Apply filters'}),reset);
     opportunities.appendChild(filterForm);
-    const reload = reader(opportunities,()=>get(project,'opportunities_list', query),(el,result) => {
+    // The kind chips count the whole list (all kinds, same other filters), so picking one never hides the others.
+    const reload = reader(opportunities,async()=>{
+      const result = await get(project,'opportunities_list', query);
+      if (!query.channel) return {...result, everyKind: result.opportunities || []};
+      const {channel, ...others} = query;
+      const all = await get(project,'opportunities_list', others).catch(() => null);
+      return {...result, everyKind: all ? all.opportunities || [] : result.opportunities || []};
+    },(el,result) => {
       const filtered = Object.keys(query).length > 0;
       reset.hidden = !filtered;
       const found = result.opportunities || [];
       const channels = [['answers','AI answers','brand'],['technical','Site audit','e1'],['off_page','Cited publishers','e2'],['search','Google search','e3']];
-      const bar = CB.summaryBar(channels.map(([key,label,tone]) => ({key,label,tone,count:found.filter(o => o.channel === key).length})),
+      const bar = CB.summaryBar(channels.map(([key,label,tone]) => ({key,label,tone,count:(result.everyKind || found).filter(o => o.channel === key).length})),
         query.channel || 'all', key => { filter.controls.channel.value = key === 'all' ? '' : key; filterForm.requestSubmit(); }, 'Filter findings by type');
       const list = h('div',{});
       el.append(...(bar ? [bar] : []), list);

@@ -145,8 +145,11 @@
       status.textContent = state.failed || (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
         ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.');
       status.hidden = !status.textContent;
+      var hadFocus = document.activeElement === more;
       more.hidden = !(rows.length > state.shown || state.next != null);
-      more.disabled = state.busy;
+      // aria-disabled, not disabled: a disabled button drops keyboard focus while the answers load.
+      more.setAttribute('aria-disabled', String(state.busy));
+      if (hadFocus && more.hidden) { var last = list.querySelector('li:last-child button'); if (last) last.focus(); }
     }
     function load() {
       if (state.busy || state.next == null) return;
@@ -159,6 +162,7 @@
         .then(function () { state.busy = false; if (box.isConnected) draw(); });
     }
     more.addEventListener('click', function () {
+      if (state.busy) return;
       var rows = state.answers.filter(keep);
       state.shown += PAGE;
       if (rows.length > state.shown - PAGE) draw(); else load();

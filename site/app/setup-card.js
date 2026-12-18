@@ -147,6 +147,9 @@
       var saved = setHidden(slug);
       document.querySelectorAll('.cb-setup').forEach(function (el) { if (el.dataset.project === slug) el.remove(); });
       var place = CB.hasProjectWork ? ' You can still finish setup in Settings › Project setup.' : '';
+      // The card with the focused button is gone: keep keyboard users on the page, not at its start.
+      var anchor = document.querySelector('main h1, main [role="heading"]') || document.querySelector('main');
+      if (anchor) { if (!anchor.hasAttribute('tabindex')) anchor.setAttribute('tabindex', '-1'); anchor.focus({ preventScroll: true }); }
       if (CB.toast) CB.toast((saved ? 'First week card hidden.' : 'First week card hidden until you reload the page.') + place);
     });
     return card;

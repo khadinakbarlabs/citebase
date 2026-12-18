@@ -205,3 +205,4 @@ div.c4-email-body p { margin: 0 0 8px; }
 
 /* The page area takes focus after a page change so keyboard and screen-reader users land in it; it is not a control, so no ring. */
 .tabbody:focus-visible{outline:none}
+.c4-ans-more[aria-disabled="true"] { opacity: .55; cursor: progress; }

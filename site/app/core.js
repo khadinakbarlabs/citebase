@@ -37,6 +37,43 @@
   CB.clear = function (el) { while (el.firstChild) el.removeChild(el.firstChild); return el; };
   var h = CB.h, s = CB.s;
 
+  /* ---------- keep keyboard focus on the control that was used ----------
+     Many lists are redrawn when a chip, select, sort header or "Show more" is used. The old control is thrown
+     away, so focus would drop to the page start. We remember the control that was used, and when the redraw
+     leaves focus on nothing, put it back on the matching new control. One place, so every list gets it. */
+  (function () {
+    var CONTROL = 'button, select, summary, [role="tab"], input[type="checkbox"], input[type="radio"]';
+    var memo = null;
+    function words(el) { return (el.getAttribute('aria-label') || el.textContent || '').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim(); }
+    function groupOf(el) { return el.closest('[role="group"], .record-toolbar, form, .card, table, section') || document.body; }
+    function remember(el) {
+      if (!el || !el.closest || !el.matches(CONTROL) || !el.closest('main, #app, .shell-body, body')) return;
+      var group = groupOf(el), same = Array.prototype.filter.call(group.querySelectorAll(el.tagName), function (n) { return words(n) === words(el); });
+      var chain = [], node = el.parentElement;
+      while (node && node !== document.body) { chain.push(node); node = node.parentElement; }
+      memo = { el: el, tag: el.tagName, name: words(el), cls: el.className, label: group.getAttribute('aria-label') || '', ordinal: same.indexOf(el), chain: chain, at: Date.now() };
+      [0, 80, 300, 900].forEach(function (ms) { setTimeout(function () { restore(memo); }, ms); });
+    }
+    function lost() { var a = document.activeElement; return !a || a === document.body || a === document.documentElement; }
+    function restore(m) {
+      if (!m || m !== memo || !lost() || m.el.isConnected || Date.now() - m.at > 2500) return;
+      if (document.querySelector('dialog[open]')) return;
+      var root = null;
+      for (var i = 0; i < m.chain.length; i++) if (m.chain[i].isConnected) { root = m.chain[i]; break; }
+      if (!root) return;
+      var found = Array.prototype.filter.call(root.querySelectorAll(m.tag), function (n) {
+        return words(n) === m.name && n.className === m.cls && n.getClientRects().length;
+      });
+      if (!found.length) return;
+      var pick = found[Math.min(Math.max(m.ordinal, 0), found.length - 1)];
+      try { pick.focus({ preventScroll: true }); } catch (e) { pick.focus(); }
+      if (document.activeElement === pick) memo = null;
+    }
+    document.addEventListener('click', function (e) { remember(e.target.closest && e.target.closest(CONTROL)); }, true);
+    document.addEventListener('change', function (e) { remember(e.target); }, true);
+    CB.keepFocus = { remember: remember };
+  })();
+
   /* ---------- formatting ---------- */
   CB.pct = function (x) { return x == null || isNaN(x) ? '–' : Math.round(x * 100) + '%'; };
   CB.num = function (x) { return x == null || isNaN(x) ? '–' : Math.round(Number(x)).toLocaleString('en-US'); };

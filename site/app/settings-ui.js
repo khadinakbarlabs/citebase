@@ -72,7 +72,7 @@
       host.appendChild(h('div', { class: 'c6-grid' }, cards.map(function (c) {
         var act = null;
         if (c.action === 'turn_on') act = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Turn on',
-          'aria-label': 'Turn on ' + c.title.toLowerCase(), onclick: function () { T.editor(slug, reload, entry, questions); } });
+          'aria-label': 'Turn on ' + c.title.toLowerCase(), onclick: function () { T.editor(slug, reload, entry, questions, undefined, c.key); } });
         if (c.action === 'summary' && CB.hasProjectWork) act = h('a', { class: 'btn tiny ghost', href: CB.nav.href(slug, 'outreach'),
           text: c.included ? 'Change in Outreach' : 'Set up in Outreach' });
         return checkCard(c, act);
