@@ -24,9 +24,10 @@ function google(overrides={}){
    {dailyMetric:'WEBSITE_CLICKS',timeSeries:{datedValues:[day(2026,11,21,3)]}},
    {dailyMetric:'BUSINESS_DIRECTION_REQUESTS',timeSeries:{datedValues:[day(2026,11,21,1)]}}]}]};
   if(url.includes('/searchkeywords/'))return {searchKeywordsCounts:[{searchKeyword:'drain',insightsValue:{threshold:'15'}},{searchKeyword:'plumber near me',insightsValue:{value:'40'}}]};
-  if(url.includes('/reviews?'))return {averageRating:4.567,totalReviewCount:12,reviews:[
-   {reviewId:'r1',starRating:'FIVE',comment:'Great job',reviewer:{displayName:'Ann'},createTime:'2026-12-01T00:00:00Z'},
-   {reviewId:'r2',starRating:'TWO',comment:'Late',reviewer:{displayName:'Bob'},reviewReply:{comment:'Sorry Bob'}}]};
+  if(url.includes('/reviewSummary'))return {name:'locations/22/reviewSummary',averageRating:4.6,reviewCount:12};
+  if(url.includes('/reviews?'))return {totalSize:12,reviews:[
+   {reviewId:'r1',starRating:5,comment:'Great job',reviewer:{displayName:'Ann'},createTime:'2026-12-01T00:00:00Z'},
+   {reviewId:'r2',starRating:2,comment:'Late',reviewer:{displayName:'Bob'},reviewReply:{comment:'Sorry Bob',reviewReplyState:'APPROVED'}}]};
   throw Error('Unexpected '+url);
  };
  return {api,calls};
@@ -57,19 +58,81 @@ test('a report adds up 28 days, checks the profile and counts unanswered reviews
  assert.deepEqual(r.extra.totals,{views:19,search_views:4,maps_views:15,calls:2,website_clicks:3,direction_requests:1});
  assert.equal(r.count,2,'days outside the window are dropped');
  assert.equal(r.extra.completeness.score,100);
- assert.equal(r.extra.reviews.average,4.57);
+ assert.equal(r.extra.reviews.average,4.6);
  assert.equal(r.extra.reviews.total,12);
+ assert.deepEqual(r.extra.reviews.latest.map(x=>x.rating),[5,2]);
  assert.equal(r.extra.reviews.unanswered,1);
  assert.deepEqual(r.extra.reviews.waiting.map(x=>x.id),['r1']);
  assert.equal(r.extra.reviews.latest[1].reply,'Sorry Bob');
  assert.deepEqual(r.extra.keywords[0],{term:'plumber near me',views:40,under:null});
  assert.equal(r.summary.name,'Acme Plumbing');
- assert.deepEqual(r.summary.reviews,{average:4.57,total:12,unanswered:1});
+ assert.deepEqual(r.summary.reviews,{average:4.6,total:12,unanswered:1});
  const perf=new URL(calls.find(u=>u.includes(':fetch')));
  assert.equal(perf.searchParams.getAll('dailyMetrics').length,7);
  assert.equal(perf.searchParams.get('dailyRange.start_date.day'),'15');
- assert.ok(calls.some(u=>u.startsWith('https://mybusiness.googleapis.com/v4/accounts/1/locations/22/reviews?')));
+ const listing=new URL(calls.find(u=>u.includes('/reviews?')));
+ assert.equal(listing.origin+listing.pathname,'https://businessprofilereviews.googleapis.com/v1alpha/locations/22/reviews');
+ assert.equal(listing.searchParams.get('pageSize'),'50');
+ assert.equal(listing.searchParams.get('orderBy'),'updateTime desc');
+ assert.ok(calls.includes('https://businessprofilereviews.googleapis.com/v1alpha/locations/22/reviewSummary'));
+ assert.ok(calls.every(u=>!u.includes('mybusiness.googleapis.com/v4')),'the old reviews service is never called');
  assert.ok(calls.every(u=>!/updateReply|\/reply\b/.test(u)),'read-only: never touches replies');
+});
+
+test('reviews still load when the rating summary fails, with no average',async()=>{
+ const {api}=google({'/reviewSummary':Error('denied')});
+ const r=await gb.report('accounts/1/locations/22',api,'acme.test',NOW);
+ assert.equal(r.extra.reviews.average,null);
+ assert.equal(r.extra.reviews.total,12);
+ assert.equal(r.extra.reviews.unanswered,1);
+});
+
+test('a profile with no reviews shows zero reviews and no average',async()=>{
+ const {api}=google({'/reviewSummary':{averageRating:0,reviewCount:0},'/reviews?':{reviews:[],totalSize:0}});
+ const r=await gb.report('accounts/1/locations/22',api,'acme.test',NOW);
+ assert.deepEqual(r.summary.reviews,{average:null,total:0,unanswered:0});
+});
+
+test('the review count falls back to the summary, then to the reviews read',async()=>{
+ const reviews=[{reviewId:'r1',starRating:4}];
+ const fromSummary=await gb.report('accounts/1/locations/22',google({'/reviews?':{reviews}}).api,'acme.test',NOW);
+ assert.equal(fromSummary.extra.reviews.total,12);
+ const counted=await gb.report('accounts/1/locations/22',google({'/reviews?':{reviews},'/reviewSummary':Error('denied')}).api,'acme.test',NOW);
+ assert.equal(counted.extra.reviews.total,1);
+});
+
+test('a star rating is read as a number from 1 to 5, or the older word form',()=>{
+ assert.equal(gb.reviewOf({starRating:5}).rating,5);
+ assert.equal(gb.reviewOf({starRating:1}).rating,1);
+ assert.equal(gb.reviewOf({starRating:'FOUR'}).rating,4);
+ for(const bad of [0,6,2.5,'5','toString','constructor',null,undefined])assert.equal(gb.reviewOf({starRating:bad}).rating,null);
+});
+
+test('a reply Google rejected leaves the review waiting; a pending or approved one answers it',()=>{
+ const rejected=gb.reviewOf({reviewId:'r',reviewReply:{comment:'Hi',reviewReplyState:'REJECTED'}});
+ assert.equal(rejected.replied,false);assert.equal(rejected.reply,null);
+ for(const state of ['APPROVED','PENDING',undefined])assert.equal(gb.reviewOf({reviewReply:{comment:'Hi',reviewReplyState:state}}).replied,true);
+});
+
+test('a second page of reviews is read with the page token, and no further',async()=>{
+ const pages=[];
+ const {api}=google();
+ const paged=async url=>{
+  if(!url.includes('/reviews?'))return api(url);
+  pages.push(new URL(url).searchParams.get('pageToken'));
+  return {totalSize:500,nextPageToken:'next'+pages.length,reviews:[{reviewId:'p'+pages.length,starRating:3}]};
+ };
+ const r=await gb.report('accounts/1/locations/22',paged,'acme.test',NOW);
+ assert.deepEqual(pages,[null,'next1']);
+ assert.equal(r.extra.reviews.checked,2);
+ assert.equal(r.extra.reviews.total,500);
+});
+
+test('reviews failing on both calls still saves the performance report',async()=>{
+ const {api}=google({'/reviewSummary':Error('denied'),'/reviews?':Error('denied')});
+ const r=await gb.report('accounts/1/locations/22',api,'acme.test',NOW);
+ assert.equal(r.extra.reviews,null);
+ assert.deepEqual(r.extra.totals.views,19);
 });
 
 test('missing profile details become plain fixes',()=>{

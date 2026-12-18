@@ -6,7 +6,8 @@ const scope='https://www.googleapis.com/auth/business.manage';
 const ACCOUNTS='https://mybusinessaccountmanagement.googleapis.com/v1/accounts';
 const INFO='https://mybusinessbusinessinformation.googleapis.com/v1/';
 const PERFORMANCE='https://businessprofileperformance.googleapis.com/v1/';
-const REVIEWS='https://mybusiness.googleapis.com/v4/';
+// Reviews come from the Business Profile Reviews API. It names a location without its account.
+const REVIEWS='https://businessprofilereviews.googleapis.com/v1alpha/';
 const READ_MASK='name,title,storefrontAddress,phoneNumbers,websiteUri,categories,regularHours,profile,metadata,openInfo';
 const MAX_ACCOUNT_PAGES=5, MAX_LOCATION_PAGES=5, MAX_LOCATIONS=300, MAX_OTHERS=5;
 const MAX_REVIEW_PAGES=2, LATEST_REVIEWS=10, MAX_KEYWORDS=30, TEXT_LIMIT=1000;
@@ -14,6 +15,11 @@ const METRICS={views_search_desktop:'BUSINESS_IMPRESSIONS_DESKTOP_SEARCH',views_
  views_maps_desktop:'BUSINESS_IMPRESSIONS_DESKTOP_MAPS',views_maps_mobile:'BUSINESS_IMPRESSIONS_MOBILE_MAPS',
  calls:'CALL_CLICKS',website_clicks:'WEBSITE_CLICKS',direction_requests:'BUSINESS_DIRECTION_REQUESTS'};
 const STARS={ONE:1,TWO:2,THREE:3,FOUR:4,FIVE:5};
+const MIN_STARS=1, MAX_STARS=5;
+// Google sends a whole number from 1 to 5. The older word form (ONE to FIVE) is still read.
+const stars=value=>Number.isInteger(value)&&value>=MIN_STARS&&value<=MAX_STARS?value:(typeof value==='string'&&Object.hasOwn(STARS,value)?STARS[value]:null);
+// A reply Google rejected never went live, so the review still waits for an answer.
+const liveReply=reply=>reply?.comment&&reply.reviewReplyState!=='REJECTED'?reply.comment:null;
 const ID=/^accounts\/(\d{1,30})\/locations\/(\d{1,30})$/;
 
 const bare=host=>String(host||'').toLowerCase().replace(/^www\./,'');
@@ -122,22 +128,28 @@ async function keywords(api,locationId,endDate){
  }).filter(k=>k.term).sort((a,b)=>(b.views??b.under??0)-(a.views??a.under??0)).slice(0,MAX_KEYWORDS);
 }
 function reviewOf(r){
- return {id:text(r.reviewId,200),rating:STARS[r.starRating]||null,author:text(r.reviewer?.displayName,100),
+ const reply=liveReply(r.reviewReply);
+ return {id:text(r.reviewId,200),rating:stars(r.starRating),author:text(r.reviewer?.displayName,100),
   text:text(r.comment),created:text(r.createTime,40),updated:text(r.updateTime,40),
-  replied:Boolean(r.reviewReply?.comment),reply:r.reviewReply?.comment?text(r.reviewReply.comment):null};
+  replied:Boolean(reply),reply:reply?text(reply):null};
 }
-async function reviews(api,id){
+// The average rating lives in its own summary call. If that call fails the reviews still load, without an average.
+async function reviews(api,locationId){
+ const summaryReply=api(REVIEWS+locationId+'/reviewSummary').catch(()=>null);
  const list=[];let cursor='',pages=0,first=null;
  do{
   if(++pages>MAX_REVIEW_PAGES)break;
-  const reply=await api(REVIEWS+id+'/reviews?'+new URLSearchParams({pageSize:'50',orderBy:'updateTime desc',...(cursor?{pageToken:cursor}:{})}));
+  const reply=await api(REVIEWS+locationId+'/reviews?'+new URLSearchParams({pageSize:'50',orderBy:'updateTime desc',...(cursor?{pageToken:cursor}:{})}));
   first=first||reply;
   list.push(...(reply.reviews||[]).map(reviewOf));
   cursor=reply.nextPageToken;
  }while(cursor);
+ const summary=await summaryReply;
  const unanswered=list.filter(r=>!r.replied);
- return {average:typeof first?.averageRating==='number'?Number(first.averageRating.toFixed(2)):null,
-  total:Number.isInteger(first?.totalReviewCount)?first.totalReviewCount:list.length,
+ const count=[first?.totalSize,summary?.reviewCount].find(Number.isInteger);
+ // Google reports an average of 0 when there are no reviews; that is "no rating", not a rating of zero.
+ return {average:typeof summary?.averageRating==='number'&&summary.averageRating>0?Number(summary.averageRating.toFixed(2)):null,
+  total:count??list.length,
   checked:list.length,unanswered:unanswered.length,latest:list.slice(0,LATEST_REVIEWS),
   // Reviews still waiting for a reply, newest first, so the assistant can draft replies for the owner to approve.
   waiting:unanswered.slice(0,LATEST_REVIEWS)};
@@ -152,7 +164,7 @@ async function report(id,api,site,now=Date.now){
  const startDate=day(30),endDate=day(3);
  const profile=profileOf(loc);
  const [perf,words,rev]=await Promise.all([performance(api,locationId,startDate,endDate),
-  keywords(api,locationId,endDate).catch(()=>null),reviews(api,id).catch(()=>null)]);
+  keywords(api,locationId,endDate).catch(()=>null),reviews(api,locationId).catch(()=>null)]);
  const check=completeness(profile);
  // The short summary rides on the import record, so the dashboard's Local card needs no extra read.
  const summary={name:profile.name,category:profile.category,maps_url:profile.maps_url,completeness:check,totals:perf.totals,
