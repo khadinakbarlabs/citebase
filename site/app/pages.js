@@ -75,22 +75,22 @@
 
   /* ---------- activity ---------- */
   P.activity = function (main, projects) {
-    main.appendChild(head('Activity', 'Runs of Citebase and its data checks in your Apify account.'));
+    main.appendChild(head('Activity', 'Checks that Citebase and its data tools ran in your Apify account.'));
     var body = h('div', {}, h('p', { class: 'muted', text: 'Loading your runs…' }));
     main.appendChild(body);
     P.citebaseRuns(200).then(function (runs) {
       CB.clear(body);
-      if (!runs.length) { body.appendChild(card('No runs yet', null, h('p', { class: 'empty', text: 'Runs appear here when your assistant or this dashboard uses Citebase.' }))); return; }
+      if (!runs.length) { body.appendChild(card('No checks yet', null, h('p', { class: 'empty', text: 'Checks appear here when your assistant or this dashboard uses Citebase.' }))); return; }
       var running = runs.filter(function (r) { return /RUNNING|READY/.test(r.status); }).length;
       var failed = runs.filter(function (r) { return /FAILED|TIMED-OUT|ABORTED/.test(r.status); }).length;
-      body.appendChild(h('div', { class: 'stats' }, stat('Runs shown', String(runs.length)), stat('Running now', String(running), running ? 'warn' : null),
+      body.appendChild(h('div', { class: 'stats' }, stat('Checks shown', String(runs.length)), stat('Running now', String(running), running ? 'warn' : null),
         stat('Done', String(runs.length - running - failed), 'good'), stat('Failed or stopped', String(failed), failed ? 'bad' : null)));
       var days = [], counts = {};
       for (var i = 13; i >= 0; i--) { var dd = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); days.push(dd); counts[dd] = 0; }
       runs.forEach(function (r) { var k = (r.startedAt || '').slice(0, 10); if (k in counts) counts[k]++; });
-      body.appendChild(card('Runs per day', 'Last 14 days.', CB.lineChart({ labels: days.map(CB.short), height: 180, width: 820, aria: 'Runs per day',
+      body.appendChild(card('Checks per day', 'Last 14 days.', CB.lineChart({ labels: days.map(CB.short), height: 180, width: 820, aria: 'Checks per day',
         max: Math.max(4, Math.max.apply(null, days.map(function (x) { return counts[x]; }))), fmt: function (v) { return v == null ? '–' : String(Math.round(v)); },
-        series: [{ name: 'Runs', cls: 'cb', vals: days.map(function (x) { return counts[x]; }) }], tipTitle: function (j) { return CB.day(days[j]); } })));
+        series: [{ name: 'Checks', cls: 'cb', vals: days.map(function (x) { return counts[x]; }) }], tipTitle: function (j) { return CB.day(days[j]); } })));
       var chosen = {};
       var importBtn = h('button', { type: 'button', class: 'btn tiny', text: 'Import selected', disabled: true });
       importBtn.addEventListener('click', function () {

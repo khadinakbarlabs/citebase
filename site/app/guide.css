@@ -6,6 +6,8 @@
 }
 .tour-guide { margin: 1.2rem auto 0; width: min(calc(100% - 2rem), 1200px); padding-bottom: 1.45rem; overflow: hidden; box-sizing: border-box; }
 .welcome-guide { margin: 0 0 1.35rem; }
+/* The tour card stays in view while a step scrolls its control to the middle of the screen. */
+.tour-guide { position: sticky; top: .5rem; z-index: 5; }
 .guide-copy { min-width: 0; }
 .guide-label, .guide-code-label { display: block; color: var(--brand); font:600 .76rem/1.4 var(--sans); }
 .guide-copy h2, .connection-card h2 { font:600 clamp(1.15rem, 2.3vw, 1.55rem)/1.17 var(--display); letter-spacing:-.02em; margin: .18rem 0 .32rem; }
@@ -48,7 +50,7 @@
 .storage-recovery .ext { display:inline-block; margin-top: .4rem; }
 @media (max-width:760px) {
   .tour-guide, .welcome-guide { align-items: flex-start; flex-direction: column; gap:.7rem; padding:1rem; }
-  .tour-guide { width:calc(100% - 1.4rem); padding-bottom:1.1rem; }
+  .tour-guide { width:calc(100% - 1.4rem); padding-bottom:1.1rem; top:3.6rem; }
   .connection-layout { grid-template-columns:minmax(0,1fr); }
   .guide-actions { flex-shrink:1; }
 }

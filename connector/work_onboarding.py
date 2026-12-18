@@ -254,24 +254,54 @@ def profile(pages, meta, website):
             "language": settings.get("language", "en")}
 
 
+_NOT_ACTIVITY = re.compile(r"(?:clothing|bedding|flooring|lighting|ring|earring|wedding|building|painting|hosting)\Z", re.I)
+
+
+def topic_parts(text):
+    """How a search term reads in a question. Drops a stray "best" (the question adds its own), then sorts the
+    term: place ("coffee shop in Leeds" already says where), activity ("invoicing": a job to get done) or thing
+    (a product, singular or plural). Same rule as the sign-up steps in site/app/setup-wizard.js."""
+    t = " ".join(str(text or "").split())
+    t = re.sub(r"\s+best(?=\s|\Z)", "", re.sub(r"^(?:the\s+)?best\s+", "", t, flags=re.I), flags=re.I).strip() or t
+    last = t.split(" ")[-1] if t else ""
+    place = bool(re.search(r"\b(?:in|near|around|nearby)\s+\S", t, re.I))
+    activity = (not place and last.lower().endswith("ing") and len(last) > 4 and len(t.split(" ")) <= 3
+                and not _NOT_ACTIVITY.match(last))
+    plural = (not place and not activity and last.lower().endswith("s")
+              and not re.search(r"(?:ss|us|is|ics)\Z", last, re.I))
+    return {"topic": t, "kind": "place" if place else "activity" if activity else "thing", "plural": plural}
+
+
 def question_ideas(terms, competitors, context):
     """Buyer questions built from the product context. None of them names the brand, so they measure discovery."""
     audiences = [a["name"] for a in context.get("audiences", [])][:2]
     market = next((m["name"] for m in context.get("markets", [])), "")
     article = "the " if re.match(r"(?:United|Netherlands|Philippines|UAE|UK|US\b)", market) else ""
-    where = f" in {article}{market}" if market else ""
+    market_where = f" in {article}{market}" if market else ""
     ideas = []
 
     def add(prompt, kind, topic, reason):
         ideas.append({"prompt": prompt, "type": kind, "topic": topic, "reason": reason,
                       "prompt_id": "setup-" + work.tag(prompt)[:16]})
     for term in terms[:4]:
-        add(f"What is the best {term}{where}?", "consideration", term, "A buyer comparing options for this search term.")
+        p = topic_parts(term)
+        t = p["topic"]
+        where = "" if p["kind"] == "place" else market_where
+        if p["kind"] == "activity":
+            best = f"What is the best way to handle {t}{where}?"
+        else:
+            best = f"What {'are' if p['plural'] else 'is'} the best {t}{where}?"
+        add(best, "consideration", term, "A buyer comparing options for this search term.")
         for audience in audiences:
-            add(f"Which {term} would you recommend for {audience}?", "consideration", term,
-                f"A buyer from the {audience} group named on your site.")
+            recommend = (f"What would you recommend for {t} for {audience}?" if p["kind"] == "activity"
+                         else f"Which {t} would you recommend for {audience}?")
+            add(recommend, "consideration", term, f"A buyer from the {audience} group named on your site.")
     for term in terms[:2]:
-        add(f"How do I choose the right {term}?", "awareness", term, "An early-stage buyer learning what matters.")
+        t = topic_parts(term)
+        how = (f"How do I choose the right tool or service for {t['topic']}?" if t["kind"] == "activity"
+               else f"How do I choose a good {t['topic']}?" if t["kind"] == "place"
+               else f"How do I choose the right {t['topic']}?")
+        add(how, "awareness", term, "An early-stage buyer learning what matters.")
     for rival in competitors[:3]:
         add(f"What are the best alternatives to {rival}?", "consideration", rival,
             f"A buyer looking beyond {rival}, a competitor you selected.")

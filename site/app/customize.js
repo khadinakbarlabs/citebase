@@ -60,7 +60,7 @@
         choice('View', [['simple', 'Simple'], ['full', 'Full']], prefs.view || 'simple', function (v) {
           prefs.view = v; prefs.viewAsked = true; save(); if (CB.fullUI) CB.fullUI.changed();
         }),
-        choice('Spacing', [['comfortable', 'Roomy'], ['compact', 'Compact']], prefs.density, function (v) { prefs.density = v; save(); }),
+        choice('Spacing', [['comfortable', 'Comfortable'], ['compact', 'Compact']], prefs.density, function (v) { prefs.density = v; save(); }),
         toggle('Show tips', 'A short line under each section explains it. Off keeps tips behind the ? buttons.', prefs.tips,
           function (v) { prefs.tips = v; save(); }),
         // These two switches only change a project's Home, so they show only while a project is open.

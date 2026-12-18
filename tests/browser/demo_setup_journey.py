@@ -20,7 +20,7 @@ def check_signin(page, base):
         expect(sample).to_have_attribute("href", "./?demo=1")
         a, b = sign_in.bounding_box(), sample.bounding_box()
         assert abs(a["height"] - b["height"]) < 2 and abs(a["width"] - b["width"]) < 2, (a, b)
-        expect(page.get_by_text("One Apify account. Citebase charges no fee of its own.", exact=True)).to_be_visible()
+        expect(page.get_by_text("Apify is the service that runs your checks. Creating an account is free. Citebase charges no fee of its own.", exact=True)).to_be_visible()
         example = page.get_by_role("complementary", name="Example of what Citebase checks")
         expect(example.get_by_text("Example", exact=True)).to_be_visible()
         expect(example).to_contain_text("A made-up answer about a made-up brand")
@@ -99,15 +99,16 @@ def check_demo_setup(page, base):
         expect(review).to_contain_text("Connect Search Console right after setup")
         dialog.get_by_role("button", name="Edit Rivals").click()
         dialog.get_by_label("Competitors").fill("Sunrise Bakery")
-        nxt.click()
-        skip_step.click()
+        # After an Edit one button goes straight back to the review, and the earlier Google choice is kept.
+        dialog.get_by_role("button", name="Save and back to review").click()
+        expect(dialog.get_by_role("heading", name="Ready to create your project")).to_be_visible()
         expect(review).to_contain_text("Sunrise Bakery")
-        expect(review).to_contain_text("Not now. You can connect it later.")
-        skip = dialog.get_by_role("button", name="Skip for now")
+        expect(review).to_contain_text("Connect Search Console right after setup")
+        skip = dialog.get_by_role("button", name="Save without checking")
         check = dialog.get_by_role("button", name="Create and check the site")
         expect(skip).to_be_visible()
         expect(check).to_have_accessible_description(re.compile("Citebase charges no fee of its own"))
-        # "Skip for now" is as big as the main button.
+        # "Save without checking" is as big as the main button.
         skip_box, check_box = skip.bounding_box(), check.bounding_box()
         assert abs(skip_box["height"] - check_box["height"]) < 2, (skip_box, check_box)
         fits_viewport(page)
@@ -132,14 +133,21 @@ def check_demo_setup(page, base):
         expect(page.locator(".fr")).to_have_count(0)
 
         # "Your first week": the 5 setup steps plus the follow-on steps the sample data can answer.
+        # Acme has real rivals (measured and named in answers), so the rivals step ticks and nothing is left to do.
         card = page.get_by_role("region", name="Your first week")
+        expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
+        expect(card).to_have_count(0)
+        page.goto(base + "/app/?demo=1#/p/northwind-cafe/home")
+        expect(page.get_by_role("heading", name="Northwind Caf\u00e9", exact=True)).to_be_visible()
+        expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
         expect(card).to_have_count(1)
-        expect(card).to_contain_text("8 of 9 done")
-        expect(card).to_contain_text("Next: Add your rivals")
-        expect(card.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/acme-payroll/settings")
+        expect(card).to_contain_text("6 of 9 done")
+        expect(card).to_contain_text("Next: Approve your first email")
         card.get_by_text("See all 9 steps").click()
         for step in ("Approve your first email", "Publish your first fix", "Connect Search Console", "Turn on automatic checks"):
             expect(card.get_by_role("listitem").filter(has_text=step)).to_have_count(1)
+        # The rivals step is ticked because rivals exist, and it would open Competitors.
+        expect(card.locator("li.is-done").filter(has_text="Add your rivals")).to_have_count(1)
         if width == 375:
             # On phones: a short headline, then the queue, then the card. The card never pushes the queue down.
             expect(page.locator(".home-lede")).to_be_hidden()
@@ -152,17 +160,17 @@ def check_demo_setup(page, base):
         card.get_by_role("button", name="Hide the first week card for this project").click()
         expect(page.get_by_role("region", name="Your first week")).to_have_count(0)
         page.reload()
-        expect(page.get_by_role("heading", name="Acme Payroll", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Northwind Caf\u00e9", exact=True)).to_be_visible()
         expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
         expect(page.get_by_role("region", name="Your first week")).to_have_count(0)
-        # Hidden for this project only.
-        page.goto(base + "/app/?demo=1#/p/northwind-cafe/home")
+        # Show the card again for the next width (same page, so reset the saved display choices in place).
+        page.evaluate("() => window.CitebasePrefs.reset()")
+        page.reload()
         expect(page.get_by_role("region", name="Your first week")).to_have_count(1)
         # Away from Home the card stays in the sidebar on wide screens.
         if width == 1280:
             page.goto(base + "/app/?demo=1#/p/northwind-cafe/answers")
             expect(page.get_by_role("region", name="Your first week")).to_have_count(1)
-        # Show the card again for the next width (same page, so reset the saved display choices in place).
         page.evaluate("() => window.CitebasePrefs.reset()")
 
 
@@ -275,3 +283,71 @@ def check_demo_queue(page, base):
     expect(cafe.get_by_label("1 email waiting")).to_be_visible()
     expect(cafe.get_by_label("1 connection waiting")).to_be_visible()
     expect(cafe.get_by_role("link", name=re.compile("^Review all"))).to_have_count(0)
+
+
+def check_share_report(page, base):
+    """Nothing public is made until the clear button is pressed. The sample only says it is a sample.
+    Signed-in behaviour is reached by switching the sample page's flag and recording every tool call: no network."""
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.goto(base + "/app/?demo=1#/p/acme-payroll/reports")
+    expect(page.get_by_role("heading", name="Reports", exact=True)).to_be_visible()
+    # The card no longer promises a preview before the link exists.
+    expect(page.get_by_text("you can preview it first")).to_have_count(0)
+    page.evaluate("() => { window.__calls = []; const real = window.CB.tool; window.CB.tool = (name, args) => { window.__calls.push(name); return real(name, args); }; }")
+    calls = lambda: page.evaluate("() => window.__calls.filter(n => n === 'make_report')")
+
+    # Sample: one honest line, no create button, no call.
+    page.get_by_role("button", name="Make a share link").click()
+    sample = page.get_by_role("dialog", name="Share a report")
+    expect(sample).to_contain_text("This is a sample. Sign in with Apify to make a link anyone can open.")
+    expect(sample.get_by_role("button", name="Create public link")).to_have_count(0)
+    expect(sample).not_to_contain_text("was saved")
+    sample.get_by_role("button", name="Close", exact=True).first.click()
+    assert calls() == [], calls()
+
+    # Signed in (simulated): the window explains what becomes public and waits for the yes.
+    page.evaluate("""() => { window.CB.demo = false;
+      window.CB.tool = (name) => { window.__calls.push(name); return Promise.resolve({ share_url: 'https://example.com/r/sample', note: '' }); }; }""")
+
+    def open_window(opener):
+        opener()
+        dialog = page.get_by_role("dialog", name=re.compile("Share a report|Report for a prospect"))
+        expect(dialog).to_contain_text("Anyone with the link can open it")
+        expect(dialog).to_contain_text("Acme Payroll")
+        expect(dialog).to_contain_text("You can make it again later")
+        expect(dialog.get_by_role("button", name="Create public link")).to_be_visible()
+        assert calls() == [], "make_report was called before the confirm button: %r" % calls()
+        return dialog
+
+    reports_button = lambda: page.get_by_role("button", name="Make a share link")
+    # Escape, the X and Cancel all make nothing.
+    open_window(lambda: reports_button().click())
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    open_window(lambda: reports_button().click()).get_by_role("button", name="Close", exact=True).first.click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    open_window(lambda: reports_button().click()).get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    assert calls() == [], calls()
+
+    # Only the named button creates the link, once.
+    dialog = open_window(lambda: reports_button().click())
+    dialog.get_by_role("button", name="Create public link").click()
+    expect(dialog).to_contain_text("https://example.com/r/sample")
+    assert calls() == ["make_report"], calls()
+    dialog.get_by_role("button", name="Close", exact=True).first.click()
+
+    # The Project tools menu item and the prospect report follow the same rule.
+    page.evaluate("() => { window.__calls.length = 0; }")
+    tools = page.locator("details.project-tools")
+    for label, title in (("Share report", "Share a report"), ("Report for a prospect", "Report for a prospect")):
+        if page.get_by_role("button", name=label, exact=True).count() == 0:
+            tools.locator("summary").click()
+        if page.get_by_role("button", name=label, exact=True).count() == 0:
+            assert label == "Report for a prospect", "missing menu item " + label
+            continue
+        dialog = open_window(lambda: page.get_by_role("button", name=label, exact=True).click())
+        expect(dialog).to_have_accessible_name(title)
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        assert calls() == [], calls()

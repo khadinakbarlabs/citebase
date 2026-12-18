@@ -94,3 +94,7 @@
 @media (prefers-reduced-motion: reduce) { .cb-setup-bar i { transition: none; } }
 .portfolio-head-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .home-trend-note { margin: .35rem 0 0; font-size: .8rem; color: var(--muted); }
+.wiz-discard { padding: .85rem 1rem; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
+.wiz-discard[hidden] { display: none; }
+.wiz-discard p { margin: 0 0 .6rem; font-weight: 600; }
+.wiz-discard-go { display: flex; gap: .5rem; flex-wrap: wrap; }

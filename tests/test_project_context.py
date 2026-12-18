@@ -45,7 +45,35 @@ class ProfileTests(unittest.TestCase):
 
     def test_question_ideas_without_market_or_audience(self):
         prompts = [q["prompt"] for q in onboarding.question_ideas(["boots"], [], {})]
-        self.assertEqual(prompts, ["What is the best boots?", "How do I choose the right boots?"])
+        self.assertEqual(prompts, ["What are the best boots?", "How do I choose the right boots?"])
+
+
+class QuestionWordingTests(unittest.TestCase):
+    """Auto-written questions stay grammatical for any kind of topic (same rule as the sign-up steps)."""
+    ctx = {"audiences": [], "markets": [{"name": "United States"}]}
+
+    def first(self, topic):
+        return [q["prompt"] for q in onboarding.question_ideas([topic], [], self.ctx)]
+
+    def test_topics_read_as_real_questions(self):
+        cases = {
+            "payroll software": ["What is the best payroll software in the United States?", "How do I choose the right payroll software?"],
+            "best payroll software for small business": ["What is the best payroll software for small business in the United States?",
+                                                         "How do I choose the right payroll software for small business?"],
+            "the best brunch": ["What is the best brunch in the United States?", "How do I choose the right brunch?"],
+            "running shoes": ["What are the best running shoes in the United States?", "How do I choose the right running shoes?"],
+            "invoicing": ["What is the best way to handle invoicing in the United States?", "How do I choose the right tool or service for invoicing?"],
+            "bookkeeping": ["What is the best way to handle bookkeeping in the United States?", "How do I choose the right tool or service for bookkeeping?"],
+            "coffee shop in Leeds": ["What is the best coffee shop in Leeds?", "How do I choose a good coffee shop in Leeds?"],
+            "clothing": ["What is the best clothing in the United States?", "How do I choose the right clothing?"],
+        }
+        for topic, expected in cases.items():
+            self.assertEqual(self.first(topic), expected, topic)
+
+    def test_no_doubled_best(self):
+        for topic in ("best CRM", "best payroll software", "invoice tools best for freelancers"):
+            for prompt in self.first(topic):
+                self.assertNotRegex(prompt.lower(), r"\bbest best\b|\bbest\b.*\bbest\b", topic)
 
 
 class EditQuestionTests(unittest.TestCase):

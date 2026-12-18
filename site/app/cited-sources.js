@@ -118,7 +118,7 @@
       .concat((s.rivals_named || []).length ? ['Rivals: ' + s.rivals_named.join(', ')] : []);
     const btn = h('button', {type: 'button', class: 'btn small ghost src-add', text: type.key === 'rival' ? 'Add as action' : 'Add to outreach'});
     btn.onclick = () => {
-      if (ctx.demo) { if (CB.toast) CB.toast('This is sample data, so nothing is saved. Signed in, this adds the site to your Actions list.'); return; }
+      if (ctx.demo) { if (CB.toast) CB.toast('This is sample data, so nothing is saved. Signed in, this adds the site to your To-do list.'); return; }
       addAction(ctx, s, type, btn);
     };
     return h('li', {class: 'src-row'},

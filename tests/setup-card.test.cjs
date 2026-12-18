@@ -61,7 +61,7 @@ test('all 5 done means the card is complete and has no next step', () => {
 
 test('steps go to the exact page, or open in place for paid checks', () => {
   const work = Object.fromEntries(CB.setupCard.state({}, true).steps.map(s => [s.key, plain(s.where)]));
-  assert.deepEqual(work, {website: {section: 'setup'}, questions: {section: 'setup'}, rivals: {section: 'setup'},
+  assert.deepEqual(work, {website: {section: 'setup'}, questions: {section: 'setup'}, rivals: {section: 'competitors'},
     site: {run: 'checkSite'}, ai: {run: 'aiCheck'}});
   const noWork = Object.fromEntries(basic.setupCard.state({}, false).steps.map(s => [s.key, plain(s.where)]));
   assert.equal(noWork.questions.section, 'questions');
@@ -138,4 +138,14 @@ test('follow-on steps go to the real place, and the email step opens the first w
   const all = CB.setupCard.state(ready, true, {projectWork: true, queue: {to_send: [{}]}, actions: [{status: 'done'}], gscEmpty: false, schedules: [{check_status: 'active'}]});
   assert.equal(all.summary, '9 of 9 done');
   assert.equal(all.complete, true);
+});
+
+test('the rivals step ticks from real rivals: saved, measured in an AI check, or named in answers', () => {
+  const step = d => CB.setupCard.state(d, true).steps.find(s => s.key === 'rivals').done;
+  assert.equal(step({brand: {site: 'x'}}), false);
+  assert.equal(step({brand: {site: 'x', competitors: ['Gusto']}}), true);
+  assert.equal(step({brand: {site: 'x'}, rivals: {brands: [{name: 'Acme', you: true}]}}), false);
+  assert.equal(step({brand: {site: 'x'}, rivals: {brands: [{name: 'Acme', you: true}, {name: 'Gusto'}]}}), true);
+  assert.equal(step({brand: {site: 'x'}, citation_gap: {sites: [{site: 'a.com', rivals_named: ['ADP']}]}}), true);
+  assert.equal(step({brand: {site: 'x'}, citation_gap: {sites: [{site: 'a.com', rivals_named: []}]}}), false);
 });

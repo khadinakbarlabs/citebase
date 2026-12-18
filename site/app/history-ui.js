@@ -21,8 +21,8 @@
   function actions(body, data, project, reload) {
     const items = data.todo || [];
     const form = h('form', {class: 'addtodo'});
-    const input = h('input', {type: 'text', maxlength: '200', required: true, 'aria-label': 'New action', placeholder: 'What will you change?'});
-    const add = h('button', {class: 'btn', type: 'submit', text: 'Add action'});
+    const input = h('input', {type: 'text', maxlength: '200', required: true, 'aria-label': 'New to-do', placeholder: 'What will you change?'});
+    const add = h('button', {class: 'btn', type: 'submit', text: 'Add to-do'});
     const message = h('p', {class: 'form-err', role: 'alert'});
     form.append(input, add);
     async function save(step, status, control) {
@@ -38,7 +38,7 @@
       const step = input.value.trim();
       if (!step) return;
       if (items.some(item => item.step.toLowerCase() === step.toLowerCase())) {
-        message.textContent = 'This action is already on the list.'; return;
+        message.textContent = 'This to-do is already on the list.'; return;
       }
       save(step, 'open', add);
     });
@@ -86,7 +86,7 @@
           consoleLink(row.id, 'Manage schedule ↗')));
       } catch (error) { CB.clear(status).append(h('p', {role: 'alert', text: error.message}), button('Try again', load)); }
     }
-    body.append(card('Schedules', status, projects.length ? h('div', {class: 'tools'}, select,
+    body.append(card('Automatic checks', status, projects.length ? h('div', {class: 'tools'}, select,
       button('Set a schedule', () => schedule(select.value, load))) : h('p', {text: 'Add a project to schedule its first recheck.'}),
       consoleLink('', 'All schedules in Apify ↗')));
     load();

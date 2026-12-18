@@ -125,7 +125,7 @@
           return h('li', {}, h('span', { class: 'signin-tick', 'aria-hidden': 'true' }, CB.icon('check')), h('span', { text: text }));
         })),
         h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
-        h('p', { class: 'signin-trust' }, CB.icon('shield'), h('span', { text: 'One Apify account. Citebase charges no fee of its own.' })),
+        h('p', { class: 'signin-trust' }, CB.icon('shield'), h('span', { text: 'Apify is the service that runs your checks. Creating an account is free. Citebase charges no fee of its own.' })),
         h('details', { class: 'more' }, h('summary', { text: 'What does signing in allow?' }),
           CB.settingsModels.signInAllows(CB.cfg.oauth && CB.cfg.oauth.session === false).map(function (text) { return h('p', { text: text }); }))),
       signinExample()));
@@ -401,9 +401,9 @@
     action('Next steps', function () { F.nextSteps(slug, reload); });
     action('Schedule', function () { F.schedule(slug, reload); });
     action('Connect an AI assistant', function () { location.hash = CB.guide.assistantRoute(slug); });
-    action('Share report', function () { F.report(slug); });
+    action('Share report', function () { F.report(slug, false, (d.brand && d.brand.name) || slug); });
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
-      action('Check a site', function () { F.report(slug, true); });
+      action('Report for a prospect', function () { F.report(slug, true, (d.brand && d.brand.name) || slug); });
     }
     action('Export', function () { exportProject(slug, d); });
     menu.addEventListener('keydown', function (event) {
@@ -963,7 +963,7 @@
       fmt: function (v) { return Number.isFinite(v) ? String(Math.round(v)) : '–'; }, aria: 'Site health by audit', series: [
         { name: 'Site health', cls: 'cb', vals: audits.map(projectHealth) }], tipTitle: function (i) { return day(audits[i].date); } }) : null;
     body.appendChild(card('Audit history', null, h('div', { class: 'audit-history' }, trend, CB.table([{ key: 'date', label: 'Checked', render: function (a) { return day(a.date); } }, { key: 'health_score', label: 'Score', num: true }]
-      .concat(keys.map(function (k) { return { key: k, label: k.replace(/-/g, ' '), num: true, render: function (a) { return a.subscores && a.subscores[k] != null ? String(a.subscores[k]) : '–'; } }; })),
+      .concat(keys.map(function (k) { return { key: k, label: auditArea(k), num: true, render: function (a) { return a.subscores && a.subscores[k] != null ? String(a.subscores[k]) : '–'; } }; })),
       audits.slice().reverse(), { plain: true }))));
   }
 

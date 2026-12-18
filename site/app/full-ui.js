@@ -101,7 +101,7 @@
   }
 
   /* ---------- Projects table ---------- */
-  var COLS = [['name', 'Project'], ['ai', 'Found by AI'], ['change', 'Since last check'], ['place', 'Place among rivals'],
+  var COLS = [['name', 'Project'], ['ai', 'AI recommends you'], ['change', 'Since last check'], ['place', 'Place among rivals'],
     ['health', 'Site health'], ['waiting', 'Needs your yes'], ['last', 'Last check']];
   var view = { session: null, sort: 'name', dir: 1, q: '', filter: 'all' };
 
@@ -140,14 +140,14 @@
       return h('tr', { 'data-project': r.slug },
         h('th', { scope: 'row' }, h('span', { class: 'fv-name' }, CB.journey.badge(r.name, 'sm'),
           h('span', {}, h('a', { href: url, class: 'fv-open', text: r.name }), h('span', { class: 'portfolio-domain', text: r.site })))),
-        td('Found by AI', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : dash(r)),
+        td('AI recommends you', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : dash(r)),
         td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
         td('Place among rivals', r.place ? h('span', { class: 'num', text: r.place.text }) : dash(r)),
         td('Site health', r.health == null ? dash(r, 'No site check saved') : h('span', {}, h('b', { class: 'num', text: String(r.health) }), h('span', { class: 'muted', text: '/100' }))),
         td('Needs your yes', needs),
         td('Last check', r.last ? h('time', { datetime: r.last, text: CB.short(r.last), title: CB.day(r.last) }) : dash(r, 'No check saved')),
         h('td', { class: 'fv-act' }, h('button', { type: 'button', class: 'btn tiny ghost fv-share', 'aria-label': 'Share report for ' + r.name,
-          onclick: function () { CB.flows.report(r.slug); } }, CB.icon('share'), h('span', { text: 'Share' })),
+          onclick: function () { CB.flows.report(r.slug, false, r.name); } }, CB.icon('share'), h('span', { text: 'Share' })),
           h('a', { class: 'btn tiny ghost', href: url, 'aria-label': 'Open ' + r.name, text: 'Open' })));
     }
     function draw() {
@@ -211,7 +211,7 @@
     var filter = 'all', only = new URLSearchParams((location.hash.split('?')[1] || '')).get('project') || '';
     var holder = h('div', { class: 'fv-ib' }), pills = h('div', { class: 'fv-pills', role: 'group', 'aria-label': 'Filter by kind' });
     var status = h('p', { class: 'fv-status muted', role: 'status', 'aria-live': 'polite' });
-    var title = h('h1', { text: 'Needs your yes' }), lead = h('p', { class: 'muted' });
+    var title = h('h1', { text: 'Inbox: needs your yes' }), lead = h('p', { class: 'muted' });
     var retry = h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: function () {
       list.forEach(function (p) { var hit = cache.rows[p.project]; if (hit && !hit.ok) delete cache.rows[p.project]; });
       start(true);
@@ -222,9 +222,8 @@
       var entries = list.slice(0, FD.RULES.loadMost).map(entry);
       if (only) entries = entries.filter(function (e) { return e.slug === only; });
       var full = FD.inbox(entries), m = FD.inboxFilter(full, filter);
-      // The heading counts what is listed under the chosen filter, not the total of every kind.
-      title.textContent = full.loading && !full.total ? 'Needs your yes' : m.total ? m.total + (m.total === 1 ? ' thing needs' : ' things need') + ' your yes' : full.total ? 'Nothing of this kind needs your yes' : 'Nothing needs your yes';
-      lead.textContent = 'Every project in one place, grouped by project. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.';
+      // The count follows the chosen filter, not the total of every kind.
+      lead.textContent = (full.loading && !full.total ? '' : m.total ? m.total + (m.total === 1 ? ' thing needs' : ' things need') + ' your yes. ' : full.total ? 'Nothing of this kind needs your yes. ' : 'Nothing needs your yes. ') + 'Every project in one place, grouped by project. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.';
       CB.clear(pills);
       [['all', 'All', full.total], ['emails', 'Emails', full.kinds.emails], ['fixes', 'Fixes', full.kinds.fixes], ['connections', 'Connections', full.kinds.connections]].forEach(function (f) {
         pills.appendChild(h('button', { type: 'button', class: 'fv-pill', 'data-filter': f[0], 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; draw(); } },

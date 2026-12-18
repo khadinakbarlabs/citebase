@@ -821,7 +821,7 @@
     }, e => { if (session === CB.sessionId()) CB.toast(e.message,true); });
   };
   UI.schedules = function (main, projects) {
-    main.appendChild(h('div',{class:'head'}, h('h1',{text:'Schedules'})));
+    main.appendChild(h('div',{class:'head'}, h('h1',{text:'Automatic checks'})));
     if (!projects.length) { main.appendChild(note('Add a project to schedule its next check.')); return; }
     const query = new URLSearchParams(location.hash.split('?')[1] || '');
     const offeredProject = query.get('project');
@@ -842,7 +842,7 @@
                 () => { CB.toast('Schedule saved'); location.hash = '#/schedules?project='+encodeURIComponent(offeredProject); },history.questions || []))));
           });
       }
-      main.appendChild(h('a',{class:'ext',href:'#/schedules',text:'View all schedules'}));
+      main.appendChild(h('a',{class:'ext',href:'#/schedules',text:'View all automatic checks'}));
       return;
     }
     const selector = select(projects.map(p=>[p.project,p.brand || p.project]), selected ? offeredProject : projects[0].project);

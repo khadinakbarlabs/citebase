@@ -105,8 +105,8 @@
           'aria-label': c.copyLabel + ' for ' + c.name, onclick: function (e) { CB.flows.copy(c.copy, e.currentTarget); } })),
         h('details', { class: 'c6-sub' }, h('summary', { text: 'Connect steps' }),
           h('ol', {}, c.steps.map(function (s) { return h('li', { text: s }); })),
-          h('p', { class: 'c6-detail', text: c.kind }), CB.flows.copyBox(c.copy, c.copyLabel),
-          c.docs ? h('a', { class: 'ext', href: c.docs, target: '_blank', rel: 'noopener noreferrer', text: c.name + ' guide ↗' }) : null),
+          h('p', { class: 'c6-detail', text: c.kind }), h('div', { class: 'copybox' }, h('code', { text: c.copy })),
+          c.docs ? h('a', { class: 'ext', href: c.docs, target: '_blank', rel: 'noopener noreferrer', text: (/docs\.apify\.com/.test(c.docs) ? 'Apify' : c.name) + ' guide ↗' }) : null),
         h('details', { class: 'c6-sub' }, h('summary', { text: 'Things to ask' }),
           h('ul', { class: 'c6-asks' }, asks.map(function (a) {
             return h('li', {}, h('span', { class: 'c6-ask-t' }, CB.icon(a.icon, 'ic'), h('b', { text: a.title })),
@@ -114,8 +114,7 @@
                 onclick: function (e) { CB.flows.copy(a.text, e.currentTarget, 'Copied. Paste it into ' + c.name + '.'); } }));
           }))));
     })));
-    body.appendChild(h('p', { class: 'note' }, 'Every assistant signs in with the same Apify account as this dashboard. ',
-      h('a', { class: 'ext', href: CB.guide.assistantRoute(slug), text: 'Open the full connection guide' })));
+    body.appendChild(h('p', { class: 'note', text: 'Every assistant signs in with the same Apify account as this dashboard.' }));
   }
 
   /* ---------- Account ---------- */
