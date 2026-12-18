@@ -31,7 +31,7 @@
     var y = function (v) { return 3 + (1 - Math.max(0, Math.min(max, v)) / max) * (H - 6); };
     var d = pts.map(function (v, i) { return (i ? 'L' : 'M') + (i * step).toFixed(1) + ' ' + y(v).toFixed(1); }).join(' ');
     return s('svg', { class: 'home-spark', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label, preserveAspectRatio: 'none' },
-      s('path', { d: d }), s('path', { class: 'home-spark-end', d: 'M' + W + ' ' + y(pts[pts.length - 1]) + 'l0 0' }));
+      s('path', { class: 'home-spark-area', d: d + ' L' + W + ' ' + H + ' L0 ' + H + ' Z' }), s('path', { d: d }), s('path', { class: 'home-spark-end', d: 'M' + W + ' ' + y(pts[pts.length - 1]) + 'l0 0' }));
   }
   function checking(slug) {
     try { return !!(CB.flows && CB.flows.pending && CB.flows.pending().some(function (x) { return x.project === slug; })); }
@@ -72,7 +72,7 @@
     lead.style.left = Math.min(100, Math.round(y.other / top * 100)) + '%';
     return h('div', { class: 'home-yard' },
       h('div', { class: 'home-yard-track', role: 'img', 'aria-label': y.label }, fill, y.lead ? null : lead),
-      h('p', { class: 'home-yard-text', text: 'Your name appears in ' + y.you + '% of answers, even when AI does not recommend you. ' + y.text }));
+      h('p', { class: 'home-yard-text', title: 'Your name appears in ' + y.you + '% of answers, even when AI does not recommend you.', text: y.text }));
   }
 
   /* ---------- "Needs your yes": the queue ---------- */
@@ -137,7 +137,7 @@
       h('span', { class: 'home-next-n', 'aria-hidden': 'true', text: String(i + 1) }),
       h('div', { class: 'home-next-body' },
         h('h3', { text: item.title }), item.text ? h('p', { text: item.text }) : null,
-        h('div', { class: 'home-chips' }, chip(item.help, item.help === 'Big help' ? 'big' : ''), chip(item.time), chip(item.cost, CB.money.isPaid(item.cost) ? 'paid' : 'free'))),
+        h('div', { class: 'home-chips' }, chip(item.help, item.help === 'Big help' ? 'big' : ''), chip(item.time), CB.money.isPaid(item.cost) ? chip(item.cost, 'paid') : null)),
       h('div', { class: 'home-next-go' }, main));
   }
   function nextCard(ctx) {
@@ -159,9 +159,12 @@
   function workedStrip(w) {
     return h('section', { class: 'home-worked tone-' + w.tone, 'aria-label': w.label },
       h('span', { class: 'home-worked-mark', 'aria-hidden': 'true' }, CB.icon(w.tone === 'up' ? 'check' : w.tone === 'down' ? 'alert' : 'trend')),
-      h('div', {}, h('p', { class: 'home-worked-text' }, h('strong', { text: w.label + ': ' }), w.text),
+      h('div', { class: 'home-worked-body' },
+        h('p', { class: 'home-worked-text' }, h('strong', { text: w.label }), h('span', { class: 'sr-only', text: ': ' + w.text }),
+          h('span', { class: 'home-worked-what', 'aria-hidden': 'true', text: w.marks.length === 1 ? w.marks[0].text : w.marks.length + ' changes you logged' })),
         w.marks.length > 1 ? h('ul', { class: 'home-worked-marks' }, w.marks.map(function (m) { return h('li', { text: CB.short(m.date) + ': ' + m.text }); })) : null,
-        h('p', { class: 'home-worked-note', text: w.caution })));
+        h('details', { class: 'home-worked-why' }, h('summary', { text: 'Is this proof?' }), h('p', { class: 'home-worked-note', text: w.caution }))),
+      h('p', { class: 'home-worked-move', 'aria-hidden': 'true' }, h('span', { text: w.from + '%' }), CB.icon('arrow-right'), h('b', { text: w.to + '%' })));
   }
   function weekCard(rows) {
     return h('section', { class: 'card home-week', 'aria-labelledby': 'home-week-h' },
@@ -289,11 +292,12 @@
       var site = (d.brand && (d.brand.domain || HQ.hostOf(d.brand.site))) || name;
       askSheet(HQ.prompts({ name: name, site: site, queue: state.queue, yard: yard, update: HD.copyText(name, d, scores, state.next, state.queue) }));
     }
+    var hasNumbers = scores.some(function (sc) { return sc.has; });
     var ask = h('button', { type: 'button', class: 'btn small ghost home-copy home-ask', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask your assistant' }));
     body.appendChild(h('header', { class: 'home-head' },
       h('div', {}, h('p', { class: 'home-eyebrow', text: 'This week' + (when ? ' · last check ' + CB.day(when) : '') }),
-        h('h2', { class: 'home-title', text: HD.weekSentence(d, scores) }),
-        h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
+        h('h2', { class: 'home-title' + (hasNumbers ? ' sr-only' : ''), text: HD.weekSentence(d, scores) }),
+        hasNumbers ? null : h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
       ask));
     var queueEl = queueCard(), story = h('div', { class: 'home-story' }), next = nextCard(ctx), weekSlot = h('div', { class: 'home-week-slot' });
     // "Your first week" on phones: after the queue, never above it.
@@ -301,8 +305,8 @@
     // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: queue, numbers, rivals, then the lists.
     body.appendChild(h('div', { class: 'home-layout' },
       h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story),
-      h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug); })), rivalsCard(d, slug)),
-      h('div', { class: 'home-main home-rest' }, next, weekSlot)));
+      h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug); })), rivalsCard(d, slug), weekSlot),
+      h('div', { class: 'home-main home-rest' }, next)));
     sources.then(function (src) {
       if (!queueEl.isConnected) return;
       var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions);

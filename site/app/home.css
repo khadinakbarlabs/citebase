@@ -215,3 +215,28 @@
   .project-commands .wide-only { display: none; }
   .project-commands .phone-cap { text-transform: capitalize; }
 }
+
+/* ---------- Home, less text: the three numbers lead the page; explanations sit one tap away ---------- */
+.home-head { align-items: center; margin: 0 0 12px; }
+.home-spark { height: 44px; margin-top: 8px; }
+.home-spark path.home-spark-area { fill: var(--brand-soft); stroke: none; }
+.hq-meta { display: none; }
+.home-next-body > p { display: none; }
+.home-worked { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.home-worked-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.home-worked-what { color: var(--ink-2); font-size: var(--fs-sm); }
+.home-worked-move { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--good); white-space: nowrap; }
+.home-worked-move span { color: var(--muted); font-weight: 500; }
+.home-worked-move .ic { width: 16px; height: 16px; color: var(--muted); }
+.tone-down .home-worked-move { color: var(--warn); }
+.tone-flat .home-worked-move { color: var(--ink); }
+.home-worked-why, .alert-more { margin-top: 4px; }
+.home-worked-why > summary, .alert-more > summary { display: inline-flex; align-items: center; min-height: 24px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); cursor: pointer; }
+.home-worked-why > summary:hover, .alert-more > summary:hover { color: var(--ink); }
+@media (min-width: 901px) {
+  .home-layout { grid-template-areas: "scores scores" "first rivals" "first week" "rest week"; grid-template-rows: auto auto auto 1fr; }
+  .home-layout > .home-side { display: contents; }
+  .home-layout .home-scores { grid-area: scores; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .home-layout .home-rivals { grid-area: rivals; margin-bottom: 0; }
+  .home-layout .home-week-slot { grid-area: week; }
+}

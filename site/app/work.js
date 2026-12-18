@@ -770,10 +770,12 @@
     return h('article',{class:'alert-row alert-'+tone,'data-severity':alert.severity || 'medium'},
       h('div',{class:'record-meta'},h('span',{class:'badge-s '+tone,text:label}),
         alert.checked_on ? h('span',{text:'Checked '+CB.day(alert.checked_on)}) : null),
-      heading(alert.title || 'Something changed'), alert.detail ? note(alert.detail) : null,
+      heading(alert.title || 'Something changed'),
       items.length ? h('ul',{},items.slice(0,5).map(item=>h('li',{text:String(item)}))) : null,
       items.length > 5 ? note('And '+(items.length-5)+' more.') : null,
-      alert.next ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}),alert.next) : null,
+      alert.detail || alert.next ? h('details',{class:'alert-more'},h('summary',{text:'What to do'}),
+        alert.detail ? note(alert.detail) : null,
+        alert.next ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}),alert.next) : null) : null,
       alertLinks(project,alert));
   }
   // Replaces the single AI-loss notice once the full list loads; keeps it if the list cannot load.

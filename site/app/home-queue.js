@@ -140,7 +140,7 @@
     var what = marks.length === 1 ? '“' + marks[0].text + '”' : marks.length + ' changes you logged';
     var moved = delta ? (delta > 0 ? 'rose ' : 'fell ') + plural(Math.abs(delta), 'point', 'points') + ' by the next check (' + from + '% → ' + to + '%)'
       : 'did not move by the next check (' + to + '%)';
-    return { tone: delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat', label: delta > 0 ? 'What worked' : 'What changed', delta: delta,
+    return { tone: delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat', label: delta > 0 ? 'What worked' : 'What changed', delta: delta, from: from, to: to,
       text: 'After ' + what + ', AI recommendations ' + moved + '.', caution: CAUTION,
       marks: marks.map(function (m) { return { text: m.text, date: m.date }; }) };
   }

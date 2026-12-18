@@ -109,9 +109,9 @@
       heading.classList.add('has-info');
       heading.insertAdjacentElement('afterend', btn);
     }
-    var main = document.getElementById('main');
-    if (main) new MutationObserver(function () {
-      main.querySelectorAll('.card-top .sub:not([data-info])').forEach(addInfo);
-    }).observe(main, { childList: true, subtree: true });
+    // Watch the whole page, not one node: the shell may swap the main area after this runs.
+    function tagSubs() { document.querySelectorAll('main .card-top .sub:not([data-info])').forEach(addInfo); }
+    new MutationObserver(tagSubs).observe(document.body, { childList: true, subtree: true });
+    tagSubs();
   });
 })();
