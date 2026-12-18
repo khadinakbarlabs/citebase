@@ -144,3 +144,17 @@
   .home-setup { flex-direction: column; align-items: flex-start; }
   .account-trigger .me { max-width: 9ch; }
 }
+
+/* ---------- phone: project header stays short so Home shows sooner ---------- */
+@media (max-width: 600px) {
+  .project-masthead { padding: .7rem 0 .6rem; gap: .55rem; }
+  .project-identity.has-badge { column-gap: .65rem; }
+  .project-identity .jr-badge.lg { width: 42px; height: 42px; border-radius: 12px; font-size: 1rem; }
+  .project-identity h1 { font-size: 1.7rem; }
+  .project-commands { display: flex; flex-wrap: nowrap; gap: .4rem; width: 100%; }
+  .project-commands > * { flex: 0 1 auto; min-width: 0; }
+  .project-commands > .start-check { flex: 1 1 auto; }
+  .project-commands :is(.start-check, .resume-setup, .project-tool-trigger) { min-height: 38px; padding: .38rem .7rem; font-size: .82rem; width: auto; }
+  .project-commands .wide-only { display: none; }
+  .project-commands .phone-cap { text-transform: capitalize; }
+}

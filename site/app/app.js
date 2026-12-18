@@ -344,7 +344,7 @@
   }
 
   function projectTools(slug, d, site, reload) {
-    var F = CB.flows, summary = h('summary', { class: 'project-tool-trigger', text: 'Project tools' });
+    var F = CB.flows, summary = h('summary', { class: 'project-tool-trigger' }, h('span', null, h('span', { class: 'wide-only', text: 'Project ' }), h('span', { class: 'phone-cap', text: 'tools' })));
     var list = h('div', { class: 'project-tool-list' }), menu = h('details', { class: 'project-tools' }, summary, list);
     function action(label, run) {
       list.appendChild(h('button', { type: 'button', text: label, onclick: function () {
@@ -405,7 +405,7 @@
         h('div', { class: 'project-meta' }, site ? h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' })) : h('span', { text: slug }), switcher)),
       h('div', { class: 'project-commands' },
         h('button', { type: 'button', class: 'btn start-check', text: 'Run AI check', onclick: function () { CB.flows.aiCheck(slug, d, reload); } }),
-        CB.hasProjectWork ? h('a', { class: 'btn ghost resume-setup', href: projectUrl(slug, 'setup'), text: 'Resume project setup' }) : null, projectTools(slug, d, site, reload))));
+        CB.hasProjectWork ? h('a', { class: 'btn ghost resume-setup', href: projectUrl(slug, 'setup') }, h('span', null, 'Resume ', h('span', { class: 'wide-only', text: 'project ' }), 'setup')) : null, projectTools(slug, d, site, reload))));
     var navigation = projectNavigation(slug), body = h('div', { class: 'tabbody', role: 'region', tabindex: '-1' });
     var live = h('div', { class: 'live', role: 'status' });
     main.appendChild(h('div', { class: 'project-layout' }, navigation.node, h('div', { class: 'project-content' }, live, body)));
