@@ -76,7 +76,9 @@ section h2 { font-size: clamp(1.9rem, 3.7vw, 3rem); line-height: 1.04; letter-sp
 }
 .hero-shot { width: min(100%, 1040px); box-shadow: var(--lifted); border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .hero-shot::after { content: ""; position: absolute; inset: auto 0 0; height: 26%; background: linear-gradient(transparent, var(--paper)); pointer-events: none; }
-.step-grid .shot img, .tile-grid .shot img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+.shot picture { display: block; }
+.step-grid { align-items: start; }
+.tile-grid .shot { flex: 1; }
 
 /* 2. Tool names */
 .tools { display: flex; flex-direction: column; align-items: center; gap: 1rem; padding-block: 1.5rem 2rem; text-align: center; }
@@ -181,6 +183,10 @@ section h2 { font-size: clamp(1.9rem, 3.7vw, 3rem); line-height: 1.04; letter-sp
   .assistants { grid-template-columns: 1fr; }
   .proof-card { grid-template-columns: 1fr; }
 }
+@media (max-width: 640px) {
+  .hero-shot { border-bottom: 1px solid var(--line); border-radius: var(--lr); }
+  .hero-shot::after { display: none; }
+}
 @media (max-width: 700px) {
   .wrap { width: calc(100% - 2rem); }
   .masthead-inner { width: 100%; min-height: 53px; }
@@ -192,6 +198,7 @@ section h2 { font-size: clamp(1.9rem, 3.7vw, 3rem); line-height: 1.04; letter-sp
   .masthead nav { display: none; }
   .masthead-actions { gap: .22rem; }
   .hero h1 { max-width: 100%; font-size: clamp(2.3rem, 10.6vw, 3.4rem); }
+  .step-grid li, .tile-grid li { padding: .4rem .4rem 1.1rem; }
   .hero-actions { display: grid; width: min(100%, 22rem); gap: .55rem; justify-content: stretch; }
   .primary-button, .text-button { min-height: 46px; }
   .proof-bars li { grid-template-columns: minmax(0, 1fr) 2.4rem; row-gap: .3rem; }
