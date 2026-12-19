@@ -11,6 +11,7 @@
   // A short label opens the long money or caution lines, so numbers lead and wording waits one tap.
   function fold(label, lines) { var rows = lines.filter(Boolean); return rows.length ? h('details', { class: 'c6-fold' }, h('summary', { text: label }), rows.map(function (t) { return h('p', { class: 'c6-money', text: t }); })) : null; }
   function tile(icon) { return h('span', { class: 'c6-ic', 'aria-hidden': 'true' }, CB.icon(icon, 'ic')); }
+  function money(v) { return CB.money && CB.money.fmt ? CB.money.fmt(v) : '$' + Number(v).toFixed(2); }
   function stamp(iso) { return iso ? CB.day(iso) : ''; }
   function fact(label, value) { return value ? h('div', {}, h('dt', { text: label }), h('dd', { text: value })) : null; }
 
@@ -57,9 +58,9 @@
     var T = CB.workUI.scheduleTools;
     return h('section', { class: 'card c6-empty', 'aria-label': 'No automatic checks yet' }, tile('calendar'),
       h('div', {}, h('h3', { text: 'Nothing runs on its own yet' }),
-        h('p', { class: 'muted', text: 'Automatic checks repeat on a day you pick, so new numbers arrive without you asking. Nothing starts without your yes, and the price is shown first.' }),
-        h('p', { class: 'c6-money', text: CB.money.line() }),
-        h('button', { type: 'button', class: 'btn small', text: 'Turn on automatic checks', onclick: function () { T.editor(slug, reload, null, questions); } })));
+        h('p', { hidden: true, id: 'c6-empty-why', text: 'Automatic checks repeat on a day you pick, so new numbers arrive without you asking. Nothing starts without your yes, and the price is shown first.' }),
+        fold('Price', [CB.money.line()]),
+        h('button', { type: 'button', class: 'btn small', 'aria-describedby': 'c6-empty-why', title: 'Repeat checks on a day you pick. Nothing starts without your yes, and the price is shown first.', text: 'Turn on automatic checks', onclick: function () { T.editor(slug, reload, null, questions); } })));
   }
   function automatic(body, d, slug, reload) {
     var T = CB.workUI.scheduleTools, questions = d.questions || [];
@@ -133,9 +134,9 @@
     return h('section', { class: 'card c6-spend', 'aria-label': 'Spend this month' },
       h('h3', { text: 'Spent so far this month' }),
       h('p', { class: 'c6-big' }, h('b', { text: m.usedText }), m.limit ? h('span', { text: ' of your ' + m.limitText + ' Apify limit' }) : null),
-      meter, h('p', { class: 'sub', text: m.sentence }),
+      meter, h('p', { class: 'c6-left', title: m.sentence, text: m.left != null && m.tone !== 'over' ? money(m.left) + ' left' : m.sentence }),
       fold('How the limit works', ['Citebase charges no fee of its own. Every cost is an Apify run you said yes to.', 'Your limit is set in Apify. Apify stops paid runs when you reach it. Citebase has no separate limit of its own.']),
-      h('a', { class: 'btn small ghost', href: 'https://console.apify.com/billing', target: '_blank', rel: 'noopener noreferrer', text: 'Change your limit in Apify Billing ↗' }));
+      h('a', { class: 'btn small ghost', href: 'https://console.apify.com/billing', target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Change your limit in Apify Billing', title: 'Change your limit in Apify Billing', text: 'Billing ↗' }));
   }
   function whoCard(account) {
     var out = h('button', { type: 'button', class: 'btn small ghost', onclick: async function () {
@@ -148,10 +149,11 @@
         fact('Usage cycle', account.start && account.end ? CB.short(account.start) + ' – ' + CB.short(account.end) : 'Unavailable')),
       h('details', { class: 'c6-sub' }, h('summary', { text: 'What does signing in allow?' }),
         M.signInAllows(CB.cfg.oauth && CB.cfg.oauth.session === false).map(function (t) { return h('p', { class: 'muted', text: t }); })),
-      CB.demo ? h('p', { class: 'muted sr-only', text: 'You are looking at sample data. Sign in with Apify to see your own account.' }) : out);
+      CB.demo ? null : out);
   }
   function account(main) {
-    main.appendChild(h('div', { class: 'head' }, h('div', {}, h('h1', { text: 'Account' }), h('p', { class: 'sr-only', text: 'Your Apify account, what you spent this month and where to change your limit.' }))));
+    main.appendChild(h('div', { class: 'head' }, h('div', {}, h('h1', { 'aria-describedby': 'acct-lede', title: 'Your Apify account, what you spent this month and where to change your limit.', text: 'Account' }),
+      h('p', { id: 'acct-lede', hidden: true, text: 'Your Apify account, what you spent this month and where to change your limit.' }))));
     var top = h('div', { class: 'grid2 even' }, h('p', { class: 'muted', text: 'Loading…' }));
     main.appendChild(top);
     CB.usage.read().then(function (a) {
@@ -159,10 +161,11 @@
       top.appendChild(spendCard(a)); top.appendChild(whoCard(a));
       var rest = h('div', { class: 'grid2 even' });
       if (CB.prepaid.available()) rest.appendChild(CB.prepaid.card(a));
-      rest.appendChild(card('Apify usage and credits', 'Monthly figures from your Apify account, in USD.', CB.usage.summary(a, { short: true })));
-      rest.appendChild(card('Where your projects live', null, h('div', {},
-        h('p', { title: 'Citebase saves projects, private answers and shareable reports in your Apify account.', text: 'Saved in your Apify account.' }),
-        h('p', {}, h('a', { class: 'ext', href: 'https://console.apify.com/storage/key-value-stores', target: '_blank', rel: 'noopener noreferrer', text: 'Open storage in Apify Console ↗' })))));
+      // The spend card already leads with used, limit and left; the rest of the usage figures sit one tap away.
+      rest.appendChild(h('section', { class: 'card' }, h('details', { class: 'c6-fold' }, h('summary', { text: 'Usage and credits' }), CB.usage.summary(a, { short: true }))));
+      rest.appendChild(h('section', { class: 'card', 'aria-label': 'Where your projects live' }, h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'Saved in your Apify account' }),
+        h('p', { class: 'sub', text: 'Citebase saves projects, private answers and shareable reports in your Apify account.' }))),
+        h('a', { class: 'btn ghost small', href: 'https://console.apify.com/storage/key-value-stores', target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open storage in Apify Console', text: 'Open storage ↗' })));
       main.appendChild(rest);
     }, function (e) { CB.clear(top).appendChild(CB.errorView(e, null)); });
     main.appendChild(card('Connect your assistant', 'Open a saved project from the AI assistant you already use.',

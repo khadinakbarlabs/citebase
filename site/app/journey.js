@@ -77,8 +77,9 @@
         h('div', { class: 'pc-stat' }, ring(sm.health), h('span', { class: 'pc-k', text: 'Site health' })),
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.rounds) }), h('span', { class: 'pc-k', text: sm.rounds === 1 ? 'AI check' : 'AI checks' })),
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.open) }), h('span', { class: 'pc-k', text: 'Open to-dos' }))),
-      h('div', { class: 'pc-progress' }, dots, h('span', { text: stepsDone + ' of 4 steps' })),
-      h('p', { class: 'pc-next' }, h('span', { class: 'pc-next-k', text: 'Next' }), h('span', { class: 'pc-next-v', text: sm.next }), icon('arrow-right', 'jr-icon sm')));
+      // Dots show the steps; the count in words is the dots' text alternative. The next move keeps its words and an arrow.
+      h('div', { class: 'pc-progress', role: 'img', 'aria-label': stepsDone + ' of 4 steps done', title: stepsDone + ' of 4 steps done' }, dots),
+      h('p', { class: 'pc-next', title: 'Next: ' + sm.next }, icon('arrow-right', 'jr-icon sm'), h('span', { class: 'pc-next-v', text: sm.next })));
   }
   function cards(list, url, onNew) {
     var grid = h('ul', { class: 'pc-grid', 'aria-label': 'Saved projects' }, list.map(function (item) { return projectCard(item, url); }));

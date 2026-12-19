@@ -75,23 +75,41 @@
   };
 
   /* ---------- activity ---------- */
+  // 14 days as columns of squares. Shape and colour both carry the status; the text alternative lists every day.
+  function dayStrip(days, tally) {
+    var most = Math.max(3, Math.max.apply(null, days.map(function (d) { var t = tally[d]; return t.done + t.run + t.bad; })));
+    var say = days.map(function (d) {
+      var t = tally[d], parts = [t.done ? t.done + ' done' : '', t.run ? t.run + ' running' : '', t.bad ? t.bad + ' failed' : ''].filter(Boolean);
+      return CB.short(d) + ': ' + (parts.length ? parts.join(', ') : 'no checks');
+    });
+    var cols = days.map(function (d, i) {
+      var t = tally[d], cells = [];
+      ['done', 'bad', 'run'].forEach(function (k) { for (var n = 0; n < t[k]; n++) cells.push(h('span', { class: 'act-cell ' + k })); });
+      return h('li', { class: 'act-day', title: say[i] }, h('span', { class: 'act-stack' }, cells));
+    });
+    return h('div', { class: 'act-strip-wrap' }, h('ul', { class: 'act-strip', role: 'img', 'aria-label': 'Checks per day, last 14 days. ' + say.join('. ') }, cols),
+      h('p', { class: 'act-axis', 'aria-hidden': 'true' }, h('span', { text: CB.short(days[0]) }), h('span', { text: CB.short(days[days.length - 1]) })));
+  }
   P.activity = function (main, projects) {
-    main.appendChild(head('Activity', 'Checks that Citebase and its data tools ran in your Apify account.'));
+    var lede = 'Checks that Citebase and its data tools ran in your Apify account.';
+    main.appendChild(h('div', { class: 'head' }, h('div', {}, h('h1', { title: lede, 'aria-describedby': 'act-lede', text: 'Activity' }), h('p', { id: 'act-lede', hidden: true, text: lede }))));
     var body = h('div', {}, h('p', { class: 'muted', text: 'Loading your runs…' }));
     main.appendChild(body);
     P.citebaseRuns(200).then(function (runs) {
       CB.clear(body);
-      if (!runs.length) { body.appendChild(card('No checks yet', null, h('p', { class: 'empty', text: 'Checks appear here when your assistant or this dashboard uses Citebase.' }))); return; }
+      if (!runs.length) { body.appendChild(CB.journey.emptyState({ compact: true, icon: 'clock', title: 'No checks yet',
+        actions: [{ label: 'Open a project', run: function () { location.hash = '#/'; } }] })); return; }
       var running = runs.filter(function (r) { return /RUNNING|READY/.test(r.status); }).length;
       var failed = runs.filter(function (r) { return /FAILED|TIMED-OUT|ABORTED/.test(r.status); }).length;
-      body.appendChild(h('div', { class: 'stats' }, stat('Checks shown', String(runs.length)), stat('Running now', String(running), running ? 'warn' : null),
-        stat('Done', String(runs.length - running - failed), 'good'), stat('Failed or stopped', String(failed), failed ? 'bad' : null)));
-      var days = [], counts = {};
-      for (var i = 13; i >= 0; i--) { var dd = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); days.push(dd); counts[dd] = 0; }
-      runs.forEach(function (r) { var k = (r.startedAt || '').slice(0, 10); if (k in counts) counts[k]++; });
-      body.appendChild(card('Checks per day', 'Last 14 days.', CB.lineChart({ labels: days.map(CB.short), height: 180, width: 820, aria: 'Checks per day',
-        max: Math.max(4, Math.max.apply(null, days.map(function (x) { return counts[x]; }))), fmt: function (v) { return v == null ? '–' : String(Math.round(v)); },
-        series: [{ name: 'Checks', cls: 'cb', vals: days.map(function (x) { return counts[x]; }) }], tipTitle: function (j) { return CB.day(days[j]); } })));
+      body.appendChild(h('div', { class: 'stats' }, stat('Checks', String(runs.length)), stat('Running', String(running), running ? 'warn' : null),
+        stat('Done', String(runs.length - running - failed), 'good'), stat('Failed', String(failed), failed ? 'bad' : null)));
+      var days = [], tally = {};
+      for (var i = 13; i >= 0; i--) { var dd = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); days.push(dd); tally[dd] = { done: 0, run: 0, bad: 0 }; }
+      runs.forEach(function (r) {
+        var k = (r.startedAt || '').slice(0, 10);
+        if (k in tally) tally[k][/RUNNING|READY/.test(r.status) ? 'run' : r.status === 'SUCCEEDED' ? 'done' : 'bad']++;
+      });
+      body.appendChild(card('Checks per day', 'The last 14 days. Each square is one check: filled green is done, striped red is failed or stopped, an empty ring is still running.', dayStrip(days, tally)));
       var chosen = {};
       var importBtn = h('button', { type: 'button', class: 'btn tiny', text: 'Import selected', disabled: true });
       importBtn.addEventListener('click', function () {
@@ -113,26 +131,55 @@
           var c = h('input', { type: 'checkbox', 'aria-label': 'Select this run for import' });
           c.addEventListener('change', function () { chosen[r.id] = c.checked; refreshBtn(); });
           return c; } },
-        { key: 'actorTitle', label: 'What ran' },
-        { key: 'import', label: 'Project import', sortable: false, render: function (r) {
-          var s = P.importState(r, projects);
-          if (s.status === 'imported') return 'Imported · ' + s.projects.join(', ');
-          if (s.status === 'awaiting_import') return 'Awaiting import · ' + s.projects[0];
-          return s.status === 'unassigned' ? h('span', { text: 'Unassigned', title: 'Finished, but not saved to a project yet' }) : '–';
+        { key: 'actorTitle', label: 'What ran', render: function (r) {
+          var s = P.importState(r, projects), note = s.status === 'imported' ? 'Imported · ' + s.projects.join(', ') : s.status === 'awaiting_import' ? 'Awaiting import · ' + s.projects[0]
+            : s.status === 'unassigned' ? 'Unassigned: finished, but not saved to a project yet' : '';
+          return h('span', { class: 'act-what' }, r.actorTitle, note ? h('span', { class: 'act-imp', role: 'img', 'data-state': s.status, 'aria-label': note, title: note },
+            CB.icon(s.status === 'imported' ? 'check' : s.status === 'awaiting_import' ? 'clock' : 'plug', 'ic')) : null);
         } },
         { key: 'status', label: 'Status', render: function (r) { return P.badge(r.status); } },
         { key: 'startedAt', label: 'Started', render: function (r) { return P.ago(r.startedAt); } },
         { key: 'dur', label: 'Took', num: true, sortValue: function (r) { return r.finishedAt ? new Date(r.finishedAt) - new Date(r.startedAt) : null; }, render: dur },
         { key: 'open', label: '', sortable: false, render: function (r) {
-          return h('a', { class: 'ext', href: 'https://console.apify.com/view/runs/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener noreferrer', text: 'Open ↗' }); } }],
+          return h('a', { class: 'ext', href: 'https://console.apify.com/view/runs/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open ' + r.actorTitle + ' in Apify', title: 'Open in Apify' }, CB.icon('arrow', 'ic')); } }],
         runs, { sort: 'startedAt', dir: -1 });
-      body.appendChild(card('Recent runs', 'Tick finished AI-answer runs to import them into a project. “Unassigned” means a run is not saved to a project yet.', tbl, importBtn));
+      body.appendChild(card('Recent runs', 'Tick finished AI-answer runs to import them into a project. A plug icon means a run is not saved to a project yet.', tbl, importBtn));
     }, function (e) { failBox(body, e); });
   };
 
   /* ---------- schedules ---------- */
   P.schedules = function (main, projects) {
-    return CB.hasProjectWork ? CB.workUI.schedules(main, projects) : CB.historyUI.schedules(main, projects);
+    if (!CB.hasProjectWork) return CB.historyUI.schedules(main, projects);
+    // The existing page builds into a spare box; its title and project picker stay up top, the facts become one glance line
+    // and the full details (with every button) wait inside "Details". Nothing is removed.
+    var spare = h('div', {});
+    CB.workUI.schedules(spare, projects);
+    var kids = Array.prototype.slice.call(spare.children);
+    if (kids.length !== 3 || !kids[1].querySelector || !kids[1].querySelector('select')) { kids.forEach(function (k) { main.appendChild(k); }); return; }
+    var picker = kids[1].querySelector('select'), glance = h('div', { class: 'sched-glance-host' });
+    var more = h('details', { class: 'sched-more' }, h('summary', { text: 'Details' }), kids[2]);
+    main.append(kids[0], kids[1], glance, more);
+    var shown = 0;
+    function draw() {
+      var ticket = ++shown;
+      CB.work(picker.value, 'schedule_list', {}).then(function (r) {
+        if (ticket !== shown || !glance.isConnected) return;
+        var g = CB.pageModels.scheduleGlance(((r && r.schedules) || [])[0]);
+        CB.clear(glance);
+        more.open = !g || g.tone === 'action';
+        if (!g) return;
+        var next = g.next ? new Date(g.next) : null, nextText = next && !isNaN(next) ? CB.short(g.next) : '';
+        glance.appendChild(h('div', { class: 'sched-glance', 'data-tone': g.tone, 'aria-label': 'Schedule at a glance' },
+          h('span', { class: 'sched-state' }, h('span', { class: 'sched-dot', 'aria-hidden': 'true' }), g.state),
+          h('span', { class: 'sched-chip', title: g.rule + (g.zone ? ' · ' + g.zone : '') }, CB.icon('calendar', 'ic'), g.rule),
+          nextText ? h('span', { class: 'sched-chip', title: 'Next check: ' + next.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: g.zone || undefined }) }, CB.icon('arrow', 'ic'), nextText) : null,
+          g.total ? h('span', { class: 'sched-left', role: 'img', 'aria-label': g.text, title: g.text },
+            h('span', { class: 'sched-pips', 'aria-hidden': 'true' }, Array.from({ length: Math.min(g.total, 12) }, function (_, i) { return h('span', { class: 'sched-pip' + (i < g.left ? ' on' : '') }); })),
+            h('b', { 'aria-hidden': 'true', text: g.left + '/' + g.total })) : null));
+      }, function () { if (ticket === shown && glance.isConnected) more.open = true; });
+    }
+    picker.addEventListener('change', draw);
+    draw();
   };
 
   /* ---------- account ---------- */

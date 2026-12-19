@@ -68,8 +68,7 @@
       if (state.configured === false) { if (opts.compact) note.textContent = sheetsStatus(state).detail; return; }
       if (state.error && opts.compact) note.textContent = state.error;
       if (!state.connected) {
-        if (opts.compact && !state.error) note.textContent = 'Connect Google Sheets once, then export with one click.';
-        button(state.error ? 'Reconnect Google Sheets' : 'Connect Google Sheets', function () { return api.connect(project, opts.returnTo); });
+                button(state.error ? 'Reconnect Google Sheets' : 'Connect Google Sheets', function () { return api.connect(project, opts.returnTo); }, opts.compact);
         return;
       }
       button('Export to Google Sheets', async function () {
@@ -78,7 +77,7 @@
         note.textContent = r.created ? 'Your Google Sheet is ready.' : 'Your Google Sheet is up to date.';
         showLink(r.url);
         report(await api.status(project).catch(function () { return state; }));
-      });
+      }, opts.compact);
       if (!opts.compact) button('Disconnect', async function () { await api.disconnect(project); await load(); }, true);
     }
     load();
@@ -87,13 +86,17 @@
 
   // The Overview block: one button, plus the sheet link after an export.
   function overview(project) {
-    var h = CB.h;
-    if (CB.demo) return h('section', { class: 'card sheets-card' }, h('h3', { text: 'Export to Google Sheets' }),
-      h('p', { text: 'Sign in to copy your own project into a Google Sheet.' }));
+    var h = CB.h, text = 'Searches, AI visits, rankings, AI answers, backlink prospects and your plan, in one sheet you own.';
+    // Same look as the other report tiles: icon and title, one button, the sentence behind the "?".
+    function head() {
+      return h('div', { class: 'card-top' }, h('div', {}, h('h3', {}, h('span', { class: 'report-ic', 'aria-hidden': 'true' }, CB.icon('grid', 'ic')), 'Export to Google Sheets'),
+        h('p', { class: 'sub', text: text })));
+    }
+    if (CB.demo) return h('section', { class: 'card sheets-card report-tile' }, head(),
+      h('div', { class: 'report-act' }, h('button', { type: 'button', class: 'btn ghost small', disabled: true, title: 'Sign in to copy your own project into a Google Sheet.',
+        'aria-label': 'Export to Google Sheets. Sign in to copy your own project into a Google Sheet.', text: 'Export' })));
     // Hidden until the status says Google Sheets is switched on for this website.
-    var section = h('section', { class: 'card sheets-card', 'aria-label': 'Export to Google Sheets', hidden: true },
-      h('h3', { text: 'Export to Google Sheets' }),
-      h('p', { class: 'small-note', text: 'Searches, AI visits, rankings, AI answers, backlink prospects and your plan, in one sheet you own.' }));
+    var section = h('section', { class: 'card sheets-card report-tile', 'aria-label': 'Export to Google Sheets', hidden: true }, head());
     var on = false;
     section.appendChild(controls(project, { compact: true, returnTo: 'overview',
       setState: function (state) { if (state && state.configured === true) on = true; section.hidden = !on; } }));
