@@ -61,7 +61,23 @@
     } };
   }
 
-  /* ---------- You vs rivals: the place sentence and a table with letter avatars ---------- */
+  /* ---------- You vs rivals: your place as one big number and a table with letter avatars ---------- */
+  // "2nd of 5" is the big number; a chip says if you moved since the check before. The sentence stays for screen readers.
+  function rankBlock(spot, rv) {
+    var shift = CB.proof && CB.proof.placeShift ? CB.proof.placeShift(rv) : null, chip = null;
+    if (shift) {
+      var up = shift.delta > 0, down = shift.delta < 0;
+      var words = up ? 'up ' + shift.delta + (shift.delta === 1 ? ' place' : ' places') : down ? 'down ' + -shift.delta + (shift.delta === -1 ? ' place' : ' places') : 'same place';
+      chip = h('span', { class: 'c4-rank-chg ' + (up ? 'up' : down ? 'down' : 'flat'), title: words + ' since the check before' },
+        h('span', { 'aria-hidden': 'true', text: up ? '▲ ' + shift.delta : down ? '▼ ' + -shift.delta : 'Same' }),
+        h('span', { class: 'sr-only', text: words + ' since the check before' }));
+    }
+    var of = ordinalOf(spot);
+    return h('p', { class: 'c4-place' }, h('b', { class: 'c4-rank-big', 'aria-hidden': 'true', text: of }), chip,
+      h('span', { class: 'sr-only', text: spot.text }));
+  }
+  function ordinalOf(spot) { return spot.head.replace(/^You are /, '').replace(/\.$/, ''); }
+
   function rivalsBoard(rv) {
     var spot = M.place(rv);
     if (!spot) return null;
@@ -78,7 +94,7 @@
         h('td', { class: 'n' }, r.change == null ? h('span', { class: 'flat', text: '–' }) : change(r.change, ' pts', null, true)));
     });
     return h('div', { class: 'leaderboard c4-board' },
-      h('p', { class: 'c4-place' }, h('b', { text: spot.head }), h('span', { class: 'sr-only', text: ' ' + spot.text.slice(spot.head.length + 1) })),
+      rankBlock(spot, rv),
       h('div', { class: 'scroll' }, h('table', { class: 'board' },
         h('thead', {}, h('tr', {}, [['Place'], ['Brand'], ['Named', ' in answers'], ['Answers'], ['Change', ' in named, since last check']].map(function (t, i) {
           return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, title: t[1] ? t[0] + t[1] : null }, t[0], t[1] ? h('span', { class: 'sr-only', text: t[1] }) : null);
@@ -174,10 +190,7 @@
       state.shown += PAGE;
       if (rows.length > state.shown - PAGE) draw(); else load();
     });
-    box.append(h('div', { class: 'ans-controls' }, seg), list, status, more,
-      h('details', { class: 'c4-ans-note' }, h('summary', { text: 'About this list' }),
-        h('p', { class: 'note', text: 'Exact wording saved by your AI checks (' + (facts.snapshot === 'baseline' ? 'starting point' : facts.snapshot) +
-          '). “Named” means your brand name or website appears in the wording.' })));
+    box.append(h('div', { class: 'ans-controls' }, seg), list, status, more);
     load();
     return { node: box, sync: function () { state.shown = PAGE; draw(); } };
   }

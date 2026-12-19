@@ -95,3 +95,22 @@ test('leaderboard ranks by share, marks you and states your rank and change', ()
   assert.deepEqual(names, ['Gusto', 'AcmeYou', 'ADP']);
   assert.equal(find(board, 'board-bar').filter(b => b.attrs.class.includes('you')).length, 1);
 });
+
+test('place shift says how many places you moved since the check before', () => {
+  const rv = {brands: [{name: 'Acme', share: 0.5, before: 0.41, you: true}, {name: 'Gusto', share: 0.57, before: 0.61}, {name: 'ADP', share: 0.22, before: 0.45}]};
+  assert.deepEqual(JSON.parse(JSON.stringify(proof.placeShift(rv))), {rank: 2, before: 3, delta: 1});
+  assert.equal(proof.placeShift({brands: [{name: 'Acme', share: 0.5, you: true}, {name: 'Gusto', share: 0.57, before: 0.6}]}), null);
+});
+
+test('scale position, squares and stacked parts', () => {
+  assert.equal(proof.scalePos(2.3, 5), 32.5);
+  assert.equal(proof.scalePos(9, 5), 100);
+  assert.equal(proof.scalePos(0, 5), 0);
+  assert.equal(proof.scalePos(NaN, 5), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(proof.squares(2, 3, 5))), [true, true, false]);
+  assert.deepEqual(JSON.parse(JSON.stringify(proof.squares(5, 10, 5))), [true, true, true, false, false]);
+  assert.deepEqual(JSON.parse(JSON.stringify(proof.squares(0, 0, 5))), []);
+  const parts = proof.stackParts([{key: 'a', count: 12}, {key: 'b', count: 0}, {key: 'c', count: 2}]);
+  assert.deepEqual(parts.map(p => p.key), ['a', 'c']);
+  assert.equal(Math.round(parts[0].pct + parts[1].pct), 100);
+});

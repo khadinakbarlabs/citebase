@@ -195,7 +195,7 @@
     kit.reader(box, () => CB.demo ? Promise.resolve({sites:[], not_searched:[]}) : CB.work(project, 'people_list', {}),
       (el, data, refresh) => {
         (data.sites || []).forEach(site => el.appendChild(siteBlock(project, site, active)));
-        if (!data.sites?.length) el.appendChild(note('No decision makers saved yet.'));
+        if (!data.sites?.length) el.appendChild(h('p', {class:'c4-empty-line'}, CB.icon ? CB.icon('users', 'ic') : null, h('span', {text:'No decision makers yet'})));
         if (data.not_searched?.length) el.appendChild(note('Not searched yet: ' + data.not_searched.join(', ')));
         el.appendChild(planBox(project, active, refresh));
       });

@@ -48,14 +48,15 @@
         ['Add competitors', tracked.length ? tracked.length + ' tracked' : 'Who buyers compare you with', tracked.length > 0],
         ['Add their websites', tracked.length ? withSite + ' of ' + tracked.length + ' have a website' : 'Lets Citebase match citations', tracked.length > 0 && withSite === tracked.length],
         ['Compare in AI', rivals.length ? 'Latest AI check compared you' : 'Run an AI check to compare', rivals.length > 0]];
-      // Only the step you are on says more than its name; the others keep the words for screen readers and a hover tip.
+      // Three dots joined by a line. Only the step you are on is named on screen; the others keep their words for screen readers and a hover tip.
       var firstOpen = stepList.findIndex(function (x) { return !x[2]; });
       steps.replaceChildren.apply(steps, stepList.map(function (x, i) {
-        var li = h('li', { class: 'cx-step' + (x[2] ? ' is-done' : i === firstOpen ? ' is-now' : '') },
+        var now = i === firstOpen;
+        var li = h('li', { class: 'cx-step' + (x[2] ? ' is-done' : now ? ' is-now' : ''), title: x[0] + ': ' + x[1] },
           h('span', { class: 'cx-step-dot', 'aria-hidden': 'true' }, x[2] ? J().icon('check', 'jr-icon sm') : String(i + 1)),
-          h('span', { class: 'cx-step-text', title: x[1] }, h('b', { text: x[0] }), h('span', { class: i === firstOpen ? null : 'sr-only', text: x[1] })),
+          h('span', { class: now ? 'cx-step-text' : 'sr-only' }, h('b', { text: x[0] }), h('span', { class: now ? 'cx-step-sub' : null, text: (now ? '' : '. ') + x[1] })),
           h('span', { class: 'jr-sr', text: x[2] ? ', done' : ', not done' }));
-        if (i === firstOpen) li.setAttribute('aria-current', 'step');
+        if (now) li.setAttribute('aria-current', 'step');
         return li;
       }));
       if (head.childElementCount) head.classList.add('is-static');
@@ -85,20 +86,18 @@
       }, function (e) { status.textContent = ''; throw new Error(e.message || 'Could not save competitors.'); });
     }
 
-    // Two thin bars: how often AI names this competitor versus you.
-    function versus(name, theirs, yours) {
-      function bar(label, value, cls) {
-        var fill = h('i', { class: 'cx-bar-fill ' + cls });
-        fill.style.setProperty('--cx-w', String(Math.max(0.02, Math.min(1, value))));
-        return h('div', { class: 'cx-bar' }, h('span', { class: 'cx-bar-k', text: label }), h('span', { class: 'cx-bar-track' }, fill), h('b', { text: CB.pct(value) }));
-      }
-      var ahead = theirs > yours;
-      return h('div', { class: 'cx-vs', role: 'img', 'aria-label': 'AI names ' + name + ' in ' + CB.pct(theirs) + ' of buying answers and you in ' + CB.pct(yours) },
-        bar('Them', theirs, ahead ? 'is-ahead' : 'is-them'), bar('You', yours, 'is-you'),
-        h('span', { class: 'cx-vs-note' + (ahead ? ' is-bad' : ' is-good'), title: ahead ? 'AI picks them more often' : 'AI picks you as often or more' },
-          h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : 'You lead' }), h('span', { class: 'sr-only', text: ahead ? 'AI picks them more often' : 'AI picks you as often or more' })));
+    // One thin bar for the rival. Your share is the marker line every row shares (--you on the list); the chip says who leads.
+    function lane(name, theirs, yours, scale) {
+      var fill = h('i', { class: 'cx-bar-fill ' + (theirs > yours ? 'is-ahead' : 'is-them') });
+      fill.style.setProperty('--cx-w', String(Math.max(0.02, Math.min(1, theirs / scale))));
+      var ahead = theirs > yours, said = ahead ? 'AI picks them more often' : 'AI picks you as often or more';
+      return [h('span', { class: 'cx-lane', role: 'img', 'aria-label': 'AI names ' + name + ' in ' + CB.pct(theirs) + ' of buying answers and you in ' + CB.pct(yours) },
+          h('span', { class: 'cx-bar-track' }, fill), h('b', { class: 'cx-lane-v', text: CB.pct(theirs) })),
+        h('span', { class: 'cx-lead ' + (ahead ? 'is-bad' : 'is-good'), title: said },
+          h('span', { 'aria-hidden': 'true', class: 'cx-lead-i', text: ahead ? '▲' : '✓' }),
+          h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : 'You lead' }), h('span', { class: 'sr-only', text: said }))];
     }
-    function tile(row) {
+    function tile(row, scale) {
       var domain = domainOf(row), key = String(row.name).toLowerCase();
       var ai = share[key], est = traffic[domain] || traffic[key];
       var toggle = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Track ' + row.name + ' in AI checks' });
@@ -109,15 +108,13 @@
       });
       var site = domain ? h('a', { class: 'cx-domain', href: 'https://' + domain, target: '_blank', rel: 'noopener noreferrer' }, domain, h('span', { 'aria-hidden': 'true', text: ' ↗' }))
         : h('span', { class: 'cx-domain is-missing', title: 'No website saved' }, h('span', { 'aria-hidden': 'true', text: 'No website' }), h('span', { class: 'sr-only', text: ' saved' }));
-      return h('li', { class: 'cx-tile' + (row.selected ? '' : ' is-paused') },
-        h('div', { class: 'cx-tile-top' }, J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name }), site),
-          h('label', { class: 'cx-switch', title: row.selected ? 'Tracked in AI checks' : 'Paused' }, toggle, h('i', { class: 'cx-track', 'aria-hidden': 'true' }))),
-        h('div', { class: 'cx-facts' },
-          h('span', { class: 'cx-chip', text: row.selected ? sourceLabel(row) : 'Paused' }),
-          ai && !you ? h('span', { class: 'cx-chip is-ai', text: 'In ' + CB.pct(ai.share) + ' of AI answers' }) : null,
-          est && est.estimated_organic_traffic != null ? h('span', { class: 'cx-chip', text: CB.num(est.estimated_organic_traffic) + ' est. monthly visits' }) : null),
-        ai && you ? versus(row.name, ai.share, you.share) : null,
-        row.reason ? h('span', { class: 'sr-only', text: row.reason }) : null);
+      var facts = [row.selected ? sourceLabel(row) : 'Paused',
+        est && est.estimated_organic_traffic != null ? CB.num(est.estimated_organic_traffic) + ' est. monthly visits' : null].filter(Boolean).join(' · ');
+      return h('li', { class: 'cx-tile' + (row.selected ? '' : ' is-paused'), title: facts },
+        J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name }), site),
+        ai && you ? lane(row.name, ai.share, you.share, scale) : h('span', { class: 'cx-lane-none' }, h('span', { class: ai ? null : 'sr-only', text: ai ? 'In ' + CB.pct(ai.share) : 'Not compared yet' })),
+        h('label', { class: 'cx-switch', title: row.selected ? 'Tracked in AI checks' : 'Paused' }, toggle, h('i', { class: 'cx-track', 'aria-hidden': 'true' })),
+        h('span', { class: 'sr-only', text: facts + (row.reason ? '. ' + row.reason : '') }));
     }
 
     function addForm() {
@@ -147,9 +144,13 @@
     function drawList() {
       var rows = rowsFrom(state, d);
       drawHero(rows);
-      var grid = rows.length ? h('ul', { class: 'cx-grid' }, rows.slice().sort(function (a, b) { return (b.selected ? 1 : 0) - (a.selected ? 1 : 0); }).map(tile)) :
+      var peers = Object.keys(share).map(function (k) { return share[k].share; }).concat(you ? [you.share] : []);
+      var scale = Math.max.apply(null, peers.concat([0.1])) * 1.15;
+      var grid = rows.length ? h('ul', { class: 'cx-grid' }, you ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
+        rows.slice().sort(function (a, b) { return (b.selected ? 1 : 0) - (a.selected ? 1 : 0); }).map(function (r) { return tile(r, scale); })) :
         h('div', { class: 'cx-empty' }, J().icon('target', 'es-icon'), h('div', {}, h('b', { text: 'No competitors yet' }),
           h('p', { text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks whether AI recommends them instead of you.' })));
+      if (you && grid.classList && grid.classList.contains('cx-grid')) grid.style.setProperty('--you', String(Math.min(1, you.share / scale)));
       listCard.replaceChildren(
         h('div', { class: 'card-top' }, h('div', {}, h('h3', { id: 'cx-list-title', text: 'Your competitors' }),
           h('p', { class: 'sub', text: 'Tracked competitors are looked for in every AI check. Switch one off to pause it.' })),

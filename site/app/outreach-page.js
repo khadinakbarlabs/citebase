@@ -143,13 +143,11 @@
     const el = h('article', {class:'work-row c4-site', 'data-prospect-id':p.id, 'data-stage':stage},
       h('div', {class:'c4-site-top'}, avatar(site),
         h('div', {class:'c4-site-main'}, h('h4', {text:site}),
-          h('p', {class:'c4-site-sub', title:[p.email !== site ? p.email : null, draft ? draft.subject : null, reply].filter(Boolean).join(' · ')},
-            p.email !== site && p.email ? p.email : null,
-            h('span', {class:'sr-only', text:[draft ? draft.subject : null, reply].filter(Boolean).join(' · ')}))),
+          h('p', {class:'sr-only', text:[p.email !== site ? p.email : null, draft ? draft.subject : null, reply].filter(Boolean).join(' · ')})),
         pill(stage),
         h('button', {type:'button', class:'btn small' + (lead ? '' : ' ghost'), 'data-open-draft':main.key === 'panel' ? p.id : null, text:main.label,
           'aria-label':main.label + ' ' + site, onclick:run})),
-      K.group('More', K.details([['Subject', draft ? draft.subject : null], ['Recipient type', K.typeLabel(p.recipientType)], ['What happened', K.outcomeLabel(p.outcome)],
+      K.group('More options', K.details([['Email', p.email !== site ? p.email : null], ['Subject', draft ? draft.subject : null], ['Recipient type', K.typeLabel(p.recipientType)], ['What happened', K.outcomeLabel(p.outcome)],
         ['Source', K.source(p.sourceUrl)], ['Reader fit', p.readerFit], ['Asset', p.asset], ['Contact source', p.contactProvenance],
         ['Last contact', p.lastContact ? CB.day(p.lastContact) : null], ['Reply', reply], ['Verified placement', K.source(p.proofUrl)],
         ['Draft', draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]), more, docs));
@@ -163,6 +161,7 @@
     if (long) { node.title = long.textContent; long.classList.add('sr-only'); }
     const line = node.querySelector('p span');
     if (line) line.textContent = c.replies + (c.replies === 1 ? ' reply' : ' replies') + ' · ' + c.waiting + ' waiting' + (c.paidOffers ? ' · ' + c.paidOffers + ' for money' : '');
+    node.classList.add('sr-only');
     return node;
   }
   // A secondary card becomes one line that opens on a tap. Its title stays for screen readers.
@@ -197,7 +196,7 @@
           h('button', {type:'button', class:'c4-pipe-s', 'data-stage':s.key, 'aria-pressed':String(filter === s.key),
             'aria-label':s.label + ': ' + s.count + (filter === s.key ? '. Showing only these. Choose again to show all.' : '. Show only these.'),
             onclick:() => { filter = filter === s.key ? null : s.key; drawStrip(); drawRows(); }},
-            h('span', {class:'c4-pipe-l', text:s.label}), h('span', {class:'c4-pipe-n', text:String(s.count)}),
+            h('i', {class:'c4-pipe-dot' + (s.count ? ' on' : ''), 'aria-hidden':'true'}), h('span', {class:'c4-pipe-l', text:s.label}), h('span', {class:'c4-pipe-n', text:String(s.count)}),
             i < pipe.stages.length - 1 ? h('span', {class:'c4-pipe-arrow', 'aria-hidden':'true'}, icon('chev')) : null))));
       }
       const byId = new Map();
@@ -212,11 +211,10 @@
           ...(filter ? [K.button('Show all steps', () => { filter = null; drawStrip(); drawRows(); })] : []));
       }
       drawStrip();
-      el.appendChild(h('div', {class:'c4-out-lede'}, h('p', {class:'muted', text:'You approve and send every email.'}),
-        h('details', {class:'c4-fold'}, h('summary', {text:'How it works'}),
-          h('p', {class:'muted', text:'Every email needs two yeses from you: approve the exact text, then send it from your own mail. Citebase never sends by itself.'}))));
+      const how = h('details', {class:'c4-info'}, h('summary', {'aria-label':'How sending works', title:'How sending works', text:'?'}),
+        h('p', {class:'muted', text:'You approve and send every email. Each one needs two yeses from you: approve the exact text, then send it from your own mail. Citebase never sends by itself.'}));
       if (CB.replies) el.appendChild(repliesLine(prospects));
-      el.appendChild(h('div', {class:'c4-out-tools'}, h('button', {type:'button', class:'btn small ghost', text:'Add a site to contact',
+      el.appendChild(h('div', {class:'c4-out-tools'}, how, h('button', {type:'button', class:'btn small ghost', text:'Add a site to contact',
         onclick:() => K.prospectEditor(project, {}, data, refresh)})));
       el.appendChild(rows);
       drawRows();

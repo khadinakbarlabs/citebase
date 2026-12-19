@@ -710,7 +710,7 @@ def main():
             }.items():
                 label(k).fill(v)
             btn("Save site").click()
-            wait("editor@example.org")
+            wait("example.org")  # the address now sits under the row's More options
             page.get_by_role("button", name=re.compile(r"^Write draft( |$)")).last.click()  # C-19: row buttons also name the site
             label("Subject").fill("Local data")
             label("Exact message").fill(

@@ -96,23 +96,63 @@
     if (short === text) return h('span', { class: 'proof-effect' + tone, text: text });
     return h('span', { class: 'proof-effect' + tone, title: text }, short, h('span', { class: 'sr-only', text: text.slice(short.length) }));
   }
+  // The list is one "5 changes" row until it is opened; the numbered marks on the chart stay as they were.
   function changeList(placed, vals, fmt, delta) {
     if (!placed.length) return null;
+    var items = h('ol', {}, placed.map(function (m) {
+      var tone = '';
+      if (m.where === 'chart' && vals[m.gap] != null && vals[m.gap + 1] != null) {
+        var dlt = delta(vals[m.gap + 1] - vals[m.gap]);
+        tone = !Math.round(dlt) ? ' flat' : dlt > 0 ? ' up' : ' down';
+      }
+      return h('li', { class: 'proof-item' + (m.where === 'chart' ? '' : ' off') },
+        h('span', { class: 'proof-num', text: m.where === 'chart' ? String(m.n) : '·' }),
+        h('span', { class: 'proof-what' }, h('b', { text: m.text }), h('small', { text: label(m.date) })),
+        proofEffect(tone, effect(m, vals, fmt, placed)));
+    }));
     return h('div', { class: 'proof-list' },
-      h('p', { class: 'proof-head', text: 'Changes on this chart' }),
-      h('ol', {}, placed.map(function (m) {
-        var tone = '';
-        if (m.where === 'chart' && vals[m.gap] != null && vals[m.gap + 1] != null) {
-          var dlt = delta(vals[m.gap + 1] - vals[m.gap]);
-          tone = !Math.round(dlt) ? ' flat' : dlt > 0 ? ' up' : ' down';
-        }
-        return h('li', { class: 'proof-item' + (m.where === 'chart' ? '' : ' off') },
-          h('span', { class: 'proof-num', text: m.where === 'chart' ? String(m.n) : '·' }),
-          h('span', { class: 'proof-what' }, h('b', { text: m.text }), h('small', { text: label(m.date) })),
-          proofEffect(tone, effect(m, vals, fmt, placed)));
-      })),
+      h('details', { class: 'proof-all' },
+        h('summary', {}, h('span', { text: placed.length + (placed.length === 1 ? ' change' : ' changes') }), h('span', { class: 'sr-only', text: ' on this chart. Open to read them.' })),
+        items),
       h('details', { class: 'proof-why' }, h('summary', { text: 'Is this proof?' }),
         h('p', { class: 'proof-note', text: 'A line moving after a change does not prove the change caused it. Other changes and normal swings also move it.' })));
+  }
+
+  /* ---------- small pure helpers the pages draw from ---------- */
+  function rankOf(list, key) {
+    var sorted = list.slice().sort(function (a, b) { return b[key] - a[key] || (a.you ? -1 : 1); });
+    return sorted.findIndex(function (b) { return b.you; }) + 1;
+  }
+  // Your place now and at the check before. delta > 0: you moved up. null when any brand has no earlier number.
+  function placeShift(rv) {
+    var brands = ((rv && rv.brands) || []).filter(function (b) { return b && Number.isFinite(b.share); });
+    if (brands.length < 2 || !brands.some(function (b) { return b.you; })) return null;
+    if (!brands.every(function (b) { return Number.isFinite(b.before); })) return null;
+    var now = rankOf(brands, 'share'), before = rankOf(brands, 'before');
+    return { rank: now, before: before, delta: before - now };
+  }
+  // Where a number sits on a 1..of scale, as 0..100 (1 = left end). Out-of-range values stick to the ends.
+  function scalePos(value, of) {
+    var n = Math.max(2, Math.round(of || 5));
+    if (!Number.isFinite(value)) return null;
+    return Math.round((Math.min(n, Math.max(1, value)) - 1) / (n - 1) * 10000) / 100;
+  }
+  // Squares for "3 of 3 answers recommended you": at most `max` squares, filled in proportion.
+  function squares(done, total, max) {
+    var n = Math.min(Math.max(0, Math.round(total) || 0), max || 5);
+    if (!n) return [];
+    var filled = total > n ? Math.round(done / total * n) : Math.min(n, Math.max(0, Math.round(done) || 0));
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(i < filled);
+    return out;
+  }
+  // Parts of one stacked bar. Zero-size parts are left out; the shares add up to 100.
+  function stackParts(parts) {
+    var sum = parts.reduce(function (n, p) { return n + (p.count > 0 ? p.count : 0); }, 0);
+    if (!sum) return [];
+    return parts.filter(function (p) { return p.count > 0; }).map(function (p) {
+      return { key: p.key, count: p.count, pct: p.count / sum * 100 };
+    });
   }
 
   /* ---------- brand leaderboard ---------- */
@@ -141,5 +181,6 @@
     return h('div', { class: 'leaderboard' }, head, table);
   }
 
-  CB.proof = { time: time, doneDate: doneDate, changes: changes, place: place, chartMarks: chartMarks, changeList: changeList, leaderboard: leaderboard };
+  CB.proof = { time: time, doneDate: doneDate, changes: changes, place: place, chartMarks: chartMarks, changeList: changeList, leaderboard: leaderboard,
+    placeShift: placeShift, scalePos: scalePos, squares: squares, stackParts: stackParts };
 })();
