@@ -241,3 +241,4 @@
   .cx-tile .cx-lead{grid-row:3;grid-column:2;justify-self:start;margin-left:0}
   .cx-tile .cx-switch{grid-column:3;grid-row:1}
 }
+.cx-you-lab{transform:translateX(calc(-100% - 8px))}

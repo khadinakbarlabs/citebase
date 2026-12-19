@@ -293,3 +293,5 @@ div.c4-email-body p { margin: 0 0 8px; }
 .c4-pipe-s { grid-template-columns: auto minmax(0, 1fr) auto; }
 .c4-site > .work-details { margin-top: -6px; }
 .audit-finding summary { grid-template-columns: 1.2rem minmax(0,1fr) auto .55rem; }
+.c4-site > .work-details { margin-top: -10px; }
+.c4-site > .work-details:not([open]) { margin-bottom: -6px; }

@@ -303,3 +303,6 @@
 }
 .home-score { display: flex; flex-direction: column; gap: .35rem; }
 .home-score .home-spark { margin-top: auto; flex: none; }
+@media (min-width: 901px) {
+  .home-score:not(.has-engines) .home-spark { flex: 1 1 auto; height: auto; min-height: 44px; max-height: 140px; margin-top: 12px; }
+}
