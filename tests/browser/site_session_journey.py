@@ -49,7 +49,7 @@ def main():
                     return ctx, tab
 
                 ctx, page = open_browser()
-                page.get_by_role("link", name="Sign in with Apify", exact=True).click()
+                page.get_by_role("link", name="Sign in with Apify", exact=True).first.click()
                 expect(page).to_have_url(re.compile(r"^https://console\.apify\.com/authorize/oauth\?"))
                 query = parse_qs(urlsplit(page.url).query)
                 assert query["code_challenge_method"] == ["S256"]
@@ -124,11 +124,11 @@ def main():
                 assert not remote_actor_calls
                 print("PASS signed-in first project and saved audit through the same-origin Actor function")
                 page.goto(base)
-                expect(page.locator("[data-account-link]").and_(page.get_by_role("link", name="Dashboard", exact=True))).to_have_count(2)
+                expect(page.locator("[data-account-link]").and_(page.get_by_role("link", name="Dashboard", exact=True))).to_have_count(3)
                 ctx.close()
 
                 ctx, page = open_browser(no_channel=True)
-                expect(page.locator("[data-account-link]").and_(page.get_by_role("link", name="Dashboard", exact=True))).to_have_count(2)
+                expect(page.locator("[data-account-link]").and_(page.get_by_role("link", name="Dashboard", exact=True))).to_have_count(3)
                 page.get_by_role("link", name="Dashboard", exact=True).first.click()
                 expect_signed_in(page)
                 expect(page).to_have_url(base + "/app/")
@@ -145,8 +145,8 @@ def main():
                 expect(page.get_by_role("button", name="Sign in with Apify")).to_be_visible()
                 expect(other.get_by_role("button", name="Sign in with Apify")).to_be_visible()
                 page.goto(base)
-                expect(page.get_by_role("link", name="Sign in with Apify")).to_be_visible()
-                page.get_by_role("link", name="Sign in with Apify").click()
+                expect(page.get_by_role("link", name="Sign in with Apify").first).to_be_visible()
+                page.get_by_role("link", name="Sign in with Apify").first.click()
                 page.get_by_role("link", name="Allow fixture").click()
                 expect(page.get_by_text("fixture-owner-2", exact=True)).to_be_visible()
                 expect(stale.get_by_text("fixture-owner-1", exact=True)).to_be_visible()
