@@ -89,7 +89,11 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     for name in ("geist-latin.woff2", "manrope-latin.woff2", "icons.svg",
                  "geist-license.txt", "manrope-license.txt", "lucide-license.txt"):
         copy(f"assets/{name}")
-    page = (SRC / "app" / "index.html").read_text()
+    # Pictures on the landing page: crops of the sample dashboard.
+    (out / "assets" / "landing").mkdir(exist_ok=True)
+    for picture in sorted((SRC / "assets" / "landing").glob("*.webp")):
+        copy(f"assets/landing/{picture.name}")
+    page =(SRC / "app" / "index.html").read_text()
     if "<!--CSP-->" not in page:
         raise SystemExit("site/app/index.html lost its <!--CSP--> marker")
     policy = CSP.format(api=api, token_source="https://console-backend.apify.com " if local_static else "")

@@ -88,7 +88,6 @@ class ProjectWorkTransport(unittest.IsolatedAsyncioTestCase):
             output = pathlib.Path(d)
             build("https://example.com", output)
             landing = (output / "index.html").read_text()
-            self.assertIn("northwind-cafe", landing)
             self.assertIn("acme-payroll", landing)
             self.assertIn("Sign in with Apify", landing)
 

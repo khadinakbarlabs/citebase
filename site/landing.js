@@ -1,4 +1,4 @@
-/* All sample readings and links are in the page, including when scripting is unavailable. */
+/* The page reads fully without scripting. This file adds sign-in state, copy buttons and one fade-up. */
 (function () {
   'use strict';
 
@@ -20,7 +20,7 @@
         item.label.textContent = signedIn ? 'Dashboard' : item.signedOutLabel;
       }
       for (const link of dashboardRoutes) link.setAttribute('href', signedIn ? 'app/' : accountLinks[0].start);
-      hint.textContent = signedIn ? 'Your Apify workspace is connected. Open the dashboard to continue, or explore the sample tour.' : signedOutHint;
+      hint.textContent = signedIn ? 'Your Apify account is connected.' : signedOutHint;
       return signedIn;
     }
     function checkAccount() {
@@ -43,94 +43,34 @@
   }
   setupAccountLinks();
 
-  const mobileNav = document.querySelector('.mobile-navigation');
-  mobileNav.addEventListener('click', function (event) {
-    if (event.target.closest('a')) mobileNav.open = false;
-  });
-  mobileNav.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && mobileNav.open) {
-      mobileNav.open = false;
-      mobileNav.querySelector('summary').focus();
-    }
-  });
-  document.addEventListener('pointerdown', function (event) {
-    if (mobileNav.open && !mobileNav.contains(event.target)) mobileNav.open = false;
-  });
-
-  const bench = document.getElementById('examples');
-  const projects = bench.querySelector('.project-picker');
-  const tablist = bench.querySelector('.sample-tabs');
-  const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
-  const stories = bench.querySelectorAll('.sample-story');
-  const compactTabs = window.matchMedia('(max-width: 700px)');
-  function syncOrientation() {
-    tablist.setAttribute('aria-orientation', compactTabs.matches ? 'horizontal' : 'vertical');
+  // A link to the setup section opens its closed steps.
+  function openSetupFromHash() {
+    if (location.hash !== '#install') return;
+    const setup = document.querySelector('#install .setup');
+    if (setup) setup.open = true;
   }
-  compactTabs.addEventListener('change', syncOrientation);
-  syncOrientation();
-  let stage = 'question';
+  openSetupFromHash();
+  window.addEventListener('hashchange', openSetupFromHash);
 
-  function showStage() {
-    const project = projects.querySelector('input:checked').value;
-    for (const tab of tabs) {
-      const selected = tab.dataset.view === stage;
-      tab.setAttribute('aria-selected', String(selected));
-      tab.setAttribute('aria-controls', project + '-' + tab.dataset.view);
-      tab.tabIndex = selected ? 0 : -1;
-    }
-    for (const story of stories) {
-      story.hidden = story.id !== 'sample-' + project;
-      for (const panel of story.querySelectorAll('[data-stage]')) {
-        panel.hidden = panel.dataset.stage !== stage;
-        panel.setAttribute('role', 'tabpanel');
-        panel.setAttribute('aria-labelledby', 'tab-' + panel.dataset.stage);
-        panel.tabIndex = 0;
+  // Fade each block up once as it scrolls into view, and fill the bars once.
+  // Without the observer, or with reduced motion, everything stays in place and visible.
+  const blocks = document.querySelectorAll('.reveal');
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if ('IntersectionObserver' in window && !reduce && blocks.length) {
+    document.documentElement.classList.add('anim');
+    const seen = new IntersectionObserver(function (entries) {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('in');
+        seen.unobserve(entry.target);
       }
-    }
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+    blocks.forEach(block => seen.observe(block));
   }
-
-  tabs.forEach(function (tab, index) {
-    tab.addEventListener('click', function () {
-      stage = tab.dataset.view;
-      showStage();
-    });
-    tab.addEventListener('keydown', function (event) {
-      let next;
-      switch (event.key) {
-        case 'ArrowDown':
-          if (compactTabs.matches) return;
-          next = (index + 1) % tabs.length; break;
-        case 'ArrowUp':
-          if (compactTabs.matches) return;
-          next = (index + tabs.length - 1) % tabs.length; break;
-        case 'ArrowRight': next = (index + 1) % tabs.length; break;
-        case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-        case 'Home': next = 0; break;
-        case 'End': next = tabs.length - 1; break;
-        default: return;
-      }
-      event.preventDefault();
-      stage = tabs[next].dataset.view;
-      showStage();
-      tabs[next].focus();
-    });
-  });
-  projects.addEventListener('change', function () {
-    showStage();
-    const projectName = projects.querySelector('input:checked').nextElementSibling.textContent.trim();
-    const tabName = tabs.find(tab => tab.dataset.view === stage).textContent;
-    document.getElementById('sample-status').textContent = projectName + ', ' + tabName + '.';
-  });
-  showStage();
-  // History navigation can restore a native radio choice after the script first ran.
-  window.addEventListener('pageshow', showStage);
-  bench.classList.add('is-interactive');
-  projects.hidden = false;
-  tablist.hidden = false;
 
   for (const button of document.querySelectorAll('[data-copy]')) {
     const code = document.getElementById(button.dataset.copy);
-    const status = button.closest('article').querySelector('.copy-result');
+    const status = button.closest('.code-box').nextElementSibling;
     button.hidden = false;
     button.addEventListener('click', async function () {
       if (navigator.clipboard && navigator.clipboard.writeText) {

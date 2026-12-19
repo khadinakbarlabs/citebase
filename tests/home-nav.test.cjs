@@ -62,7 +62,7 @@ test('links built from old section names point at the new address', () => {
 test('the landing page demo links all open a real page', () => {
   const landing = fs.readFileSync(path.join(__dirname, '../site/landing.html'), 'utf8');
   const links = [...landing.matchAll(/app\/\?demo=1[^"]*?(#\/p\/[^"]+)"/g)].map(m => m[1].replace(/&amp;/g, '&'));
-  assert.ok(links.length >= 5);
+  assert.ok(links.length >= 1);
   for (const link of links) {
     const target = full.CB.nav.redirect(link) || link;
     const [, , first, second] = /^#\/p\/([^/?]+)\/(\w+)(?:\/(\w+))?/.exec(target);
