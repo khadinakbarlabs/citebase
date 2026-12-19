@@ -368,8 +368,9 @@
       ['Observed value',checked && checked.observed_value], ['Coverage',checked && checked.reason]]);
     const meta = [item.owner ? h('span',{text:'Owner · '+item.owner}) : null, item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null].filter(Boolean);
     const canPublish = who === 'web' && (item.after_title || item.after_description) && item.page_url;
-    return row(h('div',{class:'c4-fix-head'}, heading(item.title),
-        h('span',{class:'c4-pill record-state ' + (statePill[item.status] || 'mute'),text:status})),
+    return row(h('div',{class:'c4-fix-head'},
+        h('h4',{},h('span',{class:'todo-dot is-' + (item.status || 'open'), title:status, 'aria-hidden':'true'}),item.title),
+        h('span',{class:'sr-only',text:'Status: ' + status})),
       meta.length ? h('div',{class:'record-meta'},...meta) : null,
       tags ? actionTagLine(tags, who) : null,
       canPublish ? h('p',{class:'c4-fix-hint',title:'The new wording is ready. Connect WordPress or Webflow and Citebase can publish it after your yes.'},'New wording ready · ',
@@ -386,10 +387,15 @@
     return Promise.all([ask(CB.wordpressUI), ask(CB.webflowUI)]).then(([wordpress, webflow]) => ({wordpress, webflow}));
   }
   UI.actions = function (body, d, project) {
-    const box = card('To-do'), filter = select([['all','All statuses'], ...states], 'all');
+    const box = card('To-do'), filter = {value:'all'};
     body.appendChild(box);
     if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
     const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
+    const searchRow = h('div',{class:'todo-search',hidden:true},field('Search to-dos',search));
+    const searchBtn = h('button',{type:'button',class:'btn small ghost todo-search-btn','aria-label':'Find a to-do','aria-expanded':'false',title:'Find a to-do',
+      onclick:() => { const open = searchRow.hidden; searchRow.hidden = !open; searchBtn.setAttribute('aria-expanded',String(open)); if (open) search.focus(); }},CB.icon('search'));
+    const progress = h('div',{class:'todo-progress'}), chips = h('div',{class:'todo-chips'});
+    const moreFilters = h('details',{class:'todo-more'},h('summary',{text:'More filters'}));
     let items = [], refresh, enter = true, kind = 'all', who = 'all';
     const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count sr-only'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
@@ -412,13 +418,22 @@
     const kindTone = {on_page:'brand', off_page:'spark', technical:'e1', general:'muted'};
     const rank = item => CB.actionTags.isOpen(item) ? ({high:0, medium:1, low:2}[(item._tags.priority || {}).key] ?? 3) : 4;
     function draw() {
-      const bar = CB.summaryBar(states.map(([key,label]) => ({key,label,tone:stateTone[key] || 'muted',
-        count:items.filter(item => item.status === key).length})), filter.value, key => { filter.value = key; draw(); }, 'Filter actions by status');
-      summary.replaceChildren(...(bar ? [h('p',{class:'sumbar-label',text:'Status'}), bar] : []));
+      // One row of status chips with counts, and a thin bar of how much is done.
+      const done = items.filter(item => item.status === 'done').length;
+      const bar = h('progress',{class:'todo-bar',value:String(done),max:String(Math.max(1,items.length)),'aria-label':done + ' of ' + items.length + ' done'});
+      progress.replaceChildren(...(items.length ? [bar] : []));
+      const chipSet = [['all','All',items.length,'ink-2'], ...states.map(([key,label]) => [key,label,items.filter(item => item.status === key).length,stateTone[key] || 'muted'])]
+        .filter(([key,,n]) => n > 0 || ['all','open','approved','done'].includes(key) || filter.value === key);
+      chips.replaceChildren(...(items.length ? [h('div',{class:'sumbar-chips',role:'group','aria-label':'Filter actions by status'},chipSet.map(([key,label,n,tone]) => {
+        const dot = h('i',{'aria-hidden':'true'}); dot.style.background = 'var(--' + tone + ')';
+        return h('button',{type:'button',class:'sumbar-chip','aria-pressed':String(filter.value === key),onclick:() => { filter.value = key; draw(); }},
+          dot,h('span',{text:label}),h('b',{text:String(n)}));
+      }))] : []));
       const kindBar = CB.summaryBar(CB.actionTags.KINDS.map(([key,label]) => ({key,label,tone:kindTone[key],
         count:items.filter(item => item._tags.kind === key).length})), kind, key => { kind = key; draw(); }, 'Filter actions by kind of work');
       kinds.replaceChildren(...(kindBar ? [h('p',{class:'sumbar-label',text:'Kind of work'}), kindBar] : []));
       whos.replaceChildren(...whoTabs());
+      moreFilters.hidden = !whos.childNodes.length && !kinds.childNodes.length;
       tally.textContent = PM ? PM.todoTally(items).text : '';
       const term = search.value.trim().toLowerCase();
       const filtered = !!term || filter.value !== 'all' || kind !== 'all' || who !== 'all';
@@ -433,7 +448,7 @@
         empty:filtered ? 'No actions match your search or status.' : 'There are no saved actions yet. Start with a finding or add an action for this project.',
         row:item=>actionRow(project,item,refresh,item === lead)});
       enter = false;
-      if (!shown.length && filtered) results.appendChild(button('Clear filters',()=>{search.value='';filter.value='all';kind='all';who='all';draw();search.focus();}));
+      if (!shown.length && filtered) results.appendChild(button('Clear filters',()=>{search.value='';filter.value='all';kind='all';who='all';draw();if (!searchRow.hidden) search.focus();}));
     }
     // Findings tell each action what kind of work it is and how strong its proof is.
     // The list still loads when findings cannot be read; tags then come from the action alone.
@@ -448,11 +463,11 @@
         .map(item => ({...item, _who:PM ? PM.whoCanDo(item, item._tags.kind, targets) : 'unsorted'}))
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
-    box.appendChild(h('div',{class:'record-toolbar'},field('Search to-dos',search),field('Show to-dos',filter),
+    box.append(h('div',{class:'record-toolbar todo-toolbar'},searchBtn,
       button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
-      CB.githubUI ? CB.githubUI.publishButton(project) : null));
-    search.oninput = draw; filter.onchange = draw;
-    refresh = reader(box, load, (content,data) => {items = data; content.append(tally, whos, kinds, summary, results); draw();});
+      CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
+    search.oninput = draw;
+    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(tally, progress, chips, moreFilters, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));

@@ -37,7 +37,30 @@
     try { return !!(CB.flows && CB.flows.pending && CB.flows.pending().some(function (x) { return x.project === slug; })); }
     catch (_) { return false; }
   }
-  function scoreCard(sc, slug) {
+  // "▲ 8 pts since last check" -> a short chip: the arrow shape plus the number. The full sentence stays in a title and for screen readers.
+  function deltaChip(sc) {
+    var full = sc.changeText || '', parts = full.split(' · ').map(function (t) { return t.replace(/ since last check$/, ''); })
+      .filter(function (t) { return t && !/^of /.test(t) && !/ left$/.test(t); });
+    var first = parts[0] || '', tone = first.indexOf('▲') === 0 ? 'up' : first.indexOf('▼') === 0 ? 'down' : 'flat';
+    var text = parts.map(function (t) { return /^[▲▼] \d+$/.test(t) ? t + ' pts' : /^First/.test(t) ? 'First check' : t; }).join(' · ') || 'No change';
+    var chip = h('span', { class: 'home-delta-chip tone-' + tone, title: full, 'aria-hidden': 'true', text: text });
+    return h('span', { class: 'home-delta-wrap' }, chip, h('span', { class: 'sr-only', text: (sc.word ? sc.word + '. ' : '') + full }));
+  }
+  // The AI tools, one small bar each, inside the "AI recommends you" card. null when the last check has no per-tool rates.
+  function engineBars(d, slug) {
+    var snaps = (d && d.snapshots) || [], last = snaps[snaps.length - 1], be = last && !last.older_metric && last.by_engine || {};
+    var keys = Object.keys(be).filter(function (k) { var v = be[k] && be[k].recommendation_share; return typeof v === 'number' && v >= 0 && v <= 1 && be[k].prompts !== 0; });
+    if (!keys.length) return null;
+    keys.sort(function (a, b) { return be[b].recommendation_share - be[a].recommendation_share; });
+    return h('ul', { class: 'home-eng', 'aria-label': 'Recommended by each AI tool' }, keys.map(function (k) {
+      var value = be[k].recommendation_share, name = CB.engine(k);
+      return h('li', {}, h('a', { href: CB.nav.href(slug, 'answers'), title: name + ' ' + CB.pct(value), 'aria-label': name + ', ' + CB.pct(value) + ' recommendation share' },
+        CB.logoTile(k, 'sm') || h('span', { class: 'home-eng-name', text: name }),
+        h('progress', { class: CB.ecls(k), value: String(value), max: '1', 'aria-hidden': 'true' }),
+        h('span', { class: 'home-eng-val', 'aria-hidden': 'true', text: CB.pct(value) })));
+    }));
+  }
+  function scoreCard(sc, slug, d) {
     var tip = helpTip(sc.help, sc.label.toLowerCase());
     var top = h('div', { class: 'home-score-top' }, h('h3', { text: sc.label }), tip.button);
     var card = h('section', { class: 'home-score' + (sc.has ? ' tone-' + sc.tone : ' is-empty'), 'aria-label': sc.label }, top, tip.text);
@@ -55,24 +78,17 @@
     var value = sc.key === 'ai' ? sc.value + '%' : String(sc.value);
     var spark = sparkline(sc.trend || [], sc.max, sc.label + ' over the last checks');
     card.append(
-      h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : null),
-        h('span', { class: 'home-word tone-' + sc.tone, text: sc.word })),
-      h('p', { class: 'home-delta', text: sc.changeText }));
-    var yard = sc.key === 'ai' ? yardstick(sc.yard) : null;
-    if (yard) card.append(yard);
+      h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : null), deltaChip(sc)));
+    var eng = sc.key === 'ai' ? engineBars(d, slug) : null;
+    if (eng) { card.classList.add('has-engines'); card.append(eng); card.hasEngines = true; }
     if (spark) card.append(spark); // append(null) would print the word "null".
     else card.append(h('p', { class: 'home-trend-note', text: 'Your trend line starts after your next check.' }));
     return card;
   }
-  // Where you stand against the most-named brand. Shown only when the rivals data has you and one other brand.
-  function yardstick(y) {
+  // Where you stand against the most-named brand: one line under the rivals bars.
+  function yardLine(y) {
     if (!y) return null;
-    var top = Math.max(y.you, y.other, 1), fill = h('span', { class: 'home-yard-fill' }), lead = h('span', { class: 'home-yard-lead' });
-    fill.style.width = Math.max(2, Math.round(y.you / top * 100)) + '%';
-    lead.style.left = Math.min(100, Math.round(y.other / top * 100)) + '%';
-    return h('div', { class: 'home-yard' },
-      h('div', { class: 'home-yard-track', role: 'img', 'aria-label': y.label }, fill, y.lead ? null : lead),
-      h('p', { class: 'home-yard-text', title: 'Your name appears in ' + y.you + '% of answers, even when AI does not recommend you.', text: y.text }));
+    return h('p', { class: 'home-yard-text', title: 'Your name appears in ' + y.you + '% of answers, even when AI does not recommend you.', text: y.text });
   }
 
   /* ---------- "Needs your yes": the queue ---------- */
@@ -95,14 +111,25 @@
       h('a', { class: 'btn small hq-go' + (item.strong ? '' : ' ghost'), href: CB.nav.href(slug, item.action.section, item.action.query),
         'aria-label': item.action.label + ': ' + item.title, text: item.action.label }));
   }
+  // One row per group: letter tiles, the count and one button. More than one thing waiting folds the list behind a chevron.
   function queueGroup(group, slug) {
-    var id = 'home-queue-' + group.key;
-    return h('section', { class: 'hq-group', 'aria-labelledby': id, 'data-queue-group': group.key },
-      h('div', { class: 'hq-group-head' }, CB.icon(group.icon),
+    var id = 'home-queue-' + group.key, listId = id + '-list', fold = group.items.length > 1;
+    var list = h('ul', { class: 'hq-list', id: listId, hidden: fold }, group.items.map(function (item) { return queueRow(item, group, slug); }));
+    var tiles = fold ? h('span', { class: 'hq-tiles', 'aria-hidden': 'true' }, group.items.slice(0, 3).map(function (item) { return rowMark(item, group); })) : null;
+    var toggle = fold ? h('button', { type: 'button', class: 'hq-toggle', 'aria-expanded': 'false', 'aria-controls': listId,
+      'aria-label': 'Show the ' + group.countLabel.replace(/ waiting$/, ''), title: 'Show the list' }, CB.icon('chev')) : null;
+    if (toggle) toggle.addEventListener('click', function () {
+      var open = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open)); list.hidden = !open;
+      toggle.setAttribute('aria-label', (open ? 'Hide the ' : 'Show the ') + group.countLabel.replace(/ waiting$/, ''));
+    });
+    return h('section', { class: 'hq-group' + (fold ? ' is-fold' : ''), 'aria-labelledby': id, 'data-queue-group': group.key },
+      h('div', { class: 'hq-group-head' }, tiles || CB.icon(group.icon),
         h('h3', { id: id, text: group.label }), countPill(group.count, group.countLabel),
         group.reviewAll ? h('a', { class: 'btn tiny hq-all', href: CB.nav.href(slug, group.reviewAll.action.section, group.reviewAll.action.query),
-          'aria-label': group.reviewAll.label + ' ' + group.label.toLowerCase() + ', starting with the first', text: group.reviewAll.label }) : null),
-      h('ul', { class: 'hq-list' }, group.items.map(function (item) { return queueRow(item, group, slug); })));
+          'aria-label': group.reviewAll.label + ' ' + group.label.toLowerCase() + ', starting with the first', text: group.reviewAll.label }) : null,
+        toggle),
+      list);
   }
   // Nothing waiting: a calm card that says so, with what happened this week when the records say.
   function doneCard(card, d, rows, openAsk) {
@@ -129,6 +156,16 @@
 
   /* ---------- "Suggested next": the other recommendations, kept quiet under the queue ---------- */
   function chip(text, cls) { return h('span', { class: 'home-chip' + (cls ? ' ' + cls : ''), text: text }); }
+  // How much it helps as three dots, and how long it takes as a clock chip. The words stay for screen readers and on hover.
+  function impact(help) {
+    var n = help === 'Big help' ? 3 : help === 'Some help' ? 2 : 1;
+    return h('span', { class: 'home-dots', title: help }, [1, 2, 3].map(function (i) { return h('i', { class: i <= n ? 'on' : '', 'aria-hidden': 'true' }); }),
+      h('span', { class: 'sr-only', text: help }));
+  }
+  function timeChip(time) {
+    var m = /^(\d+)\s*min/.exec(String(time || ''));
+    return h('span', { class: 'home-chip home-time', title: time }, CB.icon('clock'), h('span', { 'aria-hidden': 'true', text: m ? m[1] + 'm' : time }), h('span', { class: 'sr-only', text: time }));
+  }
   function nextItem(item, i, ctx) {
     var a = item.action, main;
     if (a.run && ctx.run[a.run]) main = h('button', { type: 'button', class: 'btn small ghost', text: a.label, onclick: ctx.run[a.run] });
@@ -137,7 +174,7 @@
       h('span', { class: 'home-next-n', 'aria-hidden': 'true', text: String(i + 1) }),
       h('div', { class: 'home-next-body' },
         h('h3', { text: item.title }), item.text ? h('p', { text: item.text }) : null,
-        h('div', { class: 'home-chips' }, chip(item.help, item.help === 'Big help' ? 'big' : ''), chip(item.time), CB.money.isPaid(item.cost) ? chip(item.cost, 'paid') : null)),
+        h('div', { class: 'home-chips' }, impact(item.help), timeChip(item.time), CB.money.isPaid(item.cost) ? chip(item.cost, 'paid') : null)),
       h('div', { class: 'home-next-go' }, main));
   }
   function nextCard(ctx) {
@@ -163,20 +200,25 @@
         h('p', { class: 'home-worked-text' }, h('strong', { text: w.label }), h('span', { class: 'sr-only', text: ': ' + w.text }),
           h('span', { class: 'home-worked-what', 'aria-hidden': 'true', text: w.marks.length === 1 ? w.marks[0].text : w.marks.length + ' changes you logged' })),
         w.marks.length > 1 ? h('ul', { class: 'home-worked-marks' }, w.marks.map(function (m) { return h('li', { text: CB.short(m.date) + ': ' + m.text }); })) : null,
-        h('details', { class: 'home-worked-why' }, h('summary', { text: 'Is this proof?' }), h('p', { class: 'home-worked-note', text: w.caution }))),
+        h('details', { class: 'home-worked-why' }, h('summary', { 'aria-label': 'Is this proof?', title: 'Is this proof?', text: 'i' }), h('p', { class: 'home-worked-note', text: w.caution }))),
       h('p', { class: 'home-worked-move', 'aria-hidden': 'true' }, h('span', { text: w.from + '%' }), CB.icon('arrow-right'), h('b', { text: w.to + '%' })));
   }
-  function weekCard(rows) {
+  // A strip of the last 14 days (shape and colour: a tick when something was saved, a bar for a failed check, a dash for nothing)
+  // and only the latest line as text. Every day has its own words for screen readers.
+  function weekCard(rows, days) {
+    var latest = rows[0];
     return h('section', { class: 'card home-week', 'aria-labelledby': 'home-week-h' },
       h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-week-h', text: 'This week' }),
-        h('p', { class: 'sub', text: 'Checks and changes saved for this project in the last 7 days.' })),
+        h('p', { class: 'sub', text: 'The last 14 days. A tick means something was saved. A red mark means a check failed.' })),
         h('div', { class: 'tools' }, h('a', { class: 'ext', href: '#/activity', text: 'See all' }))),
-      h('ul', { class: 'home-week-list' }, rows.map(function (r) {
-        return h('li', { class: r.tone ? 'tone-' + r.tone : null },
-          r.who ? h('span', { class: 'home-week-who', text: r.who }) : null,
-          h('span', { class: 'home-week-text', text: r.text }),
-          h('time', { class: 'home-week-at', datetime: new Date(r.at).toISOString(), text: CB.short(new Date(r.at).toISOString().slice(0, 10)) }));
-      })));
+      h('ul', { class: 'home-strip', 'aria-label': 'Last 14 days' }, days.map(function (day) {
+        var said = CB.short(day.day) + ': ' + day.label;
+        return h('li', { class: 'home-strip-day is-' + day.state, title: said }, h('span', { class: 'sr-only', text: said }));
+      })),
+      h('ul', { class: 'home-week-list' }, h('li', { class: latest.tone ? 'tone-' + latest.tone : null },
+        latest.who ? h('span', { class: 'home-week-who', text: latest.who }) : null,
+        h('span', { class: 'home-week-text', text: latest.text }),
+        h('time', { class: 'home-week-at', datetime: new Date(latest.at).toISOString(), text: CB.short(new Date(latest.at).toISOString().slice(0, 10)) }))));
   }
 
   /* ---------- "Ask your assistant": ready prompts to copy ---------- */
@@ -213,6 +255,7 @@
         h('span', { class: 'home-bar-val', text: CB.pct(r.share) })));
     });
     card.append(bars);
+    var yl = yardLine(HQ.yardstick(d)); if (yl) card.append(yl);
     // Full view: pick one rival and see you against them (full-ui.js). Left out when the project has no rivals saved.
     var cmp = CB.fullUI ? CB.fullUI.compare(d, slug) : null;
     if (cmp) card.append(cmp);
@@ -305,7 +348,7 @@
     // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: queue, numbers, rivals, then the lists.
     body.appendChild(h('div', { class: 'home-layout' },
       h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story),
-      h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug); })), rivalsCard(d, slug), weekSlot),
+      h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug, d); })), rivalsCard(d, slug), weekSlot),
       h('div', { class: 'home-main home-rest' }, next)));
     sources.then(function (src) {
       if (!queueEl.isConnected) return;
@@ -316,7 +359,7 @@
       fillQueue(queueEl, state.queue, d, slug, rows, openAsk);
       next.fill(state.next);
       if (worked) story.appendChild(workedStrip(worked));
-      if (rows.length) weekSlot.appendChild(weekCard(rows));
+      if (rows.length) weekSlot.appendChild(weekCard(rows, HQ.strip(d, src, today(d))));
       if (ctx.badges) ctx.badges(state.queue.counts);
       var card = ctx.week ? ctx.week(src) : null;
       if (card) firstWeek.appendChild(card);
@@ -325,6 +368,9 @@
       var more = h('section', { class: 'home-more', 'aria-label': 'More about this project' });
       body.appendChild(more);
       ctx.more(more);
+      // The per-AI-tool bars now sit inside the "AI recommends you" card: drop the second copy lower down.
+      var charts = more.querySelector('.overview-charts');
+      if (charts && body.querySelector('.home-score.has-engines')) charts.remove();
     }
   }
 

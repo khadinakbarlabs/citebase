@@ -240,3 +240,23 @@ test('the copied update lists what needs a yes', () => {
   assert.match(text, /Needs my yes \(2\):\n- Email to teamfinance\.example/);
   assert.match(text, /Suggested next:\n1\. /);
 });
+
+test('strip gives one block per day, oldest first, with a failed day beating a saved day', () => {
+  const now = Date.UTC(2027, 1, 14, 12);
+  const iso = days => new Date(now - days * DAY).toISOString();
+  const runs = [
+    {id: 'r1', startedAt: iso(1), status: 'SUCCEEDED', actorTitle: 'Citebase'},
+    {id: 'r2', startedAt: iso(1), status: 'FAILED', actorTitle: 'Citebase'},
+    {id: 'r3', startedAt: iso(3), status: 'SUCCEEDED', actorTitle: 'Citebase'},
+    {id: 'old', startedAt: iso(40), status: 'SUCCEEDED', actorTitle: 'Citebase'}];
+  const project = {attributed_runs: {r1: 'x', r2: 'x', r3: 'x', old: 'x'}};
+  const blocks = plain(Q.strip({}, {runs, project}, now));
+  assert.equal(blocks.length, 14);
+  assert.equal(blocks[13].day, '2027-02-14');
+  assert.equal(blocks[0].day, '2027-02-01');
+  assert.equal(blocks[12].state, 'bad');
+  assert.equal(blocks[12].label, 'a check failed');
+  assert.equal(blocks[10].state, 'ok');
+  assert.equal(blocks[13].state, 'none');
+  assert.equal(plain(Q.strip({}, {}, now, 3)).length, 3);
+});

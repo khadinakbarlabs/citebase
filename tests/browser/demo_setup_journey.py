@@ -174,6 +174,14 @@ def check_demo_setup(page, base):
         page.evaluate("() => window.CitebasePrefs.reset()")
 
 
+def open_queue_groups(queue):
+    """Groups with more than one row start folded; open them so their rows can be read and clicked."""
+    expect(queue).to_have_attribute("aria-busy", "false")
+    closed = queue.locator('.hq-toggle[aria-expanded="false"]')
+    while closed.count():
+        closed.first.click()
+
+
 def check_demo_queue(page, base):
     """Sample Home: the "Needs your yes" queue, its buttons and the menu counts. Read-only: nothing is approved or sent."""
     home = base + "/app/?demo=1#/p/acme-payroll/home"
@@ -182,6 +190,7 @@ def check_demo_queue(page, base):
     queue = page.locator(".home-queue")
     expect(queue.get_by_role("heading", name=re.compile("^Needs your yes"))).to_be_visible()
     expect(queue.get_by_label("5 things waiting for your yes")).to_have_text("5")
+    open_queue_groups(queue)
     counts = {}
     for key, label in (("emails", "Emails"), ("fixes", "Fixes"), ("connections", "Connections")):
         group = queue.locator(f'[data-queue-group="{key}"]')
@@ -224,16 +233,18 @@ def check_demo_queue(page, base):
     page.go_back()
     expect(page).to_have_url(home)
     expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(queue).to_have_attribute("aria-busy", "false")
+    open_queue_groups(queue)
     first.click()
     expect(dialog).to_be_visible()
     page.evaluate("() => { location.hash = '#/p/acme-payroll/answers'; }")
     expect(page.get_by_role("dialog")).to_have_count(0)
     page.goto(home)
+    open_queue_groups(queue)
     first.click()
     dialog.get_by_role("button", name="Close", exact=True).first.click()
     # C4: the approved email opens its own panel on the send step. Opening it sends nothing.
     page.goto(home)
+    open_queue_groups(queue)
     queue.locator('[data-queue-item="send-sample-guide"]').get_by_role("link").click()
     approved = page.get_by_role("dialog", name="Email to smallbizguide.example")
     expect(approved).to_contain_text("Send it from your own email")
@@ -242,11 +253,13 @@ def check_demo_queue(page, base):
     expect(page.get_by_role("dialog")).to_have_count(0)
     # A fix opens its own to-do record.
     page.goto(home)
+    open_queue_groups(queue)
     queue.get_by_role("link", name=re.compile("^Review and publish")).click()
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo?record=sample-5")
     expect(page.locator('[data-record-id="sample-5"]')).to_contain_text("Give the pricing and plans pages their own titles")
     # A connection opens Settings > Connections; the count stays on the menu away from Home.
     page.goto(home)
+    open_queue_groups(queue)
     queue.get_by_role("link", name=re.compile("^Connect")).click()
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/settings/connections")
     expect(menu.get_by_role("link", name="Outreach", exact=True)).to_have_accessible_description("2 waiting for your yes")

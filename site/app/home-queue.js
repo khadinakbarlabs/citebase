@@ -8,7 +8,7 @@
 
   var QUEUE_RULES = {
     reviewAllFrom: 2,      // a group shows "Review all N" from this many rows
-    weekDays: 7, weekRows: 6,
+    weekDays: 7, weekRows: 6, stripDays: 14,
     promptCount: 4
   };
   // key, label, icon, the menu page whose badge shows the count, one / many for the count's spoken label.
@@ -159,7 +159,8 @@
   }
   // src: {runs, actions, project}. project: this project's row in the projects list, which names its runs.
   // now: milliseconds. Returns up to weekRows rows {at, day, text, who, tone}.
-  function week(d, src, now) {
+  // Every dated record of this project, newest first (no date window, no row limit).
+  function weekRecords(d, src) {
     d = d || {}; src = src || {};
     var rows = [], owner = src.project || d;
     function add(at, text, who, tone) {
@@ -176,9 +177,29 @@
     });
     list(d.audits).forEach(function (a) { if (a && finite(a.health_score)) add(a.date, 'Site check saved: ' + a.health_score + ' of 100'); });
     if (CB.proof) CB.proof.changes(d, src.actions).forEach(function (c) { add(c.date, 'Change logged: ' + c.text); });
+    return rows.sort(function (a, b) { return b.at - a.at; });
+  }
+  // src: {runs, actions, project}. project: this project's row in the projects list, which names its runs.
+  // now: milliseconds. Returns up to weekRows rows {at, day, text, who, tone}.
+  function week(d, src, now) {
     var from = now - QUEUE_RULES.weekDays * DAY_MS;
-    return rows.filter(function (r) { return r.at >= from && r.at <= now + DAY_MS; })
-      .sort(function (a, b) { return b.at - a.at; }).slice(0, QUEUE_RULES.weekRows);
+    return weekRecords(d, src).filter(function (r) { return r.at >= from && r.at <= now + DAY_MS; }).slice(0, QUEUE_RULES.weekRows);
+  }
+  // One block per day for the last stripDays days, oldest first: 'bad' (a run failed), 'ok' (something was saved) or 'none'.
+  // Each block carries a plain-words label for people who cannot see the colour.
+  function strip(d, src, now, days) {
+    days = days || QUEUE_RULES.stripDays;
+    var end = new Date(now), top = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()), seen = {};
+    weekRecords(d, src).forEach(function (r) {
+      var cur = seen[r.day];
+      if (r.tone === 'bad') seen[r.day] = 'bad'; else if (!cur) seen[r.day] = 'ok';
+    });
+    var out = [];
+    for (var i = days - 1; i >= 0; i--) {
+      var day = new Date(top - i * DAY_MS).toISOString().slice(0, 10), state = seen[day] || 'none';
+      out.push({ day: day, state: state, label: state === 'bad' ? 'a check failed' : state === 'ok' ? 'saved' : 'nothing saved' });
+    }
+    return out;
   }
   // One calm sentence for the all-done state, or '' when nothing is known.
   function weekSummary(rows) {
@@ -212,6 +233,6 @@
     return out.slice(0, QUEUE_RULES.promptCount);
   }
 
-  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, queue: queue, yardstick: yardstick, worked: worked, week: week, weekSummary: weekSummary,
+  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary,
     prompts: prompts, runBelongs: runBelongs, hostOf: hostOf };
 })();
