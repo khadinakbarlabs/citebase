@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, num = CB.num, day = CB.day, D = CB.searchData;
-  var PAGE_ROWS = 5, QUERY_ROWS = 10;
+  var PAGE_ROWS = 5, QUERY_ROWS = 5;
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   // replaceChildren would print "null" for a missing optional node.
   function put(el) { el.replaceChildren.apply(el, Array.prototype.slice.call(arguments, 1).filter(Boolean)); }
@@ -22,37 +22,48 @@
     else if (kind === 'rate') { d = (now - before) * 100; text = Math.abs(d).toFixed(1) + ' pts'; }
     else { d = now - before; text = before ? Math.round(Math.abs(d) / before * 100) + '%' : num(Math.abs(d)); }
     if (Math.abs(d) < (kind === 'count' ? 0.5 : 0.05) || text === '0%') return h('span', { class: 'sr-delta flat', title: 'Same as ' + period, text: '＝ same' });
-    return h('span', { class: 'sr-delta delta ' + (d > 0 ? 'up' : 'down') }, (d > 0 ? '▲ ' : '▼ ') + text,
-      h('span', { class: 'sr-only', text: ' vs ' + period }));
+    return h('span', { class: 'sr-delta delta ' + (d > 0 ? 'up' : 'down'), title: (d > 0 ? 'Up' : 'Down') + ' ' + text + ' vs ' + period, text: (d > 0 ? '▲ ' : '▼ ') + text });
   }
-  function tile(label, value, change, hint, series) {
-    return h('div', { class: 'sr-kpi', title: hint || null }, h('span', { class: 'sr-k', text: label }), h('b', { class: 'sr-v', text: value }), change || null,
-      hint ? h('span', { class: 'sr-only', text: hint }) : null, series ? CB.spark(series) : null);
+  // A tile is a button when its measure has daily data: pressing it swaps the "Every day" chart.
+  function tile(label, value, change, hint, series, key, state) {
+    var kids = [h('span', { class: 'sr-k', text: label }), h('b', { class: 'sr-v', text: value }), change || null, series ? CB.spark(series) : null];
+    if (!key) return h('div', { class: 'sr-kpi', title: hint || null, 'aria-label': hint ? label + ' ' + value + '. ' + hint : null }, kids);
+    var btn = h('button', { type: 'button', class: 'sr-kpi is-switch', 'data-metric': key, 'aria-pressed': String(state.metric === key),
+      title: hint || ('Show ' + label.toLowerCase() + ' every day'), 'aria-label': label + ' ' + value + (hint ? '. ' + hint : '') + '. Show it every day' }, kids);
+    btn.addEventListener('click', function () { state.metric = key; state.onmetric(); });
+    return btn;
   }
   function dayCtr(d) { return d.impressions ? d.clicks / d.impressions : null; }
   function ctrOf(t) { return t ? (isNum(t.ctr) ? t.ctr : t.impressions ? t.clicks / t.impressions : null) : null; }
-  function kpis(slot, r) {
+  function kpis(slot, r, state) {
     var t = r.totals, p = r.prevTotals, period = 'previous ' + (r.days || 28) + ' days';
-    var dl = r.daily || [], show = dl.length > 1;
-    put(slot, tile('Clicks', num(t.clicks), p && delta(t.clicks, p.clicks, 'count', period), null, show && dl.map(function (d) { return d.clicks; })),
-      tile('Impressions', num(t.impressions), p && delta(t.impressions, p.impressions, 'count', period), 'Times Google showed your site', show && dl.map(function (d) { return d.impressions; })),
-      tile('Click rate', isNum(ctrOf(t)) ? (ctrOf(t) * 100).toFixed(1) + '%' : '–', p && delta(ctrOf(t), ctrOf(p), 'rate', period), null, show && dl.map(dayCtr)),
-      tile('Average position', place(t.position), p && delta(t.position, p.position, 'position', period), '1 is the top result', show && dl.map(function (d) { return isNum(d.position) ? -d.position : null; })),
-      p ? h('p', { class: 'sr-vsnote', text: '▲▼ against the ' + period }) : null);
+    var dl = r.daily || [], show = dl.length > 1, k = show ? function (key) { return key; } : function () { return null; };
+    put(slot, tile('Clicks', num(t.clicks), p && delta(t.clicks, p.clicks, 'count', period), null, show && dl.map(function (d) { return d.clicks; }), k('clicks'), state),
+      tile('Impressions', num(t.impressions), p && delta(t.impressions, p.impressions, 'count', period), 'Times Google showed your site', show && dl.map(function (d) { return d.impressions; }), k('impressions'), state),
+      tile('Click rate', isNum(ctrOf(t)) ? (ctrOf(t) * 100).toFixed(1) + '%' : '–', p && delta(ctrOf(t), ctrOf(p), 'rate', period), null, show && dl.map(dayCtr), k('ctr'), state),
+      tile('Average position', place(t.position), p && delta(t.position, p.position, 'position', period), '1 is the top result',
+        show && dl.map(function (d) { return isNum(d.position) ? -d.position : null; }), show && dl.some(function (d) { return isNum(d.position); }) ? 'position' : null, state));
+    return p ? '▲▼ vs ' + period : null;
   }
+  var METRICS = {
+    clicks: { name: 'Clicks', get: function (d) { return d.clicks; }, fmt: function (v) { return v == null ? '–' : num(v); } },
+    impressions: { name: 'Impressions', get: function (d) { return d.impressions; }, fmt: function (v) { return v == null ? '–' : num(v); } },
+    ctr: { name: 'Click rate', get: function (d) { var c = dayCtr(d); return c == null ? null : Math.round(c * 1000) / 10; }, fmt: function (v) { return v == null ? '–' : v.toFixed(1) + '%'; } },
+    position: { name: 'Average position', get: function (d) { return isNum(d.position) ? d.position : null; }, fmt: function (v) { return v == null ? '–' : v.toFixed(1); } }
+  };
   function trend(slot, r, metric) {
-    var daily = r.daily, prev = r.prevDaily || [], off = prev.length - daily.length;
+    var daily = r.daily, prev = r.prevDaily || [], off = prev.length - daily.length, M = METRICS[metric] || METRICS.clicks;
     if (daily.length < 2) { put(slot, h('p', { class: 'note', text: 'Too few days for a trend.' })); return; }
-    var vals = daily.map(function (d) { return d[metric]; });
-    var before = prev.length ? daily.map(function (_, i) { var x = prev[i + off]; return x ? x[metric] : null; }) : null;
+    var vals = daily.map(M.get);
+    var before = prev.length ? daily.map(function (_, i) { var x = prev[i + off]; return x ? M.get(x) : null; }) : null;
     var series = [{ name: 'This period', cls: 'cb', vals: vals }];
     if (before) series.push({ name: 'Period before', cls: 'sr-prev', vals: before });
     put(slot, CB.lineChart({ labels: daily.map(function (d) { return CB.short(d.date); }), height: 210, width: 640,
-      max: niceMax(vals.concat((before || []).filter(isNum))), fmt: function (v) { return v == null ? '–' : num(v); },
-      aria: (metric === 'clicks' ? 'Clicks' : 'Impressions') + ' per day', series: series,
+      max: niceMax(vals.concat((before || []).filter(isNum)).filter(isNum)), fmt: M.fmt,
+      aria: M.name + ' per day' + (metric === 'position' ? ' (1 is the top result)' : ''), series: series,
       tipTitle: function (i) { return day(daily[i].date); },
       tipExtra: function (i) { var d = daily[i]; return ['Click rate ' + rate(d.clicks, d.impressions), 'Average position ' + place(d.position)]; } }),
-      before ? h('div', { class: 'legend sr-legend' }, h('span', {}, h('i', { class: 'cb' }), 'This period'), h('span', {}, h('i', { class: 'sr-prevk' }), 'Period before')) : null);
+      before ? h('div', { class: 'legend sr-legend' }, h('span', {}, h('i', { class: 'sr-prevk' }), 'Previous')) : null);
   }
   function seg(options, value, onpick, label) {
     var group = h('div', { class: 'seg', role: 'group', 'aria-label': label });
@@ -71,8 +82,7 @@
     if (!list.length) return null;
     var c = card('What changed', 'Worked out from your Search Console numbers. Tap a row, or hover it, for the full sentence.', 'sr-insights');
     c.append(h('ul', { class: 'sr-says' }, list.map(function (i) {
-      return h('li', { class: 'is-' + i.tone, title: i.text }, h('b', { class: 'sr-big', text: i.big }), h('span', { class: 'sr-lbl', text: i.label }),
-        h('span', { class: 'sr-only', text: '. ' + i.text }));
+      return h('li', { class: 'is-' + i.tone, title: i.text, 'aria-label': i.big + ' ' + i.label + '. ' + i.text }, h('b', { class: 'sr-big', text: i.big }), h('span', { class: 'sr-lbl', text: i.label }));
     })));
     return c;
   }
@@ -89,7 +99,7 @@
     c.append(h('ol', { class: 'sr-bands' }, now.map(function (b, i) {
       return h('li', { class: 'sr-band is-' + b.key }, h('span', { class: 'sr-k', text: b.label }), h('b', { text: num(b.count) }),
         meterBar(total ? b.count / total : 0),
-        h('span', { class: 'sr-hint', title: before ? 'Was ' + num(before[i].count) + ' searches before' : null, text: num(b.clicks) + ' clicks' }));
+        h('span', { class: 'sr-hint', title: (before ? 'Was ' + num(before[i].count) + ' searches before. ' : '') + num(b.clicks) + ' clicks', 'aria-label': num(b.clicks) + ' clicks', text: num(b.clicks) }));
     })));
     return c;
   }
@@ -99,9 +109,9 @@
     var brand = model.rows.filter(function (r) { return D.isBranded(r.term, model.terms); });
     var other = model.rows.filter(function (r) { return !D.isBranded(r.term, model.terms); });
     var clicks = D.totals(model.rows).clicks;
-    c.append(h('div', { class: 'sr-split' }, [['Searched your name', brand], ['Did not search your name', other]].map(function (g) {
+    c.append(h('div', { class: 'sr-split' }, [['Your name', brand, 'Searched your name'], ['Other', other, 'Did not search your name']].map(function (g) {
       var t = D.totals(g[1]);
-      return h('div', { class: 'sr-split-row' }, h('span', { class: 'sr-k', text: g[0] }), h('b', { text: num(t.clicks) + ' clicks' }),
+      return h('div', { class: 'sr-split-row', title: g[2] + ': ' + num(t.clicks) + ' clicks' }, h('span', { class: 'sr-k', text: g[0] }), h('b', { text: num(t.clicks), 'aria-label': g[2] + ': ' + num(t.clicks) + ' clicks' }),
         meterBar(clicks ? t.clicks / clicks : 0), h('span', { class: 'sr-hint', text: num(g[1].length) + ' searches' }));
     })), h('details', { class: 'sr-fold' }, h('summary', { text: 'How this is counted' }),
       h('p', { class: 'note', text: 'Brand searches contain ' + model.terms.map(function (t) { return '“' + t + '”'; }).join(' or ') + '.' }), hiddenNote(model)));
@@ -115,7 +125,9 @@
       ' from searches Google does not list' + (gap.capped ? ': ones it keeps private, and any past the first 1,000' : ', because they are very rare or personal') +
       '. So the searches here add up to ' + num(gap.listed) + ' clicks.' });
   }
-  function moreButton(left, onclick) { return h('button', { type: 'button', class: 'btn ghost small sr-more', text: 'Show ' + left + ' more', onclick: onclick }); }
+  // A thin bar under a number, sized against the biggest value in the list. Hidden from screen readers: the number is the text.
+  function miniBar(part) { var fill = h('i', {}); fill.style.setProperty('--w', String(Math.max(0, Math.min(1, part || 0)))); return h('span', { class: 'sr-mini', 'aria-hidden': 'true' }, fill); }
+  function moreButton(left, onclick) { return h('button', { type: 'button', class: 'btn ghost small sr-more', 'aria-label': 'Show ' + left + ' more', text: 'More', onclick: onclick }); }
   function signed(d) {
     if (!isNum(d) || !Math.round(d)) return h('span', { class: 'sr-delta flat', text: '0' });
     return h('span', { class: 'delta ' + (d > 0 ? 'up' : 'down'), text: (d > 0 ? '+' : '−') + num(Math.abs(d)) });
@@ -126,11 +138,12 @@
     var hasPrev = !!(model.previous && model.previous.pages.length);
     var head = ['Page', 'Clicks'].concat(hasPrev ? ['Change'] : [], ['Impressions', 'Click rate', 'Position']);
     function draw() {
+      var top = Math.max.apply(null, model.pages.map(function (x) { return x.clicks || 0; }));
       var rows = model.pages.slice(0, shown).map(function (p) {
         var link = CB.safeUrl(p.page), b = model.prevByPage[p.page], path = D.pathOf(p.page);
         var name = link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: path, title: p.page }) : h('span', { text: path });
         // data-label lets a phone show each number with its name (the row stacks, see search.css).
-        return h('tr', {}, h('td', { class: 'sr-path' }, name), h('td', { class: 'n', 'data-label': 'Clicks', text: num(p.clicks) }),
+        return h('tr', {}, h('td', { class: 'sr-path' }, name), h('td', { class: 'n sr-bn', 'data-label': 'Clicks' }, h('span', { text: num(p.clicks) }), miniBar(top ? p.clicks / top : 0)),
           hasPrev ? h('td', { class: 'n', 'data-label': 'Change' }, b ? signed((p.clicks || 0) - (b.clicks || 0)) : h('span', { class: 'sr-new', text: 'new' })) : null,
           h('td', { class: 'n', 'data-label': 'Impressions', text: num(p.impressions) }), h('td', { class: 'n', 'data-label': 'Click rate', text: rate(p.clicks, p.impressions) }),
           h('td', { class: 'n', 'data-label': 'Position', text: place(p.position) }));
@@ -158,7 +171,7 @@
       d.append(h('div', { class: 'sr-split' }, model.devices.map(function (x) {
         return h('div', { class: 'sr-split-row' }, h('span', { class: 'sr-k', text: D.deviceName(x.device) }),
           h('b', { text: all ? Math.round((x.clicks || 0) / all * 100) + '%' : num(x.clicks) }), meterBar(all ? (x.clicks || 0) / all : 0),
-          h('span', { class: 'sr-hint', title: num(x.impressions) + ' impressions · position ' + place(x.position), text: num(x.clicks) + ' clicks' }));
+          h('span', { class: 'sr-hint', title: num(x.impressions) + ' impressions · position ' + place(x.position) + ' · ' + num(x.clicks) + ' clicks', 'aria-label': num(x.clicks) + ' clicks', text: num(x.clicks) }));
       })));
       row.append(d);
     }
@@ -168,8 +181,10 @@
     var wins = model.rows.filter(D.quickWin).sort(function (a, b) { return b.impressions - a.impressions; }).slice(0, 5);
     if (!wins.length) return null;
     var c = card('Quick wins', 'People see you for these searches but rarely click. Put the exact words in the page title, main heading and first lines, or build a page that answers the search.', 'sr-wins');
-    c.append(h('ul', { class: 'sr-winlist' }, wins.map(function (r) {
-      return h('li', {}, h('b', { text: r.term }), h('span', { title: 'Position ' + place(r.position), text: num(r.impressions) + ' shown · ' + num(r.clicks) + ' clicks' }));
+    var topShown = Math.max.apply(null, wins.map(function (x) { return x.impressions || 0; }));
+    c.append(h('ul', { class: 'sr-winlist sr-winbars' }, wins.map(function (r) {
+      return h('li', {}, h('b', { text: r.term }), h('span', { class: 'sr-bn', title: 'Position ' + place(r.position) + ' · ' + num(r.clicks) + ' clicks', 'aria-label': num(r.impressions) + ' shown, ' + num(r.clicks) + ' clicks, position ' + place(r.position) },
+        h('span', { text: num(r.impressions) }), miniBar(topShown ? r.impressions / topShown : 0)));
     })));
     return c;
   }
@@ -205,10 +220,11 @@
       if (Math.abs(m) < 0.05) return h('span', { class: 'sr-delta flat', text: '0' });
       return h('span', { class: 'delta ' + (m > 0 ? 'up' : 'down'), text: (m > 0 ? '▲ ' : '▼ ') + Math.abs(m).toFixed(1) });
     }
+    var topClicks = Math.max.apply(null, model.rows.map(function (x) { return x.clicks || 0; }));
     function line(r) {
       var tags = [D.quickWin(r) ? 'Quick win' : null, model.terms.length && D.isBranded(r.term, model.terms) ? 'Brand' : null].filter(Boolean);
       return h('tr', {}, h('td', {}, h('span', { text: r.term }), tags.map(function (t) { return [' ', h('span', { class: 'gr-tag' + (t === 'Brand' ? ' is-ai' : ''), text: t })]; })),
-        h('td', { class: 'n', text: num(r.clicks) }), h('td', { class: 'n', text: num(r.impressions) }), h('td', { class: 'n', text: rate(r.clicks, r.impressions) }),
+        h('td', { class: 'n sr-bn' }, h('span', { text: num(r.clicks) }), miniBar(topClicks ? (r.clicks || 0) / topClicks : 0)), h('td', { class: 'n', text: num(r.impressions) }), h('td', { class: 'n', text: rate(r.clicks, r.impressions) }),
         h('td', { class: 'n', text: place(r.position) }), hasPrev ? h('td', { class: 'n' }, moveCell(r)) : null);
     }
     function draw() {
@@ -237,22 +253,29 @@
     return box;
   }
   function overviewCard(model) {
-    var periods = D.ranges(model), current = periods.length ? periods[periods.length - 1] : 0, metric = 'clicks';
-    var kpiSlot = h('div', { class: 'sr-kpis' }), trendSlot = h('div', { class: 'sr-trend' });
-    function redraw() { var r = D.range(model, current); kpis(kpiSlot, r); if (model.daily.length) trend(trendSlot, r, metric); }
+    var periods = D.ranges(model), current = periods.length ? periods[periods.length - 1] : 0;
+    var state = { metric: 'clicks', onmetric: function () { redraw(); } };
+    var kpiSlot = h('div', { class: 'sr-kpis' }), noteSlot = h('p', { class: 'sr-vsnote' }), trendSlot = h('div', { class: 'sr-trend' });
+    var head = h('h4', { text: 'Every day' });
+    function redraw() {
+      var r = D.range(model, current), note = kpis(kpiSlot, r, state), hasDaily = model.daily.length > 1;
+      if (hasDaily && !kpiSlot.querySelector('[data-metric="' + state.metric + '"]')) state.metric = 'clicks';
+      if (hasDaily) { Array.prototype.forEach.call(kpiSlot.querySelectorAll('[data-metric]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-metric') === state.metric)); }); }
+      noteSlot.textContent = note || ''; noteSlot.hidden = !note;
+      if (model.daily.length) { head.textContent = 'Every day'; trend(trendSlot, r, state.metric); }
+    }
     var overview = card('Search performance', model.daily.length ? null : 'Totals of the searches Google listed for this period.', 'sr-overview');
     if (periods.length > 1) overview.querySelector('.card-top').append(h('div', { class: 'tools' },
       seg(periods.map(function (n) { return [n, 'Last ' + n + ' days']; }), current, function (n) { current = n; redraw(); }, 'Date range')));
-    overview.append(kpiSlot);
-    if (model.daily.length) overview.append(h('div', { class: 'sr-trend-head' }, h('h4', { text: 'Every day' }),
-      seg([['clicks', 'Clicks'], ['impressions', 'Impressions']], metric, function (m) { metric = m; redraw(); }, 'Trend measure')), trendSlot);
+    overview.append(kpiSlot, noteSlot);
+    if (model.daily.length) overview.append(h('div', { class: 'sr-trend-head' }, head), trendSlot);
     redraw();
     return overview;
   }
   function draw(body, report, d, slug) {
     var model = D.prepare(report, d.brand), synced = report.provenance === 'google_sync';
-    var shortMeta = [report.start_date && report.end_date ? day(report.start_date) + ' to ' + day(report.end_date) : null,
-      report.provenance === 'sample' ? 'Sample numbers' : synced ? 'Synced' : 'Saved export'].filter(Boolean).join(' · ');
+    var shortMeta = [report.start_date && report.end_date ? CB.short(report.start_date) + ' to ' + CB.short(report.end_date) : null,
+      report.provenance === 'sample' ? 'Sample' : synced ? 'Synced' : 'Saved export'].filter(Boolean).join(' · ');
     var meta = [report.property, report.start_date && report.end_date ? day(report.start_date) + ' to ' + day(report.end_date) : null,
       synced ? 'Synced from Google' + (report.observed_at ? ' on ' + day(report.observed_at) : '') :
         report.provenance === 'sample' ? 'Fictional sample numbers' : 'From a saved export'].filter(Boolean).join(' · ');
@@ -285,14 +308,11 @@
       h('div', { class: 'c4-sample', 'aria-hidden': 'true' }, chart),
       h('span', { class: 'c4-pill sample c4-sample-tag', text: 'Sample' }),
       h('div', { class: 'c4-empty-over' }, (CB.logoTile && CB.logoTile('gsc', 'xl')) || null,
-        h('h3', { text: 'Connect Search Console to fill this page' }),
-        h('p', { text: 'See which Google searches bring people to you. The chart behind this is a sample of what you get. Citebase only reads your numbers. It can’t change anything in Google.' }),
-        action,
-        h('p', { class: 'c4-small', text: 'No charge · read-only · disconnect any time' }))));
+        h('h3', { text: 'Connect Search Console to fill this page', title: 'See which Google searches bring people to you. Citebase only reads your numbers and cannot change anything in Google. No charge. Disconnect any time.' }),
+        action)));
     var href = CB.nav ? CB.nav.href(slug, 'connections') : null;
-    body.append(h('section', { class: 'card sr-card c4-more', 'aria-label': 'More numbers you can add' },
-      h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'More numbers you can add' }),
-        h('p', { class: 'sub', text: 'No charge. Add them when you are ready, in Settings › Connections.' }))),
+    body.append(h('details', { class: 'card sr-card c4-more sr-fold', 'aria-label': 'More numbers you can add' },
+      h('summary', { text: 'More numbers you can add' }),
       h('ul', { class: 'c4-mini' }, MORE.map(function (m) {
         return h('li', { 'data-conn': m[0] }, (CB.logoTile && CB.logoTile(m[0])) || null,
           h('div', { class: 'c4-mini-text' }, h('b', { text: m[1] }), h('small', { text: m[2] })),

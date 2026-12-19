@@ -55,7 +55,7 @@ test('hidden searches card: share, upper bound wording and safe links', () => {
     pages:[{page:'https://acme.io/blog', clicks:40, hidden_clicks:20, share:0.5}, {page:'javascript:alert(1)', clicks:30, hidden_clicks:10, share:0.33}]}});
   const all = texts(card).join(' | ');
   assert.ok(all.includes('Up to 25%'));
-  assert.ok(all.includes('up to 50% hidden'));
+  assert.ok(all.includes('up to 50%'));
   const links = [];
   (function walk(n) { if (n.tag === 'a') links.push(n.href); n.children.filter(c => c instanceof Node).forEach(walk); })(card);
   assert.deepEqual(links, ['https://acme.io/blog'], 'unsafe address shown as text, not a link');

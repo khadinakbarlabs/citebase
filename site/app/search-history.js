@@ -28,12 +28,21 @@
       h('b', { class: 'sr-v', text: num(last.clicks) }), h('span', { class: 'sr-hint', text: 'clicks' })));
     if (before && isNum(before.clicks)) {
       var d = (last.clicks || 0) - before.clicks, up = d >= 0;
-      row.append(h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'A year before' }), h('b', { class: 'sr-v', text: num(before.clicks) }),
+      row.append(h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'Year before' }), h('b', { class: 'sr-v', text: num(before.clicks) }),
         h('span', { class: 'sr-delta delta ' + (up ? 'up' : 'down'), text: (up ? '▲ ' : '▼ ') + (before.clicks ? Math.round(Math.abs(d) / before.clicks * 100) + '%' : num(Math.abs(d))) })));
     }
-    if (isNum(last.brand_clicks)) row.append(h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'Everything else' }),
-      h('b', { class: 'sr-v', text: pct(last.other_clicks, last.clicks) }), h('span', { class: 'sr-hint', title: 'Share of ' + CB.short(last.month) + ' clicks that did not come from a search with your name (whole month, not the last 28 days)', text: 'of clicks' })));
     return row;
+  }
+  // Two-colour bar: brand clicks and everything else, with labels. Colour is never the only signal.
+  function splitBar(last) {
+    if (!isNum(last.brand_clicks) || !last.clicks) return null;
+    var brand = Math.max(0, Math.min(1, last.brand_clicks / last.clicks)), other = 1 - brand;
+    function seg(cls, share) { var i = h('i', { class: cls }); if (i.style) i.style.setProperty('--w', String(share)); return i; }
+    var note = 'Share of ' + CB.short(last.month) + ' clicks from searches with your name, and from everything else (whole month, not the last 28 days)';
+    return h('div', { class: 'sr-split2', title: note, role: 'img', 'aria-label': note + ': brand ' + pct(last.brand_clicks, last.clicks) + ', everything else ' + pct(last.other_clicks, last.clicks) },
+      h('div', { class: 'sr-split2-bar', 'aria-hidden': 'true' }, seg('is-brand', brand), seg('is-other', other)),
+      h('div', { class: 'sr-split2-key', 'aria-hidden': 'true' }, h('span', { class: 'is-brand', text: 'Brand ' + pct(last.brand_clicks, last.clicks) }),
+        h('span', { class: 'is-other', text: 'Everything else ' + pct(last.other_clicks, last.clicks) })));
   }
   function topsBlock(tops) {
     if (!Array.isArray(tops) || !tops.length) return null;
@@ -49,7 +58,8 @@
       put(slot, list('Top searches', t.searches || [], 'term'), list('Top pages', t.pages || [], 'page'));
     }
     pick.addEventListener('change', draw); draw();
-    return h('div', { class: 'sr-month-tops' }, h('div', { class: 'sr-tools' }, h('span', { class: 'sr-k', text: 'Top in' }), pick), slot);
+    return h('details', { class: 'sr-month-tops sr-fold' }, h('summary', { text: 'Top searches and pages by month' }),
+      h('div', { class: 'sr-tools' }, h('span', { class: 'sr-k', text: 'Top in' }), pick), slot);
   }
   function historyCard(report) {
     var m = monthsOf(report);
@@ -64,11 +74,11 @@
       series.push({ name: 'Brand', cls: 'e2', vals: list.map(function (x) { return x.brand_clicks; }) });
       series.push({ name: 'Everything else', cls: 'e3', vals: list.map(function (x) { return x.other_clicks; }) });
     }
-    c.append(kpis(list), CB.lineChart({ labels: list.map(function (x) { return CB.short(x.month); }), width: 640, height: 220,
+    c.append(kpis(list), split ? splitBar(list[list.length - 1]) : null, CB.lineChart({ labels: list.map(function (x) { return CB.short(x.month); }), width: 640, height: 220,
       max: niceMax(series[0].vals), fmt: function (v) { return v == null ? '–' : num(v); }, aria: 'Google Search clicks per month', series: series,
       endLabels: split, tipTitle: function (i) { return CB.short(list[i].month); },
       tipExtra: function (i) { var x = list[i]; return [num(x.impressions) + ' impressions', 'Average position ' + (isNum(x.position) ? x.position.toFixed(1) : '–')]; } }));
-    if (split) c.append(h('details', { class: 'sr-fold' }, h('summary', { text: 'What brand and everything else mean' }), h('p', { class: 'note', text: hist.brand_note })));
+    if (split) c.append(h('details', { class: 'sr-fold' }, h('summary', { text: 'What these mean' }), h('p', { class: 'note', text: hist.brand_note })));
     if (hist) c.append(topsBlock(hist.tops));
     return c;
   }
@@ -76,15 +86,16 @@
     var hs = report.hidden_searches;
     if (!hs || !isNum(hs.share) || !hs.hidden_clicks) return null;
     var c = card('Hidden searches', 'Clicks from searches Google does not name: ' + num(hs.hidden_clicks) + ' of ' + num(hs.clicks) + '. ' + hs.note, 'sr-hidden-card');
-    c.append(h('div', { class: 'sr-kpis' }, h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'Clicks with no named search' }),
-      h('b', { class: 'sr-v', text: (hs.exact ? '' : 'Up to ') + Math.round(hs.share * 100) + '%' }), h('span', { class: 'sr-hint', text: num(hs.hidden_clicks) + ' of ' + num(hs.clicks) }))));
+    c.append(h('div', { class: 'sr-kpis' }, h('div', { class: 'sr-kpi' }, h('span', { class: 'sr-k', text: 'No named search' }),
+      h('b', { class: 'sr-v', title: num(hs.hidden_clicks) + ' of ' + num(hs.clicks) + ' clicks have no named search', text: (hs.exact ? '' : 'Up to ') + Math.round(hs.share * 100) + '%' }),
+      h('span', { class: 'sr-only', text: num(hs.hidden_clicks) + ' of ' + num(hs.clicks) + ' clicks have no named search' }))));
     var pages = (hs.pages || []).filter(function (p) { return p.hidden_clicks > 0; }).slice(0, HIDDEN_ROWS);
     if (pages.length) {
-      c.append(h('h4', { text: 'Pages most found this way' }), h('ul', { class: 'sr-winlist' }, pages.map(function (p) {
+      c.append(h('details', { class: 'sr-fold sr-hidden-pages' }, h('summary', { text: 'Pages most found this way' }), h('ul', { class: 'sr-winlist' }, pages.map(function (p) {
         var link = CB.safeUrl(p.page);
         return h('li', {}, link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: pathOf(p.page) }) : h('b', { text: pathOf(p.page) }),
-          h('span', { title: num(p.hidden_clicks) + ' of ' + num(p.clicks) + ' clicks', text: (hs.pages_exact ? '' : 'up to ') + pct(p.hidden_clicks, p.clicks) + ' hidden' }));
-      })), h('details', { class: 'sr-fold' }, h('summary', { text: 'What a high share means' }), h('p', { class: 'note', text: 'A page with a high share is found through many rare, specific searches. Answering more of the detailed questions buyers ask on that page helps it match more of them.' })));
+          h('span', { title: num(p.hidden_clicks) + ' of ' + num(p.clicks) + ' clicks have no named search', text: (hs.pages_exact ? '' : 'up to ') + pct(p.hidden_clicks, p.clicks) }));
+      })), h('p', { class: 'note', text: 'A high share means many rare, specific searches find that page. Answer more of the detailed questions buyers ask on it.' })));
     }
     return c;
   }
