@@ -149,3 +149,22 @@
   body summary { display: flex; align-items: center; }
   body .bb-sheet .nav-btn { min-height: 44px; }
 }
+
+/* Inbox: one line per item (tile, title, kind chip, button); the count is a big number. */
+.fv-lead{display:flex;align-items:baseline;gap:.4rem;margin:.2rem 0 0;color:var(--muted);font-size:var(--fs-md)}
+.fv-bignum{font:600 var(--fs-display)/1 var(--display);color:var(--ink);font-variant-numeric:tabular-nums}
+.fv-pill .ic{width:14px;height:14px}
+.fv-line{grid-template-columns:32px minmax(0,1fr) auto auto auto;min-height:48px;padding-block:6px}
+.fv-group{padding-top:0}
+.fv-chip{display:inline-flex;align-items:center;gap:.3rem;padding:2px 9px;border-radius:var(--r-pill);background:var(--card-2);color:var(--ink-2);font-size:var(--fs-xs);font-weight:600;white-space:nowrap}
+.fv-chip .ic{width:13px;height:13px}
+.fv-trend{display:inline-flex;align-items:center;gap:.25rem;color:var(--good);font-size:var(--fs-sm)}
+.fv-trend .ic{width:14px;height:14px}
+@media (max-width:600px){
+  .fv-line{grid-template-columns:32px minmax(0,1fr) auto;row-gap:6px}
+  .fv-line .fv-chip,.fv-line .fv-trend{grid-row:2;grid-column:2;justify-self:start}
+  .fv-line .fv-trend{grid-column:3;justify-self:end}
+  .fv-line .hq-go{grid-row:1;grid-column:3;justify-self:end}
+}
+.fv-line .hq-go{min-width:9.5rem;justify-content:center}
+@media (max-width:600px){.fv-line .hq-go{min-width:0}}

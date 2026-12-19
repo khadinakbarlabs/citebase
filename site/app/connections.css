@@ -6,37 +6,52 @@
 .cn-summary{justify-self:start;margin:.3rem 0 0;padding:.3rem .8rem;border-radius:var(--r-pill);background:var(--brand-soft);color:var(--brand);
   font-size:var(--fs-md);font-weight:600;font-variant-numeric:tabular-nums}
 
-.cn-group{display:grid;gap:.8rem}
+.cn-intro{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .9rem}
+.cn-group{display:grid;gap:.7rem}
 .cn-group-head{display:grid;gap:.2rem}
-.cn-group-head h2{font:600 var(--fs-xl)/1.3 var(--display);margin:0;letter-spacing:.01em}
-.cn-group-head p{margin:0;color:var(--muted);font-size:var(--fs-md);line-height:1.45}
-.cn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:.9rem}
+.cn-page .cn-group-head h2{font:600 var(--fs-lg)/1.3 var(--display);margin:0;letter-spacing:.01em}
+.cn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
+@media (min-width:640px){.cn-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
 
-.cn-card{--tone:var(--line);--tone-soft:var(--card-2);position:relative;display:grid;align-content:start;gap:.55rem;min-width:0;
-  padding:1.05rem 1.1rem 1.1rem 1.3rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
-.cn-card::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--tone)}
-.cn-card[data-tone="good"]{--tone:var(--good);--tone-soft:var(--good-soft)}
-.cn-card[data-tone="action"]{--tone:var(--warn);--tone-soft:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
-.cn-card[data-tone="checking"]{--tone:var(--grid)}
-
-.cn-head{display:flex;align-items:center;gap:.6rem;min-width:0}
-.cn-head h3{flex:1;min-width:0;margin:0;font:600 var(--fs-lg)/1.3 var(--display);overflow-wrap:anywhere;text-wrap:balance}
-.cn-mark{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:var(--r);background:var(--card-2);color:var(--brand);border:1px solid var(--grid)}
+/* One tile per connection: logo, status dot, name, one button. The sentence and the working parts open inside the tile. */
+.cn-page .cn-card{--tone:var(--line);--tone-soft:var(--card-2);position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:.5rem;min-width:0;
+  padding:.8rem .85rem .85rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.cn-page .cn-card.is-open{grid-column:1/-1}
+.cn-card[data-tone="action"]{border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
+.cn-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-width:0}
+.cn-name{margin:0;font:600 var(--fs-md)/1.3 var(--display);overflow-wrap:anywhere;text-wrap:balance}
+.cn-page .cn-mark{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:var(--r-md);background:var(--card-2);color:var(--ink-2);border:1px solid var(--grid)}
+.cn-page .cn-mark.has-logo{background:#fff;border-color:var(--line)}
 .cn-mark .jr-icon{width:20px;height:20px}
-.cn-badge{flex:none;padding:.18rem .6rem;border-radius:var(--r-pill);font-size:var(--fs-xs);font-weight:600;white-space:nowrap;
-  background:var(--tone-soft);color:var(--ink-2);border:1px solid var(--line)}
-.cn-card[data-tone="good"] .cn-badge{color:var(--good);border-color:color-mix(in srgb,var(--good) 35%,transparent)}
-.cn-card[data-tone="action"] .cn-badge{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.cn-page .cn-badge{display:inline-flex;align-items:center;gap:.3rem;min-width:0;padding:0;background:none;font-size:var(--fs-xs);font-weight:600;color:var(--ink-2)}
+.cn-page .cn-badge::before{display:none}
+.cn-page .cn-card[data-tone="action"] .cn-badge{color:var(--warn)}
+.cn-word:empty{display:none}
+/* The dot: solid = set up, ring = not set up, triangle = needs action, dashed ring = coming soon. */
+.cn-dot,.cn-pip{flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;box-sizing:border-box;border:2px solid var(--muted);background:transparent}
+.cn-card[data-tone="good"] .cn-dot,.cn-pip[data-tone="good"]{background:var(--good-dot,var(--good));border-color:var(--good-dot,var(--good))}
+.cn-card[data-tone="action"] .cn-dot,.cn-pip[data-tone="action"]{width:12px;height:11px;border:0;border-radius:0;background:var(--warn-dot,var(--warn));clip-path:polygon(50% 0,100% 100%,0 100%)}
+.cn-card[data-tone="soon"] .cn-dot{border-style:dashed}
+.cn-pips{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.3rem}
+.cn-pip[data-tone="idle"],.cn-pip[data-tone="checking"]{border-color:var(--muted)}
+.cn-page .cn-summary{margin:0;display:inline-flex;align-items:center;padding:0;background:none}
+.cn-title{font:600 var(--fs-3xl)/1.2 var(--display);margin:0}
 
+.cn-act{display:flex}
+.cn-act .btn,.cn-manage .btn{min-height:36px;width:100%;justify-content:center}
+.cn-more{display:grid;gap:.4rem;padding-top:.5rem;border-top:1px solid var(--grid)}
+.cn-more[hidden],.cn-manage[hidden],.cn-act[hidden],.cn-toggle[hidden]{display:none}
+.cn-act:has(.cn-toggle[hidden]){display:none}
 .cn-what{margin:0;color:var(--ink-2);font-size:var(--fs-md);line-height:1.45}
 .cn-status{display:grid;gap:.2rem}
 .cn-status p{margin:0;line-height:1.45;overflow-wrap:anywhere}
 .cn-fact{font-size:var(--fs-md);color:var(--ink);font-variant-numeric:tabular-nums}
 .cn-detail{font-size:var(--fs-md);color:var(--muted)}
+.cn-detail p{margin:0}
 .cn-card[data-tone="action"] .cn-detail{color:var(--ink)}
 
 /* Embedded Google panel: the card header already names the service and its status. */
-.cn-manage{border-top:1px solid var(--grid);padding-top:.7rem}
+.cn-manage{display:grid;gap:.4rem}
 .cn-manage .google-service{padding:0;border:0;gap:.5rem}
 .cn-manage .google-service > h4{display:none}
 .cn-manage .google-service > p{margin:0;font-size:var(--fs-md);color:var(--muted)}
@@ -53,10 +68,11 @@
 .cn-card.is-soon .cn-detail{display:none}
 
 @media (max-width:600px){
-  .cn-card{padding:.95rem .95rem 1rem 1.15rem}
   .cn-manage .actions .btn{flex:1 1 100%;justify-content:center}
 }
 
 .cn-card.is-target{outline:2px solid var(--solid);outline-offset:3px}
 .cn-card.is-target h3:focus{outline:none}
 .cn-signin { font-weight: 400; }
+.cn-detail details summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
+.cn-detail details p{margin:.2rem 0 0}

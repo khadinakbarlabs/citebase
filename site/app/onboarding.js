@@ -161,7 +161,7 @@
       const card = h('section',{class:'setup-card profile-card'},h('h3',{text:'What Citebase learned about your business'}),
         p.summary ? h('p',{class:'profile-summary',text:p.summary}) : null,
         chips('Buyer groups',p.audiences), chips('Markets',p.markets),
-        h('p',{class:'small-note',text:'Read from your website and project settings. Questions and competitor suggestions use this context.'}));
+        h('details',{class:'setup-more'},h('summary',{text:'Where this comes from'}),h('p',{class:'small-note',text:'Read from your website and project settings. Questions and competitor suggestions use this context.'})));
       if (!CB.demo) card.append(button('Save to project brief',async e=>{
         const b=e.currentTarget;b.disabled=true;
         try{const {brief}=await work('brief_get');
@@ -230,12 +230,12 @@
         const sw=h('input',{type:'checkbox',role:'switch'});sw.checked=practice;
         sw.onchange=async()=>{practice=sw.checked;state=structuredClone(await work('onboarding_get'));step='competitors';draw();};
         content.insertBefore(h('div',{class:'setup-practice'},h('label',{class:'check'},sw,h('span',{text:'Try changes in practice'})),
-          h('small',{text:practice?'Practice is on. Nothing is saved.':'The boxes below are locked in the sample. Turn this on to try picking rivals. Nothing is saved.'}),
+          h('small',{title:practice?'Practice is on. Nothing is saved.':'The boxes below are locked in the sample. Turn this on to try picking rivals. Nothing is saved.',text:practice?'Nothing is saved.':'Boxes are locked. Nothing is saved.'}),
           practice?button('Reset practice',async()=>{practice=false;state=structuredClone(await work('onboarding_get'));step='competitors';draw();}):null),panel);
       }
       if(step==='research'){research(panel,token);return;}
       const terms=step==='terms', key=step;
-      panel.append(h('h3',{text:terms?'Choose search terms':'Choose competitors'}),h('p',{text:terms?'Choose the searches you want to track.':'Choose the businesses buyers compare with yours.'}));
+      panel.append(h('h3',{text:terms?'Choose search terms':'Choose competitors'}),h('p',{class:'muted',title:terms?'Choose the searches you want to track.':'Choose the businesses buyers compare with yours.',text:terms?'Searches to track.':'Rivals buyers compare you with.'}));
       if(state.stage==='website'){const site=h('input',{type:'text',placeholder:'example.com','aria-label':'Project website'});
         panel.append(site,button('Save website and continue',async e=>{
           const b=e.currentTarget;b.disabled=true;
@@ -251,13 +251,16 @@
       for(const row of state[key] || []) {
         const value=terms?row.term:row.name || row.domain;
         const input=h('input',{type:'checkbox',value});input.checked=row.selected!==false;inputs.push(input);
-        panel.append(h('label',{},input,h('span',{},value,row.reason?h('small',{text:' · '+row.reason}):null,row.ai_checked?h('small',{text:row.recommended?' · Recommended for your website':' · Checked against your website'}):null)));
+        // A rival gets a letter tile. In the sample, the reason is the row's hover text and is read out with it, not printed.
+        const why=row.reason && CB.demo ? 'why-'+inputs.length : '';
+        panel.append(h('label',{title:why?row.reason:null,'aria-describedby':why||null,class:terms?'':'rival-row'},input,terms || !CB.journey?null:CB.journey.badge(value,'sm'),
+          h('span',{},value,row.reason?(why?h('span',{id:why,hidden:true,text:row.reason}):h('small',{text:' · '+row.reason})):null,row.ai_checked?h('small',{text:row.recommended?' · Recommended for your website':' · Checked against your website'}):null)));
         if(row.url && CB.safeUrl(row.url))panel.append(h('a',{href:CB.safeUrl(row.url),target:'_blank',rel:'noopener noreferrer',text:'Source for '+value}));
         if(!terms && !CB.demo){const field=h('input',{value:row.domain || '',placeholder:'rival.example','aria-label':'Website domain for '+value});domains.set(value,field);panel.append(h('label',{},'Website domain for '+value+' (enables traffic estimates)',field));}
       }
       if((CB.demo && !practice) || stages.indexOf(step)>stages.indexOf(state.stage)){
         inputs.forEach(input=>input.disabled=true);
-        panel.append(h('p',{text:CB.demo?'This sample is read-only. Sign in to save your project choices.':stages.indexOf(step)<stages.indexOf(state.stage)?'These selections are saved to your project.':'Finish the previous step to save these choices.'}),button(terms?'View research':'View search terms',()=>{step=terms?'research':'terms';draw();}));
+        panel.append(h('p',{class:CB.demo?'muted':'',title:CB.demo?'This sample is read-only. Sign in to save your project choices.':'',text:CB.demo?'Sample: sign in to save.':stages.indexOf(step)<stages.indexOf(state.stage)?'These selections are saved to your project.':'Finish the previous step to save these choices.'}),button(terms?'View research':'View search terms',()=>{step=terms?'research':'terms';draw();}));
         return;
       }
       const custom=h('textarea',{id:'setup-custom',name:key});

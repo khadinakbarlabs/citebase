@@ -62,7 +62,7 @@
 
   /* ---------- page ---------- */
   var SOON = [
-    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
+    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', short: 'AI bot stats, no log file', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
   ];
   function route(slug) { return CB.nav.href(slug, 'connections'); }
   // Cards whose key is not itself a mark name. null: no brand mark (the card is not one service).
@@ -85,111 +85,147 @@
   function render(body, d, slug) {
     var h = CB.h, icon = CB.journey.icon, live = Boolean(CB.googleUI && CB.hasProjectWork && !CB.demo);
     var cards = [], total = h('p', { class: 'cn-summary', 'aria-live': 'polite' });
-    function refreshSummary() { total.textContent = summary(cards.map(function (c) { return c.tone; })); }
+    // One dot per connection (green set up, ring not set up, triangle needs action); the sentence stays as the text alternative.
+    function refreshSummary() {
+      var text = summary(cards.map(function (c) { return c.tone; }));
+      total.title = text;
+      CB.clear(total).append(h('span', { class: 'cn-pips', 'aria-hidden': 'true' }, cards.filter(function (c) { return c.tone !== 'soon'; }).map(function (c) {
+        return h('span', { class: 'cn-pip', 'data-tone': c.tone });
+      })), h('span', { class: 'sr-only', text: text }));
+    }
 
     function card(opts) {
-      var badge = h('span', { class: 'cn-badge' }), detail = h('p', { class: 'cn-detail' });
+      var dot = h('span', { class: 'cn-dot', 'aria-hidden': 'true' }), word = h('span', { class: 'cn-word' });
+      var badge = h('span', { class: 'cn-badge', role: 'img' }, dot, word), detail = h('div', { class: 'cn-detail' });
       // The service's own mark when there is one (logos.js); a plain line icon for the rest.
-      var mark = CB.logo && LOGO_FOR[opts.key] !== null ? CB.logo(LOGO_FOR[opts.key] || opts.key, 20) : null;
+      var mark = CB.logo && LOGO_FOR[opts.key] !== null ? CB.logo(LOGO_FOR[opts.key] || opts.key, 24) : null;
       var account = h('p', { class: 'cn-fact' }), sync = h('p', { class: 'cn-fact' });
-      var node = h('article', { class: 'cn-card', 'data-connection': opts.key, 'aria-labelledby': 'cn-' + opts.key },
-        h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')),
-          h('h3', { id: 'cn-' + opts.key, text: opts.name }), badge),
-        h('p', { class: 'cn-what', text: opts.text }), h('div', { class: 'cn-status' }, account, sync, detail));
-      var entry = { node: node, tone: 'checking', slot: null };
+      // The one-line gist is the tile's hover text; the full sentence shows when the tile opens and is read out with the name.
+      var what = h('p', { class: 'cn-what', id: 'cn-what-' + opts.key, text: opts.text });
+      var toggle = h('button', { type: 'button', class: 'btn ghost small cn-toggle', 'aria-expanded': 'false', 'aria-controls': 'cn-more-' + opts.key });
+      var more = h('div', { class: 'cn-more', id: 'cn-more-' + opts.key }, what, h('div', { class: 'cn-status' }, account, sync), detail);
+      var node = h('article', { class: 'cn-card', 'data-connection': opts.key, 'aria-labelledby': 'cn-' + opts.key, 'aria-describedby': 'cn-what-' + opts.key },
+        h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')), badge),
+        h('h3', { id: 'cn-' + opts.key, class: 'cn-name', title: opts.short || opts.text, text: opts.name }),
+        h('div', { class: 'cn-act' }, toggle), more);
+      var entry = { node: node, tone: 'checking', slot: null, open: false };
+      // What shows: problems and the connect button stay in view; a working connection folds into one Manage button.
+      function layout() {
+        var calm = entry.tone === 'good' || entry.tone === 'idle';
+        var hasMore = calm && Boolean(entry.slot || account.textContent || sync.textContent || detail.textContent);
+        toggle.hidden = !hasMore;
+        toggle.textContent = entry.open ? 'Close' : entry.slot ? 'Manage' : 'Details';
+        toggle.setAttribute('aria-expanded', String(entry.open));
+        node.classList.toggle('is-open', entry.open && hasMore);
+        more.hidden = !((entry.open && hasMore) || (!calm && detail.textContent));
+        what.hidden = !(entry.open && hasMore);
+        account.hidden = !account.textContent || !(entry.open && hasMore); sync.hidden = !sync.textContent || !(entry.open && hasMore);
+        detail.hidden = !detail.textContent || (calm && !(entry.open && hasMore));
+        if (entry.slot) entry.slot.hidden = calm && !entry.open;
+      }
+      toggle.addEventListener('click', function () { entry.open = !entry.open; layout(); });
+      entry.openUp = function () { if (!toggle.hidden) { entry.open = true; layout(); } };
+      entry.layout = layout;
       entry.set = function (s) {
         // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.
         entry.tone = s.label === 'Not used yet' ? 'idle' : s.tone; node.dataset.tone = s.tone;
-        badge.textContent = s.label;
-        account.hidden = !s.account; account.textContent = s.account ? (opts.accountLabel || 'Account') + ': ' + s.account : '';
-        sync.hidden = !s.sync; sync.textContent = s.sync || '';
-        detail.hidden = !s.detail; detail.textContent = s.detail || '';
-        refreshSummary();
+        badge.setAttribute('aria-label', s.label); badge.title = s.label;
+        // Colour is never the only signal: the dot changes shape too, and a problem also says so in words.
+        word.textContent = s.tone === 'action' ? s.label : '';
+        account.textContent = s.account ? (opts.accountLabel || 'Account') + ': ' + s.account : '';
+        sync.textContent = s.sync || '';
+        CB.clear(detail);
+        // Long, calm explanations sit behind one tap; problems stay in view.
+        if (s.detail && s.tone !== 'action' && s.detail.split(/\s+/).length > 9) detail.appendChild(h('details', {}, h('summary', { text: 'How it works' }), h('p', { text: s.detail })));
+        else if (s.detail) detail.appendChild(h('p', { text: s.detail }));
+        layout(); refreshSummary();
       };
       if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); if (mark) markButtons(entry.slot, LOGO_FOR[opts.key] || opts.key); }
       cards.push(entry);
       return entry;
     }
     function group(title, note, list) {
-      return h('section', { class: 'cn-group', 'aria-label': title },
-        h('div', { class: 'cn-group-head' }, h('h2', { text: title }), note ? h('p', { text: note }) : null),
+      var id = 'cn-note-' + title.toLowerCase().replace(/[^a-z]+/g, '-');
+      // The one-line rule for the group sits behind the heading (hover or tap) and is read out with it.
+      return h('section', { class: 'cn-group', 'aria-labelledby': id + '-h', 'aria-describedby': note ? id : null },
+        h('div', { class: 'cn-group-head' }, h('h2', { id: id + '-h', title: note || null, text: title }), note ? h('p', { id: id, hidden: true, text: note }) : null),
         h('div', { class: 'cn-grid' }, list.map(function (c) { return c.node; })));
     }
     function offline(c, what) {
-      c.set(CB.demo ? { tone: 'off', label: 'Not set up', detail: 'Sign in to connect your own ' + what + '.' }
+      c.set(CB.demo ? { tone: 'off', label: 'Not set up', detail: '' }
         : { tone: 'off', label: 'Not available', detail: 'Connect ' + what + ' from the signed-in Citebase website.' });
       // The sample shows the button too, so a visitor can see where connecting happens.
-      if (CB.demo) c.node.appendChild(h('div', { class: 'cn-manage' }, h('button', { type: 'button', class: 'btn ghost small', disabled: true,
-        title: 'Sign in to connect', 'aria-label': 'Connect ' + what + '. Sign in to connect.' }, h('span', { text: 'Connect' }), h('small', { class: 'cn-signin', text: ' · Sign in to connect' }))));
+      if (CB.demo) { c.slot = h('div', { class: 'cn-manage' }, h('button', { type: 'button', class: 'btn ghost small', disabled: true,
+        title: 'Sign in to connect', 'aria-label': 'Connect ' + what + '. Sign in to connect.', text: 'Connect' })); c.node.appendChild(c.slot); c.layout(); }
     }
 
     // Google reporting: each card hosts the existing Google panel actions for one service.
-    function googleCard(service, name, logo, text) {
+    function googleCard(service, name, logo, text, short) {
       var local = service === 'gbp';
-      var c = card({ key: service, name: name, icon: logo, logo: true, text: text, manage: live, accountLabel: local ? 'Business' : 'Property' });
+      var c = card({ key: service, name: name, icon: logo, logo: true, text: text, short: short, manage: live, accountLabel: local ? 'Business' : 'Property' });
       if (!live) { offline(c, 'Google account'); return c; }
       c.set(googleStatus(null));
       c.slot.appendChild(CB.googleUI.panel(slug, { only: service, returnTo: 'connections',
         onState: function (state) { c.set(googleStatus(state, local ? 'location' : 'property')); } }));
       return c;
     }
-    var gsc = googleCard('gsc', 'Google Search Console', 'logo-gsc', 'The Google searches that show your site, with views, clicks and position.');
-    var ga4 = googleCard('ga4', 'Google Analytics 4', 'logo-ga', 'Visits to your site, including people who click through from ChatGPT, Perplexity and other AI assistants.');
-    var gbp = googleCard('gbp', 'Google Business Profile', 'logo-google', 'For local businesses: your Google profile, calls, direction requests, website clicks and reviews.');
+    var gsc = googleCard('gsc', 'Google Search Console', 'logo-gsc', 'The Google searches that show your site, with views, clicks and position.', 'Searches, clicks and position');
+    var ga4 = googleCard('ga4', 'Google Analytics 4', 'logo-ga', 'Visits to your site, including people who click through from ChatGPT, Perplexity and other AI assistants.', 'Visits, including from AI');
+    var gbp = googleCard('gbp', 'Google Business Profile', 'logo-google', 'For local businesses: your Google profile, calls, direction requests, website clicks and reviews.', 'Local profile, calls, reviews');
 
     var gmail = card({ key: 'gmail', name: 'Gmail sending', icon: 'logo-google', logo: true, manage: live,
-      text: 'Sends the outreach emails you approve in Outreach, from your own Gmail address.' });
+      short: 'Send approved outreach emails', text: 'Sends the outreach emails you approve in Outreach, from your own Gmail address.' });
     if (live) gmailActions(gmail, slug); else offline(gmail, 'Gmail');
     var docs = card({ key: 'docs', name: 'Google Docs', icon: 'logo-google', logo: true, manage: live && !!CB.googleDocs,
-      text: 'Open your content and email drafts in Google Docs, edit them there and bring the edits back.' });
+      short: 'Edit drafts in Google Docs', text: 'Open your content and email drafts in Google Docs, edit them there and bring the edits back.' });
     if (live && CB.googleDocs) CB.googleDocs.connectionActions(docs, slug); else offline(docs, 'Google Docs');
 
     var sheets = card({ key: 'sheets', name: 'Google Sheets', icon: 'logo-google', logo: true, manage: live,
-      text: 'Copies this project into one Google Sheet you own. Citebase can only open the sheets it made.' });
+      short: 'Copy this project to Sheets', text: 'Copies this project into one Google Sheet you own. Citebase can only open the sheets it made.' });
     if (live && CB.sheetsUI) { sheets.set(CB.sheetsUI.status(null));
       sheets.slot.appendChild(CB.sheetsUI.controls(slug, { returnTo: 'connections', setState: function (s) { sheets.set(CB.sheetsUI.status(s)); } }));
     } else offline(sheets, 'Google account');
     var indexnow = card({ key: 'indexnow', name: 'Tell search engines about changes (IndexNow)', icon: 'search', manage: live, accountLabel: 'Site',
-      text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. No sign-in needed.' });
+      short: 'Tell search engines at once', text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. No sign-in needed.' });
     if (live && CB.indexNow) CB.indexNow.manage(indexnow, slug); else offline(indexnow, 'site to IndexNow');
 
     var mailLive = Boolean(CB.outlookUI && CB.hasProjectWork && !CB.demo);
     var outlook = card({ key: 'outlook', name: 'Outlook', icon: 'outreach', manage: mailLive, accountLabel: 'Mailbox',
-      text: 'Sends the outreach emails you approve from your own Outlook or Microsoft 365 address, and shows replies to them.' });
+      short: 'Send approved emails, see replies', text: 'Sends the outreach emails you approve from your own Outlook or Microsoft 365 address, and shows replies to them.' });
     if (mailLive) CB.outlookUI.manage(outlook, slug); else offline(outlook, 'Outlook');
 
     // Bing Webmaster Tools: status and actions live in bing.js (CB.bingUI).
     var bing = card({ key: 'bing', name: 'Bing Webmaster Tools', icon: 'search', manage: Boolean(CB.bingUI && CB.hasProjectWork && !CB.demo), accountLabel: 'Site',
-      text: 'Searches that show your site on Bing, which also feeds Copilot answers.' });
+      short: 'Bing searches, feeding Copilot', text: 'Searches that show your site on Bing, which also feeds Copilot answers.' });
     if (bing.slot) { bing.set(CB.bingUI.status(null)); bing.slot.appendChild(CB.bingUI.panel(slug, { returnTo: 'connections',
       onState: function (state) { bing.set(CB.bingUI.status(state)); } })); } else offline(bing, 'Bing account');
     var github = card({ key: 'github', name: 'GitHub', icon: 'plug', manage: live && Boolean(CB.githubUI), accountLabel: 'Repository',
-      text: 'Sends the fixes you approve to your website code as a pull request. Nothing goes live until it is merged.' });
+      short: 'Approved fixes as pull requests', text: 'Sends the fixes you approve to your website code as a pull request. Nothing goes live until it is merged.' });
     if (live && CB.githubUI) CB.githubUI.manage(github, slug); else offline(github, 'GitHub');
 
     var slack = card({ key: 'slack', name: 'Slack alerts', icon: 'alert', manage: live && !!CB.slackUI, accountLabel: 'Channel',
-      text: 'Posts drops, AI answer changes, outreach replies and a weekly summary to one Slack channel you pick.' });
+      short: 'Alerts in one Slack channel', text: 'Posts drops, AI answer changes, outreach replies and a weekly summary to one Slack channel you pick.' });
     if (live && CB.slackUI) CB.slackUI.actions(slack, slug); else offline(slack, 'Slack');
     var shopify = card({ key: 'shopify', name: 'Shopify', icon: 'site', manage: live && !!CB.shopifyUI,
-      text: 'Sends the SEO fixes and blog articles you approve to your Shopify store.', accountLabel: 'Store' });
+      short: 'Approved fixes to Shopify', text: 'Sends the SEO fixes and blog articles you approve to your Shopify store.', accountLabel: 'Store' });
     if (live && CB.shopifyUI) CB.shopifyUI.mount(shopify, slug); else offline(shopify, 'Shopify store');
 
     var webflow = card({ key: 'webflow', name: 'Webflow', icon: 'site', manage: live && Boolean(CB.webflowUI),
-      text: 'Sends the page fixes and articles you approve to your Webflow site. Articles arrive as drafts.' });
+      short: 'Approved fixes to Webflow', text: 'Sends the page fixes and articles you approve to your Webflow site. Articles arrive as drafts.' });
     if (live && CB.webflowUI) CB.webflowUI.manage(webflow, slug); else offline(webflow, 'Webflow');
 
     var wordpress = card({ key: 'wordpress', name: 'WordPress', icon: 'site', manage: live && Boolean(CB.wordpressUI),
-      text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
+      short: 'Drafts and fixes to WordPress', text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
     if (live && CB.wordpressUI) CB.wordpressUI.manage(wordpress, slug); else offline(wordpress, 'WordPress site');
 
-    var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
+    var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', short: 'AI crawler visits', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
     bots.set(savedStatus('bots', d && d.ai_bot_visits));
-    var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
+    var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', short: 'Monthly AI visits', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
     traffic.set(savedStatus('traffic', d && d.ai_traffic));
 
     // Email replies: the user's own assistant reads their mail; Citebase never does (site/app/replies.js).
     var replies = card({ key: 'replies', name: 'Email replies', icon: 'outreach',
-      text: 'Your AI assistant checks your Gmail or Outlook for replies to your outreach emails and saves them here.' });
+      short: 'Replies to your outreach', text: 'Your AI assistant checks your Gmail or Outlook for replies to your outreach emails and saves them here.' });
     if (!CB.replies) replies.set({ tone: 'off', label: 'Not used yet', detail: 'Ask your AI assistant to check replies to your outreach emails.' });
     else if (!CB.hasProjectWork || CB.demo || !CB.work) replies.set(CB.replies.status([]));
     else {
@@ -199,18 +235,18 @@
     }
 
     var soon = SOON.map(function (s) {
-      var c = card({ key: s.key, name: s.name, icon: s.icon, text: s.text });
+      var c = card({ key: s.key, name: s.name, icon: s.icon, short: s.short, text: s.text });
       c.node.classList.add('is-soon'); c.node.setAttribute('aria-disabled', 'true');
-      c.set({ tone: 'soon', label: 'Coming soon', detail: 'Not available yet. Nothing to set up for now.' });
+      c.set({ tone: 'soon', label: 'Coming soon', detail: '' });
       return c;
     });
 
     body.appendChild(h('div', { class: 'cn-page' },
-      h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', text: 'Connections' }),
-        h('p', { class: 'cn-lede', text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
-      group('Live connections', 'Read-only reports and sending you approve. You can disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
-      group('Through your AI assistant', 'Your assistant uses its own mail connection. Citebase never reads your inbox.', [replies]),
-      group('Data you paste in a chat', 'No sign-in needed. Paste a file into a chat with Citebase and it is saved to this project.', [bots, traffic]),
+      h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', 'aria-describedby': 'cn-lede', title: 'Every place Citebase gets data for this project, and what each one needs.', text: 'Connections' }),
+        h('p', { id: 'cn-lede', hidden: true, text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
+      group('Live connections', 'Read-only. You approve sending. Disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
+      group('Through your AI assistant', 'Citebase never reads your inbox.', [replies]),
+      group('Data you paste in a chat', 'Paste a file into a chat. No sign-in.', [bots, traffic]),
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
@@ -225,6 +261,8 @@
     target.classList.add('is-target');
     setTimeout(function () {
       if (!target.isConnected) return;
+      var open = target.querySelector('.cn-toggle');
+      if (open && !open.hidden && open.getAttribute('aria-expanded') === 'false') open.click();
       target.scrollIntoView({ block: 'center' });
       var name = target.querySelector('h3');
       if (name) { name.tabIndex = -1; name.focus({ preventScroll: true }); }

@@ -48,6 +48,19 @@
     btn.addEventListener('click', function () { on = !on; btn.setAttribute('aria-pressed', String(on)); CB.clear(holder).appendChild(on ? table : chart); });
     return { body: holder, button: btn };
   }
+  // One bar made of parts (a stacked bar). The words are for screen readers; the colours are never the only signal (order and width carry it).
+  function stackedBar(parts, cls) {
+    var shown = CB.proof.stackParts(parts);
+    if (!shown.length) return null;
+    var said = parts.filter(function (p) { return p.count > 0; }).map(function (p) { return p.count + ' ' + p.label; }).join(', ');
+    return h('span', { class: 'stack ' + (cls || ''), role: 'img', 'aria-label': said }, shown.map(function (p) {
+      var seg = h('i', { class: 'stack-' + p.key, title: p.count + ' ' + (parts.filter(function (x) { return x.key === p.key; })[0] || {}).label });
+      seg.style.setProperty('--w', p.pct.toFixed(2));
+      return seg;
+    }));
+  }
+  // A sentence behind a small tap target instead of in view. The text stays in the page for screen readers.
+  function fold(label, text) { return h('details', { class: 'c4-fold' }, h('summary', { text: label }), h('p', { class: 'note', text: text })); }
   function stat(k, v, tone) { return h('div', { class: 'stat' + (tone ? ' ' + tone : '') }, h('div', { class: 'k', text: k }), h('div', { class: 'v', text: v })); }
 
   /* ---------- top bar ---------- */
@@ -710,7 +723,7 @@
     }
     if (lead) body.appendChild(lead.node);
     body.appendChild(h('div', { class: 'c4-pair' }, rivalsCard(d.rivals),
-      card('Latest answers', 'Choose one to read it word for word and see the sites it quoted.', answers.node, null, 'c4-latest-card')));
+      card('Latest answers', 'Choose one to read it word for word and see the sites it quoted. These are the exact words saved by your AI checks. “Named” means your brand name or website appears in the wording.', answers.node, null, 'c4-latest-card')));
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
     body.appendChild(holder); draw();
     body.appendChild(compareCard(snaps, engines, d.project));
@@ -724,10 +737,19 @@
   function factChecksCard(project, facts) {
     var reviewed = facts['true'] + facts['false'] + facts.unverified;
     var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' unverified'
-      : (facts.answers_with_text ? 'Ask your assistant to fact-check what AI said about this brand.' : 'This AI check has no saved answer wording.');
+      : (facts.answers_with_text ? 'None reviewed yet' : 'No saved answers');
     var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Review answers',
       onclick: function () { CB.flows.factChecks(project, facts.snapshot); } }) : null;
-    return card('Fact checks', 'Reviewed claims in the latest AI check', h('p', { text: message }), open);
+    return card('Fact checks', 'Reviewed claims in the latest AI check. ' + (reviewed ? '' : facts.answers_with_text ? 'Ask your assistant to fact-check what AI said about this brand.' : 'This AI check has no saved answer wording.'), h('p', { text: message }), open);
+  }
+  // Five dots, 1 to 5 from the left; the big dot sits where your average place falls. Words are for screen readers.
+  function positionScale(value) {
+    var at = CB.proof.scalePos(value, 5);
+    if (at == null) return null;
+    var mark = h('i', { class: 'pos-mark' });
+    mark.style.setProperty('--at', String(at));
+    return h('span', { class: 'pos-scale', role: 'img', 'aria-label': 'Average place ' + value + ' on a scale of 1 to 5. 1 means named first.' },
+      [1, 2, 3, 4, 5].map(function (n) { return h('i', { class: 'pos-dot', 'aria-hidden': 'true' }); }), mark);
   }
   function rivalsCard(rv) {
     if (!rv || !rv.brands || rv.brands.length < 2) return empty('You vs rivals', rv ? rv.note : 'Shown after the first AI check. Add competitors to the project so the checks look for them.');
@@ -739,11 +761,12 @@
     var t = tableToggle(board, chart);
     t.button.textContent = 'Bar chart';
     var s = rv.sentiment || {}, total = ['positive', 'neutral', 'mixed', 'negative'].reduce(function (n, k) { return n + (s[k] || 0); }, 0);
-    var mood = total ? h('div', { class: 'mood' }, h('span', { class: 'k', text: 'How AI talks about you' }),
+    var mood = total ? h('div', { class: 'mood' }, h('span', { class: 'k', text: 'Tone' }),
       h('div', { class: 'moodbar', role: 'img', 'aria-label': 'Sentiment of answers that name you' }, ['positive', 'neutral', 'mixed', 'negative'].filter(function (k) { return s[k]; }).map(function (k) {
         var seg = h('span', { class: 'm-' + k, title: k + ': ' + s[k] + ' answers' }); seg.style.width = (s[k] / total * 100) + '%'; return seg; })),
       h('div', { class: 'legend' }, ['positive', 'neutral', 'mixed', 'negative'].filter(function (k) { return s[k]; }).map(function (k) { return h('span', {}, h('i', { class: 'm-' + k }), k + ' ' + Math.round(s[k] / total * 100) + '%'); }))) : null;
-    var pos = rv.avg_position != null ? h('div', { class: 'posbox' }, h('span', { class: 'k', text: 'Average position when named' }), h('b', { text: '#' + rv.avg_position }), h('small', { text: '1 means named first' })) : null;
+    var pos = rv.avg_position != null ? h('div', { class: 'posbox', title: 'Average position when named. 1 means named first.' }, h('span', { class: 'k' }, 'Position', h('span', { class: 'sr-only', text: ' when named' })), h('b', { text: '#' + rv.avg_position }),
+      positionScale(rv.avg_position), h('small', { class: 'sr-only', text: '1 means named first' })) : null;
     return card('You vs rivals', 'Share of buying answers that name each brand (' + (rv.round === 'baseline' ? 'starting point' : 'AI check ' + rv.round) + '). ' + rv.note,
       h('div', {}, t.body, (mood || pos) ? h('div', { class: 'rivalfacts' }, pos, mood) : null), t.button);
   }
@@ -773,14 +796,15 @@
       var sameMethod = !A.older_metric && !B.older_metric && A.metric_version === B.metric_version;
       var sameCoverage = roundCoverage(A) === roundCoverage(B);
       if (A === B) verdict = ['info', 'Pick two different AI checks.'];
-      else if (!sameMethod) verdict = ['warn', 'These AI checks use an earlier or different counting method. Their rates are shown separately.'];
-      else if (!sameCoverage) verdict = ['warn', 'Question, AI tool or answer coverage differs between these checks. Their rates are shown separately.'];
+      else if (!sameMethod) verdict = ['warn', 'Different counting method. Rates shown separately.'];
+      else if (!sameCoverage) verdict = ['warn', 'Different questions or AI tools. Rates shown separately.'];
       else if ([A.rs_low, A.rs_high, B.rs_low, B.rs_high].every(rate)) {
         verdict = ['info', 'The recommendation range was ' + pct(A.rs_low) + '–' + pct(A.rs_high) + ' in ' + CB.roundName(A) +
           ' and ' + pct(B.rs_low) + '–' + pct(B.rs_high) + ' in ' + CB.roundName(B) + '.'];
       } else verdict = ['info', 'The table shows the saved rates. The probable range is missing from one or both AI checks.'];
-      out.appendChild(h('p', { class: 'verdict ' + verdict[0] }, verdict[1],
-        CB.hasProjectWork && project && A !== B ? h('a', { class: 'comparison-evidence', href: projectUrl(project, 'evidence') + '?view=changes', text: 'See the latest matched questions →' }) : null));
+      // The range is also in the table and the chart, so on screen it is a hover tip. Cautions stay in view.
+      out.appendChild(h('p', { class: 'verdict ' + verdict[0] }, verdict[0] === 'info' ? h('span', { class: 'sr-only', text: verdict[1] + ' ' }) : verdict[1],
+        CB.hasProjectWork && project && A !== B ? h('a', { class: 'comparison-evidence', href: projectUrl(project, 'evidence') + '?view=changes', title: 'See the latest matched questions', text: 'Matched questions →' }) : null));
       var rows = [{ name: 'All AI tools', a: A.recommendation_share, b: B.recommendation_share, am: A.mentioned_rate, bm: B.mentioned_rate }];
       engines.forEach(function (k) {
         var ea = (A.by_engine || {})[k], eb = (B.by_engine || {})[k];
@@ -790,8 +814,8 @@
       out.appendChild(CB.table([{ key: 'name', label: 'AI tool' },
         { key: 'a', label: CB.roundName(A), num: true, render: function (r) { return pct(r.a); } },
         { key: 'b', label: CB.roundName(B), num: true, render: function (r) { return pct(r.b); } },
-        { key: 'chg', label: 'Recommended', num: true, sortValue: function (r) { return chg(r.a, r.b); }, render: function (r) { var c = chg(r.a, r.b); return c == null ? '–' : arrow(c * 100, ' pts'); } },
-        { key: 'mchg', label: 'Mentioned', num: true, sortValue: function (r) { return chg(r.am, r.bm); }, render: function (r) { var c = chg(r.am, r.bm); return c == null ? '–' : arrow(c * 100, ' pts'); } }], rows, { plain: true }));
+        { key: 'chg', label: 'Recommended (pts)', num: true, sortValue: function (r) { return chg(r.a, r.b); }, render: function (r) { var c = chg(r.a, r.b); return c == null ? '–' : arrow(c * 100, ''); } },
+        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r.am, r.bm); }, render: function (r) { var c = chg(r.am, r.bm); return c == null ? '–' : arrow(c * 100, ''); } }], rows, { plain: true }));
     }
     a.addEventListener('change', draw); b.addEventListener('change', draw); draw();
     return card('Compare two AI checks', 'Pick any two AI checks to see what moved, overall and per AI tool.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));
@@ -838,7 +862,10 @@
     var topics = qs.map(function (q) { return q.topic; }).filter(function (t, i, all) { return t && all.indexOf(t) === i; }).sort();
     if (view.qTopic && !topics.includes(view.qTopic)) view.qTopic = '';
     var lostN = qs.filter(groups.lost[1]).length;
-    body.appendChild(h('div', { class: 'stats' }, stat('Questions', String(qs.length)), stat('Recommended at least once', qs.filter(groups.won[1]).length + ' of ' + qs.length, 'good'),
+    var wonN = qs.filter(groups.won[1]).length, wonStat = stat('Recommended at least once', wonN + ' of ' + qs.length, 'good');
+    var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: qs.length - wonN, label: 'never recommended' }], 'q-stack');
+    if (wonBar) wonStat.appendChild(wonBar);
+    body.appendChild(h('div', { class: 'stats' }, stat('Questions', String(qs.length)), wonStat,
       stat('New wins', String(qs.filter(groups.gained[1]).length)), stat('Lost', String(lostN), lostN ? 'bad' : null)));
     var filterBar = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show' });
     var search = h('input', { class: 'search', type: 'search', placeholder: 'Search questions', 'aria-label': 'Search questions', value: view.qSearch });
@@ -853,7 +880,10 @@
           var e = q.engines[k];
           if (!e) return h('span', { class: 'cell none', title: 'Not asked', text: '·' });
           var share = e.answers ? e.recommended / e.answers : 0, lvl = !e.recommended ? 0 : share >= .67 ? 3 : share >= .34 ? 2 : 1;
-          return h('span', { class: 'cell l' + lvl, title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + e.answers + ', named in ' + e.named + ', linked in ' + e.linked, text: e.recommended + '/' + e.answers }); } }; }))
+          var said = e.recommended + ' of ' + e.answers + ' recommended you';
+          return h('span', { class: 'cell sq l' + lvl, title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + e.answers + ', named in ' + e.named + ', linked in ' + e.linked },
+            CB.proof.squares(e.recommended, e.answers, 5).map(function (on) { return h('i', { class: 'sq-box' + (on ? ' on' : ''), 'aria-hidden': 'true' }); }),
+            h('span', { class: 'sr-only', text: said })); } }; }))
       .concat([{ key: 'chg', label: 'Change', num: true, sortValue: function (q) { return q.before ? q.recommended - q.before.recommended : null; }, render: function (q) {
         if (!q.before) return h('span', { class: 'flat', text: 'new' });
         if (q.before.recommended === 0 && q.recommended > 0) return h('span', { class: 'delta up', text: '★ new win' });
@@ -878,9 +908,15 @@
       CB.csv(slug + '-questions.csv', ['Question', 'Topic', 'Answers', 'Recommended', 'Recommended before'].concat(engines.map(CB.engine)),
         rows().map(function (q) { return [q.question, q.topic, q.answers, q.recommended, q.before ? q.before.recommended : ''].concat(engines.map(function (k) { var e = q.engines[k]; return e ? e.recommended + '/' + e.answers : ''; })); }));
     } });
-    body.appendChild(card('Every test question', 'Latest AI check. Hover a cell for details, click a column to sort.',
-      h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, topics.length > 1 ? topicSel : null, search)), table,
-        h('p', { class: 'note', text: 'Darker cells: more answers recommended you. Questions you never win are the best ideas for new pages.' })), exportBtn));
+    // The four AI columns are hidden until "By AI" is on: Recommended and Change are what most people read.
+    var tableBox = h('div', { class: 'q-table q-byai-off' }, table);
+    var byAi = h('button', { type: 'button', class: 'btn tiny q-byai', 'aria-pressed': 'false', text: 'By AI', title: 'Show one column per AI tool' });
+    byAi.addEventListener('click', function () {
+      var on = byAi.getAttribute('aria-pressed') !== 'true';
+      byAi.setAttribute('aria-pressed', String(on)); tableBox.classList.toggle('q-byai-off', !on);
+    });
+    body.appendChild(card('Every test question', 'Latest AI check. Hover a cell for details, click a column to sort. Darker squares: more answers recommended you. Questions you never win are the best ideas for new pages.',
+      h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, topics.length > 1 ? topicSel : null, search, engines.length ? byAi : null)), tableBox), exportBtn));
   }
 
   function suggestionsFrom(d) {
@@ -932,7 +968,7 @@
       var addButton = h('button', { type: 'button', class: 'btn tiny', text: 'Add to my to-dos' });
       addButton.addEventListener('click', function () { addFixTodo(project, item, addButton, route); });
       return h('details', { class: 'audit-finding' },
-        h('summary', {}, h('span', { class: 'audit-level ' + (item.level === 'fail' ? 'high' : 'warn'), text: item.level === 'fail' ? 'High priority' : 'Warning' }),
+        h('summary', {}, h('span', { class: 'sev-dot ' + (item.level === 'fail' ? 'high' : 'warn') }, h('i', { 'aria-hidden': 'true' }), h('span', { class: 'sr-only', text: item.level === 'fail' ? 'High priority' : 'Warning' })),
           h('strong', {}, item.check, item.money ? h('span', { class: 'audit-money', text: 'Buyer page' }) : null), h('small', { text: auditArea(item.area) })),
         h('div', { class: 'audit-detail' }, item.detail ? h('p', { text: item.detail }) : null,
           links.length ? h('div', { class: 'audit-urls' }, h('b', { text: links.length === 1 ? 'Example page' : 'Example pages' }), links) : null,
@@ -951,8 +987,11 @@
         'Individual findings were not included in this saved check.' : 'No recorded problems match this selection.' }));
     }
     filter.addEventListener('change', show); show();
+    var sevBar = stackedBar([{ key: 'high', count: problems.filter(function (x) { return x.level === 'fail'; }).length, label: 'high priority' },
+      { key: 'warn', count: problems.filter(function (x) { return x.level !== 'fail'; }).length, label: problems.filter(function (x) { return x.level !== 'fail'; }).length === 1 ? 'warning' : 'warnings' },
+      { key: 'good', count: passed.length || counts.pass || 0, label: 'passed' }], 'sev-stack');
     return h('section', { class: 'audit-findings', 'aria-label': 'Audit findings' },
-      h('header', { class: 'audit-findings-head' }, h('div', {}, h('h3', { text: 'Audit findings' }), description),
+      h('header', { class: 'audit-findings-head' }, h('div', {}, h('h3', { text: 'Audit findings' }), description, sevBar),
         h('div', { class: 'audit-finding-tools' }, problems.length ? filter : null,
           problems.length ? h('button', { class: 'btn ghost small', type: 'button', text: 'Plan fixes', onclick: function () {
             planFixes(project, audit);
@@ -983,8 +1022,10 @@
       prior !== null ? h('small', { text: 'Previous score ' + prior }) : null));
     var scores = h('section', { class: 'audit-summary', 'aria-label': 'Site health and area scores' }, scoreLabel,
       keys.length ? h('dl', { class: 'audit-areas' }, keys.map(function (k) {
+        var was = audits.length > 1 && audits[audits.length - 2].subscores ? audits[audits.length - 2].subscores[k] : null;
         return h('div', {}, h('dt', { text: auditArea(k) }), h('dd', {},
-          h('meter', { min: 0, max: 100, low: 60, high: 80, optimum: 100, value: String(sub[k]), 'aria-hidden': 'true' }), h('b', { text: String(sub[k]) })));
+          h('meter', { min: 0, max: 100, low: 60, high: 80, optimum: 100, value: String(sub[k]), 'aria-hidden': 'true' }), h('b', { text: String(sub[k]) }),
+          Number.isFinite(was) ? h('span', { class: 'sub-chg' }, arrow(sub[k] - was, ''), h('span', { class: 'sr-only', text: ' since the check before' })) : null));
       })) : null);
     body.appendChild(scores);
     if (aud.status === 'partial') body.appendChild(h('p', { class: 'audit-coverage' }, h('b', { text: 'Partial coverage' }), ' The crawl reached its time limit. These results cover the pages Citebase could read.'));
@@ -993,8 +1034,9 @@
       h('button', { type: 'button', class: 'btn ghost small', text: 'See suggested fixes', onclick: function () { CB.flows.nextSteps(project, route); } })));
     var ch = d.site_changes;
     function group(title, items, tone) {
-      return h('div', { class: 'change ' + tone }, h('h4', {}, title, h('span', { class: 'count', text: String((items || []).length) })),
-        (items || []).length ? h('ul', {}, items.map(function (x) { return h('li', { text: String(x).replace(/_/g, ' ') }); })) : h('p', { class: 'note', text: 'None.' }));
+      var n = (items || []).length;
+      return h('details', { class: 'change ' + tone + (n ? '' : ' is-empty') }, h('summary', {}, h('span', { class: 'change-t', text: title }), h('span', { class: 'count', text: String(n) })),
+        n ? h('ul', {}, items.map(function (x) { return h('li', { text: String(x).replace(/_/g, ' ') }); })) : h('p', { class: 'note', text: 'None.' }));
     }
     if (ch) body.appendChild(card('Changes since ' + day(ch.since), ch.note || null, h('div', { class: 'changes' }, group('Fixed', ch.fixed, 'good'), group('New problems', ch['new'], 'bad'), group('Still open', ch.still_open, 'warn'))));
     if (CB.hasProjectWork) body.appendChild(CB.workUI.pageReview(project, website));
@@ -1078,7 +1120,7 @@
         h('div', { class: 'bignum' }, h('b', { text: num(visits) }), h('span', { text: ' visits, ' + (visits / total * 100).toFixed(1) + '% of all' })),
         assistants.length > 1 ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) })
           : assistants.length ? h('p', { class: 'note', text: 'All from ' + assistants[0].assistant + '.' }) : h('p', { class: 'note', text: 'No visits from AI assistants in this period.' }),
-        h('p', { class: 'note', text: 'A floor: people who read an AI answer without clicking are not counted.' })));
+        fold('Why a floor?', 'A floor: people who read an AI answer without clicking are not counted.')));
     }
     function toGoogle() {
       var slot = document.getElementById('google-connect');
@@ -1110,7 +1152,7 @@
           fmt: function (v) { return v == null ? '–' : num(v); }, aria: 'AI visits by month', series: [{ name: 'Visits from AI', cls: 'cb', vals: months.map(function (m) { return m.ai_visits; }) }],
           tipTitle: function (i) { return months[i].month; }, tipExtra: function (i) { return [num(months[i].all_visits) + ' visits in all']; } }) : null,
         tr.assistants && tr.assistants.length ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: tr.assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) }) : null,
-        h('p', { class: 'note', text: 'A floor: people who read an AI answer without clicking are not counted.' }))));
+        fold('Why a floor?', 'A floor: people who read an AI answer without clicking are not counted.'))));
     } else row.appendChild(aiEmpty = CB.journey.emptyState({ compact: true, icon: 'traffic', title: 'Visits from AI assistants',
       text: 'People who click through from ChatGPT, Perplexity and others. Comes from Google Analytics.', actions: googleAction.length ? googleAction : connectLink('ga4', 'See how to connect') }));
     body.appendChild(row);
@@ -1121,7 +1163,7 @@
         h('div', {}, CB.table([{ key: 'query', label: 'Search' }, { key: 'impressions', label: 'Views', num: true, render: function (x) { return num(x.impressions); } },
           { key: 'clicks', label: 'Clicks', num: true, render: function (x) { return num(x.clicks); } }, { key: 'ctr', label: 'Click rate', num: true, render: function (x) { return (x.ctr * 100).toFixed(1) + '%'; } },
           { key: 'position', label: 'Position', num: true }], list, { sort: 'impressions' }),
-          sd.test_in_ai && sd.test_in_ai.length ? h('div', { class: 'testlist' }, h('p', { class: 'note', text: 'Worth adding to your AI test questions:' }),
+          sd.test_in_ai && sd.test_in_ai.length ? h('div', { class: 'testlist' }, h('p', { class: 'note', text: 'Add to your AI questions' }),
             h('div', { class: 'chipline' }, sd.test_in_ai.slice(0, 12).map(function (t) { return h('span', { class: 'chip', text: t }); }))) : null)));
     } else body.appendChild(searchEmpty = CB.journey.emptyState({ compact: true, icon: 'search', title: 'What people search on Google',
       text: 'The searches that show your site, with views and clicks. Comes from Search Console.', actions: googleAction.length ? googleAction : connectLink('gsc', 'See how to connect') }));
@@ -1199,7 +1241,7 @@
           r.top_searches.slice(0, 10)) : h('p', { class: 'note', text: r.measured_searches ? 'No ranking searches found in this market.' : 'Top searches were not measured this month.' }));
     });
     return card('Rivals', 'Monthly snapshot · ' + day(rs.saved_on) + (rs.previous_date ? ' vs ' + day(rs.previous_date) : ''),
-      h('div', {}, side, chart, h('p', { class: 'note', text: 'Visits and linking sites are estimates from search data providers, good for comparing sites, not exact counts.' }), details));
+      h('div', {}, side, chart, fold('About these numbers', 'Visits and linking sites are estimates from search data providers, good for comparing sites, not exact counts.'), details));
   }
 
   function backlinksCard(bl) {
@@ -1216,8 +1258,8 @@
     var moved = fresh.length || gone.length;
     return card('Backlinks', 'Sites that link to you · ' + day(bl.saved_on) + (bl.previous_date ? ' vs ' + day(bl.previous_date) : ''),
       h('div', {}, rows, list('New linking sites', fresh, 'delta up'), list('Lost linking sites', gone, 'delta down'),
-        h('p', { class: 'note', text: moved ? 'New and lost cover the strongest ' + num(bl.tracked_sites || ch.tracked_rows || 0) + ' sites tracked, not every link.'
-          : bl.previous_date ? 'No strong linking site was won or lost since the last check.' : 'New and lost sites show from the second check.' })));
+        fold('About new and lost', moved ? 'New and lost cover the strongest ' + num(bl.tracked_sites || ch.tracked_rows || 0) + ' sites tracked, not every link.'
+          : bl.previous_date ? 'No strong linking site was won or lost since the last check.' : 'New and lost sites show from the second check.')));
   }
 
   /* ---------- tab: to-do (managed here, saved to the project in the user's account) ---------- */

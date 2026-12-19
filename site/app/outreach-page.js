@@ -143,23 +143,48 @@
     const el = h('article', {class:'work-row c4-site', 'data-prospect-id':p.id, 'data-stage':stage},
       h('div', {class:'c4-site-top'}, avatar(site),
         h('div', {class:'c4-site-main'}, h('h4', {text:site}),
-          h('p', {class:'c4-site-sub', text:[p.email !== site ? p.email : null, draft ? draft.subject : null, reply].filter(Boolean).join(' · ')})),
+          h('p', {class:'sr-only', text:[p.email !== site ? p.email : null, draft ? draft.subject : null, reply].filter(Boolean).join(' · ')})),
         pill(stage),
         h('button', {type:'button', class:'btn small' + (lead ? '' : ' ghost'), 'data-open-draft':main.key === 'panel' ? p.id : null, text:main.label,
           'aria-label':main.label + ' ' + site, onclick:run})),
-      K.group('Details and other actions', K.details([['Recipient type', K.typeLabel(p.recipientType)], ['What happened', K.outcomeLabel(p.outcome)],
+      K.group('More options', K.details([['Email', p.email !== site ? p.email : null], ['Subject', draft ? draft.subject : null], ['Recipient type', K.typeLabel(p.recipientType)], ['What happened', K.outcomeLabel(p.outcome)],
         ['Source', K.source(p.sourceUrl)], ['Reader fit', p.readerFit], ['Asset', p.asset], ['Contact source', p.contactProvenance],
         ['Last contact', p.lastContact ? CB.day(p.lastContact) : null], ['Reply', reply], ['Verified placement', K.source(p.proofUrl)],
         ['Draft', draft ? (consumed ? 'Contact recorded' : draft.approved ? 'Approved for this version' : 'Awaiting approval') : null]]), more, docs));
     return el;
   }
 
+  // Replies and waiting are already two steps in the strip above, so this is one short line; the longer sentence is a hover tip.
+  function repliesLine(prospects) {
+    const node = CB.replies.summary(prospects), c = CB.replies.counts(prospects);
+    const long = node.querySelector('.muted');
+    if (long) { node.title = long.textContent; long.classList.add('sr-only'); }
+    const line = node.querySelector('p span');
+    if (line) line.textContent = c.replies + (c.replies === 1 ? ' reply' : ' replies') + ' · ' + c.waiting + ' waiting' + (c.paidOffers ? ' · ' + c.paidOffers + ' for money' : '');
+    node.classList.add('sr-only');
+    return node;
+  }
+  // A secondary card becomes one line that opens on a tap. Its title stays for screen readers.
+  function foldCard(card, label) {
+    if (!card || typeof card.querySelector !== 'function') return card;
+    const head = card.querySelector('h3');
+    if (head) head.classList.add('sr-only');
+    return h('details', {class:'c4-fold-card'}, h('summary', {text:label}), card);
+  }
+  // The first long note in a card moves behind a tap.
+  function tuckNote(card, label) {
+    if (!card || typeof card.querySelector !== 'function') return card;
+    const note = card.querySelector(':scope > .muted');
+    if (note) note.replaceWith(h('details', {class:'c4-fold'}, h('summary', {text:label}), note.cloneNode(true)));
+    return card;
+  }
+
   /* ---------- the page ---------- */
   UI.outreach = function (body, d, project) {
     const strip = h('div', {class:'c4-pipe-host'}), box = K.card('Sites to contact'), extras = h('div', {class:'c4-pair c4-out-extras'});
     let wanted = openRequest(project), adding = addRequest(project), filter = null;
-    body.append(strip, box, extras, ...(CB.linkedinPeople ? [CB.linkedinPeople.card(project)] : []),
-      ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []), K.digestBox(project), UI.weeklyTask(project));
+    body.append(strip, box, extras, ...(CB.linkedinPeople ? [tuckNote(CB.linkedinPeople.card(project), 'How it works')] : []),
+      ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []), foldCard(K.digestBox(project), 'Weekly client summary'), foldCard(UI.weeklyTask(project), 'Weekly task for your assistant'));
     // The queue is extra: if it cannot load, the list of sites still works.
     K.reader(box, () => Promise.all([K.get(project, 'prospects_list'), K.get(project, 'outreach_queue').catch(() => null),
       CB.googleDocs && !CB.demo ? K.get(project, 'content_drafts_list').catch(() => null) : null]), (el, [data, queue, docs], refresh) => {
@@ -171,7 +196,7 @@
           h('button', {type:'button', class:'c4-pipe-s', 'data-stage':s.key, 'aria-pressed':String(filter === s.key),
             'aria-label':s.label + ': ' + s.count + (filter === s.key ? '. Showing only these. Choose again to show all.' : '. Show only these.'),
             onclick:() => { filter = filter === s.key ? null : s.key; drawStrip(); drawRows(); }},
-            h('span', {class:'c4-pipe-l', text:s.label}), h('span', {class:'c4-pipe-n', text:String(s.count)}),
+            h('i', {class:'c4-pipe-dot' + (s.count ? ' on' : ''), 'aria-hidden':'true'}), h('span', {class:'c4-pipe-l', text:s.label}), h('span', {class:'c4-pipe-n', text:String(s.count)}),
             i < pipe.stages.length - 1 ? h('span', {class:'c4-pipe-arrow', 'aria-hidden':'true'}, icon('chev')) : null))));
       }
       const byId = new Map();
@@ -186,9 +211,10 @@
           ...(filter ? [K.button('Show all steps', () => { filter = null; drawStrip(); drawRows(); })] : []));
       }
       drawStrip();
-      el.appendChild(h('p', {class:'c4-out-lede muted', text:'Every email needs two yeses from you: approve the exact text, then send it from your own mail. Citebase never sends by itself.'}));
-      if (CB.replies) el.appendChild(CB.replies.summary(prospects));
-      el.appendChild(h('div', {class:'c4-out-tools'}, h('button', {type:'button', class:'btn small ghost', text:'Add a site to contact',
+      const how = h('details', {class:'c4-info'}, h('summary', {'aria-label':'How sending works', title:'How sending works', text:'?'}),
+        h('p', {class:'muted', text:'You approve and send every email. Each one needs two yeses from you: approve the exact text, then send it from your own mail. Citebase never sends by itself.'}));
+      if (CB.replies) el.appendChild(repliesLine(prospects));
+      el.appendChild(h('div', {class:'c4-out-tools'}, how, h('button', {type:'button', class:'btn small ghost', text:'Add a site to contact',
         onclick:() => K.prospectEditor(project, {}, data, refresh)})));
       el.appendChild(rows);
       drawRows();
@@ -196,11 +222,12 @@
       const due = M.followUps(queue, prospects), stopped = M.doNotContact(prospects);
       extras.replaceChildren(...[
         due.length ? K.card('Follow-ups due', h('ul', {class:'c4-mini'}, due.map(f => h('li', {},
-          h('div', {class:'c4-mini-text'}, h('b', {text:f.site}), h('small', {text:[f.email, f.due ? 'Follow-up due ' + CB.day(f.due) : 'Follow-up due',
-            f.sent ? f.sent + (f.sent === 1 ? ' follow-up' : ' follow-ups') + ' sent so far' : null].filter(Boolean).join(' · ')})),
+          h('div', {class:'c4-mini-text'}, h('b', {text:f.site}), h('small', {title:[f.email, f.due ? 'Follow-up due ' + CB.day(f.due) : 'Follow-up due',
+            f.sent ? f.sent + (f.sent === 1 ? ' follow-up' : ' follow-ups') + ' sent so far' : null].filter(Boolean).join(' · '),
+            text:f.due ? 'Due ' + CB.day(f.due) : 'Due'})),
           h('button', {type:'button', class:'btn ghost small', text:'Open', 'aria-label':'Open ' + f.site,
             onclick:() => { const p = prospects.find(x => x.id === f.id); if (p) openPanel(project, p, refresh, data); }})))),
-          K.note('Ask your AI assistant to write the follow-up. It lands here as a draft for your yes.')) : null,
+          h('details', {class:'c4-fold'}, h('summary', {text:'What next?'}), K.note('Ask your AI assistant to write the follow-up. It lands here as a draft for your yes.'))) : null,
         stopped.length ? K.card('Do not contact', K.note('Citebase never drafts or sends to these.'), h('ul', {class:'c4-mini'}, stopped.map(s => h('li', {},
           h('div', {class:'c4-mini-text'}, h('b', {text:s.email || s.site}), h('small', {text:[s.site && s.email ? s.site : null, s.why].filter(Boolean).join(' · ')})))))) : null
       ].filter(Boolean));

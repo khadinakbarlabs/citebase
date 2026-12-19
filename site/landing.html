@@ -24,221 +24,203 @@
     <div class="wrap masthead-inner">
       <a class="brand" href="./"><img src="favicon.svg" width="31" height="31" alt="">Citebase</a>
       <nav aria-label="Main">
-        <a href="#examples">Examples</a>
         <a class="nav-workflow" href="#workflow">How it works</a>
-        <a href="#install">Install</a>
+        <a href="#faq">Questions</a>
       </nav>
       <div class="masthead-actions">
         <button type="button" data-theme-toggle hidden aria-label="Dark appearance" aria-pressed="false"><svg aria-hidden="true"><use href="assets/icons.svg#moon"></use></svg></button>
         <a class="nav-signin" data-account-link href="__AUTH_START__"><span data-account-label>Sign in</span> <span aria-hidden="true">↗</span></a>
-        <details class="mobile-navigation">
-          <summary aria-label="Page sections"><svg aria-hidden="true"><use href="assets/icons.svg#menu"></use></svg></summary>
-          <nav aria-label="Page sections">
-            <a href="#examples">Examples</a><a href="#workflow">How it works</a>
-            <a href="#install">Assistant setup</a><a href="#faq">Questions</a>
-          </nav>
-        </details>
       </div>
     </div>
   </header>
 
-  <main id="main" class="wrap" tabindex="-1">
-    <div class="hero">
-      <section class="hero-copy" aria-labelledby="hero-heading">
-        <p class="hero-kicker"><svg aria-hidden="true"><use href="assets/icons.svg#target"></use></svg>AI search visibility</p>
+  <main id="main" tabindex="-1">
+    <section class="hero wrap" aria-labelledby="hero-heading">
+      <div class="hero-copy">
         <h1 id="hero-heading">Does AI recommend <em>your business?</em></h1>
-        <p class="lede">Add your website. Citebase audits it, learns what you sell and who buys it, suggests competitors and the questions buyers ask AI, then turns the answers into one on-page, off-page and technical plan.</p>
+        <p class="lede">Add your website. See what AI says about you, then fix it.</p>
         <div class="hero-actions">
           <a class="primary-button" data-account-link href="__AUTH_START__"><span data-account-label>Sign in with Apify</span> <span aria-hidden="true">↗</span></a>
-          <a class="text-button" href="app/?demo=1&amp;tour=1#/p/acme-payroll/overview">Take the dashboard tour <span aria-hidden="true">→</span></a>
+          <a class="text-button" href="app/?demo=1&amp;tour=1#/p/acme-payroll/overview">Try the sample tour <span aria-hidden="true">→</span></a>
         </div>
-        <p class="hero-note" data-signin-hint>One click: Apify confirms your account and opens your dashboard. The hands-on tour uses sample data and costs no credits.</p>
-      </section>
-
-      <section id="examples" class="workbench" aria-labelledby="workbench-title" tabindex="-1">
-        <header class="bench-mast">
-          <h2 id="workbench-title"><svg aria-hidden="true"><use href="assets/icons.svg#overview"></use></svg>Explore a sample question</h2>
-          <span class="fixture-label">Fictional data</span>
-        </header>
-
-        <div class="bench-body">
-        <div class="bench-controls">
-        <fieldset class="project-picker" hidden>
-          <legend class="sr-only">Choose a sample project</legend>
-          <label><input type="radio" name="sample-project" value="cafe" aria-controls="sample-cafe" checked><span><svg aria-hidden="true"><use href="assets/icons.svg#coffee"></use></svg>Northwind Café</span></label>
-          <label><input type="radio" name="sample-project" value="payroll" aria-controls="sample-payroll"><span><svg aria-hidden="true"><use href="assets/icons.svg#briefcase"></use></svg>Acme Payroll</span></label>
-        </fieldset>
-
-        <div class="sample-tabs" role="tablist" aria-label="Explore the sample" hidden>
-          <button type="button" id="tab-question" role="tab" data-view="question">Buyer question</button>
-          <button type="button" id="tab-evidence" role="tab" data-view="evidence">Evidence</button>
-          <button type="button" id="tab-action" role="tab" data-view="action">Next to-do</button>
-        </div>
-        <span id="sample-status" class="sr-only" role="status"></span>
-        </div>
-        <div class="bench-results">
-        <article id="sample-cafe" class="sample-story" aria-labelledby="cafe-title">
-          <h3 id="cafe-title" class="sample-name">Northwind Café</h3>
-          <section id="cafe-question" data-stage="question" class="story-stage">
-            <p class="eyebrow">Local café <span aria-hidden="true">/</span> Suggested question</p>
-            <h4>“Best brunch near the station?”</h4>
-            <figure class="metric-panel">
-              <figcaption>Café recommendation share</figcaption>
-              <div class="metric-row">
-                <span class="metric-value">5<span>%</span></span>
-                <div class="metric-scale">
-                  <div class="tick-meter" aria-hidden="true"><meter min="0" max="100" value="5">5%</meter></div>
-                  <p>First round · 20 questions · 2 engines</p>
-                </div>
-              </div>
-            </figure>
-            <p class="stage-note">The suggested question comes from the café’s to-do list. The reading covers the whole first round.</p>
-            <a class="sample-link" href="app/?demo=1#/p/northwind-cafe/answers">Open the café’s AI answers <span aria-hidden="true">↗</span></a>
-          </section>
-          <section id="cafe-evidence" data-stage="evidence" class="story-stage">
-            <p class="eyebrow">Local café <span aria-hidden="true">/</span> First round</p>
-            <h4>How often each engine recommended the café.</h4>
-            <figure class="engine-readings">
-              <figcaption>Recommendation share <span>Scale 0–10%</span></figcaption>
-              <div><span>ChatGPT</span><meter min="0" max="10" value="7" aria-label="ChatGPT, 7 percent on a 0 to 10 percent scale">7%</meter><strong>7%</strong></div>
-              <div><span>Google AI Overviews</span><meter min="0" max="10" value="2" aria-label="Google AI Overviews, 2 percent on a 0 to 10 percent scale">2%</meter><strong>2%</strong></div>
-            </figure>
-            <p class="stage-note">Both engines were checked on 20 questions. This is the café’s first round of measurements.</p>
-            <a class="sample-link" href="app/?demo=1#/p/northwind-cafe/answers">Inspect the café’s engine results <span aria-hidden="true">↗</span></a>
-          </section>
-          <section id="cafe-action" data-stage="action" class="story-stage">
-            <p class="eyebrow">Local café <span aria-hidden="true">/</span> Open site to-do</p>
-            <h4>Make the menu and opening hours readable as text.</h4>
-            <dl class="action-detail">
-              <div><dt>Page edit</dt><dd>Put the café’s confirmed hours and menu items alongside the images.</dd></div>
-              <div><dt>Recheck</dt><dd>After the edit, open the page and confirm the details are visible.</dd></div>
-            </dl>
-            <a class="sample-link" href="app/?demo=1#/p/northwind-cafe/todo?record=sample-0">Open the café’s menu to-do <span aria-hidden="true">↗</span></a>
-          </section>
-        </article>
-
-        <article id="sample-payroll" class="sample-story" aria-labelledby="payroll-title">
-          <h3 id="payroll-title" class="sample-name">Acme Payroll</h3>
-          <section id="payroll-question" data-stage="question" class="story-stage">
-            <p class="eyebrow">Payroll software <span aria-hidden="true">/</span> Tracked question</p>
-            <h4>“Best payroll software for a 10 person company?”</h4>
-            <figure class="metric-panel">
-              <figcaption>Answers recommending Acme</figcaption>
-              <div class="metric-row">
-                <span class="metric-value">8<span>/10</span></span>
-                <div class="metric-scale">
-                  <div class="tick-meter ten" aria-hidden="true"><meter min="0" max="10" value="8">8 of 10</meter></div>
-                  <p>This question · 4 engines</p>
-                </div>
-              </div>
-            </figure>
-            <p class="stage-note">See how ChatGPT, Google AI Overviews, Perplexity and Gemini answered the same question.</p>
-            <a class="sample-link" href="app/?demo=1#/p/acme-payroll/questions">Open Acme’s buyer questions <span aria-hidden="true">↗</span></a>
-          </section>
-          <section id="payroll-evidence" data-stage="evidence" class="story-stage">
-            <p class="eyebrow">Payroll software <span aria-hidden="true">/</span> Cited source</p>
-            <h4>AI answers cite Capterra in payroll comparisons.</h4>
-            <dl class="source-readings">
-              <div><dt>answers cited Capterra</dt><dd>14</dd></div>
-              <div><dt>of those named a rival and left Acme out</dt><dd>7</dd></div>
-            </dl>
-            <p class="stage-note">These counts cover Acme’s latest round. Gusto and Rippling appear among the rivals named.</p>
-            <a class="sample-link" href="app/?demo=1#/p/acme-payroll/answers">Inspect Acme’s cited sources <span aria-hidden="true">↗</span></a>
-          </section>
-          <section id="payroll-action" data-stage="action" class="story-stage">
-            <p class="eyebrow">Payroll software <span aria-hidden="true">/</span> Open editorial to-do</p>
-            <h4>Review Capterra’s payroll comparison.</h4>
-            <dl class="action-detail">
-              <div><dt>Source</dt><dd>Read the comparison to see whether Acme meets its criteria for inclusion.</dd></div>
-              <div><dt>Follow-up</dt><dd>If it fits, prepare a pitch that explains what Acme offers small teams.</dd></div>
-            </dl>
-            <a class="sample-link" href="app/?demo=1#/p/acme-payroll/todo?record=sample-2">Open Acme’s comparison pitch <span aria-hidden="true">↗</span></a>
-          </section>
-        </article>
-        </div>
-        </div>
-      </section>
-    </div>
-
-    <section class="editorial-section workflow" id="workflow" aria-labelledby="workflow-heading">
-      <div class="section-heading">
-        <p class="eyebrow ruled">How it works</p>
-        <h2 id="workflow-heading">From a buyer’s question to <em>a better page.</em></h2>
+        <p class="hero-note" data-signin-hint>Tour is free.</p>
       </div>
-      <div class="workflow-grid">
-        <article>
-          <svg class="step-icon" aria-hidden="true"><use href="assets/icons.svg#search"></use></svg>
-          <h3>Add your website. Citebase does the groundwork.</h3>
-          <p>It checks the site, reads what you sell, who you sell to and where, then suggests competitors and search terms. Every suggestion shows where it came from, and you decide what counts.</p>
-          <a class="inline-link" href="app/?demo=1#/p/acme-payroll/setup">Walk through Acme’s project setup <span aria-hidden="true">→</span></a>
-        </article>
-        <article>
-          <svg class="step-icon" aria-hidden="true"><use href="assets/icons.svg#sources"></use></svg>
-          <h3>Track the questions buyers ask AI.</h3>
-          <p>Questions are built from your product, buyers and market. Add or remove any. See which assistants recommend you, which competitors appear and which articles the answers cite.</p>
-          <a class="inline-link" href="app/?demo=1#/p/acme-payroll/answers">Trace Acme’s sources <span aria-hidden="true">→</span></a>
-        </article>
-        <article>
-          <svg class="step-icon" aria-hidden="true"><use href="assets/icons.svg#action"></use></svg>
-          <h3>Work through one plan.</h3>
-          <p>On-page, off-page and technical fixes, each with its evidence and guidelines. Pitch the sites AI already cites for your competitors, then recheck to see what changed.</p>
-          <a class="inline-link" href="app/?demo=1#/p/northwind-cafe/todo">Open Northwind’s to-dos <span aria-hidden="true">→</span></a>
-        </article>
+      <figure class="shot hero-shot">
+        <picture class="for-light"><source media="(max-width: 640px)" srcset="assets/landing/hero-phone.webp" width="716" height="800"><img src="assets/landing/hero.webp" width="1400" height="1084" fetchpriority="high" decoding="async" alt="Sample dashboard: Acme Payroll is recommended in 31% of AI answers, with a bar for each AI tool and a ranking against four rivals."></picture>
+        <picture class="for-dark"><source media="(max-width: 640px)" srcset="assets/landing/hero-phone-dark.webp" width="716" height="800"><img src="assets/landing/hero-dark.webp" width="1400" height="1084" loading="lazy" decoding="async" alt="Sample dashboard: Acme Payroll is recommended in 31% of AI answers, with a bar for each AI tool and a ranking against four rivals."></picture>
+        <span class="sample-tag">Sample</span>
+      </figure>
+    </section>
+
+    <section class="tools wrap" aria-labelledby="tools-heading">
+      <h2 id="tools-heading">We ask the AI tools your buyers use.</h2>
+      <ul class="tool-row">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997z"/></svg>ChatGPT</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="currentColor" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="currentColor" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="currentColor" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>Google AI Overviews</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M12 2v20M5.5 8.5h13v8h-13zM5.5 8.5L12 3l6.5 5.5M5.5 16.5V21l6.5-5.5 6.5 5.5v-4.5"/></svg>Perplexity</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5c.7 5.9 4.6 9.8 10.5 10.5-5.9.7-9.8 4.6-10.5 10.5C11.3 16.6 7.4 12.7 1.5 12 7.4 11.3 11.3 7.4 12 1.5z"/></svg>Gemini</li>
+      </ul>
+    </section>
+
+    <section class="proof wrap" aria-labelledby="proof-heading">
+      <h2 id="proof-heading">See how often AI names you.</h2>
+      <div class="proof-card reveal">
+        <span class="sample-tag">Sample</span>
+        <div class="proof-main">
+          <p class="proof-number">31<span>%</span></p>
+          <p class="proof-label">Recommended by AI</p>
+          <p class="proof-name">Acme Payroll</p>
+        </div>
+        <ul class="proof-bars">
+          <li><span class="bar-name">ChatGPT</span><span class="bar p39" aria-hidden="true"><i></i></span><b>39%</b></li>
+          <li><span class="bar-name">Perplexity</span><span class="bar p38" aria-hidden="true"><i></i></span><b>38%</b></li>
+          <li><span class="bar-name">Gemini</span><span class="bar p22" aria-hidden="true"><i></i></span><b>22%</b></li>
+          <li><span class="bar-name">Google AI Overviews</span><span class="bar p20" aria-hidden="true"><i></i></span><b>20%</b></li>
+        </ul>
       </div>
     </section>
 
-    <section id="install" class="editorial-section install" aria-labelledby="install-heading">
-      <div class="section-heading">
-        <p class="eyebrow ruled">Assistant setup</p>
-        <h2 id="install-heading">Use Citebase inside your assistant.</h2>
-        <p>Use ChatGPT, Claude, Codex, Hermes or another compatible assistant to read the same saved results. After sign-in, <a data-account-route href="__AUTH_START__">your dashboard</a> shows the steps for your assistant.</p>
+    <section class="steps" id="workflow" aria-labelledby="workflow-heading">
+      <div class="wrap">
+        <h2 id="workflow-heading">Three steps. No guesswork.</h2>
+        <ol class="step-grid">
+          <li class="reveal">
+            <figure class="shot">
+              <picture class="for-light"><img src="assets/landing/step-site.webp" width="716" height="629" loading="lazy" decoding="async" alt="Sample project setup showing what Citebase learned about a payroll business: its buyers and its market."></picture>
+              <picture class="for-dark"><img src="assets/landing/step-site-dark.webp" width="716" height="629" loading="lazy" decoding="async" alt="Sample project setup showing what Citebase learned about a payroll business: its buyers and its market."></picture>
+              <span class="sample-tag">Sample</span>
+            </figure>
+            <p class="step-no" aria-hidden="true">01</p>
+            <h3>Add your website.</h3>
+            <p>We learn what you sell.</p>
+          </li>
+          <li class="reveal">
+            <figure class="shot">
+              <picture class="for-light"><img src="assets/landing/step-questions.webp" width="716" height="760" loading="lazy" decoding="async" alt="Sample list of buyer questions with how often AI recommends the business for each one."></picture>
+              <picture class="for-dark"><img src="assets/landing/step-questions-dark.webp" width="716" height="760" loading="lazy" decoding="async" alt="Sample list of buyer questions with how often AI recommends the business for each one."></picture>
+              <span class="sample-tag">Sample</span>
+            </figure>
+            <p class="step-no" aria-hidden="true">02</p>
+            <h3>Get buyer questions.</h3>
+            <p>We ask AI your buyers’ questions.</p>
+          </li>
+          <li class="reveal">
+            <figure class="shot">
+              <picture class="for-light"><img src="assets/landing/step-todo.webp" width="680" height="881" loading="lazy" decoding="async" alt="Sample to-do list with priority tags and Mark done buttons."></picture>
+              <picture class="for-dark"><img src="assets/landing/step-todo-dark.webp" width="680" height="881" loading="lazy" decoding="async" alt="Sample to-do list with priority tags and Mark done buttons."></picture>
+              <span class="sample-tag">Sample</span>
+            </figure>
+            <p class="step-no" aria-hidden="true">03</p>
+            <h3>Fix what is missing.</h3>
+            <p>Work through one to-do list.</p>
+          </li>
+        </ol>
       </div>
-      <div class="install-grid">
-        <article>
-          <h3>Claude Code plugin</h3>
-          <p>Run these commands. Then enter <code>/mcp</code>, select <code>plugin:citebase:apify</code> and choose Authenticate to sign in.</p>
-          <div class="code-box">
-            <div class="code-tools"><span>Terminal</span><button type="button" data-copy="plugin-commands" hidden>Copy commands</button></div>
-            <pre><code id="plugin-commands">claude plugin marketplace add khadinakbarlabs/citebase
+    </section>
+
+    <section class="features wrap" aria-labelledby="features-heading">
+      <h2 id="features-heading">Everything on one screen.</h2>
+      <ul class="tile-grid">
+        <li class="reveal">
+          <figure class="shot">
+            <picture class="for-light"><source media="(max-width: 640px)" srcset="assets/landing/tile-questions-phone.webp" width="716" height="900"><img src="assets/landing/tile-questions.webp" width="1100" height="813" loading="lazy" decoding="async" alt="Sample table of buyer questions, with a count for each AI tool."></picture>
+            <picture class="for-dark"><source media="(max-width: 640px)" srcset="assets/landing/tile-questions-phone-dark.webp" width="716" height="900"><img src="assets/landing/tile-questions-dark.webp" width="1100" height="813" loading="lazy" decoding="async" alt="Sample table of buyer questions, with a count for each AI tool."></picture>
+            <span class="sample-tag">Sample</span>
+          </figure>
+          <h3>Questions buyers ask</h3>
+          <p>See who names you.</p>
+        </li>
+        <li class="reveal">
+          <figure class="shot">
+            <picture class="for-light"><source media="(max-width: 640px)" srcset="assets/landing/tile-rivals-phone.webp" width="610" height="880"><img src="assets/landing/tile-rivals.webp" width="1100" height="860" loading="lazy" decoding="async" alt="Sample ranking of a business against four rivals, with the share of AI answers that name each one."></picture>
+            <picture class="for-dark"><source media="(max-width: 640px)" srcset="assets/landing/tile-rivals-phone-dark.webp" width="610" height="880"><img src="assets/landing/tile-rivals-dark.webp" width="1100" height="860" loading="lazy" decoding="async" alt="Sample ranking of a business against four rivals, with the share of AI answers that name each one."></picture>
+            <span class="sample-tag">Sample</span>
+          </figure>
+          <h3>Who AI picks instead</h3>
+          <p>Your rivals, ranked.</p>
+        </li>
+        <li class="reveal">
+          <figure class="shot">
+            <picture class="for-light"><source media="(max-width: 640px)" srcset="assets/landing/tile-sources-phone.webp" width="716" height="954"><img src="assets/landing/tile-sources.webp" width="1100" height="813" loading="lazy" decoding="async" alt="Sample list of sites that AI quotes for rivals but not for you, grouped by type."></picture>
+            <picture class="for-dark"><source media="(max-width: 640px)" srcset="assets/landing/tile-sources-phone-dark.webp" width="716" height="954"><img src="assets/landing/tile-sources-dark.webp" width="1100" height="813" loading="lazy" decoding="async" alt="Sample list of sites that AI quotes for rivals but not for you, grouped by type."></picture>
+            <span class="sample-tag">Sample</span>
+          </figure>
+          <h3>Sites AI quotes</h3>
+          <p>Find where to get listed.</p>
+        </li>
+        <li class="reveal">
+          <figure class="shot">
+            <picture class="for-light"><source media="(max-width: 640px)" srcset="assets/landing/tile-fixes-phone.webp" width="716" height="1047"><img src="assets/landing/tile-fixes.webp" width="1100" height="716" loading="lazy" decoding="async" alt="Sample list of emails and site fixes waiting for approval."></picture>
+            <picture class="for-dark"><source media="(max-width: 640px)" srcset="assets/landing/tile-fixes-phone-dark.webp" width="716" height="1047"><img src="assets/landing/tile-fixes-dark.webp" width="1100" height="716" loading="lazy" decoding="async" alt="Sample list of emails and site fixes waiting for approval."></picture>
+            <span class="sample-tag">Sample</span>
+          </figure>
+          <h3>Your fix list</h3>
+          <p>You approve every email.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section id="install" class="assistants wrap" aria-labelledby="install-heading">
+      <div class="assistants-copy">
+        <h2 id="install-heading">Use it from your own AI chat.</h2>
+        <p>Works with Claude, ChatGPT or Cursor.</p>
+        <details class="setup">
+          <summary>Show setup steps</summary>
+          <div class="setup-body">
+            <h3>Claude Code plugin</h3>
+            <p>Run these commands. Then enter <code>/mcp</code>, select <code>plugin:citebase:apify</code> and choose Authenticate to sign in.</p>
+            <div class="code-box">
+              <div class="code-tools"><span>Terminal</span><button type="button" data-copy="plugin-commands" hidden>Copy commands</button></div>
+              <pre><code id="plugin-commands">claude plugin marketplace add khadinakbarlabs/citebase
 claude plugin install citebase@citebase</code></pre>
+            </div>
+            <p role="status" class="copy-result"></p>
+            <h3>Claude, ChatGPT or Cursor</h3>
+            <p>Add a custom MCP connector in your assistant’s settings, paste this address and sign in with Apify.</p>
+            <div class="code-box">
+              <div class="code-tools"><span>Connector address</span><button type="button" data-copy="connector-address" hidden>Copy address</button></div>
+              <pre><code id="connector-address">https://mcp.apify.com/?actors=khadinakbar/citebase&amp;tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run</code></pre>
+            </div>
+            <p role="status" class="copy-result"></p>
+            <a class="inline-link" href="https://github.com/khadinakbarlabs/citebase#set-it-up-2-minutes" rel="noopener">Setup instructions on GitHub <span aria-hidden="true">↗</span></a>
           </div>
-          <p role="status" class="copy-result"></p>
-        </article>
-        <article>
-          <h3>Claude, ChatGPT or Cursor</h3>
-          <p>Add a custom MCP connector in your assistant’s settings, paste this address and sign in with Apify.</p>
-          <div class="code-box">
-            <div class="code-tools"><span>Connector address</span><button type="button" data-copy="connector-address" hidden>Copy address</button></div>
-            <pre><code id="connector-address">https://mcp.apify.com/?actors=khadinakbar/citebase&amp;tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run</code></pre>
-          </div>
-          <p role="status" class="copy-result"></p>
-        </article>
+        </details>
       </div>
-      <a class="inline-link" href="https://github.com/khadinakbarlabs/citebase#set-it-up-2-minutes" rel="noopener">Setup instructions on GitHub <span aria-hidden="true">↗</span></a>
+      <figure class="shot">
+        <picture class="for-light"><source media="(max-width: 640px)" srcset="assets/landing/assistants-phone.webp" width="716" height="953"><img src="assets/landing/assistants.webp" width="1100" height="835" loading="lazy" decoding="async" alt="Sample list of AI assistants Citebase connects to, including ChatGPT, Claude, Claude Code, Cursor, Codex and Gemini CLI."></picture>
+        <picture class="for-dark"><source media="(max-width: 640px)" srcset="assets/landing/assistants-phone-dark.webp" width="716" height="953"><img src="assets/landing/assistants-dark.webp" width="1100" height="835" loading="lazy" decoding="async" alt="Sample list of AI assistants Citebase connects to, including ChatGPT, Claude, Claude Code, Cursor, Codex and Gemini CLI."></picture>
+        <span class="sample-tag">Sample</span>
+      </figure>
     </section>
 
-    <section id="faq" class="editorial-section faq" aria-labelledby="faq-heading">
-      <div class="section-heading">
-        <p class="eyebrow ruled">Before you start</p>
-        <h2 id="faq-heading">Common questions.</h2>
-      </div>
-      <div class="faq-list">
-        <details>
-          <summary>Where is my data kept?</summary>
-          <p>Your project history stays in your own Apify account. Citebase saves private to-dos and outreach drafts in a separate, restricted store in that account.</p>
-        </details>
-        <details>
-          <summary>What does it cost?</summary>
-          <p>The guided tour uses fictional projects and spends no credits. In your own workspace, Apify meters platform usage. Before a paid AI check, you see its data charge cap. Account shows live monthly usage and your spending limit. You can also save the prepaid balance you see in Apify Billing.</p>
-        </details>
-        <details>
-          <summary>How can I verify a result?</summary>
-          <p>Each saved site audit includes its date, pages checked and findings. AI rounds show the questions and engines included. Connect your assistant to the same Apify account to read the saved result, or open a scheduled run in Apify to inspect its outcome.</p>
-        </details>
-        <details>
-          <summary>Do I need an Apify account?</summary>
-          <p>Anyone can explore the sample projects. To check your own site and save work, sign in with Apify. You can use the dashboard on its own or connect an assistant.</p>
-        </details>
+    <section id="faq" class="closing" aria-labelledby="price-heading">
+      <div class="wrap closing-inner">
+        <div class="price-band">
+          <h2 id="price-heading">The tour is free.</h2>
+          <p>Apify bills real checks. You see the limit before a paid AI check.</p>
+        </div>
+        <div class="faq-list">
+          <details>
+            <summary>Where is my data kept?</summary>
+            <p>Your project history stays in your own Apify account. Citebase saves private to-dos and outreach drafts in a separate, restricted store in that account.</p>
+          </details>
+          <details>
+            <summary>What does it cost?</summary>
+            <p>The guided tour uses fictional projects and spends no credits. In your own workspace, Apify meters platform usage. Before a paid AI check, you see its data charge cap. Account shows live monthly usage and your spending limit.</p>
+          </details>
+          <details>
+            <summary>How can I check a result?</summary>
+            <p>Each saved site audit includes its date, pages checked and findings. AI rounds show the questions and AI tools included. Connect your assistant to the same Apify account to read the saved result, or open a scheduled run in Apify to inspect its outcome.</p>
+          </details>
+          <details>
+            <summary>Do I need an Apify account?</summary>
+            <p>Anyone can explore the sample projects. To check your own site and save work, sign in with Apify. You can use the dashboard on its own or connect an assistant.</p>
+          </details>
+        </div>
+        <div class="final-cta">
+          <h2>Ready to check your site?</h2>
+          <a class="primary-button" data-account-link href="__AUTH_START__"><span data-account-label>Sign in with Apify</span> <span aria-hidden="true">↗</span></a>
+        </div>
       </div>
     </section>
   </main>

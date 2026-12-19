@@ -215,3 +215,94 @@
   .project-commands .wide-only { display: none; }
   .project-commands .phone-cap { text-transform: capitalize; }
 }
+
+/* ---------- Home, less text: the three numbers lead the page; explanations sit one tap away ---------- */
+.home-head { align-items: center; margin: 0 0 12px; }
+.home-spark { height: 44px; margin-top: 8px; }
+.home-spark path.home-spark-area { fill: var(--brand-soft); stroke: none; }
+.hq-meta { display: none; }
+.home-next-body > p { display: none; }
+.home-worked { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.home-worked-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.home-worked-what { color: var(--ink-2); font-size: var(--fs-sm); }
+.home-worked-move { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--good); white-space: nowrap; }
+.home-worked-move span { color: var(--muted); font-weight: 500; }
+.home-worked-move .ic { width: 16px; height: 16px; color: var(--muted); }
+.tone-down .home-worked-move { color: var(--warn); }
+.tone-flat .home-worked-move { color: var(--ink); }
+.home-worked-why, .alert-more { margin-top: 4px; }
+.home-worked-why > summary, .alert-more > summary { display: inline-flex; align-items: center; min-height: 24px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); cursor: pointer; }
+.home-worked-why > summary:hover, .alert-more > summary:hover { color: var(--ink); }
+@media (min-width: 901px) {
+  .home-layout { grid-template-areas: "scores scores" "first rivals" "first week" "rest week"; grid-template-rows: auto auto auto 1fr; }
+  .home-layout > .home-side { display: contents; }
+  .home-layout .home-scores { grid-area: scores; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .home-layout .home-rivals { grid-area: rivals; margin-bottom: 0; }
+  .home-layout .home-week-slot { grid-area: week; }
+}
+
+/* ---------- Home v2: numbers and shapes first, words one tap away ---------- */
+.home-delta-wrap { display: inline-flex; }
+.home-delta-chip { display: inline-flex; align-items: center; padding: .28rem .6rem; border-radius: var(--r-pill); background: var(--card-2); color: var(--ink-2);
+  font: 600 var(--fs-xs)/1 var(--sans); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-delta-chip.tone-up { background: var(--good-soft); color: var(--good); }
+.home-delta-chip.tone-down { background: var(--bad-soft); color: var(--bad); }
+.home-score.has-engines { align-content: start; }
+.home-eng { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.home-eng a { display: grid; grid-template-columns: 24px minmax(0, 1fr) 2.6rem; gap: 10px; align-items: center; min-height: 36px; color: inherit; text-decoration: none; border-radius: var(--r-sm); }
+.home-eng a:hover { background: var(--card-2); }
+.home-eng a:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
+.home-eng .lt.sm { width: 24px; height: 24px; }
+.home-eng progress { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 3px; background: var(--card-2); overflow: hidden; }
+.home-eng progress::-webkit-progress-bar { background: var(--card-2); }
+.home-eng progress::-webkit-progress-value { background: var(--brand); border-radius: 3px; }
+.home-eng progress::-moz-progress-bar { background: var(--brand); border-radius: 3px; }
+.home-eng-val { text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.home-eng-name { font-size: var(--fs-sm); color: var(--ink-2); }
+.home-yard-text { margin: 0 0 .6rem; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+
+/* Needs your yes: a group is one row (tiles, count, one button); the list opens with the chevron. */
+.hq-tiles { display: inline-flex; flex: none; }
+.hq-tiles .hq-ic, .hq-tiles .jr-badge.hq { width: 28px; height: 28px; border: 2px solid var(--card); margin-left: -6px; }
+.hq-tiles > :first-child { margin-left: 0; }
+.hq-tiles .hq-ic.has-logo .lt.sm { width: 24px; height: 24px; }
+.hq-group-head { flex-wrap: wrap; row-gap: 4px; }
+.hq-group.is-fold .hq-group-head h3 { color: var(--ink); font-size: var(--fs-md); }
+.hq-toggle { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; margin-left: 4px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--card); color: var(--ink-2); cursor: pointer; }
+.hq-toggle:hover { border-color: var(--muted); color: var(--ink); }
+.hq-toggle:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
+.hq-toggle .ic { width: 16px; height: 16px; transition: transform var(--fast, 150ms); }
+.hq-toggle[aria-expanded="true"] .ic { transform: rotate(90deg); }
+.hq-list[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .hq-toggle .ic { transition: none; } }
+
+/* What worked: the proof note hides behind a small "i". */
+.home-worked-why > summary { display: inline-grid; place-items: center; width: 24px; height: 24px; min-height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 50%;
+  font: italic 600 var(--fs-xs)/1 var(--serif, Georgia, serif); list-style: none; }
+.home-worked-why > summary::-webkit-details-marker { display: none; }
+.home-worked-why[open] > summary { color: var(--ink); border-color: var(--muted); }
+
+/* This week: 14 day strip. Shape tells the state as well as colour: tick = saved, tall bar = failed, short dash = nothing. */
+.home-strip { list-style: none; display: flex; align-items: center; gap: 3px; height: 28px; margin: 2px 0 10px; padding: 0; }
+.home-strip-day { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: grid; place-items: center; border-radius: 3px; font: 700 var(--fs-xs)/1 var(--sans); }
+.home-strip-day.is-ok { background: var(--good-soft); color: var(--good); }
+.home-strip-day.is-ok::before { content: "\2713"; }
+.home-strip-day.is-bad { background: var(--bad-soft); color: var(--bad); box-shadow: inset 0 0 0 1.5px var(--bad); }
+.home-strip-day.is-bad::before { content: "!"; }
+.home-strip-day.is-none { height: 4px; background: var(--fill-2); }
+
+/* Suggested next: impact as three dots, time as a clock chip. */
+.home-dots { display: inline-flex; align-items: center; gap: 3px; padding: 0 2px; }
+.home-dots i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); background: transparent; }
+.home-dots i.on { background: var(--good-dot, var(--good)); border-color: var(--good-dot, var(--good)); }
+.home-time { display: inline-flex; align-items: center; gap: 4px; }
+.home-time .ic { width: 12px; height: 12px; }
+@media (max-width: 600px) {
+  .hq-group-head .hq-all { margin-left: auto; }
+}
+.home-score { display: flex; flex-direction: column; gap: .35rem; }
+.home-score .home-spark { margin-top: auto; flex: none; }
+@media (min-width: 901px) {
+  .home-score:not(.has-engines) .home-spark { flex: 1 1 auto; height: auto; min-height: 44px; max-height: 140px; margin-top: 12px; }
+}

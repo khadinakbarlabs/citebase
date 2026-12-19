@@ -55,7 +55,7 @@ def check_full_view(page, base):
         link.first.click()
         expect(page).to_have_url(re.compile(r"#/inbox$"))
         expect(page.get_by_role("heading", name="Inbox: needs your yes")).to_be_visible(timeout=6000)
-        expect(page.get_by_text(re.compile("things need your yes"))).to_be_visible(timeout=6000)
+        expect(page.locator(".fv-bignum")).to_have_text("7", timeout=6000)
         card = page.locator("[data-inbox-project=acme-payroll]")
         expect(card).to_be_visible()
         expect(card.get_by_role("link", name=re.compile("Read and approve"))).to_have_attribute("href", re.compile(r"#/p/acme-payroll/outreach\?open="))

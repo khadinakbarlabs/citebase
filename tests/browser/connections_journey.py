@@ -66,35 +66,44 @@ def check_connections(page, base, slug, errors):
     def card(key):
         return page.locator(f'[data-connection="{key}"]')
 
+    def manage(tile):
+        # A working connection folds into one Manage button; problems and the Connect button stay in view.
+        button = tile.get_by_role("button", name="Manage", exact=True)
+        if button.count():
+            button.click()
+        return tile
+
     gsc, ga4, gmail = card("gsc"), card("ga4"), card("gmail")
-    expect(gsc.locator(".cn-badge")).to_have_text("Connected")
+    expect(gsc.locator(".cn-badge")).to_have_attribute("aria-label", "Connected")
+    expect(gsc.get_by_role("button", name="Import 28 days")).to_be_hidden()
+    manage(gsc)
     expect(gsc).to_contain_text("Property: sc-domain:example.com")
     expect(gsc).to_contain_text("Last import Nov 18, 2026 · covers Oct 21, 2026 to Nov 17, 2026 · 12 rows")
     expect(gsc.get_by_role("button", name="Import 28 days")).to_be_visible()
     expect(gsc.get_by_role("button", name="Disconnect from project")).to_be_visible()
-    expect(ga4.locator(".cn-badge")).to_have_text("Needs action")
+    expect(ga4.locator(".cn-badge")).to_have_attribute("aria-label", "Needs action")
     expect(ga4).to_contain_text("Choose property to pick the one that matches this website")
     expect(ga4.get_by_role("button", name="Choose property")).to_be_visible()
-    expect(gmail.locator(".cn-badge")).to_have_text("Not set up")
+    expect(gmail.locator(".cn-badge")).to_have_attribute("aria-label", "Not set up")
     # Business Profile ships switched off until Google approves API access: no buttons, plain reason.
-    expect(card("gbp").locator(".cn-badge")).to_have_text("Not available")
+    expect(card("gbp").locator(".cn-badge")).to_have_attribute("aria-label", "Not available")
     expect(card("gbp").get_by_role("button")).to_have_count(0)
     expect(gmail.get_by_role("button", name="Connect Gmail")).to_be_visible()
-    expect(card("bots").locator(".cn-badge")).to_have_text("Not set up")
+    expect(card("bots").locator(".cn-badge")).to_have_attribute("aria-label", "Not set up")
     expect(card("bots")).to_contain_text("access log")
     expect(card("traffic")).to_contain_text("analytics tool")
     # Page speed already works (Site fixes), so it is no longer listed as coming soon.
     expect(card("speed")).to_have_count(0)
     for key in ("cloudflare",):
-        expect(card(key).locator(".cn-badge")).to_have_text("Coming soon")
+        expect(card(key).locator(".cn-badge")).to_have_attribute("aria-label", "Coming soon")
         expect(card(key).get_by_role("button")).to_have_count(0)
         expect(card(key)).to_have_attribute("aria-disabled", "true")
     for key in ("webflow", "bing", "outlook", "github", "slack", "shopify"):
-        expect(card(key).locator(".cn-badge")).to_have_text("Not available")
+        expect(card(key).locator(".cn-badge")).to_have_attribute("aria-label", "Not available")
         expect(card(key).get_by_role("button")).to_have_count(0)
-    expect(card("docs").locator(".cn-badge")).to_have_text("Not set up")
-    sheets = card("sheets")
-    expect(sheets.locator(".cn-badge")).to_have_text("Connected")
+    expect(card("docs").locator(".cn-badge")).to_have_attribute("aria-label", "Not set up")
+    sheets = manage(card("sheets"))
+    expect(sheets.locator(".cn-badge")).to_have_attribute("aria-label", "Connected")
     expect(sheets).to_contain_text("No export yet")
     expect(page.locator(".cn-summary")).to_have_text("2 ready · 1 needs action · 13 not set up")
     assert {c["service"] for c in calls} == {"gsc", "ga4", "gbp", "gmail", "sheets", "docs"}
@@ -110,7 +119,7 @@ def check_connections(page, base, slug, errors):
     expect(gsc).to_contain_text("Last import Nov 19, 2026 · covers Oct 22, 2026 to Nov 18, 2026 · 9 rows")
     sync_fails.append(True)
     gsc.get_by_role("button", name="Import 28 days").click()
-    expect(gsc.locator(".cn-badge")).to_have_text("Needs action")
+    expect(gsc.locator(".cn-badge")).to_have_attribute("aria-label", "Needs action")
     expect(gsc).to_contain_text("If it keeps happening, choose Reconnect.")
     expect(gsc.get_by_role("button", name="Reconnect")).to_be_visible()
     expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 13 not set up")

@@ -195,3 +195,35 @@
   .focus-primary { border: 1px solid ButtonText; }
   .focus-step { border-color: CanvasText; }
 }
+
+/* The reason, next step and dates fold behind one tap on the featured card. */
+.focus-more-info { margin: 0 0 var(--s-3, 12px); }
+.focus-more-info summary { cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; font: 600 var(--fs-sm)/1.4 var(--sans); color: var(--ink-2); }
+
+/* Featured card: no blank band between the title and the buttons. The buttons follow the folded details directly. */
+.focus-feature { justify-content: flex-start; gap: .5rem; }
+.focus-choices { margin-top: .3rem; }
+.focus-more-info { margin-bottom: 0; }
+.focus-more-info summary { min-height: 36px; }
+
+/* To-do list: a thin progress bar, one row of status chips, search behind an icon, the rest under "More filters". */
+.todo-toolbar { align-items: center; margin: .5rem 0 .6rem; }
+.todo-search { margin: 0 0 .8rem; max-width: 24rem; }
+.todo-search-btn { width: 36px; min-height: 36px; padding: 0; display: inline-grid; place-items: center; }
+.todo-search-btn .ic { width: 16px; height: 16px; }
+.todo-progress:empty, .todo-chips:empty { display: none; }
+.todo-bar { display: block; width: 100%; height: 4px; margin: 0 0 .7rem; appearance: none; border: 0; border-radius: 3px; background: var(--card-2); overflow: hidden; }
+.todo-bar::-webkit-progress-bar { background: var(--card-2); }
+.todo-bar::-webkit-progress-value { background: var(--good-dot); border-radius: 3px; }
+.todo-bar::-moz-progress-bar { background: var(--good-dot); border-radius: 3px; }
+.todo-chips { margin: 0 0 .8rem; }
+.todo-chips .sumbar-chip { min-height: 36px; }
+.todo-more { margin: 0 0 .9rem; }
+.todo-more > summary { display: inline-flex; align-items: center; min-height: 36px; cursor: pointer; font: 600 var(--fs-sm)/1.4 var(--sans); color: var(--ink-2); }
+.todo-more[open] > summary { margin-bottom: .4rem; }
+.todo-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--brand); background: transparent; }
+.todo-dot.is-in_progress { border-color: var(--warn-dot); background: linear-gradient(90deg, var(--warn-dot) 50%, transparent 50%); }
+.todo-dot.is-approved { border-color: var(--good-dot); background: transparent; box-shadow: inset 0 0 0 2px var(--card), inset 0 0 0 5px var(--good-dot); }
+.todo-dot.is-done { border-color: var(--good-dot); background: var(--good-dot); }
+.todo-dot.is-skipped { border-color: var(--faint); border-style: dashed; }
+.c4-fix-head h4 .todo-dot { margin-right: .5rem; vertical-align: .1em; }

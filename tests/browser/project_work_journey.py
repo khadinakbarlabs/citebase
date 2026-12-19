@@ -153,17 +153,18 @@ def check_project_focus(page, base, call, ops):
     expect(page.get_by_label("Action", exact=True)).to_have_value(urgent["title"])
     page.get_by_role("button", name="Cancel", exact=True).click()
 
+    page.get_by_role("button", name="Find a to-do", exact=True).click()
     search = page.get_by_label("Search to-dos", exact=True)
     search.fill(other["owner"])
     expect(page.locator("article[data-record-id]")).to_have_count(1)
     expect(page.locator("article[data-record-id]").get_by_role("heading", name=other["title"])).to_be_visible()
     expect(selected).to_have_count(0)
-    page.get_by_label("Show to-dos").select_option("done")
+    page.get_by_role("group", name="Filter actions by status").get_by_role("button", name=re.compile("^Change recorded")).click()
     expect(page.get_by_text("No actions match your search or status.")).to_be_visible()
     page.get_by_role("button", name="Clear filters").click()
     expect(search).to_have_value("")
     expect(search).to_be_focused()
-    expect(page.get_by_label("Show to-dos")).to_have_value("all")
+    expect(page.get_by_role("group", name="Filter actions by status").get_by_role("button", name=re.compile("^All"))).to_have_attribute("aria-pressed", "true")
     expect(page.locator("article[data-record-id]")).to_have_count(2)
 
     page.go_back()
@@ -280,7 +281,7 @@ def check_project_focus(page, base, call, ops):
     expect(focus.get_by_role("heading", name="Check clinic listing 0")).to_be_visible()
     more = focus.get_by_role("button", name="Show 4 more")
     more.press("Enter")
-    expect(focus.get_by_text(re.compile(r"^Showing 8 of 23( \(.*\))?$"))).to_be_visible()
+    expect(focus.get_by_text(re.compile(r"^8 of 23$"))).to_be_visible()
     priority.select_option("opportunity")
     expect(focus.get_by_role("link", name="Open opportunity")).to_be_visible()
     assert [req.get("priority") for req in focus_requests(busy)] == [None, "opportunity"]
@@ -710,7 +711,7 @@ def main():
             }.items():
                 label(k).fill(v)
             btn("Save site").click()
-            wait("editor@example.org")
+            wait("example.org")  # the address now sits under the row's More options
             page.get_by_role("button", name=re.compile(r"^Write draft( |$)")).last.click()  # C-19: row buttons also name the site
             label("Subject").fill("Local data")
             label("Exact message").fill(
@@ -723,6 +724,7 @@ def main():
             wait("Approved for this version")
             page.get_by_role("dialog").get_by_role("button", name="Close", exact=True).click()
             expect(page.get_by_role("dialog")).to_have_count(0)
+            page.locator("summary", has_text="Weekly client summary").click()  # folded behind one tap on Outreach
             btn("Summary settings").click()
             label("Enable the weekly summary").check()
             label("Mute unchanged weeks").uncheck()

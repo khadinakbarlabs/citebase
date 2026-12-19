@@ -3,8 +3,20 @@
   'use strict';
   var CB = window.CB, h = CB.h;
 
-  function tile(title, text) {
-    return h('section', { class: 'card report-tile' }, h('h2', { text: title }), h('p', { class: 'muted', text: text }), Array.prototype.slice.call(arguments, 2));
+  // Icon, title and one button lead. The sentence about what it does sits behind the card's "?" and is read out by screen readers.
+  function tile(icon, title, text, line) {
+    var rest = Array.prototype.slice.call(arguments, 4);
+    return h('section', { class: 'card report-tile' },
+      h('div', { class: 'card-top' }, h('div', {}, h('h3', {}, h('span', { class: 'report-ic', 'aria-hidden': 'true' }, CB.icon(icon, 'ic')), title),
+        h('p', { class: 'sub', text: text }))),
+      line || null, h('div', { class: 'report-act' }, rest));
+  }
+  // The words behind a number or a label: hover text and a hidden line that screen readers read with the node.
+  function quiet(node, text) {
+    if (!text) return node;
+    var id = 'rp-' + Math.random().toString(36).slice(2, 8);
+    node.title = text; node.setAttribute('aria-describedby', id);
+    return h('span', { class: 'rp-quiet' }, node, h('span', { id: id, hidden: true, text: text }));
   }
   function button(label, run, ghost) {
     return h('button', { type: 'button', class: 'btn small' + (ghost ? ' ghost' : ''), text: label, onclick: run });
@@ -24,7 +36,7 @@
         h('p', { class: 'sub', text: name + (last && last.saved_on ? ' · last AI check ' + CB.day(last.saved_on) : '') }))),
       h('dl', { class: 'c4-stats' }, stats.map(function (s) {
         return h('div', { class: 'c4-stat', 'data-stat': s.key }, h('dt', { text: s.label }), h('dd', {}, h('b', { text: s.value }),
-          h('small', {}, change(s.change, s.unit), (s.change == null ? '' : ' ') + s.note)));
+          quiet(h('small', {}, change(s.change, s.unit)), s.note)));
       })));
   }
   // The weekly summary is real text Citebase prepares (Outreach › Weekly client summary). This only reads and shows it.
@@ -47,27 +59,33 @@
   // Reports: the latest numbers, share a page, check someone else's site, preview the weekly summary and download the project.
   function reports(body, d, slug, reload, tools) {
     var F = CB.flows, brandName = (d.brand && d.brand.name) || slug;
-    body.appendChild(h('div', { class: 'head' }, h('h2', { text: 'Reports' }),
-      h('p', { class: 'muted', text: 'Share your results, make a report for a prospect, or download everything.' })));
+    body.appendChild(h('div', { class: 'head' }, h('h2', { title: 'Share your results, make a report for a prospect, or download everything.', text: 'Reports' })));
     var strip = summaryStrip(d, slug);
     if (strip) body.appendChild(strip);
     var grid = h('div', { class: 'report-grid' });
     // One main button on the page: the share link. Every other tile is quiet.
-    grid.appendChild(tile('Share a report', 'Make a public page with your latest results. Anyone with the link can open it. You see a summary first, and you see the page right after it is made.',
+    grid.appendChild(tile('share', 'Share a report', 'Make a public page with your latest results. Anyone with the link can open it. You see a summary first, and you see the page right after it is made.', null,
       button('Make a share link', function () { F.report(slug, false, brandName); })));
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
-      grid.appendChild(tile('Report for a prospect', 'Make a short public page with your brand name and your AI result totals. Good to send before a first sales call.',
-        button('Report for a prospect', function () { F.report(slug, true, brandName); }, true)));
+      grid.appendChild(tile('users', 'Report for a prospect', 'Make a short public page with your brand name and your AI result totals. Good to send before a first sales call.', null,
+        button('Make a report', function () { F.report(slug, true, brandName); }, true)));
     }
     if (CB.hasProjectWork && CB.sidePanel) {
-      grid.appendChild(tile('Weekly summary', 'See the short weekly text Citebase prepares: what changed, what needs a decision and the next check.',
-        button('Preview the weekly summary', function () { previewSummary(slug); }, true)));
+      var weekly = h('p', { class: 'report-line', hidden: true }, CB.icon('calendar', 'ic'), h('span', {}));
+      grid.appendChild(tile('mail', 'Weekly summary', 'See the short weekly text Citebase prepares: what changed, what needs a decision and the next check.', weekly,
+        button('Preview', function () { previewSummary(slug); }, true)));
+      // One line: On or Off, and how many people get it.
+      CB.work(slug, 'digest_get', {}).then(function (r) {
+        var n = ((r && r.recipients) || []).length;
+        weekly.lastChild.textContent = (r && r.enabled ? 'Weekly · ' : 'Off · ') + (n === 1 ? '1 person' : n + ' people');
+        weekly.hidden = false;
+      }, function () {});
     }
-    grid.appendChild(tile('Download the project', 'Get everything saved for this project as one file (JSON), or just the AI checks as a spreadsheet (CSV) with percent values.',
-      button('Download everything (JSON)', function () { tools.exportProject(slug, d, 'json'); }, true),
-      button('Download AI checks (CSV)', function () { tools.exportProject(slug, d, 'csv'); }, true)));
+    grid.appendChild(tile('down', 'Download the project', 'Get everything saved for this project as one file (JSON), or just the AI checks as a spreadsheet (CSV) with percent values.', null,
+      button('Everything (JSON)', function () { tools.exportProject(slug, d, 'json'); }, true),
+      button('AI checks (CSV)', function () { tools.exportProject(slug, d, 'csv'); }, true)));
+    if (CB.hasProjectWork && CB.sheetsUI) grid.appendChild(CB.sheetsUI.overview(slug));
     body.appendChild(grid);
-    if (CB.hasProjectWork && CB.sheetsUI) body.appendChild(CB.sheetsUI.overview(slug));
   }
 
   // Settings › Schedules: when the next checks run, what is due, and the project brief.

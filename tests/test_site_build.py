@@ -103,22 +103,18 @@ class SiteBuildTests(unittest.TestCase):
         self.assertEqual(directives["script-src"], ["'self'"])
         self.assertEqual(directives["connect-src"], ["'self'"])
         auth_links = [link for link in page.attributes("a") if "data-account-link" in link]
-        self.assertEqual([link["href"] for link in auth_links], ["/api/session/?start"] * 2)
+        self.assertEqual([link["href"] for link in auth_links], ["/api/session/?start"] * 3)
 
         links = {link["href"] for link in page.attributes("a")}
         anchors = {attrs["id"] for _, attrs in page.elements if "id" in attrs}
         self.assertTrue({link[1:] for link in links if link.startswith("#")} <= anchors)
-        self.assertTrue({"#examples", "#install", "/api/session/?start"} <= links)
+        self.assertTrue({"#workflow", "#install", "/api/session/?start",
+                         "app/?demo=1&tour=1#/p/acme-payroll/overview"} <= links)
         self.assertNotIn("app/", links)
-        self.assertTrue({
-            "app/?demo=1#/p/northwind-cafe/answers", "app/?demo=1#/p/northwind-cafe/todo?record=sample-0",
-            "app/?demo=1#/p/acme-payroll/questions", "app/?demo=1#/p/acme-payroll/answers",
-            "app/?demo=1#/p/acme-payroll/todo?record=sample-2",
-        } <= links)
-        # Without JavaScript, every story is readable and the install commands can be selected.
-        panels = [attrs for attrs in page.attributes("section") if "data-stage" in attrs]
-        self.assertCountEqual([p["data-stage"] for p in panels], ["question", "evidence", "action"] * 2)
-        self.assertTrue(all("hidden" not in p for p in panels))
+        # The setup commands stay on the page, inside a closed "Show setup steps" disclosure.
+        setup = [attrs for attrs in page.attributes("details") if "setup" in attrs.get("class", "")]
+        self.assertEqual(len(setup), 1)
+        self.assertNotIn("open", setup[0])
         self.assertIn("claude plugin install citebase@citebase", (self.out / "index.html").read_text())
 
     def test_shared_appearance_is_served_from_the_site_on_both_pages(self):
@@ -144,20 +140,25 @@ class SiteBuildTests(unittest.TestCase):
             ["node", "-e", fixture], cwd=ROOT, text=True, timeout=10,
         ))
         page = (self.out / "index.html").read_text()
-        meters = LandingElements(page).attributes("meter")
-        baseline = cafe["snapshots"][0]
-        question = next(q for q in payroll["questions"] if q["prompt_id"] == "q1")
-        self.assertIn(question["question"].casefold(), page.casefold())
-        self.assertIn(f'First round · {baseline["prompts"]} questions · {len(baseline["engines"])} engines', page)
-        self.assertEqual([(int(m["value"]), int(m["max"])) for m in meters], [
-            (round(100 * baseline["recommendation_share"]), 100),
-            (round(100 * baseline["by_engine"]["chatgpt"]["recommendation_share"]), 10),
-            (round(100 * baseline["by_engine"]["google-aio"]["recommendation_share"]), 10),
-            (question["recommended"], question["answers"]),
-        ])
-        source = next(s for s in payroll["citation_gap"]["sites"] if s["site"] == "capterra.com")
-        for key in ("answers_citing_it", "answers_for_rivals_without_you"):
-            self.assertIn(f'<dd>{source[key]}</dd>', page)
+        latest = payroll["snapshots"][-1]
+        self.assertIn(f'{round(100 * latest["recommendation_share"])}<span>%</span>', page)
+        for engine, label in (("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"),
+                              ("gemini", "Gemini"), ("google-aio", "Google AI Overviews")):
+            share = round(100 * latest["by_engine"][engine]["recommendation_share"])
+            self.assertIn(f'<span class="bar-name">{label}</span>', page)
+            self.assertIn(f'<b>{share}%</b>', page)
+            self.assertIn(f'p{share} i', (self.out / "landing.css").read_text())
+        self.assertEqual(page.count('class="sample-tag"'), 10)
+
+    def test_landing_pictures_are_built_with_size_and_alt(self):
+        page = LandingElements((self.out / "index.html").read_text())
+        images = page.attributes("img")
+        pictures = [img for img in images if img["src"].startswith("assets/landing/")]
+        self.assertGreaterEqual(len(pictures), 18)
+        for img in pictures:
+            self.assertTrue((self.out / img["src"]).is_file(), img["src"])
+            self.assertLess((self.out / img["src"]).stat().st_size, 80 * 1024, img["src"])
+            self.assertTrue(img.get("width") and img.get("height") and img.get("alt"), img["src"])
 
     def test_dashboard_sets_no_inline_style_attribute(self):
         # The site's policy is style-src 'self': a style attribute is blocked and logs a console error.
@@ -192,7 +193,7 @@ class SiteBuildTests(unittest.TestCase):
         self.assertFalse((self.out / "api/session.js").exists())
         self.assertFalse((self.out / "api/actor.js").exists())
         page = LandingElements((self.out / "index.html").read_text())
-        self.assertEqual([link["href"] for link in page.attributes("a") if "data-account-link" in link], ["app/?signin=1"] * 2)
+        self.assertEqual([link["href"] for link in page.attributes("a") if "data-account-link" in link], ["app/?signin=1"] * 3)
 
     def test_session_lifecycle(self):
         result = subprocess.run(["node", "--test", "tests/browser/site_session.test.cjs"], cwd=ROOT,

@@ -192,16 +192,22 @@
   }
 
   /* ---------- Inbox ---------- */
+  // One line per item: tile, title, a chip for the kind, one button. The longer facts wait behind a tap (the title's hover text)
+  // and are read out by screen readers.
+  var KIND = { emails: ['Email', 'mail'], fixes: ['Fix', 'wrench'], connections: ['Connect', 'plug'] };
   function itemRow(item, slug, strong) {
     var mark = item.site && CB.journey ? CB.journey.badge(item.site, 'hq')
       : h('span', { class: 'hq-ic' + (item.logo ? ' has-logo' : ''), 'aria-hidden': 'true' }, item.logo && CB.logoTile ? CB.logoTile(item.logo, 'sm') : CB.icon('check'));
     var meta = [item.who ? 'Owner: ' + item.who : '', item.when ? (item.group === 'emails' ? 'Draft saved ' : 'Updated ') + CB.short(item.when) : ''].filter(Boolean).join(' · ');
-    return h('li', { class: 'hq-item', 'data-queue-item': item.id },
+    var more = [item.where, item.gain, meta].filter(Boolean).join('. '), kind = KIND[item.group];
+    var count = item.gain && /\d+/.exec(item.gain);
+    var id = 'fv-more-' + String(item.id).replace(/[^a-z0-9_-]/gi, '');
+    return h('li', { class: 'hq-item fv-line', 'data-queue-item': item.id },
       mark,
-      h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', text: item.title }),
-        item.where ? h('p', { class: 'hq-where', text: item.where }) : null,
-        item.gain ? h('p', { class: 'hq-gain' }, CB.icon('trend'), h('span', { text: item.gain })) : null,
-        meta ? h('p', { class: 'hq-meta', text: meta }) : null),
+      h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', title: more || null, 'aria-describedby': more ? id : null, text: item.title }),
+        more ? h('span', { id: id, hidden: true, text: more }) : null),
+      kind ? h('span', { class: 'fv-chip', 'data-kind': item.group }, CB.icon(kind[1], 'ic'), h('span', { text: kind[0] })) : null,
+      count ? h('span', { class: 'fv-trend', title: item.gain }, CB.icon('trend', 'ic'), h('b', { text: count[0] })) : null,
       h('a', { class: 'btn small hq-go' + (strong ? '' : ' ghost'),
         // A "Connect" button opens Connections at that service's own card (?card=…, see connections.js).
         href: CB.nav.href(slug, item.action.section, item.action.query || (item.group === 'connections' && item.logo ? 'card=' + encodeURIComponent(item.logo) : '')),
@@ -211,7 +217,7 @@
     var filter = 'all', only = new URLSearchParams((location.hash.split('?')[1] || '')).get('project') || '';
     var holder = h('div', { class: 'fv-ib' }), pills = h('div', { class: 'fv-pills', role: 'group', 'aria-label': 'Filter by kind' });
     var status = h('p', { class: 'fv-status muted', role: 'status', 'aria-live': 'polite' });
-    var title = h('h1', { text: 'Inbox: needs your yes' }), lead = h('p', { class: 'muted' });
+    var title = h('h1', { 'aria-describedby': 'fv-safety', text: 'Inbox: needs your yes' }), lead = h('p', { class: 'fv-lead' });
     var retry = h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: function () {
       list.forEach(function (p) { var hit = cache.rows[p.project]; if (hit && !hit.ok) delete cache.rows[p.project]; });
       start(true);
@@ -222,12 +228,16 @@
       var entries = list.slice(0, FD.RULES.loadMost).map(entry);
       if (only) entries = entries.filter(function (e) { return e.slug === only; });
       var full = FD.inbox(entries), m = FD.inboxFilter(full, filter);
-      // The count follows the chosen filter, not the total of every kind.
-      lead.textContent = (full.loading && !full.total ? '' : m.total ? m.total + (m.total === 1 ? ' thing needs' : ' things need') + ' your yes. ' : full.total ? 'Nothing of this kind needs your yes. ' : 'Nothing needs your yes. ') + 'Every project in one place, grouped by project. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.';
+      // The count follows the chosen filter, not the total of every kind. The number leads; the safety line is the heading's hover text.
+      var safety = 'Every project in one place. Each button opens that project at the right screen. Nothing is sent or published until you click yes there.';
+      title.title = safety;
+      CB.clear(lead);
+      if (!(full.loading && !full.total)) lead.append(h('b', { class: 'fv-bignum', text: String(m.total) }), h('span', { text: m.total || !full.total ? ' need your yes' : ' of this kind' }));
+      lead.append(h('span', { hidden: true, id: 'fv-safety', text: safety }));
       CB.clear(pills);
       [['all', 'All', full.total], ['emails', 'Emails', full.kinds.emails], ['fixes', 'Fixes', full.kinds.fixes], ['connections', 'Connections', full.kinds.connections]].forEach(function (f) {
         pills.appendChild(h('button', { type: 'button', class: 'fv-pill', 'data-filter': f[0], 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; draw(); } },
-          f[1], h('span', { class: 'n', text: String(f[2]) })));
+          KIND[f[0]] ? CB.icon(KIND[f[0]][1], 'ic') : null, f[1], h('span', { class: 'n', text: String(f[2]) })));
       });
       CB.clear(holder);
       if (only) holder.appendChild(h('p', { class: 'fv-only' }, 'Showing one project. ', h('a', { href: '#/inbox', text: 'Show all projects' })));
@@ -242,17 +252,15 @@
           h('span', { class: 'hq-cnt', 'aria-label': p.count + ' waiting for your yes', text: String(p.count) }),
           h('a', { class: 'btn tiny ghost', href: url(p.slug, 'home'), 'aria-label': 'Open project ' + p.name, text: 'Open project' }));
         var groups = p.groups.map(function (g) {
-          return h('section', { class: 'hq-group', 'data-queue-group': g.key, 'aria-label': p.name + ' ' + g.label },
-            h('div', { class: 'hq-group-head' }, CB.icon(g.icon), h('h3', { text: g.label }), h('span', { class: 'hq-cnt', text: String(g.count) })),
-            h('ul', { class: 'hq-list' }, g.items.map(function (item) { var strong = !seen; seen = true; return itemRow(item, p.slug, strong); })));
+          return h('section', { class: 'hq-group fv-group', 'data-queue-group': g.key, 'aria-label': p.name + ' ' + g.label },
+            h('ul', { class: 'hq-list', 'aria-label': p.name + ' ' + g.label + ' (' + g.count + ')' }, g.items.map(function (item) { var strong = !seen; seen = true; return itemRow(item, p.slug, strong); })));
         });
         holder.appendChild(h('section', { class: 'card fv-ib-card', 'data-inbox-project': p.slug, 'aria-label': p.name }, head, groups));
       });
       if (full.loading) holder.appendChild(h('p', { class: 'muted fv-reading', text: 'Reading ' + full.loading + (full.loading === 1 ? ' more project…' : ' more projects…') }));
       else if (!m.projects.length && !full.failed.length) holder.appendChild(h('section', { class: 'card hq-done is-done fv-ib-empty' },
         h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
-        h('h2', { text: full.total ? 'Nothing of this kind is waiting' : 'All projects are caught up' }),
-        h('p', { class: 'sub', text: 'New emails and fixes show up here as soon as they are ready.' })));
+        h('h2', { text: full.total ? 'Nothing of this kind' : 'All caught up' })));
       status.textContent = list.length > FD.RULES.loadMost ? 'Reading the first ' + FD.RULES.loadMost + ' projects only.' : '';
       updateBadge(list);
     }
