@@ -160,3 +160,6 @@
 }
 .setup-practice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .6rem 0; }
 .setup-practice small { color: var(--muted); }
+
+.setup-card label.rival-row{display:flex;align-items:center;gap:.6rem}
+.setup-card label.rival-row .jr-badge{flex:none}

@@ -86,7 +86,14 @@
 .c6-card .c6-card-foot{margin-top:.4rem}
 
 /* Reports tiles: icon beside the title */
-.report-tile h2{display:flex;align-items:center;gap:.5rem}
+.report-tile h3{display:inline-flex;align-items:center;gap:.5rem}
+.report-tile .card-top{margin-bottom:0}
+.report-act{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:auto}
+.report-act .btn{min-height:36px}
+.report-line{display:flex;align-items:center;gap:.4rem;margin:0;color:var(--ink-2);font-size:var(--fs-md);font-variant-numeric:tabular-nums}
+.report-line .ic{width:16px;height:16px;color:var(--muted)}
+.report-line[hidden]{display:none}
+.rp-quiet{display:contents}
 .report-ic{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--r-sm);background:var(--brand-soft);color:var(--brand)}
 .report-ic .ic{width:16px;height:16px}
 
@@ -94,3 +101,37 @@
 .c6-fold summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
 .c6-fold p{margin:.2rem 0 0}
 .billing-more summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
+
+/* Activity: a 14-day strip of squares (filled = done, striped = failed, ring = running) and a quieter runs table. */
+.act-strip-wrap{display:grid;gap:.35rem}
+.act-strip{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;align-items:end;height:72px}
+.act-day{display:flex;align-items:flex-end;height:100%;min-width:0;border-bottom:2px solid var(--grid)}
+.act-stack{display:flex;flex-direction:column-reverse;gap:2px;width:100%}
+.act-cell{display:block;height:12px;border-radius:var(--r-xs);box-sizing:border-box}
+.act-cell.done{background:var(--good-dot,var(--good))}
+.act-cell.bad{border:2px solid var(--bad);background:repeating-linear-gradient(45deg,var(--bad) 0 3px,transparent 3px 6px)}
+.act-cell.run{border:2px solid var(--warn-dot,var(--warn));background:transparent}
+.act-axis{display:flex;justify-content:space-between;margin:0;color:var(--muted);font-size:var(--fs-xs)}
+.act-what{display:inline-flex;align-items:center;gap:.45rem}
+.act-imp{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--card-2);color:var(--muted)}
+.act-imp[data-state="imported"]{color:var(--good)}
+.act-imp .ic{width:12px;height:12px}
+a.ext .ic{width:14px;height:14px;vertical-align:-2px}
+
+/* Automatic checks: one glance line; the full details sit under "Details". */
+.sched-glance{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .9rem;margin:.2rem 0 .6rem;font-size:var(--fs-md);color:var(--ink-2)}
+.sched-state{display:inline-flex;align-items:center;gap:.4rem;font-weight:600;color:var(--ink)}
+.sched-dot{width:10px;height:10px;border-radius:50%;box-sizing:border-box;border:2px solid var(--muted)}
+.sched-glance[data-tone="good"] .sched-dot{background:var(--good-dot,var(--good));border-color:var(--good-dot,var(--good))}
+.sched-glance[data-tone="action"] .sched-dot{width:12px;height:11px;border:0;border-radius:0;background:var(--warn-dot,var(--warn));clip-path:polygon(50% 0,100% 100%,0 100%)}
+.sched-chip{display:inline-flex;align-items:center;gap:.35rem;font-variant-numeric:tabular-nums}
+.sched-chip .ic{width:15px;height:15px;color:var(--muted)}
+.sched-left{display:inline-flex;align-items:center;gap:.5rem;font-variant-numeric:tabular-nums}
+.sched-pips{display:inline-flex;gap:3px}
+.sched-pip{width:10px;height:10px;border-radius:var(--r-xs);border:2px solid var(--muted);box-sizing:border-box}
+.sched-pip.on{background:var(--brand);border-color:var(--brand)}
+.sched-more>summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--muted);font-size:var(--fs-md)}
+
+.c6-left{margin:0;color:var(--ink-2);font-size:var(--fs-md);font-variant-numeric:tabular-nums}
+
+.act-stack{max-width:30px;margin-inline:auto}

@@ -251,7 +251,10 @@
       for(const row of state[key] || []) {
         const value=terms?row.term:row.name || row.domain;
         const input=h('input',{type:'checkbox',value});input.checked=row.selected!==false;inputs.push(input);
-        panel.append(h('label',{},input,h('span',{},value,row.reason?h('small',{class:CB.demo?'sr-only':'',text:' · '+row.reason}):null,row.ai_checked?h('small',{text:row.recommended?' · Recommended for your website':' · Checked against your website'}):null)));
+        // A rival gets a letter tile. In the sample, the reason is the row's hover text and is read out with it, not printed.
+        const why=row.reason && CB.demo ? 'why-'+inputs.length : '';
+        panel.append(h('label',{title:why?row.reason:null,'aria-describedby':why||null,class:terms?'':'rival-row'},input,terms || !CB.journey?null:CB.journey.badge(value,'sm'),
+          h('span',{},value,row.reason?(why?h('span',{id:why,hidden:true,text:row.reason}):h('small',{text:' · '+row.reason})):null,row.ai_checked?h('small',{text:row.recommended?' · Recommended for your website':' · Checked against your website'}):null)));
         if(row.url && CB.safeUrl(row.url))panel.append(h('a',{href:CB.safeUrl(row.url),target:'_blank',rel:'noopener noreferrer',text:'Source for '+value}));
         if(!terms && !CB.demo){const field=h('input',{value:row.domain || '',placeholder:'rival.example','aria-label':'Website domain for '+value});domains.set(value,field);panel.append(h('label',{},'Website domain for '+value+' (enables traffic estimates)',field));}
       }
