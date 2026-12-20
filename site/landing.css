@@ -30,23 +30,19 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
 .skip-link:focus { top: 12px; }
 
 /* Top bar */
-.top { position: sticky; top: 0; z-index: 10; background: rgb(245 241 236 / 0.88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--lp-line-soft); }
-.top-inner { display: flex; align-items: center; gap: 36px; height: 60px; }
+.top { position: sticky; top: 0; z-index: 10; padding-top: 10px; pointer-events: none; }
+.top-inner { position: relative; pointer-events: auto; display: flex; align-items: center; gap: 28px; height: 56px; padding: 0 10px 0 16px; border: 1px solid transparent; border-radius: 16px; transition: background-color 0.3s, border-color 0.3s, box-shadow 0.3s; }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 18px; letter-spacing: -0.02em; text-decoration: none; }
 .top nav { display: flex; gap: 28px; margin-right: auto; }
 .top nav a, .top-gh { font-size: 15px; color: #3b3832; text-decoration: none; }
 .top nav a:hover, .top-gh:hover { color: var(--lp-ink); text-decoration: underline; text-underline-offset: 4px; }
 .top-actions { display: flex; align-items: center; gap: 20px; }
-.top-signin { font-size: 15px; font-weight: 500; text-decoration: none; padding: 8px 0 8px 20px; border-left: 1px solid var(--lp-line); }
-.top-signin:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 /* Buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 44px; padding: 0 18px; border-radius: 8px; font-weight: 500; font-size: 15px; text-decoration: none; border: 1px solid transparent; transition: transform 0.2s var(--lp-ease), background-color 0.2s; }
 .btn-dark { background: var(--lp-ink); color: #fff; }
 .btn-dark:hover { background: #2b2925; transform: translateY(-1px); }
 .btn-dark:active { transform: translateY(0); }
-.btn-light { background: var(--lp-card); border-color: var(--lp-line); }
-.btn-light:hover { border-color: #a8a297; }
 .btn-lg { height: 54px; padding: 0 28px; border-radius: 10px; font-size: 17px; }
 .plain-link { font-size: 15px; font-weight: 500; text-underline-offset: 4px; }
 
@@ -89,7 +85,6 @@ h3 { font-weight: 500; font-size: 18px; letter-spacing: -0.012em; }
 .code-tools button:hover { background: #26241f; }
 .code-box pre { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .copy-result { min-height: 0; font-size: 13px; }
-.inline-link { display: inline-block; margin-top: 16px; font-weight: 500; text-underline-offset: 4px; }
 
 /* Chat window */
 .chat { background: #151412; color: #ece8e0; border-radius: 14px; overflow: hidden; font: 13.5px/1.75 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
@@ -172,9 +167,7 @@ h3 { font-weight: 500; font-size: 18px; letter-spacing: -0.012em; }
   .wrap { width: min(1180px, 100% - 32px); }
   .top nav, .top-gh span { display: none; }
   .top-gh { width: 36px; padding: 0; justify-content: center; }
-  .top-actions { gap: 14px; }
   .top-actions { margin-left: auto; }
-  .top-signin { border-left: 0; padding-left: 0; }
   .hero { padding-top: 52px; }
   h1 span { display: inline; }
   .lede, .sub { font-size: 17px; }
@@ -212,8 +205,6 @@ h1 span { width: fit-content; margin-inline: auto; padding-inline: 0.08em;
   background: linear-gradient(transparent 68%, rgb(105 48 223 / 0.2) 68%, rgb(105 48 223 / 0.2) 92%, transparent 92%) no-repeat left / 100% 100%; }
 
 /* Top bar gains a hairline shadow once the page moves */
-.top { transition: box-shadow 0.3s, background-color 0.3s; }
-.top.scrolled { box-shadow: 0 6px 24px -18px rgb(17 17 17 / 0.5); background: rgb(245 241 236 / 0.94); }
 
 /* Primary button: arrow nudge and a light sweep */
 .btn-dark { position: relative; overflow: hidden; box-shadow: 0 1px 0 rgb(255 255 255 / 0.14) inset, 0 10px 24px -14px rgb(17 17 17 / 0.7); }
@@ -399,4 +390,46 @@ h1 span { width: fit-content; margin-inline: auto; padding-inline: 0.08em;
   .client { padding: 0 14px; }
   .client-body { padding-left: 0; }
   .client summary span { display: none; }
+}
+
+/* Top bar: turns into a floating glass bar once the page moves, marks the section in view, shows reading progress. */
+.top.scrolled .top-inner, .top.open .top-inner { background: rgb(255 255 255 / 0.8); backdrop-filter: blur(16px) saturate(1.4); border-color: var(--lp-line-soft); box-shadow: 0 14px 34px -22px rgb(17 17 17 / 0.55), 0 1px 0 rgb(255 255 255 / 0.8) inset; }
+.top-inner::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: -1px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--lp-accent), #f0a35e); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); opacity: 0; transition: opacity 0.3s; }
+.top.scrolled .top-inner::after { opacity: 1; }
+.top nav { position: relative; gap: 2px; }
+.top nav a { position: relative; z-index: 1; padding: 7px 12px; border-radius: 9px; font-size: 14.5px; transition: color 0.2s, background-color 0.2s; }
+.top nav a:hover { text-decoration: none; background: rgb(17 17 17 / 0.05); }
+.top nav a[aria-current] { color: var(--lp-ink); font-weight: 500; }
+.nav-ind { position: absolute; left: 0; top: 50%; width: var(--iw, 0); height: 32px; margin-top: -16px; border-radius: 9px; background: rgb(17 17 17 / 0.07); transform: translateX(var(--ix, 0)); opacity: var(--io, 0); transition: transform 0.35s var(--lp-ease), width 0.35s var(--lp-ease), opacity 0.2s; pointer-events: none; }
+.top-actions { gap: 8px; }
+.top-signin { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; background: var(--lp-accent); color: #fff; font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color 0.2s, transform 0.2s var(--lp-ease); }
+.top-signin:hover { background: #5720cd; transform: translateY(-1px); }
+.top-signin:hover .arrow { transform: translateX(3px); }
+.menu-btn { display: none; }
+@media (max-width: 720px) {
+  .top-inner { gap: 12px; padding: 0 8px 0 12px; }
+  .top-signin { padding: 0 12px; }
+  .menu-btn { display: grid; place-content: center; gap: 5px; width: 36px; height: 36px; padding: 0; border: 1px solid var(--lp-line); border-radius: 8px; background: var(--lp-card); cursor: pointer; }
+  .menu-btn span { width: 16px; height: 1.5px; background: var(--lp-ink); transition: transform 0.25s var(--lp-ease); }
+  .top.open .menu-btn span:first-child { transform: translateY(3.25px) rotate(45deg); }
+  .top.open .menu-btn span:last-child { transform: translateY(-3.25px) rotate(-45deg); }
+  .top.menu nav { display: grid; position: absolute; top: calc(100% + 8px); left: 0; right: 0; margin: 0; padding: 8px; background: #fff; border: 1px solid var(--lp-line-soft); border-radius: 14px; box-shadow: 0 24px 48px -24px rgb(17 17 17 / 0.5); opacity: 0; visibility: hidden; transform: translateY(-6px); transition: opacity 0.2s, transform 0.25s var(--lp-ease), visibility 0.2s; }
+  .top.open nav { opacity: 1; visibility: visible; transform: none; }
+  .top.menu nav a { padding: 12px; font-size: 16px; }
+  .nav-ind { display: none; }
+}
+
+/* More depth: a light that follows the pointer behind the hero, a beam around the connector link. */
+.backdrop::after { content: ""; position: absolute; inset: 0; background: radial-gradient(440px circle at var(--sx, 50%) var(--sy, 30%), rgb(105 48 223 / 0.1), transparent 70%); opacity: var(--so, 0); transition: opacity 0.6s; }
+@property --lp-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.connect-link .code-box { border: 1.5px solid transparent; background: linear-gradient(#151412, #151412) padding-box, conic-gradient(from var(--lp-a), #3a3732 55%, #6930df, #f0a35e, #3a3732) border-box; box-shadow: 0 24px 50px -30px rgb(105 48 223 / 0.55); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes lp-spin { to { --lp-a: 360deg; } }
+  @keyframes lp-ask { 0%, 22%, 100% { transform: none; color: inherit; } 8%, 14% { transform: scale(1.35); color: var(--lp-accent); } }
+  .connect-link .code-box { animation: lp-spin 6s linear infinite; }
+  .engines svg { animation: lp-ask 6s 1.5s infinite; }
+  .engines li:nth-child(2) svg { animation-delay: 3s; }
+  .engines li:nth-child(3) svg { animation-delay: 4.5s; }
+  .engines li:nth-child(4) svg { animation-delay: 6s; }
+  .stage .window.settled { animation: none; transform: perspective(1600px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.6s var(--lp-ease); }
 }
