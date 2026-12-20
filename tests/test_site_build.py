@@ -160,6 +160,15 @@ class SiteBuildTests(unittest.TestCase):
             self.assertLess((self.out / img["src"]).stat().st_size, 80 * 1024, img["src"])
             self.assertTrue(img.get("width") and img.get("height") and img.get("alt"), img["src"])
 
+    def test_both_hero_pictures_load_without_waiting_for_a_scroll(self):
+        # The hero sits under the headline in both themes; a lazy one can stay empty until the page moves.
+        page = LandingElements((self.out / "index.html").read_text())
+        heroes = [img for img in page.attributes("img") if img["src"] in
+                  ("assets/landing/hero.webp", "assets/landing/hero-dark.webp")]
+        self.assertEqual(len(heroes), 2)
+        for img in heroes:
+            self.assertNotEqual(img.get("loading"), "lazy", img["src"])
+
     def test_dashboard_sets_no_inline_style_attribute(self):
         # The site's policy is style-src 'self': a style attribute is blocked and logs a console error.
         for path in (ROOT / "site/app").glob("*.js"):
