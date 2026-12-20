@@ -1,4 +1,4 @@
-/* The page reads fully without scripting. This file adds sign-in state, copy buttons and one fade-up. */
+/* The page reads fully without scripting. This file adds sign-in state, copy buttons, fade-ups and two small pointer effects. */
 (function () {
   'use strict';
 
@@ -67,6 +67,20 @@
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
     blocks.forEach(block => seen.observe(block));
   }
+
+  // The top bar gets a soft shadow once the page has moved.
+  const bar = document.querySelector('.top');
+  let queued = false;
+  function markScrolled() { queued = false; bar.classList.toggle('scrolled', window.scrollY > 8); }
+  window.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(markScrolled); } }, { passive: true });
+  markScrolled();
+
+  // A soft light follows the pointer across each feature card.
+  for (const card of document.querySelectorAll('.feat')) card.addEventListener('pointermove', event => {
+    const box = card.getBoundingClientRect();
+    card.style.setProperty('--mx', `${event.clientX - box.left}px`);
+    card.style.setProperty('--my', `${event.clientY - box.top}px`);
+  });
 
   for (const button of document.querySelectorAll('[data-copy]')) {
     const code = document.getElementById(button.dataset.copy);

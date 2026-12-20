@@ -37,6 +37,7 @@
   </header>
 
   <main id="main" tabindex="-1">
+    <div class="backdrop" aria-hidden="true"></div>
     <section class="hero wrap" aria-labelledby="hero-heading">
       <ul class="engines" aria-label="AI tools Citebase checks">
         <li><svg aria-hidden="true"><use href="#i-chatgpt"></use></svg>ChatGPT</li>
@@ -47,21 +48,51 @@
       <h1 id="hero-heading">Does AI recommend <span>your business?</span></h1>
       <p class="lede">Add your website. Citebase asks the AI tools your buyers use, shows who they recommend, and gives you a short list of fixes.</p>
       <div class="hero-actions">
-        <a class="btn btn-dark btn-lg" data-account-link href="__AUTH_START__"><span data-account-label>Sign in with Apify</span> <span aria-hidden="true">→</span></a>
+        <a class="btn btn-dark btn-lg" data-account-link href="__AUTH_START__"><span data-account-label>Sign in with Apify</span> <span class="arrow" aria-hidden="true">→</span></a>
       </div>
       <p class="hero-note"><span data-signin-hint>Tour is free.</span> <a href="app/?demo=1&amp;tour=1#/p/acme-payroll/overview">Try the sample tour <span aria-hidden="true">→</span></a></p>
     </section>
 
-    <section class="wrap" aria-label="The Citebase dashboard">
+    <section class="wrap stage" aria-label="The Citebase dashboard">
+      <div class="glow" aria-hidden="true"></div>
       <figure class="window">
         <picture><source media="(max-width: 640px)" srcset="assets/landing/dash-phone.webp" width="720" height="1403"><img src="assets/landing/dash.webp" width="1800" height="1138" fetchpriority="high" decoding="async" alt="Citebase dashboard for the sample project Acme Payroll: AI recommends it in 31% of answers, 2 pages in Google's top 10, site health 88 out of 100, five items waiting for a yes, and a ranking against rivals Gusto, Rippling and ADP."></picture>
         <figcaption>Sample project: Acme Payroll</figcaption>
       </figure>
+      <ul class="chips" aria-hidden="true">
+        <li class="chip chip-a"><b>31%</b><span>AI recommends you</span><em>▲ 8 pts</em></li>
+        <li class="chip chip-b"><b>2nd <small>of 5</small></b><span>against your rivals</span></li>
+        <li class="chip chip-c"><i></i><span>2 fixes ready for your yes</span></li>
+      </ul>
     </section>
 
-    <section id="install" class="band" aria-labelledby="install-heading">
+    <section class="asked" aria-labelledby="asked-label">
+      <p id="asked-label" class="asked-label">Questions buyers ask AI <em>Sample</em></p>
+      <div class="marquee">
+        <ul>
+          <li>Best payroll software for a small business?</li>
+          <li>Gusto or Rippling for a 20-person team?</li>
+          <li>Cheapest payroll tool with tax filing?</li>
+          <li>Which payroll app works with QuickBooks?</li>
+          <li>Easiest payroll for contractors?</li>
+          <li>Payroll software for restaurants?</li>
+          <li>Who has the best payroll support?</li>
+        </ul>
+        <ul aria-hidden="true">
+          <li>Best payroll software for a small business?</li>
+          <li>Gusto or Rippling for a 20-person team?</li>
+          <li>Cheapest payroll tool with tax filing?</li>
+          <li>Which payroll app works with QuickBooks?</li>
+          <li>Easiest payroll for contractors?</li>
+          <li>Payroll software for restaurants?</li>
+          <li>Who has the best payroll support?</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="install" class="band band-flush" aria-labelledby="install-heading">
       <div class="wrap split">
-        <div>
+        <div class="reveal">
           <h2 id="install-heading">Ask from your own AI chat</h2>
           <ul class="asks">
             <li><code>Does AI recommend me?</code><span>Your share in each AI tool.</span></li>
@@ -92,7 +123,7 @@ claude plugin install citebase@citebase</code></pre>
           </div>
         </details>
         </div>
-        <figure class="chat" aria-label="Sample chat with Citebase">
+        <figure class="chat reveal" aria-label="Sample chat with Citebase">
           <div class="chat-bar"><i></i><i></i><i></i><span>your AI chat</span><em>Sample</em></div>
           <div class="chat-body">
             <p class="ask"><span aria-hidden="true">›</span> Does AI recommend Acme Payroll?</p>
@@ -114,13 +145,13 @@ claude plugin install citebase@citebase</code></pre>
       <h2 id="workflow-heading">Three steps. No guesswork.</h2>
       <p class="sub">From your website address to a list you can act on.</p>
       <ol class="steps">
-        <li class="card step">
+        <li class="card step reveal">
           <div class="mini mini-url"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#site"></use></svg><span>acmepayroll.example</span><b>Add</b></div>
           <span class="num">01</span>
           <h3>Add your website</h3>
           <p>Citebase reads it and learns what you sell.</p>
         </li>
-        <li class="card step">
+        <li class="card step reveal">
           <div class="mini">
             <ul class="bars" aria-label="Sample share by AI tool">
               <li><svg aria-hidden="true"><use href="#i-chatgpt"></use></svg><span class="track"><span class="fill w39"></span></span><b>39%</b></li>
@@ -133,7 +164,7 @@ claude plugin install citebase@citebase</code></pre>
           <h3>See what AI says</h3>
           <p>Your buyers' questions, asked in four AI tools.</p>
         </li>
-        <li class="card step">
+        <li class="card step reveal">
           <div class="mini">
             <ul class="todo" aria-label="Sample to-do list">
               <li class="done"><i></i>Let AI tools read your site</li>
@@ -148,24 +179,47 @@ claude plugin install citebase@citebase</code></pre>
       </ol>
     </section>
 
+    <section class="wrap sect split rivals" aria-labelledby="rivals-heading">
+      <div class="reveal">
+        <h2 id="rivals-heading">See who AI picks instead</h2>
+        <p class="sub">Your rivals, ranked by how often AI recommends them. Then the exact questions you lose.</p>
+        <ul class="points">
+          <li>Every rival AI names, in one list</li>
+          <li>The sites AI read before it answered</li>
+          <li>What to change to move up</li>
+        </ul>
+      </div>
+      <figure class="card rank reveal">
+        <figcaption>You vs rivals in AI answers <em>Sample</em></figcaption>
+        <ol>
+            <li><span>Gusto</span><span class="track"><span class="rfill r57"></span></span><b>57%</b></li>
+            <li class="you"><span>Acme Payroll</span><span class="track"><span class="rfill r50"></span></span><b>50%</b></li>
+            <li><span>Rippling</span><span class="track"><span class="rfill r36"></span></span><b>36%</b></li>
+            <li><span>ADP</span><span class="track"><span class="rfill r22"></span></span><b>22%</b></li>
+            <li><span>Paychex</span><span class="track"><span class="rfill r11"></span></span><b>11%</b></li>
+        </ol>
+        <p class="rank-note"><span aria-hidden="true">↑</span> 7 points to catch the leader</p>
+      </figure>
+    </section>
+
     <section id="features" class="band" aria-labelledby="features-heading">
       <div class="wrap">
         <h2 id="features-heading">Everything on one screen</h2>
         <p class="sub">AI answers, rivals, site fixes and outreach, connected to each other.</p>
         <ul class="feats">
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#answers"></use></svg><h3>AI answers</h3><p>How often each AI tool recommends you.</p></li>
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#questions"></use></svg><h3>Buyer questions</h3><p>Which questions you win and which you lose.</p></li>
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#target"></use></svg><h3>Rivals</h3><p>Who AI picks instead of you.</p></li>
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#sources"></use></svg><h3>Cited sources</h3><p>The sites AI reads before it answers.</p></li>
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#wrench"></use></svg><h3>Site fixes</h3><p>Problems on your site, biggest first.</p></li>
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#search"></use></svg><h3>Google Search</h3><p>Clicks and searches from Search Console.</p></li>
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#outreach"></use></svg><h3>Outreach</h3><p>Email drafts that wait for your yes.</p></li>
-          <li class="card feat"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#results"></use></svg><h3>Reports</h3><p>A summary to share with a client or your team.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#answers"></use></svg><h3>AI answers</h3><p>How often each AI tool recommends you.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#questions"></use></svg><h3>Buyer questions</h3><p>Which questions you win and which you lose.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#target"></use></svg><h3>Rivals</h3><p>Who AI picks instead of you.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#sources"></use></svg><h3>Cited sources</h3><p>The sites AI reads before it answers.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#wrench"></use></svg><h3>Site fixes</h3><p>Problems on your site, biggest first.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#search"></use></svg><h3>Google Search</h3><p>Clicks and searches from Search Console.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#outreach"></use></svg><h3>Outreach</h3><p>Email drafts that wait for your yes.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#results"></use></svg><h3>Reports</h3><p>A summary to share with a client or your team.</p></li>
         </ul>
       </div>
     </section>
 
-    <section class="wrap sect own" aria-labelledby="own-heading">
+    <section class="wrap sect own reveal" aria-labelledby="own-heading">
       <h2 id="own-heading">Open source. Your data stays yours.</h2>
       <p class="sub">Projects, history and reports are saved in your own Apify account. The code is free to read on GitHub.</p>
       <div class="own-actions">
@@ -180,7 +234,7 @@ claude plugin install citebase@citebase</code></pre>
           <h2 id="faq-heading">Questions</h2>
           <p class="sub">The tour is free. Apify bills real checks, and you see the limit first.</p>
         </div>
-        <div class="faq-list">
+        <div class="faq-list reveal">
           <details>
             <summary>Where is my data kept?</summary>
             <p>Your project history stays in your own Apify account. Citebase saves private to-dos and outreach drafts in a separate, restricted store in that account.</p>
@@ -202,11 +256,13 @@ claude plugin install citebase@citebase</code></pre>
     </section>
 
     <section class="final wrap" aria-labelledby="final-heading">
+      <div class="final-panel reveal">
       <h2 id="final-heading">See what AI says about you</h2>
       <div class="hero-actions">
-        <a class="btn btn-dark btn-lg" data-account-link href="__AUTH_START__"><span data-account-label>Sign in with Apify</span> <span aria-hidden="true">→</span></a>
+        <a class="btn btn-dark btn-lg" data-account-link href="__AUTH_START__"><span data-account-label>Sign in with Apify</span> <span class="arrow" aria-hidden="true">→</span></a>
       </div>
       <p class="hero-note"><a href="app/?demo=1&amp;tour=1#/p/acme-payroll/overview">See the sample first <span aria-hidden="true">→</span></a></p>
+      </div>
     </section>
   </main>
 
