@@ -122,7 +122,10 @@ class SiteBuildTests(unittest.TestCase):
             page = LandingElements((self.out / path).read_text())
             self.assertIn(prefix + "appearance.css", [link["href"] for link in page.attributes("link")])
             self.assertIn(prefix + "appearance.js", [script["src"] for script in page.attributes("script")])
-            self.assertTrue(any("data-theme-toggle" in button for button in page.attributes("button")))
+            # Light only: no light/dark switch on either page.
+            self.assertFalse(any("data-theme-toggle" in button for button in page.attributes("button")))
+            if not prefix:
+                self.assertIn({"name": "color-scheme", "content": "light"}, page.attributes("meta"))
             policy = next(m["content"] for m in page.attributes("meta") if m.get("http-equiv") == "Content-Security-Policy")
             self.assertIn("font-src 'self'", policy.split("; "))
         for name in ("geist-latin.woff2", "manrope-latin.woff2"):
@@ -154,20 +157,21 @@ class SiteBuildTests(unittest.TestCase):
         page = LandingElements((self.out / "index.html").read_text())
         images = page.attributes("img")
         pictures = [img for img in images if img["src"].startswith("assets/landing/")]
-        self.assertGreaterEqual(len(pictures), 18)
+        self.assertGreaterEqual(len(pictures), 9)
         for img in pictures:
             self.assertTrue((self.out / img["src"]).is_file(), img["src"])
             self.assertLess((self.out / img["src"]).stat().st_size, 80 * 1024, img["src"])
             self.assertTrue(img.get("width") and img.get("height") and img.get("alt"), img["src"])
 
-    def test_both_hero_pictures_load_without_waiting_for_a_scroll(self):
-        # The hero sits under the headline in both themes; a lazy one can stay empty until the page moves.
+    def test_landing_is_light_only_and_the_hero_loads_without_waiting_for_a_scroll(self):
         page = LandingElements((self.out / "index.html").read_text())
-        heroes = [img for img in page.attributes("img") if img["src"] in
-                  ("assets/landing/hero.webp", "assets/landing/hero-dark.webp")]
-        self.assertEqual(len(heroes), 2)
-        for img in heroes:
-            self.assertNotEqual(img.get("loading"), "lazy", img["src"])
+        sources = [img["src"] for img in page.attributes("img")] + [s.get("srcset", "") for s in page.attributes("source")]
+        self.assertEqual([src for src in sources if "dark" in src], [])
+        self.assertEqual([p.name for p in (self.out / "assets/landing").iterdir() if "dark" in p.name], [])
+        hero = [img for img in page.attributes("img") if img["src"] == "assets/landing/hero.webp"]
+        self.assertEqual(len(hero), 1)
+        self.assertNotEqual(hero[0].get("loading"), "lazy")
+        self.assertIn("dataset.theme = 'light'", (self.out / "appearance.js").read_text())
 
     def test_dashboard_sets_no_inline_style_attribute(self):
         # The site's policy is style-src 'self': a style attribute is blocked and logs a console error.

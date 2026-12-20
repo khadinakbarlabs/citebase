@@ -59,17 +59,17 @@ def check_public_journey(page, base):
     page.goto(base)
     expect(page.get_by_role("heading", level=1)).to_have_text("Does AI recommend your business?")
     expect(page.get_by_role("img", name=re.compile("Acme Payroll is recommended in 31%")).first).to_be_visible()
-    appearance = page.get_by_role("button", name="Dark appearance")
-    appearance.click()
-    expect(appearance).to_have_attribute("aria-pressed", "true")
+    # Light only: there is no light/dark switch, and an old saved dark choice is cleared.
+    expect(page.get_by_role("button", name="Dark appearance")).to_have_count(0)
+    page.evaluate("localStorage.setItem('citebase.appearance', 'dark')")
     setup = page.locator("details.setup")
     expect(setup).not_to_have_attribute("open", "")
     page.goto(base + "/app/?demo=1#/p/northwind-cafe/answers")
     expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/answers")
     expect(page.get_by_role("heading", name="Northwind Café", exact=True)).to_be_visible()
-    expect(appearance).to_have_attribute("aria-pressed", "true")
-    appearance.click()
-    expect(appearance).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_role("button", name="Dark appearance")).to_have_count(0)
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    assert page.evaluate("localStorage.getItem('citebase.appearance')") is None
     desktop_view = page.viewport_size
     page.set_viewport_size({"width": 320, "height": 740})
     fits_viewport(page)
@@ -106,7 +106,7 @@ def check_public_journey(page, base):
 
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(base)
-    expect(appearance).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
     fits_viewport(page)
     page.goto(base + "/app/?demo=1#/p/acme-payroll/todo?record=sample-2")
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo?record=sample-2")
