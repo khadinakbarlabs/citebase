@@ -29,8 +29,10 @@ class WordPressPublishTests(unittest.TestCase):
             build_site.build("https://citebase.example/", out)
             for rel in ("api/wordpress.js", "api/_lib/wordpress-publish.js", "api/_lib/wordpress-site.js", "app/wordpress.js"):
                 self.assertTrue((out / rel).is_file(), rel)
-            page = (out / "app/index.html").read_text()
+            page = (ROOT / "site/app/index.html").read_text()
             self.assertLess(page.index('src="wordpress.js"'), page.index('src="connections.js"'))
+            bundle = next((out / "app").glob("bundle.*.js")).read_text()
+            self.assertIn((ROOT / "site/app/wordpress.js").read_text(), bundle)
             functions = list((out / "api").glob("*.js"))
             self.assertLessEqual(len(functions), 12, "Vercel Hobby allows 12 functions")
 

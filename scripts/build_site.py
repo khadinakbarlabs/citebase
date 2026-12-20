@@ -11,6 +11,7 @@ For a loopback static server without Vercel functions, --local-static keeps sign
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -30,6 +31,49 @@ HEADERS = {"trailingSlash": True, "headers": [{"source": "/(.*)", "headers": [
     {"key": "X-Content-Type-Options", "value": "nosniff"}, {"key": "Referrer-Policy", "value": "no-referrer"},
     {"key": "X-Frame-Options", "value": "DENY"},
     {"key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()"}]}]}
+
+
+BUNDLE_CACHE = {"source": "/app/bundle.(.*)", "headers": [
+    {"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]}
+PAGE_SCRIPT = re.compile(r'<script src="(?!config\.js")([a-z0-9-]+\.js)"></script>\n?')
+PAGE_SHEET = re.compile(r'<link rel="stylesheet" href="([a-z0-9-]+\.css)">\n?')
+SHEET_IMPORT = re.compile(r'@import url\("([a-z0-9-]+\.css)"\);\n?')
+
+
+def bundle_dashboard(page: str, app_dir: Path) -> tuple[str, dict[str, str]]:
+    """Pack the dashboard's own scripts and stylesheets into one file each.
+
+    The page lists about a hundred small files; a browser fetches the scripts one after another, so the dashboard
+    stayed blank for a long time on a slow connection. The bundles keep the page's order, carry a content hash in
+    their name and are cached for good, so a return visit asks the server for nothing but the page itself.
+    Files outside app/ (appearance.css, appearance.js) stay as they are, and so does config.js: it is written per
+    site, so leaving it out keeps the bundle the same for every site.
+    """
+    scripts = PAGE_SCRIPT.findall(page)
+    sheets = PAGE_SHEET.findall(page)
+    if not scripts or not sheets:
+        raise SystemExit("site/app/index.html lists no dashboard scripts or stylesheets to bundle")
+
+    def sheet_text(name: str) -> str:
+        text = (app_dir / name).read_text()
+        # An @import only works at the top of a stylesheet, so a bundled sheet carries the imported file inline.
+        return SHEET_IMPORT.sub(lambda found: "" if found.group(1) in sheets else sheet_text(found.group(1)), text)
+
+    # The leading semicolon keeps one file's top-level "use strict" from switching the whole bundle to strict mode.
+    bundles = {
+        "js": ";\n" + "\n;\n".join((app_dir / name).read_text() for name in scripts) + "\n",
+        "css": "\n".join(sheet_text(name) for name in sheets) + "\n",
+    }
+    names: dict[str, str] = {}
+    for kind, text in bundles.items():
+        names[kind] = f"bundle.{hashlib.sha256(text.encode()).hexdigest()[:12]}.{kind}"
+        (app_dir / names[kind]).write_text(text)
+    first_script, first_sheet = f'<script src="{scripts[0]}"></script>', f'<link rel="stylesheet" href="{sheets[0]}">'
+    page = page.replace(first_script, "<!--BUNDLE-JS-->", 1).replace(first_sheet, "<!--BUNDLE-CSS-->", 1)
+    page = PAGE_SHEET.sub("", PAGE_SCRIPT.sub("", page))
+    page = page.replace("<!--BUNDLE-JS-->", f'<script src="{names["js"]}"></script>')
+    page = page.replace("<!--BUNDLE-CSS-->", f'<link rel="stylesheet" href="{names["css"]}">')
+    return page, names
 
 
 def build(site: str, out: Path, client_id: str | None = None, api: str = API, *, history_only: bool = False,
@@ -97,11 +141,15 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     if "<!--CSP-->" not in page:
         raise SystemExit("site/app/index.html lost its <!--CSP--> marker")
     policy = CSP.format(api=api, token_source="https://console-backend.apify.com " if local_static else "")
-    write("app/index.html", page.replace("<!--CSP-->", f'<meta http-equiv="Content-Security-Policy" content="{policy}">'))
+    for stale in (out / "app").glob("bundle.*"):
+        stale.unlink()
     for asset in sorted((SRC / "app").iterdir()):
         if asset.suffix in (".css", ".js"):
             copy(f"app/{asset.name}")
     write("app/config.js", "window.__CB=" + json.dumps(config, indent=1) + ";\n")
+    page, bundles = bundle_dashboard(page, out / "app")
+    written.extend(f"app/{name}" for name in bundles.values())
+    write("app/index.html", page.replace("<!--CSP-->", f'<meta http-equiv="Content-Security-Policy" content="{policy}">'))
     function = SRC / "api" / "session.js"
     if not local_static:
         (out / "api").mkdir(exist_ok=True)
@@ -110,6 +158,7 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     elif (out / "api/session.js").exists():
         (out / "api/session.js").unlink()
     hosting = dict(HEADERS)
+    hosting["headers"] = [*HEADERS["headers"], BUNDLE_CACHE]
     hosting["redirects"] = [{"source": "/landing.html", "destination": "/", "permanent": True}]
     if not local_static and not history_only:
         (out / "api" / "_lib").mkdir(parents=True, exist_ok=True)

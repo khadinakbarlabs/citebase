@@ -25,7 +25,8 @@ class BingConnectionTests(unittest.TestCase):
                 self.assertTrue((out / rel).is_file(), rel)
             hosting = json.loads((out / "vercel.json").read_text())
             self.assertEqual(hosting["functions"]["api/bing.js"]["maxDuration"], 300)
-            self.assertIn('<script src="bing.js"></script>', (out / "app/index.html").read_text())
+            self.assertIn('<script src="bing.js"></script>', (ROOT / "site/app/index.html").read_text())
+            self.assertIn((ROOT / "site/app/bing.js").read_text(), next((out / "app").glob("bundle.*.js")).read_text())
             build_site.build("http://127.0.0.1:8000/", out, local_static=True)
             self.assertFalse((out / "api/bing.js").exists())
 
