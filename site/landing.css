@@ -82,15 +82,7 @@ h3 { font-weight: 500; font-size: 18px; letter-spacing: -0.012em; }
 .asks code { justify-self: start; padding: 5px 10px; border: 1px solid var(--lp-line); border-radius: 6px; background: var(--lp-card); font: 500 13px/1.3 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
 .asks span { color: var(--lp-muted); }
 .works { margin-top: 28px; font-size: 15px; color: var(--lp-muted); }
-.setup { margin-top: 14px; }
-.setup summary { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border-radius: 8px; background: var(--lp-accent); color: #fff; font-weight: 500; font-size: 15px; cursor: pointer; list-style: none; transition: background-color 0.2s; }
-.setup summary::-webkit-details-marker { display: none; }
-.setup summary:hover { background: #5720cd; }
-.setup-body { margin-top: 16px; padding: 20px; background: var(--lp-card); border: 1px solid var(--lp-line); border-radius: var(--lp-r); font-size: 15px; }
-.setup-body h3 { font-size: 16px; margin-top: 18px; }
-.setup-body h3:first-child { margin-top: 0; }
-.setup-body p { margin-top: 6px; color: var(--lp-muted); }
-.setup-body code { font: 13px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+.setup-go { margin-top: 18px; }
 .code-box { margin-top: 10px; background: #151412; color: #ece8e0; border-radius: 8px; overflow: hidden; }
 .code-tools { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px 6px 12px; font-size: 12px; color: #9b958a; border-bottom: 1px solid #2c2a26; }
 .code-tools button { height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid #3a3732; background: transparent; color: #ece8e0; font: inherit; cursor: pointer; }
@@ -178,7 +170,9 @@ h3 { font-weight: 500; font-size: 18px; letter-spacing: -0.012em; }
 }
 @media (max-width: 720px) {
   .wrap { width: min(1180px, 100% - 32px); }
-  .top nav, .top-gh { display: none; }
+  .top nav, .top-gh span { display: none; }
+  .top-gh { width: 36px; padding: 0; justify-content: center; }
+  .top-actions { gap: 14px; }
   .top-actions { margin-left: auto; }
   .top-signin { border-left: 0; padding-left: 0; }
   .hero { padding-top: 52px; }
@@ -374,4 +368,35 @@ h1 span { width: fit-content; margin-inline: auto; padding-inline: 0.08em;
   .backdrop { height: 560px; } .glow { filter: blur(48px); opacity: 0.6; }
   .final { padding: 64px 0; } .final-panel { padding: 56px 20px; border-radius: 18px; }
   .rank { padding: 20px; }
+}
+
+/* GitHub button and the connect section. */
+.gh { width: 18px; height: 18px; flex: none; }
+.top-gh { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 8px; background: var(--lp-ink); color: #fff; font-size: 14px; font-weight: 500; transition: background-color 0.2s, transform 0.2s var(--lp-ease); }
+.top-gh:hover { color: #fff; background: #000; text-decoration: none; transform: translateY(-1px); }
+.foot-gh { display: inline-flex; align-items: center; gap: 6px; }
+.foot-gh .gh { width: 15px; height: 15px; }
+#connect { scroll-margin-top: 72px; }
+.connect-link { margin: 26px 0 18px; }
+.connect-link .code-box { margin-top: 0; }
+.copy-result { min-height: 20px; margin-top: 6px; font-size: 13px; color: var(--lp-muted); }
+.clients { display: grid; gap: 10px; }
+.client { padding: 0 20px; transition: border-color 0.2s, box-shadow 0.2s; }
+.client:hover, .client[open] { border-color: #b9b3a8; }
+.client[open] { box-shadow: 0 18px 40px -30px rgb(17 17 17 / 0.5); }
+.client summary { display: flex; align-items: center; gap: 12px; min-height: 60px; cursor: pointer; list-style: none; font-size: 17px; }
+.client summary::-webkit-details-marker { display: none; }
+.client summary b { font-weight: 500; }
+.client summary span { font-size: 14px; color: var(--lp-muted); }
+.client summary::after { content: "+"; margin-left: auto; font-size: 22px; line-height: 1; color: var(--lp-muted); }
+.client[open] summary::after { content: "–"; }
+.client-ic { width: 22px; height: 22px; flex: none; }
+.client-body { padding: 0 0 18px 34px; font-size: 15px; color: #3b3832; }
+.client-body ol { display: grid; gap: 8px; padding-left: 18px; list-style: decimal; }
+.client-body code { font: 13px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+.client-body .code-box { margin-top: 12px; }
+@media (max-width: 720px) {
+  .client { padding: 0 14px; }
+  .client-body { padding-left: 0; }
+  .client summary span { display: none; }
 }

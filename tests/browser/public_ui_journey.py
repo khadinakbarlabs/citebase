@@ -62,8 +62,12 @@ def check_public_journey(page, base):
     # Light only: there is no light/dark switch, and an old saved dark choice is cleared.
     expect(page.get_by_role("button", name="Dark appearance")).to_have_count(0)
     page.evaluate("localStorage.setItem('citebase.appearance', 'dark')")
-    setup = page.locator("details.setup")
-    expect(setup).not_to_have_attribute("open", "")
+    # The connector link is always visible; Claude's steps are open, the other assistants closed.
+    expect(page.locator("#connector-address")).to_contain_text("https://mcp.apify.com/?actors=khadinakbar/citebase")
+    clients = page.locator("#connect details.client")
+    expect(clients).to_have_count(5)
+    expect(clients.first).to_have_attribute("open", "")
+    expect(clients.nth(1)).not_to_have_attribute("open", "")
     page.goto(base + "/app/?demo=1#/p/northwind-cafe/answers")
     expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/answers")
     expect(page.get_by_role("heading", name="Northwind Café", exact=True)).to_be_visible()

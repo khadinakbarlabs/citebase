@@ -108,13 +108,15 @@ class SiteBuildTests(unittest.TestCase):
         links = {link["href"] for link in page.attributes("a")}
         anchors = {attrs["id"] for _, attrs in page.elements if "id" in attrs}
         self.assertTrue({link[1:] for link in links if link.startswith("#")} <= anchors)
-        self.assertTrue({"#workflow", "#install", "/api/session/?start",
+        self.assertTrue({"#workflow", "#connect", "/api/session/?start",
                          "app/?demo=1&tour=1#/p/acme-payroll/overview"} <= links)
         self.assertNotIn("app/", links)
-        # The setup commands stay on the page, inside a closed "Show setup steps" disclosure.
-        setup = [attrs for attrs in page.attributes("details") if "setup" in attrs.get("class", "")]
-        self.assertEqual(len(setup), 1)
-        self.assertNotIn("open", setup[0])
+        # The connector link is always visible; each assistant's steps sit in its own disclosure, Claude open first.
+        clients = [attrs for attrs in page.attributes("details") if "client" in attrs.get("class", "")]
+        self.assertEqual(len(clients), 5)
+        self.assertEqual(["open" in attrs for attrs in clients], [True, False, False, False, False])
+        self.assertIn('<code id="connector-address">https://mcp.apify.com/?actors=khadinakbar/citebase&amp;tools=',
+                      (self.out / "index.html").read_text())
         self.assertIn("claude plugin install citebase@citebase", (self.out / "index.html").read_text())
 
     def test_shared_appearance_is_served_from_the_site_on_both_pages(self):
