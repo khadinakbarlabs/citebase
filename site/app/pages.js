@@ -7,6 +7,10 @@
   var OWNER = 'khadinakbar';
   var IMPORTABLE = ['ai-search-brand-monitor', 'google-ai-overviews-scraper', 'google-ai-mode-scraper', 'ai-search-visibility-tracker', 'ai-citations-tracker'];
   var actorCache = {};
+  // Written by the build from the connector's code. Missing on an older config: then every Actor by OWNER counts.
+  var DATA_TOOLS = Array.isArray((window.__CB || {}).dataTools) ? window.__CB.dataTools : null;
+  var MAX_SQUARES = 5;   // squares that fit in one day's column; busier charts switch to scaled bars
+  function isCitebaseActor(a) { return !!a && a.username === OWNER && (!DATA_TOOLS || DATA_TOOLS.indexOf(a.name) >= 0); }
 
   function card(title, sub, body, tools) {
     return h('section', { class: 'card' }, h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: title }), sub ? h('p', { class: 'sub', text: sub }) : null),
@@ -42,7 +46,7 @@
       var runs = page.items || [];
       var ids = runs.map(function (r) { return r.actId; }).filter(function (x, i, all) { return all.indexOf(x) === i; }).slice(0, 40);
       return Promise.all(ids.map(actor)).then(function () {
-        return runs.filter(function (r) { var a = actorCache[r.actId]; return a && a.username === OWNER; })
+        return runs.filter(function (r) { return isCitebaseActor(actorCache[r.actId]); })
           .map(function (r) { var a = actorCache[r.actId]; return Object.assign({}, r, { actorName: a.name, actorTitle: a.title || a.name }); });
       });
     });
@@ -82,10 +86,17 @@
       var t = tally[d], parts = [t.done ? t.done + ' done' : '', t.run ? t.run + ' running' : '', t.bad ? t.bad + ' failed' : ''].filter(Boolean);
       return CB.short(d) + ': ' + (parts.length ? parts.join(', ') : 'no checks');
     });
+    var dense = most > MAX_SQUARES;
     var cols = days.map(function (d, i) {
-      var t = tally[d], cells = [];
-      ['done', 'bad', 'run'].forEach(function (k) { for (var n = 0; n < t[k]; n++) cells.push(h('span', { class: 'act-cell ' + k })); });
-      return h('li', { class: 'act-day', title: say[i] }, h('span', { class: 'act-stack' }, cells));
+      var t = tally[d], cells = [], total = t.done + t.run + t.bad;
+      ['done', 'bad', 'run'].forEach(function (k) {
+        // A busy day cannot fit one square per check, so each status becomes one segment sized by its count.
+        if (dense) { if (t[k]) { var seg = h('span', { class: 'act-cell ' + k }); seg.style.setProperty('flex-grow', String(t[k])); cells.push(seg); } }
+        else for (var n = 0; n < t[k]; n++) cells.push(h('span', { class: 'act-cell ' + k }));
+      });
+      var stack = h('span', { class: 'act-stack' + (dense ? ' is-dense' : '') }, cells);
+      if (dense) stack.style.setProperty('height', (total ? Math.max(8, total / most * 100) : 0) + '%');
+      return h('li', { class: 'act-day', title: say[i] }, stack);
     });
     return h('div', { class: 'act-strip-wrap' }, h('ul', { class: 'act-strip', role: 'img', 'aria-label': 'Checks per day, last 14 days. ' + say.join('. ') }, cols),
       h('p', { class: 'act-axis', 'aria-hidden': 'true' }, h('span', { text: CB.short(days[0]) }), h('span', { text: CB.short(days[days.length - 1]) })));
@@ -109,7 +120,7 @@
         var k = (r.startedAt || '').slice(0, 10);
         if (k in tally) tally[k][/RUNNING|READY/.test(r.status) ? 'run' : r.status === 'SUCCEEDED' ? 'done' : 'bad']++;
       });
-      body.appendChild(card('Checks per day', 'The last 14 days. Each square is one check: filled green is done, striped red is failed or stopped, an empty ring is still running.', dayStrip(days, tally)));
+      body.appendChild(card('Checks per day', 'The last 14 days. Filled green is done, striped red is failed or stopped, an empty ring is still running.', dayStrip(days, tally)));
       var chosen = {};
       var importBtn = h('button', { type: 'button', class: 'btn tiny', text: 'Import selected', disabled: true });
       importBtn.addEventListener('click', function () {

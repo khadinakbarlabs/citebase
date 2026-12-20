@@ -40,6 +40,19 @@ PAGE_SHEET = re.compile(r'<link rel="stylesheet" href="([a-z0-9-]+\.css)">\n?')
 SHEET_IMPORT = re.compile(r'@import url\("([a-z0-9-]+\.css)"\);\n?')
 
 
+def data_tools() -> list[str]:
+    """Names of the Actors Citebase itself can run, read from the connector's own code.
+
+    The Activity page uses this to show Citebase's checks and leave out the visitor's unrelated Apify runs.
+    """
+    names: set[str] = set()
+    for source in sorted((ROOT / "connector").glob("*.py")):
+        names.update(re.findall(r"khadinakbar/([a-z0-9][a-z0-9-]+)", source.read_text()))
+    if "citebase" not in names:
+        raise SystemExit("connector/ no longer names khadinakbar/citebase; the Activity filter would hide every run")
+    return sorted(names)
+
+
 def bundle_dashboard(page: str, app_dir: Path) -> tuple[str, dict[str, str]]:
     """Pack the dashboard's own scripts and stylesheets into one file each.
 
@@ -102,6 +115,7 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     public_id = client_id or client["client_id"]
     config = {"api": api, "oauth": {"authorize": AUTHORIZE, "token": TOKEN, "clientId": public_id,
                                     "redirectUri": redirect, "scope": "full_api_access", "session": not local_static}}
+    config["dataTools"] = data_tools()
     if history_only:
         config["projectWork"] = False
     (out / "app").mkdir(parents=True, exist_ok=True)

@@ -262,6 +262,24 @@ class DashboardBundleTests(unittest.TestCase):
             self.assertEqual(len(list((out / "app").glob("bundle.*.js"))), 1)
 
 
+class ActivityFilterTests(unittest.TestCase):
+    def test_config_lists_the_data_tools_the_connector_can_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_site.build("https://citebase.example/", out)
+            config = json.loads((out / "app/config.js").read_text().removeprefix("window.__CB=").rstrip().rstrip(";"))
+            tools = config["dataTools"]
+            self.assertEqual(tools, sorted(set(tools)))
+            for name in ("citebase", "ai-search-brand-monitor", "google-ai-overviews-scraper", "scrape-google-serp"):
+                self.assertIn(name, tools)
+            self.assertNotIn("vibeleads", tools)
+
+    def test_activity_keeps_only_citebase_actors_and_survives_an_older_config(self):
+        source = (ROOT / "site/app/pages.js").read_text()
+        self.assertIn("a.username === OWNER && (!DATA_TOOLS || DATA_TOOLS.indexOf(a.name) >= 0)", source)
+        self.assertIn("return runs.filter(function (r) { return isCitebaseActor(actorCache[r.actId]); })", source)
+
+
 class PageScriptsTests(unittest.TestCase):
     def test_every_script_the_page_loads_exists(self):
         html = (ROOT / "site/app/index.html").read_text()

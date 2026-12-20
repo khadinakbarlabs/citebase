@@ -38,7 +38,7 @@
       h('div', { class: 'c6-card-top' }, tile(c.icon), h('h3', { text: c.title }), h('span', { class: 'c6-state', text: c.stateLabel })),
       h('p', { class: 'c6-what', text: c.what }), c.detail ? h('p', { class: 'c6-detail', text: c.detail }) : null,
       fx.length ? h('dl', { class: 'c6-facts' }, fx) : null,
-      fold('Price', [c.cost]), actions ? h('div', { class: 'c6-card-foot' }, actions) : null);
+      fold('See price', [c.cost]), actions ? h('div', { class: 'c6-card-foot' }, actions) : null);
   }
   function scheduleHead(slug, entry, hdr, questions, reload) {
     var T = CB.workUI.scheduleTools;
@@ -59,7 +59,7 @@
     return h('section', { class: 'card c6-empty', 'aria-label': 'No automatic checks yet' }, tile('calendar'),
       h('div', {}, h('h3', { text: 'Nothing runs on its own yet' }),
         h('p', { hidden: true, id: 'c6-empty-why', text: 'Automatic checks repeat on a day you pick, so new numbers arrive without you asking. Nothing starts without your yes, and the price is shown first.' }),
-        fold('Price', [CB.money.line()]),
+        fold('See price', [CB.money.line()]),
         h('button', { type: 'button', class: 'btn small', 'aria-describedby': 'c6-empty-why', title: 'Repeat checks on a day you pick. Nothing starts without your yes, and the price is shown first.', text: 'Turn on automatic checks', onclick: function () { T.editor(slug, reload, null, questions); } })));
   }
   function automatic(body, d, slug, reload) {

@@ -135,3 +135,12 @@ a.ext .ic{width:14px;height:14px;vertical-align:-2px}
 .c6-left{margin:0;color:var(--ink-2);font-size:var(--fs-md);font-variant-numeric:tabular-nums}
 
 .act-stack{max-width:30px;margin-inline:auto}
+
+/* Busy days: one scaled bar per day, split by status, so the chart never spills out of its box. */
+.act-stack.is-dense{gap:1px;min-height:0}
+.act-stack.is-dense .act-cell{height:auto;min-height:3px;flex:1 1 0}
+/* The price fold is closed by default; a caret shows it opens. */
+.c6-fold summary{gap:.3rem;list-style:none}
+.c6-fold summary::-webkit-details-marker{display:none}
+.c6-fold summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform var(--fast)}
+.c6-fold[open] summary::after{transform:rotate(45deg)}
