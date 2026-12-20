@@ -223,6 +223,45 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class DashboardBundleTests(unittest.TestCase):
+    def test_built_page_loads_one_script_bundle_and_one_style_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_site.build("https://citebase.example/", out)
+            built = (out / "app/index.html").read_text()
+            source = (ROOT / "site/app/index.html").read_text()
+            scripts = re.findall(r'<script src="([^"]+)"', built)
+            sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', built)
+            self.assertEqual(len(scripts), 3, scripts)  # appearance.js, config.js, the bundle
+            self.assertEqual(scripts[:2], ["../appearance.js", "config.js"])
+            self.assertRegex(scripts[2], r"^bundle\.[0-9a-f]{12}\.js$")
+            self.assertEqual(sheets[0], "../appearance.css")
+            self.assertEqual(len(sheets), 2, sheets)
+            self.assertRegex(sheets[1], r"^bundle\.[0-9a-f]{12}\.css$")
+
+            bundle = (out / "app" / scripts[2]).read_text()
+            order = [name for name in re.findall(r'<script src="([a-z0-9-]+\.js)"', source) if name != "config.js"]
+            places = [bundle.index((ROOT / "site/app" / name).read_text()) for name in order]
+            self.assertEqual(places, sorted(places), "scripts keep the page's order")
+            self.assertNotIn("window.__CB=", bundle)
+
+            styles = (out / "app" / sheets[1]).read_text()
+            self.assertNotIn("@import", styles)
+            self.assertTrue(styles.rstrip().endswith((ROOT / "site/app/consistency.css").read_text().rstrip()))
+
+            hosting = json.loads((out / "vercel.json").read_text())
+            cached = [rule for rule in hosting["headers"] if rule["source"] == "/app/bundle.(.*)"]
+            self.assertEqual(cached[0]["headers"][0]["value"], "public, max-age=31536000, immutable")
+
+    def test_a_rebuild_leaves_no_old_bundle_behind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_site.build("https://citebase.example/", out)
+            (out / "app/bundle.000000000000.js").write_text("old")
+            build_site.build("https://citebase.example/", out)
+            self.assertEqual(len(list((out / "app").glob("bundle.*.js"))), 1)
+
+
 class PageScriptsTests(unittest.TestCase):
     def test_every_script_the_page_loads_exists(self):
         html = (ROOT / "site/app/index.html").read_text()
