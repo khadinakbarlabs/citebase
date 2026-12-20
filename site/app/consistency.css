@@ -64,3 +64,13 @@ body .plan-item { padding: 14px 16px 14px 18px; border-radius: var(--r); }
 body .report-tile { display: flex; flex-direction: column; gap: 8px; }
 body .report-tile > p { flex: 1 0 auto; margin: 0 0 4px; }
 body .report-tile .btn { align-self: flex-start; }
+
+/* ---------- "nothing yet" cards: one slim line, not a tall box ---------- */
+/* A card whose whole body is an empty note reads as a single row: title, then the note in grey. */
+.card:has(> .empty:last-child):not(:has(> .empty ~ *)) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-block: 14px; }
+.card:has(> .empty:last-child) > .card-top { margin: 0; }
+.card:has(> .empty:last-child) > .empty { flex: 1 1 320px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-md); }
+.card:has(> .empty:last-child) > .empty::before { display: none; }
+
+/* One promo at a time on Projects: the Full view suggestion comes first, the workspace guide waits. */
+#main:has(.fv-suggest) .welcome-guide { display: none; }

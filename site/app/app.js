@@ -649,6 +649,11 @@
       series = engines.map(function (k) { return { name: CB.engine(k), cls: CB.ecls(k), vals: snaps.map(function (x) { return value(x, x.by_engine && x.by_engine[k]); }) }; });
       leg = legend(engines.map(function (k) { return [CB.engine(k), CB.ecls(k)]; }));
     }
+    // Every check so far reads zero: a tall chart of a flat line says nothing, so one quiet line stands in for it.
+    var readings = [].concat.apply([], series.map(function (se) { return se.vals; })).filter(function (v) { return v != null; });
+    if (readings.length && readings.every(function (v) { return v === 0; })) {
+      return empty(mname + ' over time', '0% in ' + (snaps.length === 1 ? 'your first check' : 'all ' + snaps.length + ' checks') + ' so far. The line appears once a check is above zero.');
+    }
     var placed = log && log.length ? CB.proof.place(log, snaps.map(function (x) { return x.saved_on; })) : [];
     var marks = CB.proof.chartMarks(placed);
     if (marks.length) leg.appendChild(h('span', {}, h('i', { class: 'mark' }), 'Change logged'));
@@ -722,8 +727,10 @@
       answers.sync(); draw();
     }
     if (lead) body.appendChild(lead.node);
-    body.appendChild(h('div', { class: 'c4-pair' }, rivalsCard(d.rivals),
-      card('Latest answers', 'Choose one to read it word for word and see the sites it quoted. These are the exact words saved by your AI checks. “Named” means your brand name or website appears in the wording.', answers.node, null, 'c4-latest-card')));
+    var hasRivals = !!(d.rivals && d.rivals.brands && d.rivals.brands.length >= 2);
+    var latestCard = card('Latest answers', 'Choose one to read it word for word and see the sites it quoted. These are the exact words saved by your AI checks. “Named” means your brand name or website appears in the wording.', answers.node, null, 'c4-latest-card');
+    body.appendChild(h('div', { class: 'c4-pair' }, hasRivals ? rivalsCard(d.rivals) : null, latestCard));
+    if (!hasRivals) body.appendChild(rivalsCard(d.rivals));
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
     body.appendChild(holder); draw();
     body.appendChild(compareCard(snaps, engines, d.project));
@@ -783,6 +790,11 @@
   }
   function compareCard(snaps, engines, project) {
     if (snaps.length < 2) return empty('Compare two AI checks', 'Needs two AI checks. Re-check in about a month to see what moved.');
+    var moved = snaps.some(function (x) {
+      return [x].concat(Object.keys(x.by_engine || {}).map(function (k) { return x.by_engine[k]; }))
+        .some(function (r) { return r && (r.recommendation_share > 0 || r.mentioned_rate > 0); });
+    });
+    if (!moved) return empty('Compare two AI checks', 'Every check reads 0% so far, so nothing has moved yet.');
     var a = h('select', { 'aria-label': 'First AI check' }), b = h('select', { 'aria-label': 'Second AI check' });
     snaps.forEach(function (x, i) {
       var name = x.snapshot === 'baseline' ? 'Starting point (' + short(x.saved_on) + ')' : CB.roundName(x);
