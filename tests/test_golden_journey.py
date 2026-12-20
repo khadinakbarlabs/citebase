@@ -278,7 +278,8 @@ class GoldenJourney(ServerCase):
         combined = (await web.call("next_steps", audit=audit, report=measured))["steps"]
         self.assertEqual(combined[-1]["step"], "Check again in 30 days")
         self.assertTrue(all(not s["step"].startswith("Get your brand onto") for s in combined))  # 55% is not "low"
-        self.assertTrue({s["based_on"] for s in combined[:-1]} <= problem_checks)
+        # 30 days after CHANGE_DAY the logged experiment is due, so a "Re-measure" step joins the site problems
+        self.assertTrue({s["based_on"] for s in combined[:-1]} <= problem_checks | {"experiment log"})
 
         # 9. the shareable report repeats the headline number, the verdict wording and the site problems
         report = await web.call("make_report", project=PROJECT)

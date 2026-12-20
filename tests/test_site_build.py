@@ -122,7 +122,10 @@ class SiteBuildTests(unittest.TestCase):
             page = LandingElements((self.out / path).read_text())
             self.assertIn(prefix + "appearance.css", [link["href"] for link in page.attributes("link")])
             self.assertIn(prefix + "appearance.js", [script["src"] for script in page.attributes("script")])
-            self.assertTrue(any("data-theme-toggle" in button for button in page.attributes("button")))
+            # Light only: no light/dark switch on either page.
+            self.assertFalse(any("data-theme-toggle" in button for button in page.attributes("button")))
+            if not prefix:
+                self.assertIn({"name": "color-scheme", "content": "light"}, page.attributes("meta"))
             policy = next(m["content"] for m in page.attributes("meta") if m.get("http-equiv") == "Content-Security-Policy")
             self.assertIn("font-src 'self'", policy.split("; "))
         for name in ("geist-latin.woff2", "manrope-latin.woff2"):
@@ -141,24 +144,37 @@ class SiteBuildTests(unittest.TestCase):
         ))
         page = (self.out / "index.html").read_text()
         latest = payroll["snapshots"][-1]
-        self.assertIn(f'{round(100 * latest["recommendation_share"])}<span>%</span>', page)
+        self.assertIn(f'Recommended in {round(100 * latest["recommendation_share"])}% of answers', page)
+        css = (self.out / "landing.css").read_text()
         for engine, label in (("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"),
                               ("gemini", "Gemini"), ("google-aio", "Google AI Overviews")):
             share = round(100 * latest["by_engine"][engine]["recommendation_share"])
-            self.assertIn(f'<span class="bar-name">{label}</span>', page)
-            self.assertIn(f'<b>{share}%</b>', page)
-            self.assertIn(f'p{share} i', (self.out / "landing.css").read_text())
-        self.assertEqual(page.count('class="sample-tag"'), 10)
+            self.assertIn(f'<dt>{label}</dt><dd>{share}%</dd>', page)
+            self.assertIn(f'<span class="fill w{share}"></span></span><b>{share}%</b>', page)
+            self.assertIn(f'.w{share} {{ width: {share}%; }}', css)
+        # Every sample reading says it is a sample: the product window and the chat window.
+        self.assertIn("<figcaption>Sample project: Acme Payroll</figcaption>", page)
+        self.assertIn("<em>Sample</em>", page)
 
     def test_landing_pictures_are_built_with_size_and_alt(self):
         page = LandingElements((self.out / "index.html").read_text())
         images = page.attributes("img")
         pictures = [img for img in images if img["src"].startswith("assets/landing/")]
-        self.assertGreaterEqual(len(pictures), 18)
+        self.assertEqual([img["src"] for img in pictures], ["assets/landing/dash.webp"])
         for img in pictures:
             self.assertTrue((self.out / img["src"]).is_file(), img["src"])
             self.assertLess((self.out / img["src"]).stat().st_size, 80 * 1024, img["src"])
             self.assertTrue(img.get("width") and img.get("height") and img.get("alt"), img["src"])
+
+    def test_landing_is_light_only_and_the_hero_loads_without_waiting_for_a_scroll(self):
+        page = LandingElements((self.out / "index.html").read_text())
+        sources = [img["src"] for img in page.attributes("img")] + [s.get("srcset", "") for s in page.attributes("source")]
+        self.assertEqual([src for src in sources if "dark" in src], [])
+        self.assertEqual([p.name for p in (self.out / "assets/landing").iterdir() if "dark" in p.name], [])
+        hero = [img for img in page.attributes("img") if img["src"] == "assets/landing/dash.webp"]
+        self.assertEqual(len(hero), 1)
+        self.assertNotEqual(hero[0].get("loading"), "lazy")
+        self.assertIn("dataset.theme = 'light'", (self.out / "appearance.js").read_text())
 
     def test_dashboard_sets_no_inline_style_attribute(self):
         # The site's policy is style-src 'self': a style attribute is blocked and logs a console error.
