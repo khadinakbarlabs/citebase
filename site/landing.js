@@ -43,14 +43,6 @@
   }
   setupAccountLinks();
 
-  // A link to the setup section opens its closed steps.
-  function openSetupFromHash() {
-    if (location.hash !== '#install') return;
-    const setup = document.querySelector('#install .setup');
-    if (setup) setup.open = true;
-  }
-  openSetupFromHash();
-  window.addEventListener('hashchange', openSetupFromHash);
 
   // Fade each block up once as it scrolls into view, and fill the bars once.
   // Without the observer, or with reduced motion, everything stays in place and visible.
