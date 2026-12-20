@@ -58,7 +58,7 @@ def check_public_journey(page, base):
     expect(tour).to_be_hidden()
     page.goto(base)
     expect(page.get_by_role("heading", level=1)).to_have_text("Does AI recommend your business?")
-    expect(page.get_by_role("img", name=re.compile("Acme Payroll is recommended in 31%")).first).to_be_visible()
+    expect(page.get_by_role("img", name=re.compile("Acme Payroll: AI recommends it in 31%")).first).to_be_visible()
     # Light only: there is no light/dark switch, and an old saved dark choice is cleared.
     expect(page.get_by_role("button", name="Dark appearance")).to_have_count(0)
     page.evaluate("localStorage.setItem('citebase.appearance', 'dark')")

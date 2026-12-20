@@ -144,20 +144,23 @@ class SiteBuildTests(unittest.TestCase):
         ))
         page = (self.out / "index.html").read_text()
         latest = payroll["snapshots"][-1]
-        self.assertIn(f'{round(100 * latest["recommendation_share"])}<span>%</span>', page)
+        self.assertIn(f'Recommended in {round(100 * latest["recommendation_share"])}% of answers', page)
+        css = (self.out / "landing.css").read_text()
         for engine, label in (("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"),
                               ("gemini", "Gemini"), ("google-aio", "Google AI Overviews")):
             share = round(100 * latest["by_engine"][engine]["recommendation_share"])
-            self.assertIn(f'<span class="bar-name">{label}</span>', page)
-            self.assertIn(f'<b>{share}%</b>', page)
-            self.assertIn(f'p{share} i', (self.out / "landing.css").read_text())
-        self.assertEqual(page.count('class="sample-tag"'), 10)
+            self.assertIn(f'<dt>{label}</dt><dd>{share}%</dd>', page)
+            self.assertIn(f'<span class="fill w{share}"></span></span><b>{share}%</b>', page)
+            self.assertIn(f'.w{share} {{ width: {share}%; }}', css)
+        # Every sample reading says it is a sample: the product window and the chat window.
+        self.assertIn("<figcaption>Sample project: Acme Payroll</figcaption>", page)
+        self.assertIn("<em>Sample</em>", page)
 
     def test_landing_pictures_are_built_with_size_and_alt(self):
         page = LandingElements((self.out / "index.html").read_text())
         images = page.attributes("img")
         pictures = [img for img in images if img["src"].startswith("assets/landing/")]
-        self.assertGreaterEqual(len(pictures), 9)
+        self.assertEqual([img["src"] for img in pictures], ["assets/landing/dash.webp"])
         for img in pictures:
             self.assertTrue((self.out / img["src"]).is_file(), img["src"])
             self.assertLess((self.out / img["src"]).stat().st_size, 80 * 1024, img["src"])
@@ -168,7 +171,7 @@ class SiteBuildTests(unittest.TestCase):
         sources = [img["src"] for img in page.attributes("img")] + [s.get("srcset", "") for s in page.attributes("source")]
         self.assertEqual([src for src in sources if "dark" in src], [])
         self.assertEqual([p.name for p in (self.out / "assets/landing").iterdir() if "dark" in p.name], [])
-        hero = [img for img in page.attributes("img") if img["src"] == "assets/landing/hero.webp"]
+        hero = [img for img in page.attributes("img") if img["src"] == "assets/landing/dash.webp"]
         self.assertEqual(len(hero), 1)
         self.assertNotEqual(hero[0].get("loading"), "lazy")
         self.assertIn("dataset.theme = 'light'", (self.out / "appearance.js").read_text())
