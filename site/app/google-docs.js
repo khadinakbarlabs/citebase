@@ -143,7 +143,9 @@
       if (!active()) return;
       card.set(docsStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;
-      if (state.connected) button('Disconnect Google Docs', async () => { await api.disconnect(slug); await load(); }, true);
+      if (state.connected) button('Disconnect', () => {
+        CB.connectSteps.confirmDisconnect('docs', async () => { await api.disconnect(slug); await load(); });
+      }, true);
       else button(state.error ? 'Reconnect Google Docs' : 'Connect Google Docs', () => api.connect(slug, active, 'connections'));
     }
     load();

@@ -45,7 +45,7 @@ test('binds one OAuth flow and its property to the owner’s restricted project'
  store='store1';assert.equal((await callback(state)).statusCode,303);
  assert.doesNotMatch(JSON.stringify([...records]),/fixture-refresh/);
  const listed=(await post('properties')).data;
- assert.deepEqual(listed,{choices:[{id:'sc-domain:example.com',label:'sc-domain:example.com'}],website:'example.com',checked:1,unverified:[],others:[]});
+ assert.deepEqual(listed,{choices:[{id:'sc-domain:example.com',label:'sc-domain:example.com'}],website:'example.com',checked:1,unverified:[],others:[],rest:[]});
  assert.equal((await post('select',{property:'sc-domain:unrelated.com'})).statusCode,409);
  assert.equal((await post('select',{property:'sc-domain:example.com'})).statusCode,200);
  const synced=await post('sync');
@@ -59,6 +59,38 @@ test('binds one OAuth flow and its property to the owner’s restricted project'
  assert.equal((await post('status')).data.last_import.end_date,synced.data.endDate);
  assert.equal((await post('disconnect')).data.disconnected,true);
  assert.equal((await post('status')).data.connected,false);
+});
+test('the chooser lists other properties but never accepts one, and an ended sign-in says so',async t=>{
+ let ended=false;
+ t.mock.method(global,'fetch',async url=>{
+  url=String(url);
+  if(url.includes('oauth2.googleapis.com/token'))return ended?Response.json({error:'invalid_grant'},{status:400})
+   :Response.json({refresh_token:'second-refresh',access_token:'second-google',scope:'https://www.googleapis.com/auth/webmasters.readonly'});
+  if(url.endsWith('/sites'))return Response.json({siteEntry:[{siteUrl:'sc-domain:example.com',permissionLevel:'siteOwner'},
+   {siteUrl:'https://other.test/',permissionLevel:'siteOwner'},{siteUrl:'https://example.com/',permissionLevel:'siteUnverifiedUser'}]});
+  throw Error('Unexpected call in this test: '+url);
+ });
+ const post=(action,extra)=>run('POST','/api/google/',{project:'site-one',service:'gsc',action,...extra});
+ const flow=await post('connect'),state=new URL(flow.data.url).searchParams.get('state');
+ assert.equal((await run('GET','/api/google/?code=test&state='+state,null,{cookie:flow.headers['Set-Cookie'].split(';')[0]})).statusCode,303);
+ const listed=(await post('properties')).data;
+ assert.deepEqual(listed.choices,[{id:'sc-domain:example.com',label:'sc-domain:example.com'}]);
+ assert.deepEqual(listed.rest,[{label:'https://example.com/',why:'unverified'},{label:'https://other.test/',why:'other'}]);
+ for(const property of ['https://other.test/','https://example.com/',''])assert.equal((await post('select',{property})).statusCode,409,property);
+ assert.equal((await post('status')).data.property,null,'nothing was saved by a refused choice');
+ // The chosen property's name is kept beside its id (no token, no address of a person), so the card can show it.
+ assert.equal((await post('select',{property:'sc-domain:example.com'})).statusCode,200);
+ const kept=[...records].find(([key])=>key.includes('oauth.google.site-one.gsc.property.'))[1];
+ assert.deepEqual(kept,{property:'sc-domain:example.com',label:'sc-domain:example.com'});
+ assert.equal((await post('status')).data.property_label,'sc-domain:example.com');
+
+ ended=true;
+ for(const action of ['properties','select','sync']){
+  const gone=await post(action,{property:'sc-domain:example.com'});
+  assert.equal(gone.statusCode,409);
+  assert.deepEqual(gone.data,{error:'Your Google sign-in ended. Sign in again.',expired:true});
+ }
+ assert.equal((await post('disconnect')).data.disconnected,true);
 });
 test('Gmail needs its own grant and exact approval, sends once and stores its receipt',async t=>{
  const scope='https://www.googleapis.com/auth/gmail.send';

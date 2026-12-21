@@ -48,7 +48,9 @@
     }
     async function connect() {
       var account = CB.sessionId ? CB.sessionId() : null, result = await call(slug, 'connect');
-      if ((!CB.sessionId || account === CB.sessionId()) && active()) location.assign(result.url);
+      if ((CB.sessionId && account !== CB.sessionId()) || !active()) return;
+      CB.connectSteps.leave('slack', slug);
+      location.assign(result.url);
     }
     async function load() {
       var state;
@@ -56,13 +58,18 @@
       if (!active()) return;
       card.set(slackStatus(state)); box.replaceChildren();
       if (state.configured === false) return;
+      // Slack's own screen is where the channel is picked; back here, say which one it was.
+      if (CB.connectSteps.arrived('slack', slug) && state.connected) { say('Connected: ' + slackStatus(state).account); if (card.openUp) card.openUp(); }
       if (!state.connected || state.needs_reconnect || state.error) button(state.connected || state.error ? 'Reconnect Slack' : 'Add to Slack', connect);
       if (state.connected && !state.needs_reconnect) button('Send test message', async function () {
         var r = await call(slug, 'test'); say('Test message sent to ' + (r.channel || 'your channel') + '.'); await load();
       });
-      if (state.connected) button('Disconnect Slack', async function () {
-        await call(slug, 'disconnect'); await load();
-        say('Disconnected. Citebase stopped sending. To remove the app from Slack too, open Slack’s app settings.');
+      if (state.connected && !state.needs_reconnect) button('Change', connect, true);
+      if (state.connected) button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('slack', async function () {
+          await call(slug, 'disconnect'); await load();
+          say('Disconnected. Citebase stopped sending. To remove the app from Slack too, open Slack’s app settings.');
+        });
       }, true);
     }
     load();

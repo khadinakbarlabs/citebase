@@ -26,6 +26,8 @@ function covers(property,site){
 }
 // Shown only to the signed-in owner of the grant, so an empty result can explain itself.
 const MAX_OTHERS=5;
+// The picker lists what else the account holds, never selectable: names only, no ids.
+const MAX_REST=100;
 function website(site){const url=siteUrl(site);return url.host+pathOf(url);}
 async function scan(service,api,site){
  if(service==='gsc'){
@@ -35,9 +37,11 @@ async function scan(service,api,site){
   return {website:website(site),checked:entries.length,
    choices:matching.filter(p=>p.permissionLevel!=='siteUnverifiedUser').map(p=>({id:p.siteUrl,label:p.siteUrl})),
    unverified:matching.filter(p=>p.permissionLevel==='siteUnverifiedUser').map(p=>p.siteUrl).slice(0,MAX_OTHERS),
-   others:entries.filter(p=>!covers(p.siteUrl,site)&&p.permissionLevel!=='siteUnverifiedUser').map(p=>p.siteUrl).slice(0,MAX_OTHERS)};
+   others:entries.filter(p=>!covers(p.siteUrl,site)&&p.permissionLevel!=='siteUnverifiedUser').map(p=>p.siteUrl).slice(0,MAX_OTHERS),
+   rest:[...matching.filter(p=>p.permissionLevel==='siteUnverifiedUser').map(p=>({label:p.siteUrl,why:'unverified'})),
+    ...entries.filter(p=>!covers(p.siteUrl,site)&&p.permissionLevel!=='siteUnverifiedUser').map(p=>({label:p.siteUrl,why:'other'}))].slice(0,MAX_REST)};
  }
- const others=new Set();
+ const others=new Set(),rest=[];
  const list=[]; let cursor='', inspected=0, pages=0;
  do{
   if(++pages>100)throw Error('Account list too large');
@@ -60,11 +64,12 @@ async function scan(service,api,site){
     page=reply.nextPageToken;
    }while(page);
    if(streams.length)list.push({id:p.property,label:p.displayName+' ('+p.property+')',streams});
+   else if(rest.length<MAX_REST)rest.push({label:String(p.displayName||p.property).slice(0,200),why:'other'});
   }
   cursor=data.nextPageToken;
   if(cursor && list.length>5000)throw Error('Property list too large');
  }while(cursor);
- return {website:website(site),checked:inspected,choices:list,unverified:[],others:[...others]};
+ return {website:website(site),checked:inspected,choices:list,unverified:[],others:[...others],rest};
 }
 async function properties(service,api,site){return (await scan(service,api,site)).choices;}
 // Search Console: one 28-day window plus the equal window before it, each split by

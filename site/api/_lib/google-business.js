@@ -9,7 +9,7 @@ const PERFORMANCE='https://businessprofileperformance.googleapis.com/v1/';
 // Reviews come from the Business Profile Reviews API. It names a location without its account.
 const REVIEWS='https://businessprofilereviews.googleapis.com/v1alpha/';
 const READ_MASK='name,title,storefrontAddress,phoneNumbers,websiteUri,categories,regularHours,profile,metadata,openInfo';
-const MAX_ACCOUNT_PAGES=5, MAX_LOCATION_PAGES=5, MAX_LOCATIONS=300, MAX_OTHERS=5;
+const MAX_ACCOUNT_PAGES=5, MAX_LOCATION_PAGES=5, MAX_LOCATIONS=300, MAX_OTHERS=5, MAX_REST=100;
 const MAX_REVIEW_PAGES=2, LATEST_REVIEWS=10, MAX_KEYWORDS=30, TEXT_LIMIT=1000;
 const METRICS={views_search_desktop:'BUSINESS_IMPRESSIONS_DESKTOP_SEARCH',views_search_mobile:'BUSINESS_IMPRESSIONS_MOBILE_SEARCH',
  views_maps_desktop:'BUSINESS_IMPRESSIONS_DESKTOP_MAPS',views_maps_mobile:'BUSINESS_IMPRESSIONS_MOBILE_MAPS',
@@ -86,7 +86,8 @@ async function scan(api,site){
  return {website:hostOf(site),checked:all.length,
   choices:all.filter(x=>matches(x.loc.websiteUri,site)).map(x=>({id:x.id,label:label(x)})),
   unverified:[],others:all.filter(x=>!matches(x.loc.websiteUri,site)).slice(0,MAX_OTHERS)
-   .map(x=>label(x)+(x.loc.websiteUri?' ('+text(x.loc.websiteUri,200)+')':' (no website)'))};
+   .map(x=>label(x)+(x.loc.websiteUri?' ('+text(x.loc.websiteUri,200)+')':' (no website)')),
+  rest:all.filter(x=>!matches(x.loc.websiteUri,site)).slice(0,MAX_REST).map(x=>({label:label(x),why:'other'}))};
 }
 const datePart=day=>{const [year,month,dayOfMonth]=day.split('-').map(Number);return {year,month,day:dayOfMonth};};
 const iso=d=>d&&d.year?String(d.year).padStart(4,'0')+'-'+String(d.month).padStart(2,'0')+'-'+String(d.day).padStart(2,'0'):null;

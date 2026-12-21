@@ -6,7 +6,7 @@ const API_BASE = 'https://ssl.bing.com/webmaster/api.svc/json/';
 const SCOPE = 'webmaster.read';
 const DAY = 86400000;
 const WINDOW_DAYS = 28;
-const LIMITS = {query: 1000, page: 100, issues: 100, others: 5};
+const LIMITS = {query: 1000, page: 100, issues: 100, others: 5, rest: 100};
 
 function siteUrl(site) {
   const url = new URL(String(site).includes('://') ? site : 'https://' + site);
@@ -33,7 +33,10 @@ async function scan(api, site) {
   return {website: website(site), checked: sites.length,
     choices: matching.filter(s => s.IsVerified !== false).map(s => ({id: s.Url, label: s.Url})),
     unverified: matching.filter(s => s.IsVerified === false).map(s => s.Url).slice(0, LIMITS.others),
-    others: sites.filter(s => !covers(s.Url, site)).map(s => s.Url).slice(0, LIMITS.others)};
+    others: sites.filter(s => !covers(s.Url, site)).map(s => s.Url).slice(0, LIMITS.others),
+    // What else the account holds, for the picker: names only, never selectable.
+    rest: [...matching.filter(s => s.IsVerified === false).map(s => ({label: s.Url, why: 'unverified'})),
+      ...sites.filter(s => !covers(s.Url, site)).map(s => ({label: s.Url, why: 'other'}))].slice(0, LIMITS.rest)};
 }
 
 // Bing's JSON dates look like "/Date(1316156400000-0700)/": milliseconds plus the zone they were written in.

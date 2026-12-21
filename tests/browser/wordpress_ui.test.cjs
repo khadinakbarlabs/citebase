@@ -48,6 +48,7 @@ test('Connect asks for the site address, prefilled with the project website, the
   location:{assign:u=>{seen.went=u;}},
   fetch:async(url,o)=>{seen.request=JSON.parse(o.body);return {ok:true,json:async()=>({url:'https://www.example.com/wp-admin/authorize-application.php?app_name=Citebase'})};}};
  ctx.window=ctx;
+ runInNewContext(readFileSync(join(__dirname,'../../site/app/connect-steps.js'),'utf8'),ctx);
  runInNewContext(readFileSync(join(__dirname,'../../site/app/wordpress.js'),'utf8'),ctx);
  ctx.CB.wordpressUI.connectDialog('site-one',{website:'example.com',address:'https://example.com'});
  assert.equal(seen.title,'Connect your WordPress site');
@@ -72,6 +73,7 @@ function fakeUI(replies){
   fetch:async(url,o)=>{const body=JSON.parse(o.body);seen.requests.push({url,method:o.method,body});
    return {ok:true,json:async()=>replies[body.action]};}};
  ctx.window=ctx;
+ runInNewContext(readFileSync(join(__dirname,'../../site/app/connect-steps.js'),'utf8'),ctx);
  runInNewContext(readFileSync(join(__dirname,'../../site/app/wordpress.js'),'utf8'),ctx);
  return {ctx,seen,ui:ctx.CB.wordpressUI};
 }

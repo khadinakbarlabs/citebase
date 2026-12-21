@@ -49,7 +49,9 @@
       if (!active()) return;
       card.set(status(state)); actions.replaceChildren();
       if (state.configured === false) return;
-      if (state.connected) button('Disconnect Outlook', async function () { await call(slug, 'disconnect'); await load(); }, true);
+      if (state.connected) button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('outlook', async function () { await call(slug, 'disconnect'); await load(); });
+      }, true);
       else button(state.error ? 'Reconnect Outlook' : 'Connect Outlook', function () { return connect(slug, active, 'connections'); });
     }
     load();

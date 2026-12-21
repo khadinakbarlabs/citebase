@@ -171,42 +171,53 @@
   /* ---------- Connections card ---------- */
   function manage(card, project) {
     var h = CB.h, actions = h('div', { class: 'actions' }), picker = h('div', { class: 'wf-picker' });
-    card.slot.append(actions, picker);
+    var note = h('p', { class: 'cs-note', 'aria-live': 'polite' });
+    card.slot.append(picker, note, actions);
     card.set(webflowStatus(null));
     var active = function () { return actions.isConnected; };
     var fail = function (message) { card.set(webflowStatus({ error: message })); };
-    async function choose(kind) {
-      var found = await call(project, kind === 'site' ? 'sites' : 'collections');
-      picker.replaceChildren();
-      if (!found.choices.length) {
-        picker.append(h('p', { class: 'wf-hint', text: kind === 'site'
-          ? 'None of your Webflow sites uses ' + (found.website || 'this project’s website') + '. Connect the custom domain in Webflow, or sign in with the Webflow account that owns the site.' +
-            (found.others && found.others.length ? ' Sites this account can open: ' + found.others.join(', ') + '.' : '')
-          : 'This Webflow site has no CMS collections yet. Create a blog collection in Webflow first.' }));
-        return;
-      }
-      var select = h('select', { 'aria-label': kind === 'site' ? 'Webflow site' : 'Blog collection' });
-      found.choices.forEach(function (c) { select.append(h('option', { value: c.id, text: c.label })); });
-      picker.append(select, button(kind === 'site' ? 'Use this site' : 'Use this collection', async function () {
-        await call(project, kind === 'site' ? 'select_site' : 'select_collection', kind === 'site' ? { site: select.value } : { collection: select.value });
-        picker.replaceChildren(); await load(true);
-      }, false, fail));
+    var S = CB.connectSteps;
+    // The shared chooser: every Webflow site the account holds, with only the one on this website open to pick.
+    function choosing(kind, extra) {
+      var site = kind === 'site';
+      return Object.assign({ app: 'webflow', title: site ? 'Choose site' : 'Choose blog collection', noun: site ? 'site' : 'collection',
+        nouns: site ? 'sites' : 'collections', account: 'Webflow account', plain: !site,
+        load: function () { return call(project, site ? 'sites' : 'collections'); },
+        save: function (id) { return call(project, site ? 'select_site' : 'select_collection', site ? { site: id } : { collection: id }); },
+        help: function () { return [site ? 'Connect the custom domain in Webflow, or sign in with the Webflow account that owns the site.'
+          : 'Create a blog collection in Webflow first.']; },
+        switchAccount: site ? connect : null,
+        onSaved: async function (row) { await load(true); note.textContent = 'Connected: ' + row.label; } }, extra || {});
+    }
+    function choose(kind) { S.choose(choosing(kind)); }
+    async function connect() {
+      var account = CB.sessionId && CB.sessionId(), r = await call(project, 'connect');
+      if ((CB.sessionId && account !== CB.sessionId()) || !active()) return;
+      S.leave('webflow', project);
+      location.assign(r.url);
     }
     async function load(fresh) {
       var state = await status(project, fresh);
       if (!active()) return;
-      card.set(webflowStatus(state)); actions.replaceChildren();
+      card.set(webflowStatus(state)); actions.replaceChildren(); picker.replaceChildren(); note.textContent = '';
       if (state.configured === false) return;
-      var connect = async function () {
-        var account = CB.sessionId && CB.sessionId(), r = await call(project, 'connect');
-        if ((!CB.sessionId || account === CB.sessionId()) && active()) location.assign(r.url);
-      };
-      if (!state.connected) { actions.append(button(state.error ? 'Reconnect Webflow' : 'Connect Webflow', connect, false, fail)); return; }
-      if (state.site) actions.append(button('Send to Webflow', function () { sendDialog(project, function () { load(true); }); }));
-      actions.append(button(state.site ? 'Change site' : 'Choose site', function () { return choose('site'); }, !!state.site, fail));
-      if (state.site) actions.append(button(state.collection ? 'Change blog collection' : 'Choose blog collection', function () { return choose('collection'); }, true, fail));
-      actions.append(button('Reconnect Webflow', connect, true, fail),
-        button('Disconnect', async function () { await call(project, 'disconnect'); await load(true); }, true, fail));
+      if (!state.connected) { S.arrived('webflow', project); actions.append(button(state.error ? 'Reconnect Webflow' : 'Connect Webflow', connect, false, fail)); return; }
+      var disconnect = button('Disconnect', function () {
+        S.confirmDisconnect('webflow', async function () { await call(project, 'disconnect'); await load(true); });
+      }, true, fail);
+      if (!state.site) {
+        picker.append(S.indicator(2));
+        actions.append(button('Choose site', function () { choose('site'); }, false, fail), disconnect);
+        // Straight back from Webflow's sign-in: one match is picked and named, anything else opens the chooser.
+        if (S.arrived('webflow', project)) await S.afterSignIn(choosing('site', { onPicked: async function (only) {
+          await load(true); note.textContent = 'Picked for you: ' + only.label; if (card.openUp) card.openUp();
+          S.picked(only.label, function () { choose('site'); });
+        } }));
+        return;
+      }
+      actions.append(button('Send to Webflow', function () { sendDialog(project, function () { load(true); }); }),
+        button('Change', function () { choose('site'); }, true, fail),
+        button(state.collection ? 'Change blog collection' : 'Choose blog collection', function () { choose('collection'); }, true, fail), disconnect);
     }
     load().catch(function (e) { fail(e.message); });
   }

@@ -112,13 +112,18 @@ module.exports=async function(req,res){
    return json(200,{configured:true,connected:!!conn?.refresh,sheet:sheets.ID.test(saved?.spreadsheetId||'')?{url:sheets.urlOf(saved.spreadsheetId),exported_at:saved.exported_at}:null});
   }
   if(body.action==='status'){
-   const property=await selectedProperty();
+   const picked=generation?await api(selectionRecord):null;
+   const property=generation?picked?.property||conn.property||null:null;
    const last=property && service!=='gmail'?await api(lastImportKey):null;
-   return json(200,{configured:true,connected:!!conn?.refresh,property,last_import:last?.property===property?last:null});
+   // The name shown in the chooser when this property was picked, so the card can say it instead of an id.
+   const property_label=property&&picked?.property===property&&typeof picked.label==='string'?picked.label.slice(0,200):null;
+   return json(200,{configured:true,connected:!!conn?.refresh,property,property_label,last_import:last?.property===property?last:null});
   }
   if(body.action==='disconnect'){await save({});return json(200,{disconnected:true,googlePermissionRevoked:false});}
   if(!conn?.refresh)return json(409,{error:'Connect your Google account.'});
-  const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh});
+  // Google answers 400 or 401 when the saved sign-in was removed or ran out: say so, so the page can offer "Sign in again".
+  const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh}).catch(error=>{if(error?.status===400||error?.status===401)return null;throw error;});
+  if(!token)return json(409,{error:'Your Google sign-in ended. Sign in again.',expired:true});
   if(!token.access_token)throw Error('Grant expired');
   const google=(url,payload)=>request(url,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined});
   if(service==='sheets'){
@@ -179,11 +184,11 @@ module.exports=async function(req,res){
   const found=service==='gbp'?await business.scan(google,site):await reporting.scan(service,google,site),choices=found.choices;
   await requireActive();
   if(body.action==='properties')return json(200,{choices:choices.map(({id,label})=>({id,label})),
-   website:found.website,checked:found.checked,unverified:found.unverified,others:found.others});
+   website:found.website,checked:found.checked,unverified:found.unverified,others:found.others,rest:found.rest||[]});
   const property=body.action==='select'?body.property:await selectedProperty();
   const selected=choices.find(p=>p.id===property);
   if(!selected)return json(409,{error:'Select an accessible property for this project.'});
-  if(body.action==='select'){await api(selectionRecord,{method:'PUT',body:{property}});await requireActive();return json(200,{property});}
+  if(body.action==='select'){await api(selectionRecord,{method:'PUT',body:{property,label:String(selected.label||property).slice(0,200)}});await requireActive();return json(200,{property});}
   if(body.action==='inspect'){
    if(service!=='gsc')return json(400,{error:'Indexing checks use Search Console.'});
    const result=await indexReport(property,google,new URL(site.includes('://')?site:'https://'+site));

@@ -157,6 +157,8 @@ test('One Bing sign-in per project: state, binding, encrypted token, site choice
   assert.deepEqual(sites.choices, [{id: 'https://www.example.com/', label: 'https://www.example.com/'}]);
   assert.deepEqual(sites.others, ['http://example.com/blog/', 'https://unrelated.test/'], 'A sub-folder does not cover the whole site');
   assert.equal(sites.checked, 3);
+  // The chooser's full list: names and a reason only, never an id that could be sent back as a choice.
+  assert.deepEqual(sites.rest, [{label: 'http://example.com/blog/', why: 'other'}, {label: 'https://unrelated.test/', why: 'other'}]);
   assert.equal((await post('sync')).statusCode, 409, 'No import before a site is chosen');
   assert.equal((await post('select', {site: 'https://unrelated.test/'})).statusCode, 409);
   assert.equal((await post('select', {site: 'https://www.example.com/'})).statusCode, 200);
@@ -197,6 +199,28 @@ test('A missing optional Bing report does not block the import', async t => {
   const snapshot = records.get('key-value-stores/store1/records/p.site-one.bing.' + synced.data.endDate);
   assert.equal(snapshot.crawl.in_index, null);
   assert.equal(snapshot.crawl.issue_count, 1);
+});
+
+test('A Bing sign-in that ended says so instead of a general error', async t => {
+  configure(); records.clear(); store = 'store1'; website = 'https://www.example.com';
+  let ended = false;
+  t.mock.method(global, 'fetch', async url => {
+    url = String(url);
+    if (url === 'https://www.bing.com/webmasters/oauth/token') return ended ? Response.json({error: 'invalid_grant'}, {status: 400})
+      : Response.json({access_token: 'first', refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3599});
+    return Response.json(SITES);
+  });
+  const post = (action, extra) => run('POST', '/api/bing/', {project: 'site-one', action, ...extra});
+  const flow = await post('connect'), state = new URL(flow.data.url).searchParams.get('state');
+  assert.equal((await run('GET', '/api/bing/?code=fixture-code&state=' + state, null, {cookie: flow.headers['Set-Cookie'].split(';')[0]})).statusCode, 303);
+  assert.equal((await post('sites')).statusCode, 200);
+  ended = true;
+  for (const action of ['sites', 'select', 'sync']) {
+    const gone = await post(action, {site: 'https://www.example.com/'});
+    assert.equal(gone.statusCode, 409);
+    assert.deepEqual(gone.data, {error: 'Your Bing sign-in ended. Sign in again.', expired: true});
+  }
+  assert.equal((await post('status')).data.connected, true, 'the status check does not call Bing');
 });
 
 test('Bad requests are refused before any storage or Bing call', async () => {

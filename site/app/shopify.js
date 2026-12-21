@@ -57,7 +57,9 @@
       if (!state.connected) return box.append(connectForm(state.error), note);
       box.append(h('div', { class: 'actions' }, button('Send to Shopify', openList),
         button('Reconnect Shopify', function () { return connect(state.shop); }, true),
-        button('Disconnect', async function () { await call(slug, 'disconnect'); await load(); }, true)), note);
+        button('Disconnect', function () {
+          CB.connectSteps.confirmDisconnect('shopify', async function () { await call(slug, 'disconnect'); await load(); });
+        }, true)), note);
     }
     async function connect(shop) {
       var account = CB.sessionId && CB.sessionId(), result = await call(slug, 'connect', { shop: shop });

@@ -14,7 +14,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Bing connections are not switched on for this Citebase website yet.' };
-    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
+    if (state.error) return (CB.connectSteps && CB.connectSteps.trouble(state, 'Bing')) || CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect to import a read-only report of the last 28 days from Bing.' };
     if (!state.site) return { tone: 'action', label: 'Needs action',
       detail: 'Signed in to Bing. Choose site to pick the one that matches this website.' };
@@ -42,7 +42,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var result = await response.json();
-    if (!response.ok) throw Error(result.error || 'Bing reporting is unavailable.');
+    if (!response.ok) { var error = Error(result.error || 'Bing reporting is unavailable.'); error.expired = result.expired === true; throw error; }
     return result;
   }
 
@@ -50,59 +50,76 @@
   // opts.onState(state) hears every status change; opts.returnTo picks the tab after Bing sign-in; opts.onImport runs after an import.
   function panel(project, opts) {
     opts = opts || {};
-    var h = CB.h, box = h('div', { class: 'google-service bing-service' });
-    var statusLine = h('p', { 'aria-live': 'polite' }), help = h('div', { class: 'google-help' }), actions = h('div', { class: 'actions' });
-    box.append(h('h4', { text: 'Bing Webmaster Tools' }), statusLine, help, actions);
-    var autoTried = false;
+    var h = CB.h, S = CB.connectSteps, box = h('div', { class: 'google-service bing-service' });
+    var statusLine = h('p', { 'aria-live': 'polite' }), steps = h('div', { class: 'cs-slot' }), note = h('p', { class: 'cs-note', 'aria-live': 'polite' });
+    var help = h('div', { class: 'google-help' }), actions = h('div', { class: 'actions' });
+    box.append(h('h4', { text: 'Bing Webmaster Tools' }), statusLine, steps, note, help, actions);
+    var autoTried = false, recovering = false, chosen = null;
     function report(state) { if (opts.onState) opts.onState(state); }
     function connect() {
-      return call(project, 'connect', opts.returnTo ? { return_to: opts.returnTo } : {}).then(function (r) { location.assign(r.url); });
+      return call(project, 'connect', opts.returnTo ? { return_to: opts.returnTo } : {}).then(function (r) { S.leave('bing', project); location.assign(r.url); });
+    }
+    // A failed step keeps its reason in view and offers the way out: try again, or sign in again when the sign-in ended.
+    function failed(e) {
+      statusLine.textContent = e.message; report({ error: e.message, expired: e.expired });
+      if (recovering) return;
+      recovering = true;
+      if (!e.expired) button('Retry', load);
+      button(e.expired ? 'Sign in again' : 'Reconnect', connect);
     }
     function button(text, run, primary) {
       var b = h('button', { type: 'button', class: primary ? 'btn' : 'btn ghost', text: text });
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { statusLine.textContent = e.message; report({ error: e.message }); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { failed(e); } finally { actions.inert = false; }
       });
       actions.append(b);
     }
     async function imported() { if (CB.refresh) CB.refresh(); if (opts.onImport) opts.onImport(); report(await call(project, 'status')); }
-    async function choose() {
-      var found = await call(project, 'sites');
-      actions.replaceChildren(); help.replaceChildren();
-      if (!found.choices.length) {
-        statusLine.textContent = 'No verified Bing site matches ' + (found.website || 'this project’s website') + ' yet.';
-        emptyHelp(found).forEach(function (t) { help.append(h('p', { text: t })); });
-        button('Check again', choose); button('Reconnect', connect); button('Back', load);
-        return;
-      }
-      statusLine.textContent = (found.choices.length === 1 ? 'One Bing site covers ' : found.choices.length + ' Bing sites cover ') + found.website + '. Choose the one to import from.';
-      var select = h('select', { 'aria-label': 'Bing site' });
-      found.choices.forEach(function (s) { select.append(h('option', { value: s.id, text: s.label })); });
-      actions.append(select);
-      button('Use selected site', async function () { await call(project, 'select', { site: select.value }); await load(); }, true);
+    // The chooser lists every Bing site the account holds; only a verified one that covers this website can be picked.
+    function choosing(extra) {
+      return Object.assign({ app: 'bing', title: 'Choose site', noun: 'site', nouns: 'sites', account: 'Microsoft account', current: chosen,
+        load: function () { return call(project, 'sites'); }, save: function (id) { return call(project, 'select', { site: id }); },
+        help: emptyHelp, switchAccount: connect,
+        onSaved: async function (row) { await load(); note.textContent = 'Connected: ' + row.label; } }, extra || {});
+    }
+    function choose() { S.choose(choosing()); }
+    function disconnect() {
+      S.confirmDisconnect('bing', async function () {
+        await call(project, 'disconnect'); await load();
+        statusLine.textContent = 'Disconnected from this project. You can also remove Citebase in Bing Webmaster Tools settings.';
+      });
     }
     async function load() {
       var state = await call(project, 'status');
-      actions.replaceChildren(); help.replaceChildren(); report(state);
+      actions.replaceChildren(); help.replaceChildren(); steps.replaceChildren(); note.textContent = ''; recovering = false; report(state);
+      chosen = state.site || null;
       statusLine.textContent = state.configured ? (state.site || (state.connected ? 'Choose a Bing site.' : 'Connect to import a read-only report.')) : state.error;
       if (!state.configured) return;
-      button(state.connected ? 'Reconnect' : 'Connect Bing', connect, !state.connected);
-      if (!state.connected) return;
-      button('Choose site', choose);
-      if (state.site) button('Import 28 days', async function () {
+      if (!state.connected) { S.arrived('bing', project); button('Connect Bing', connect, true); return; }
+      if (!state.site) {
+        steps.append(S.indicator(2));
+        button('Choose site', choose, true); button('Disconnect', disconnect);
+        // Straight back from the sign-in: one match is picked and named, anything else opens the chooser.
+        if (S.arrived('bing', project)) {
+          try {
+            await S.afterSignIn(choosing({ onPicked: async function (only) {
+              await load(); note.textContent = 'Picked for you: ' + only.label; if (opts.onOpen) opts.onOpen(); S.picked(only.label, choose);
+            } }));
+          } catch (e) { failed(e); }
+        }
+        return;
+      }
+      button('Import 28 days', async function () {
         var r = await call(project, 'sync');
         statusLine.textContent = 'Imported ' + r.count + (r.count === 1 ? ' search' : ' searches') + ' from Bing · ' + CB.day(r.startDate) + ' to ' + CB.day(r.endDate) + '.';
         await imported();
       });
-      if (state.site && !autoTried && ageDays(state.last_import && state.last_import.observed_at) >= SYNC_EVERY_DAYS) {
+      if (!autoTried && ageDays(state.last_import && state.last_import.observed_at) >= SYNC_EVERY_DAYS) {
         autoTried = true;
         call(project, 'sync').then(function () { return imported(); }).catch(function () { /* the manual button stays */ });
       }
-      button('Disconnect from project', async function () {
-        await call(project, 'disconnect'); await load();
-        statusLine.textContent = 'Disconnected from this project. You can also remove Citebase in Bing Webmaster Tools settings.';
-      });
+      button('Change', choose); button('Disconnect', disconnect);
     }
     if (CB.demo) { statusLine.textContent = 'Sign in to connect your own Bing account.'; return box; }
     load().catch(function (e) { statusLine.textContent = e.message; report({ error: e.message, unchecked: true }); });

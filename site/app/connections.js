@@ -11,12 +11,12 @@
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: noun === 'location' ? 'Google Business Profile is not switched on for this Citebase website yet.'
         : 'Google connections are not switched on for this Citebase website yet.' };
-    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
+    if (state.error) return (CB.connectSteps && CB.connectSteps.trouble(state, 'Google')) || CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect to import a read-only report of the last 28 days.' };
     if (!state.property) return { tone: 'action', label: 'Needs action',
       detail: 'Signed in to Google. Choose ' + noun + ' to pick the one that matches this website.' };
     var last = state.last_import;
-    return { tone: 'good', label: 'Connected', account: (last && last.summary && last.summary.name) || state.property,
+    return { tone: 'good', label: 'Connected', account: (last && last.summary && last.summary.name) || state.property_label || state.property,
       sync: last ? 'Last import ' + CB.day(last.observed_at || last.end_date) + ' · covers ' + CB.day(last.start_date) + ' to ' + CB.day(last.end_date) +
           (typeof last.count === 'number' ? ' · ' + last.count + (last.count === 1 ? ' row' : ' rows') : '')
         : 'No import yet. Choose Import 28 days.' };
@@ -163,10 +163,16 @@
     function offline(c, what) {
       c.set(CB.demo ? { tone: 'off', label: 'Not set up', detail: '' }
         : { tone: 'off', label: 'Not available', detail: 'Connect ' + what + ' from the signed-in Citebase website.' });
-      // The sample shows the button too, so a visitor can see where connecting happens.
-      if (CB.demo) { c.slot = h('div', { class: 'cn-manage' }, h('button', { type: 'button', class: 'btn ghost small', disabled: true,
-        title: 'Sign in to connect', 'aria-label': 'Connect ' + what + '. Sign in to connect.', text: 'Connect' })); c.node.appendChild(c.slot); c.layout(); }
+      // The sample lets a visitor walk the steps with stand-in data. The card never changes: nothing is connected.
+      if (CB.demo) {
+        var name = c.node.querySelector('.cn-name').textContent, key = c.node.dataset.connection;
+        c.slot = h('div', { class: 'cn-manage' }, h('button', { type: 'button', class: 'btn ghost small', title: 'Practice only. Sign in to connect.',
+          'aria-label': 'Try connecting ' + name + '. Practice only.', text: 'Try it',
+          onclick: function () { CB.connectSteps.practice({ app: LOGO_FOR[key] || key, name: name, website: sampleSite }); } }));
+        c.node.appendChild(c.slot); c.layout();
+      }
     }
+    var sampleSite = d && d.brand && CB.host ? CB.host(d.brand.site || d.brand.domain || '') : '';
 
     // Google reporting: each card hosts the existing Google panel actions for one service.
     function googleCard(service, name, logo, text, short) {
@@ -174,7 +180,7 @@
       var c = card({ key: service, name: name, icon: logo, logo: true, text: text, short: short, manage: live, accountLabel: local ? 'Business' : 'Property' });
       if (!live) { offline(c, 'Google account'); return c; }
       c.set(googleStatus(null));
-      c.slot.appendChild(CB.googleUI.panel(slug, { only: service, returnTo: 'connections',
+      c.slot.appendChild(CB.googleUI.panel(slug, { only: service, returnTo: 'connections', onOpen: function () { c.openUp(); },
         onState: function (state) { c.set(googleStatus(state, local ? 'location' : 'property')); } }));
       return c;
     }
@@ -206,7 +212,7 @@
     // Bing Webmaster Tools: status and actions live in bing.js (CB.bingUI).
     var bing = card({ key: 'bing', name: 'Bing Webmaster Tools', icon: 'search', manage: Boolean(CB.bingUI && CB.hasProjectWork && !CB.demo), accountLabel: 'Site',
       short: 'Bing searches, feeding Copilot', text: 'Searches that show your site on Bing, which also feeds Copilot answers.' });
-    if (bing.slot) { bing.set(CB.bingUI.status(null)); bing.slot.appendChild(CB.bingUI.panel(slug, { returnTo: 'connections',
+    if (bing.slot) { bing.set(CB.bingUI.status(null)); bing.slot.appendChild(CB.bingUI.panel(slug, { returnTo: 'connections', onOpen: function () { bing.openUp(); },
       onState: function (state) { bing.set(CB.bingUI.status(state)); } })); } else offline(bing, 'Bing account');
     var github = card({ key: 'github', name: 'GitHub', icon: 'plug', manage: live && Boolean(CB.githubUI), accountLabel: 'Repository',
       short: 'Approved fixes as pull requests', text: 'Sends the fixes you approve to your website code as a pull request. Nothing goes live until it is merged.' });
@@ -223,7 +229,7 @@
       short: 'Approved fixes to Webflow', text: 'Sends the page fixes and articles you approve to your Webflow site. Articles arrive as drafts.' });
     if (live && CB.webflowUI) CB.webflowUI.manage(webflow, slug); else offline(webflow, 'Webflow');
 
-    var wordpress = card({ key: 'wordpress', name: 'WordPress', icon: 'site', manage: live && Boolean(CB.wordpressUI),
+    var wordpress = card({ key: 'wordpress', name: 'WordPress', icon: 'site', manage: live && Boolean(CB.wordpressUI), accountLabel: 'Site',
       short: 'Drafts and fixes to WordPress', text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
     if (live && CB.wordpressUI) CB.wordpressUI.manage(wordpress, slug); else offline(wordpress, 'WordPress site');
 
@@ -299,7 +305,9 @@
       card.set(gmailStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;
       var connect = function () { return mail.connect(slug, active, 'connections'); };
-      if (state.connected) button('Disconnect Gmail', async function () { await mail.disconnect(slug); await load(); }, true);
+      if (state.connected) button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('gmail', async function () { await mail.disconnect(slug); await load(); });
+      }, true);
       else button(state.error ? 'Reconnect Gmail' : 'Connect Gmail', connect);
     }
     load();
