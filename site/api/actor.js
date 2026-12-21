@@ -94,12 +94,34 @@ async function projectStorage(tool, args, api) {
   return view(saved.generalAccess);
 }
 
-async function apifyStorage(access, path, options = {}) {
-  const response = await fetch('https://api.apify.com/v2/' + path, {
+// A dashboard page opens many connection checks at once, and each asks Apify several things. Apify answers a
+// burst with 429 (or a brief 5xx), which used to fail the whole check. A read changes nothing, so it is asked
+// again after a short pause; a write is never repeated.
+const READ_RETRY_PAUSES_MS = [200, 500];
+const BUSY_STATUSES = new Set([429, 502, 503, 504]);
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function storageFetch(access, path, options) {
+  return fetch('https://api.apify.com/v2/' + path, {
     method:options.method || 'GET', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(12000),
     headers:{Authorization:'Bearer ' + access, 'Content-Type':'application/json', Accept:'application/json'},
     body:options.body ? JSON.stringify(options.body) : undefined
   });
+}
+
+async function apifyStorage(access, path, options = {}) {
+  let response;
+  for (let attempt = 0; ; attempt++) {
+    const last = Boolean(options.method) || attempt >= READ_RETRY_PAUSES_MS.length;
+    try {
+      response = await storageFetch(access, path, options);
+      if (last || !BUSY_STATUSES.has(response.status)) break;
+      await response.body?.cancel();
+    } catch (error) {
+      if (last) throw error;
+    }
+    await pause(READ_RETRY_PAUSES_MS[attempt] + Math.floor(Math.random() * 100));
+  }
   if (response.status === 404 && !options.method) return null;
   if (!response.ok) throw new StorageReviewError(response.status === 403 ? 403 : 502,
     'Citebase could not verify this store in your Apify account. Review its access in Apify Storage.');
