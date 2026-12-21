@@ -23,6 +23,7 @@
     // Questions and rivals live under AI answers; they are listed here so nothing about the project is hard to find.
     rows.push({ label: 'Questions', icon: 'chat', text: 'The buying questions Citebase asks AI tools (in AI answers).', href: CB.nav.href(slug, 'questions') });
     if (CB.hasProjectWork) rows.push({ label: 'Rivals', icon: 'users', text: 'The rivals you compare against (in AI answers).', href: CB.nav.href(slug, 'competitors') });
+    if (CB.hasProjectWork) rows.push({ label: 'Keywords', icon: 'search', text: 'The searches you want to show up for (in Google).', href: CB.nav.href(slug, 'keywords') });
     rows.push({ label: 'Account and spend', icon: 'user', text: 'Your Apify account, what you spent this month and your limit.', href: '#/account' });
     body.appendChild(head('All settings', 'Everything you can set up for ' + ((d.brand && d.brand.name) || slug) + ', in one place.'));
     body.appendChild(h('ul', { class: 'c6-list card', 'aria-label': 'Settings sections' }, rows.map(function (r) {

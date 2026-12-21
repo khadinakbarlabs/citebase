@@ -10,7 +10,8 @@
       { key: 'home', label: 'Home', icon: 'overview', sections: [['home', 'This week'], ['todo', 'To-do']] },
       { key: 'answers', label: 'AI answers', icon: 'answers', sections: [['answers', 'AI answers'], ['questions', 'Questions']]
         .concat(projectWork ? [['competitors', 'Competitors'], ['evidence', 'Findings']] : []) },
-      { key: 'google', label: 'Google', icon: 'search', sections: [['search', 'Search'], ['traffic', 'Traffic']] },
+      { key: 'google', label: 'Google', icon: 'search', sections: [['search', 'Search'], ['traffic', 'Traffic']]
+        .concat(projectWork ? [['keywords', 'Keywords']] : []) },
       { key: 'site', label: 'Site fixes', icon: 'site', sections: [['site', 'Site fixes']] },
       { key: 'outreach', label: 'Outreach', icon: 'outreach', sections: projectWork ? [['outreach', 'Outreach']] : [] },
       { key: 'reports', label: 'Reports', icon: 'results', group: 'more', sections: [['reports', 'Reports']] },
@@ -48,7 +49,7 @@
         p = owner(key);
         if (!p) {
           // A section this workspace does not offer (for example Outreach without project work).
-          var fallback = { setup: 'settings', competitors: 'answers', evidence: 'answers', outreach: 'home' }[key];
+          var fallback = { setup: 'settings', competitors: 'answers', evidence: 'answers', outreach: 'home', keywords: 'google' }[key];
           p = page(fallback) || list[0];
           section = opening(p);
         } else section = key;

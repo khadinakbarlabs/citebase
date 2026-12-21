@@ -308,10 +308,10 @@
     try {
       const saved = await write(project, 'action_save', {id:item.id, expected_revision:item.revision, status});
       refresh();
-      CB.toast(status === 'done' ? 'Marked as done' : 'Dismissed', {action:{label:'Undo', run: async () => {
+      CB.toast(status === 'done' ? 'Marked as done' : status === 'open' ? 'Back on the list' : 'Dismissed', {action:{label:'Undo', run: async () => {
         try {
           await write(project, 'action_save', {id:item.id, expected_revision:saved.action.revision, status:before});
-          refresh(); CB.toast('Back on the list', {tone:'info'});
+          refresh(); CB.toast(status === 'open' ? 'Change undone' : 'Back on the list', {tone:'info'});
         } catch (err) { CB.toast(err.message, true); }
       }}});
     } catch (err) { CB.toast(err.message, true); }
@@ -349,6 +349,8 @@
       buttons.appendChild(main('Review or edit', review));
       if (tags && CB.actionTags.isOpen(item)) buttons.appendChild(button('Mark done', () => quickStatus(project,item,'done',refresh)));
     }
+    // A finished or dismissed to-do goes back on the list in one click.
+    if (item.status === 'done' || item.status === 'skipped') buttons.appendChild(button('Reopen', () => quickStatus(project,item,'open',refresh)));
     const extra = [];
     if (tags && CB.actionTags.isOpen(item)) extra.push(button('Dismiss', () => quickStatus(project,item,'skipped',refresh)));
     if (item.technical_ticket) extra.push(button('Copy ticket', e => F.copy(item.technical_ticket, e.currentTarget)));
@@ -465,7 +467,8 @@
     // Findings tell each action what kind of work it is and how strong its proof is.
     // The list still loads when findings cannot be read; tags then come from the action alone.
     async function load() {
-      const [list, found] = await Promise.all([get(project,'actions_list'),
+      // A failed read must not look like an empty list: the card says so and offers "Try again".
+      const [list, found] = await Promise.all([get(project,'actions_list').catch(() => { throw new Error('Couldn’t load your to-dos.'); }),
         Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[]}))]);
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
       const today = new Date().toISOString().slice(0, 10);

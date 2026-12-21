@@ -1,9 +1,11 @@
 """Signed-in journey for managing a project from the dashboard: tracked questions on AI answers › Questions,
-brand details in Settings › Project setup, and the AI tool picker in the Run AI check window.
+brand details in Settings › Project setup, and the AI tool picker in the Run AI check window. A second part
+covers competitors on AI answers › Competitors, keywords on Google › Keywords and a failed to-do read.
 
 Run through project_work_journey.py, which supplies the page, the in-memory account and the request log.
 Nothing here reaches a real service: the paid start is answered by a local fixture.
 """
+import os
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -249,5 +251,263 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
         # The one refusal in this journey is the out-of-date list above. Nothing else may have failed.
         assert [e for e in errors if e.startswith("HTTP ")] == ["HTTP 400 " + base + "/run"], errors
         assert all("400" in e and "/run" in e for e in errors), errors
+        errors.clear()
+    page.goto(base + "/app/#/")
+
+
+def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
+    """Competitors and keywords are managed in place, load back after a reload and never change the tracked
+    questions; a to-do list that cannot be read says so. Uses the bakery project made by check_manage_project."""
+    project = "bakery"
+    shots = shots or os.environ.get("CITEBASE_SCREENSHOTS")
+    if shots:
+        Path(shots).mkdir(parents=True, exist_ok=True)
+
+    def work(operation, data=None):
+        return call("project_work", {"project": project, "operation": operation, "data": data or {}})["result"]
+
+    def setup():
+        return work("onboarding_get")
+
+    def sent(operation):
+        return [req["arguments"]["data"] for req in ops if req["tool"] == "project_work"
+                and req["arguments"]["project"] == project and req["arguments"]["operation"] == operation]
+
+    def shot(name, part):
+        if not shots:
+            return
+        for close in page.locator(".toast-x").all():
+            close.click()
+        for label, size in (("1440", WIDE), ("375", PHONE)):
+            page.set_viewport_size(size)
+            part.scroll_into_view_if_needed()
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(Path(shots) / f"{name}-{label}.png"), full_page=False)
+        page.set_viewport_size(WIDE)
+
+    def tracked(state, key, field):
+        return [row[field] for row in state[key] if row.get("selected")]
+
+    page.set_viewport_size(WIDE)
+    questions = setup()["questions"]
+    assert len(questions) == 5, questions
+
+    # ---- competitors ----
+    page.goto(base + f"/app/#/p/{project}/answers/competitors")
+    card = page.locator(".cx-list")
+    rows = card.get_by_role("list", name="Your competitors").get_by_role("listitem")
+    count = card.get_by_label("competitors tracked", exact=False)
+    status = card.get_by_role("status")
+    name = card.get_by_label("Competitor name", exact=True)
+    site = card.get_by_label("Competitor website", exact=True)
+    add = card.get_by_role("button", name="Add competitor", exact=True)
+    expect(count).to_have_text("1 of 20")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Rival Bakes")
+    # No rival has an AI share yet, so the "You" marker has no bars to sit on and is not drawn.
+    expect(card.locator(".cx-you-head")).to_have_count(0)
+
+    # Add: a one-letter name and a name already listed are refused on the page; a full one is saved with its website.
+    name.fill("R")
+    add.click()
+    expect(card.get_by_role("alert")).to_have_text("Write the competitor’s name.")
+    name.fill("rival bakes")
+    add.click()
+    expect(card.get_by_role("alert")).to_have_text("rival bakes is already on the list.")
+    name.fill("Crust  & Co")
+    site.fill("https://www.crustco.com/shop")
+    site.press("Enter")
+    expect(count).to_have_text("2 of 20")
+    expect(rows).to_have_count(2)
+    crust = rows.filter(has_text="Crust & Co")
+    expect(crust.get_by_role("link", name="crustco.com")).to_have_attribute("href", "https://crustco.com")
+    expect(name).to_be_focused()
+    expect(name).to_have_value("")
+    assert sent("onboarding_save")[-1]["competitors"] == ["Rival Bakes", "Crust & Co"]
+    shot("competitors", card)
+
+    # Rename and change the website in the row. Escape leaves it as it was; Save keeps the row's place and focus.
+    card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True).click()
+    new_name = card.get_by_label("Name for Crust & Co", exact=True)
+    expect(new_name).to_be_focused()
+    new_name.fill("Something else")
+    new_name.press("Escape")
+    expect(card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True)).to_be_focused()
+    expect(rows.filter(has_text="Something else")).to_have_count(0)
+    card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True).click()
+    new_name.fill("Rival Bakes")
+    new_name.press("Enter")
+    expect(card.get_by_role("form", name="Edit Crust & Co").get_by_role("alert")).to_have_text("Rival Bakes is already on the list.")
+    new_name.fill("Crust and Company")
+    card.get_by_label("Website for Crust & Co", exact=True).fill("crustbakery.com")
+    shot("competitors-renaming", card)
+    card.get_by_role("button", name="Save", exact=True).click()
+    renamed = rows.filter(has_text="Crust and Company")
+    expect(renamed.get_by_role("link", name="crustbakery.com")).to_be_visible()
+    expect(card.get_by_role("button", name="Edit competitor: Crust and Company", exact=True)).to_be_focused()
+    assert sent("onboarding_save")[-1] == {
+        "revision": sent("onboarding_save")[-1]["revision"], "step": "competitors",
+        "rename": {"Crust & Co": "Crust and Company"}, "competitor_domains": {"Crust and Company": "crustbakery.com"}}
+
+    # Pause keeps the row and takes it out of the count; remove asks once in the row and says what stays.
+    card.get_by_role("switch", name="Track Rival Bakes in AI checks", exact=True).uncheck(force=True)
+    expect(count).to_have_text("1 of 20")
+    expect(rows).to_have_count(2)
+    card.get_by_role("button", name="Remove competitor: Rival Bakes", exact=True).click()
+    keep = card.get_by_role("button", name="Keep", exact=True)
+    expect(keep).to_be_focused()
+    expect(card.get_by_text("Past results stay saved.", exact=True)).to_be_visible()
+    shot("competitors-removing", card)
+    keep.click()
+    expect(rows).to_have_count(2)
+    card.get_by_role("button", name="Remove competitor: Rival Bakes", exact=True).click()
+    card.get_by_role("button", name="Yes, remove: Rival Bakes", exact=True).click()
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Crust and Company")
+    assert sent("onboarding_save")[-1]["remove"] == ["Rival Bakes"]
+
+    # A reload shows the saved list, and the project's own record has the same names.
+    page.reload()
+    expect(count).to_have_text("1 of 20")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Crust and Company")
+    expect(rows.first.get_by_role("link", name="crustbakery.com")).to_be_visible()
+    saved = setup()
+    assert [(r["name"], r["domain"], r["selected"]) for r in saved["competitors"]] == [("Crust and Company", "crustbakery.com", True)], saved["competitors"]
+    assert call("get_history", {"project": project})["brand"]["competitors"] == ["Crust and Company"]
+
+    # The list changed somewhere else: the page shows the saved list, keeps what was typed and asks again.
+    work("onboarding_save", {"revision": saved["revision"], "step": "competitors", "competitors": ["Crust and Company", "Elsewhere Bakes"]})
+    name.fill("Late Loaf")
+    add.click()
+    expect(status).to_have_text("This list changed somewhere else. It is up to date now. Try again.")
+    expect(rows).to_have_count(2)
+    expect(name).to_have_value("Late Loaf")
+    add.click()
+    expect(count).to_have_text("3 of 20")
+    assert tracked(setup(), "competitors", "name") == ["Crust and Company", "Elsewhere Bakes", "Late Loaf"]
+    page.set_viewport_size(PHONE)
+    fits_viewport(page)
+    page.set_viewport_size(WIDE)
+
+    # ---- keywords ----
+    stage = setup()["stage"]
+    page.goto(base + f"/app/#/p/{project}/google/keywords")
+    expect(page.get_by_role("navigation", name="Google sections").get_by_role("link", name="Keywords")).to_have_attribute("aria-current", "page")
+    editor = page.get_by_role("region", name="Keywords", exact=True)
+    words = editor.get_by_role("list", name="Keywords", exact=True).get_by_role("listitem")
+    used = editor.get_by_label("keywords used", exact=False)
+    said = editor.get_by_role("status")
+    new = editor.get_by_label("New keyword", exact=True)
+    expect(used).to_have_text("2 of 20")
+    expect(words).to_have_text(["Delivery", "Sourdough"])
+
+    new.fill("x")
+    editor.get_by_role("button", name="Add keyword", exact=True).click()
+    expect(said).to_have_text("Write a keyword of at least 2 characters.")
+    new.fill("fresh bread  delivery")
+    new.press("Enter")
+    expect(said).to_have_text("Saved")
+    expect(used).to_have_text("3 of 20")
+    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery"])
+    expect(new).to_be_focused()
+    assert sent("onboarding_save")[-1] == {"revision": sent("onboarding_save")[-1]["revision"], "step": "terms", "manage": True,
+                                          "terms": ["Delivery", "Sourdough", "fresh bread delivery"]}
+
+    # Paste several: copies and too-short lines are counted and left out.
+    editor.get_by_role("button", name="Paste several", exact=True).click()
+    pasted = editor.get_by_label("Keywords, one per line", exact=True)
+    expect(pasted).to_be_focused()
+    pasted.fill("rye bread\nSOURDOUGH\nx")
+    expect(editor.get_by_text("1 to add · 1 already listed · 1 too short or long", exact=True)).to_be_visible()
+    editor.get_by_role("button", name="Add 1", exact=True).click()
+    expect(said).to_have_text("Saved")
+    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery", "rye bread"])
+
+    # Remove: a keyword the project found comes back as a suggestion with one-tap Add; a typed one just goes.
+    editor.get_by_role("button", name="Remove keyword: Delivery", exact=True).click()
+    expect(said).to_have_text("Saved")
+    expect(words).to_have_text(["Sourdough", "fresh bread delivery", "rye bread"])
+    ideas = editor.get_by_role("list", name="Suggested keywords").get_by_role("button")
+    expect(ideas).to_have_text(["Delivery"])
+    editor.get_by_role("button", name="Remove keyword: rye bread", exact=True).click()
+    expect(words).to_have_text(["Sourdough", "fresh bread delivery"])
+    expect(ideas).to_have_text(["Delivery"])
+    shot("keywords", editor)
+    ideas.first.click()
+    expect(said).to_have_text("Saved")
+    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery"])
+    expect(editor.get_by_role("list", name="Suggested keywords")).to_have_count(0)
+
+    # A reload shows the saved keywords. The tracked questions and the guided setup step did not move.
+    page.reload()
+    expect(used).to_have_text("3 of 20")
+    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery"])
+    after = setup()
+    assert tracked(after, "terms", "term") == ["Delivery", "Sourdough", "fresh bread delivery"], after["terms"]
+    assert after["questions"] == questions and after["stage"] == stage, (after["stage"], stage)
+    assert call("get_history", {"project": project})["panel_prompts"] == 5
+    assert work("research_get")["terms"] == ["Delivery", "Sourdough", "fresh bread delivery"]
+    page.set_viewport_size(PHONE)
+    fits_viewport(page)
+    page.set_viewport_size(WIDE)
+
+    # The Questions tile and the editor counter show the same number of tracked questions.
+    page.goto(base + f"/app/#/p/{project}/answers/questions")
+    expect(page.get_by_role("region", name="Tracked questions").get_by_label("questions used", exact=False)).to_have_text("5 of 50")
+    expect(page.locator(".stats .stat").first).to_contain_text("5")
+
+    # ---- to-dos: one-click Reopen, and a failed read is an error with a retry, never an empty list ----
+    todo = work("action_save", {"title": "Add opening hours to the home page"})["action"]
+    work("action_save", {"id": todo["id"], "expected_revision": todo["revision"], "status": "done"})
+    page.goto(base + f"/app/#/p/{project}/home/todo")
+    item = page.locator(".work-row").filter(has_text="Add opening hours to the home page")
+    item.get_by_role("button", name="Reopen", exact=True).click()
+    expect(page.get_by_text("Back on the list", exact=True).last).to_be_visible()
+    expect(item.get_by_role("button", name="Reopen", exact=True)).to_have_count(0)
+    assert [a["status"] for a in work("actions_list")["actions"] if a["id"] == todo["id"]] == ["open"]
+
+    def no_todos(route):
+        body = route.request.post_data_json or {}
+        if (body.get("arguments") or {}).get("operation") == "actions_list":
+            route.fulfill(status=500, json={"error": {"message": "Storage did not answer."}})
+        else:
+            route.continue_()
+
+    page.context.route(base + "/run", no_todos)
+    page.reload()
+    failed = page.get_by_role("alert").filter(has_text="Couldn’t load your to-dos.")
+    expect(failed).to_be_visible()
+    expect(page.get_by_text("There are no saved actions yet", exact=False)).to_have_count(0)
+    expect(page.get_by_role("alert").filter(has_text="Couldn’t load your saved to-dos.")).to_be_visible()
+    shot("todo-retry", failed)
+    page.set_viewport_size(PHONE)
+    fits_viewport(page)
+    page.set_viewport_size(WIDE)
+    page.context.unroute(base + "/run", no_todos)
+    failed.get_by_role("button", name="Try again", exact=True).click()
+    expect(item).to_be_visible()
+    expect(failed).to_have_count(0)
+
+    # ---- the sample: both lists change on screen only, and the page says nothing was saved ----
+    before = len(ops)
+    page.goto(base + "/app/?demo=1#/p/acme-payroll/google/keywords")
+    sample = page.get_by_role("region", name="Keywords", exact=True)
+    sample.get_by_label("New keyword", exact=True).fill("payroll for restaurants")
+    sample.get_by_role("button", name="Add keyword", exact=True).click()
+    expect(sample.get_by_role("status")).to_have_text("Practice only. Sign in to save.")
+    expect(sample.get_by_role("list", name="Keywords", exact=True)).to_contain_text("payroll for restaurants")
+    page.goto(base + "/app/?demo=1#/p/acme-payroll/answers/competitors")
+    sample = page.locator(".cx-list")
+    sample.get_by_label("Competitor name", exact=True).fill("Practice Rival")
+    sample.get_by_role("button", name="Add competitor", exact=True).click()
+    expect(sample.get_by_role("status")).to_have_text("Practice only. Sign in to save.")
+    expect(sample.get_by_role("list", name="Your competitors")).to_contain_text("Practice Rival")
+    assert len(ops) == before, "The sample must not call the service"
+    if errors is not None:
+        # The refusals in this part are the out-of-date competitor list and the to-do reads that were made to fail.
+        http = [e for e in errors if e.startswith("HTTP ")]
+        assert http and http[0] == "HTTP 400 " + base + "/run" and set(http[1:]) == {"HTTP 500 " + base + "/run"}, errors
+        assert all(("400" in e or "500" in e) and "/run" in e for e in errors), errors
         errors.clear()
     page.goto(base + "/app/#/")

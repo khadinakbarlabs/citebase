@@ -493,6 +493,7 @@
       todo: tabTodo, evidence: CB.workUI.evidence, outreach: CB.workUI.outreach, connections: CB.connectionsUI.render,
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
       schedules: CB.projectPages.schedules, all: CB.settingsUI.all, assistants: CB.settingsUI.assistants,
+      keywords: tabKeywords,
       competitors: function (body, d, slug) { CB.competitorsUI.render(body, d, slug, { rivalsCard: rivalsCard, gapCard: gapCard,
         aiCheck: function () { journeyActions(slug, d).aiCheck(); } }); } };
     var host = tabs ? shell.body.appendChild(h('div', { class: 'section-body' })) : shell.body;
@@ -852,13 +853,21 @@
       t.body, t.button);
   }
 
+  /* ---------- tab: keywords (Google) ---------- */
+  function tabKeywords(body, d, slug) {
+    body.appendChild(CB.keywordsEditor.mount(slug, { cls: 'card' }));
+    body.appendChild(h('p', { class: 'note' }, 'Positions for these are on ', h('a', { href: projectUrl(slug, 'search'), text: 'Search' }), '.'));
+  }
+
   /* ---------- tab: questions ---------- */
   function tabQuestions(body, d, slug) {
     var qs = d.questions || [];
     // The saved list, with add, reword and remove, sits on this page. A project with no list yet starts from the first-questions window.
-    var onTracked = null;
+    // The Questions tile counts the tracked list, the same number as the editor's "N of 50".
+    var onTracked = null, onCount = null, trackedCount = null;
+    function counted(state) { trackedCount = (state.questions || []).length; if (onCount) onCount(); }
     var manage = CB.hasProjectWork && CB.questionsEditor && (qs.length || d.panel_prompts)
-      ? CB.questionsEditor.mount(slug, { cls: 'card', onState: function (state) { if (onTracked) onTracked(state.questions || []); } }) : null;
+      ? CB.questionsEditor.mount(slug, { cls: 'card', onLoad: counted, onState: function (state) { counted(state); if (onTracked) onTracked(state.questions || []); } }) : null;
     if (!qs.length) {
       var saved = d.panel_prompts || 0;
       body.appendChild(CB.journey.emptyState(saved ? {
@@ -890,10 +899,10 @@
       var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: qs.length - wonN, label: 'never recommended' }], 'q-stack');
       if (wonBar) wonStat.appendChild(wonBar);
       CB.clear(statsBox);
-      [stat('Questions', String(qs.length)), wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
+      [stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || qs.length : trackedCount)), wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
         stat('Lost', String(lostN), lostN ? 'bad' : null)].forEach(function (tile) { statsBox.appendChild(tile); });
     }
-    drawStats();
+    drawStats(); onCount = drawStats;
     body.appendChild(statsBox);
     if (manage) body.appendChild(manage);
     var filterBar = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show' });
