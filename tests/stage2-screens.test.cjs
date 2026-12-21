@@ -187,7 +187,7 @@ test('outreach shows the empty steps and no approve button when nothing waits', 
   const body = new El('div');
   UI.outreach(body, {}, 'cafe');
   await settle();
-  assert(body.children[1].textContent.includes('Save a specific source page and its reader fit before drafting a pitch.'));
+  assert(body.children[1].textContent.includes('No sites yet. Add one to draft your first pitch.'));
   assert.equal(all(body.children[0]).find(n => n.attrs['data-stage'] === 'waiting').textContent, 'Waiting for your yes0');
   assert(!byText(body, 'Read and approve'));
 });

@@ -262,6 +262,53 @@ class DashboardBundleTests(unittest.TestCase):
             self.assertEqual(len(list((out / "app").glob("bundle.*.js"))), 1)
 
 
+class ActivityFilterTests(unittest.TestCase):
+    def test_config_lists_the_data_tools_the_connector_can_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_site.build("https://citebase.example/", out)
+            config = json.loads((out / "app/config.js").read_text().removeprefix("window.__CB=").rstrip().rstrip(";"))
+            tools = config["dataTools"]
+            self.assertEqual(tools, sorted(set(tools)))
+            for name in ("citebase", "ai-search-brand-monitor", "google-ai-overviews-scraper", "scrape-google-serp"):
+                self.assertIn(name, tools)
+            self.assertNotIn("vibeleads", tools)
+
+    def test_activity_keeps_only_citebase_actors_and_survives_an_older_config(self):
+        source = (ROOT / "site/app/pages.js").read_text()
+        self.assertIn("a.username === OWNER && (!DATA_TOOLS || DATA_TOOLS.indexOf(a.name) >= 0)", source)
+        self.assertIn("return runs.filter(function (r) { return isCitebaseActor(actorCache[r.actId]); })", source)
+
+
+class FindingsWordingTests(unittest.TestCase):
+    def test_every_site_check_has_a_plain_name_on_the_findings_page(self):
+        audit = (ROOT / "scripts/site_audit.py").read_text()
+        names = re.findall(r'"(?:technical|on-page|ai-search)",\s*f?"([^"]+)"', audit)
+        self.assertGreater(len(names), 30)
+        page = (ROOT / "site/app/work.js").read_text()
+        table = page[page.index("const SITE_CHECK_NAMES = ["):page.index("const siteCheckName")]
+        patterns = [re.compile(p.replace("\\/", "/")) for p in re.findall(r"\[/(\^.+?)/,'", table)]
+        self.assertGreater(len(patterns), 30)
+        missing = [n for n in names if not any(p.search(re.sub(r"\{[^}]*\}", "5", n)) for p in patterns)]
+        self.assertEqual(missing, [])
+
+    def test_a_site_finding_never_shows_the_audit_run_status_as_its_verdict(self):
+        page = (ROOT / "site/app/work.js").read_text()
+        self.assertIn("const signal = audit ? (o.severity === 'fail' ? 'Needs fixing' : 'Worth a look') : o.coverage;", page)
+        self.assertIn("h('strong',{text:audit ? 'Found. ' : 'Next step. '})", page)
+
+
+class PlanLengthTests(unittest.TestCase):
+    def test_a_long_plan_opens_short_and_uses_plain_site_check_names(self):
+        plan = (ROOT / "site/app/plan.js").read_text()
+        self.assertIn("const FIRST_ITEMS = 5, MORE_ITEMS = 10;", plan)
+        self.assertIn("list.forEach((card, i) => { card.hidden = i >= shown; });", plan)
+        self.assertIn("h('h4', {text:title})", plan)
+        for name in ("plan.js", "focus.js"):
+            self.assertIn("CB.siteCheckName ? CB.siteCheckName(title) : title", (ROOT / "site/app" / name).read_text())
+        self.assertIn("const siteCheckName = CB.siteCheckName = title =>", (ROOT / "site/app/work.js").read_text())
+
+
 class PageScriptsTests(unittest.TestCase):
     def test_every_script_the_page_loads_exists(self):
         html = (ROOT / "site/app/index.html").read_text()

@@ -79,7 +79,8 @@ test('saved people show the message, copy, save and a safe LinkedIn link', async
   assert.deepEqual(f.copies, [person.message]);
   await find(f.card, 'Save message').onclick();
   assert.deepEqual(f.calls.at(-1), ['people_message', {profileUrl:person.profileUrl, domain:'list.com', message:person.message}]);
-  assert.ok(starts(f.card, 'Not searched yet: blog.com'));
+  assert.ok(find(f.card, '1 site not searched yet'));
+  assert.ok(find(f.card, 'blog.com'));
   assert.ok(all(f.card, n => /never sends LinkedIn messages/.test(n.textContent || '')).length);
 });
 

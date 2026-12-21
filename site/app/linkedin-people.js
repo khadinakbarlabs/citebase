@@ -196,7 +196,11 @@
       (el, data, refresh) => {
         (data.sites || []).forEach(site => el.appendChild(siteBlock(project, site, active)));
         if (!data.sites?.length) el.appendChild(h('p', {class:'c4-empty-line'}, CB.icon ? CB.icon('users', 'ic') : null, h('span', {text:'No decision makers yet'})));
-        if (data.not_searched?.length) el.appendChild(note('Not searched yet: ' + data.not_searched.join(', ')));
+        // A long run of website names reads as noise: show the count, keep the names one tap away.
+        const waiting = data.not_searched || [];
+        if (waiting.length) el.appendChild(h('details', {class:'c4-fold c4-waiting'},
+          h('summary', {text:waiting.length + (waiting.length === 1 ? ' site' : ' sites') + ' not searched yet'}),
+          h('p', {class:'c4-chips'}, waiting.map(domain => h('span', {class:'chip', text:domain})))));
         el.appendChild(planBox(project, active, refresh));
       });
     return box;

@@ -3,11 +3,15 @@
   'use strict';
   const CB = window.CB, h = CB.h;
   const PRIORITY = {high:'High priority', medium:'Worth doing', low:'Minor'};
+  const FIRST_ITEMS = 5, MORE_ITEMS = 10;
+  // Site checks are saved under the name of the test; show what is wrong instead.
+  const plainTitle = title => CB.siteCheckName ? CB.siteCheckName(title) : title;
 
   function itemCard(slug, area, item, done) {
+    const title = plainTitle(item.title);
     const card = h('article', {class:'plan-item plan-' + item.priority},
       h('span', {class:'plan-priority', text:PRIORITY[item.priority] || item.priority}),
-      h('h4', {text:item.title}),
+      h('h4', {text:title}),
       h('details', {class:'plan-more'}, h('summary', {text:'Details'}),
         h('p', {class:'plan-why', text:item.why}),
         h('p', {class:'plan-how'}, h('b', {text:'How: '}), item.how),
@@ -21,14 +25,14 @@
       actions.append(h('small', {text:'Sign in to track', title:'Sign in to track this as a to-do.'}));
     } else if (item.next_step === 'citation_contact' && CB.citationOutreach && link && !link.startsWith('#/')) {
       actions.append(h('button', {type:'button', class:'btn small', text:'Find the author and draft a pitch',
-        onclick:() => CB.citationOutreach.open(slug, {url:link, term:item.title})}));
+        onclick:() => CB.citationOutreach.open(slug, {url:link, term:title})}));
     } else if (done.has(item.id)) {
       actions.append(h('span', {class:'plan-tracked', text:'✓ Tracked in To-do'}));
     } else {
       const track = h('button', {type:'button', class:'btn small', text:'Track as a to-do', onclick:async () => {
         track.disabled = true;
         try {
-          const payload = {title:item.title.slice(0, 200), finding_id:item.id, evidence:item.why, rationale:item.how};
+          const payload = {title:title.slice(0, 200), finding_id:item.id, evidence:item.why, rationale:item.how};
           if (link && !link.startsWith('#/')) payload.evidence_url = link;
           if (area !== 'off_page' && item.pages && item.pages[0]) payload.page_url = item.pages[0];
           await CB.work(slug, 'action_save', payload);
@@ -82,8 +86,26 @@
           for (const tab of tabs.children) tab.setAttribute('aria-selected', String(tab.dataset.area === section.area));
           const list = section.items.length ? section.items.map(item => itemCard(slug, section.area, item, done)) :
             [h('p', {class:'plan-empty', text:section.missing_evidence || 'Nothing to fix here in the saved results.'})];
-          panel.replaceChildren(...list,
-            section.total > section.items.length ? h('p', {class:'small-note', text:'Showing ' + section.items.length + ' of ' + section.total + '.'}) : '',
+          // A long plan opens on its first few items; the rest wait behind one button.
+          const capped = section.total > section.items.length ?
+            h('p', {class:'small-note', text:'Showing ' + section.items.length + ' of ' + section.total + '.'}) : '';
+          let shown = Math.min(list.length, FIRST_ITEMS);
+          list.forEach((card, i) => { card.hidden = i >= shown; });
+          if (capped) capped.hidden = shown < list.length;
+          const more = h('button', {type:'button', class:'btn ghost small plan-show-more', hidden:shown >= list.length});
+          const label = () => { more.textContent = 'Show ' + Math.min(MORE_ITEMS, list.length - shown) + ' more'; };
+          more.onclick = () => {
+            const first = list[shown];
+            shown = Math.min(list.length, shown + MORE_ITEMS);
+            list.forEach((card, i) => { card.hidden = i >= shown; });
+            more.hidden = shown >= list.length;
+            if (capped) capped.hidden = !more.hidden;
+            label();
+            const target = first.querySelector('summary, a, button');
+            if (target) target.focus();
+          };
+          label();
+          panel.replaceChildren(...list, more, capped,
             h('details', {class:'plan-guidelines'}, h('summary', {text:section.label + ' guidelines'}),
               h('ul', {}, section.guidelines.map(line => h('li', {text:line})))));
         }
