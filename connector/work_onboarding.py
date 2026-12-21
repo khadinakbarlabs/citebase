@@ -383,12 +383,15 @@ def tracking_question(term, wording=None):
 def apply_domains(rows, domains, site):
     if not isinstance(domains, dict) or len(domains) > 20:
         raise ValueError("Supply up to 20 confirmed competitor names and public domains.")
-    selected = {row["name"] for row in rows if row.get("selected")}
-    if any(key not in selected for key in domains):
-        raise ValueError("Supply domains only for competitors selected by their exact names.")
+    listed = {row["name"] for row in rows}
+    if any(key not in listed for key in domains):
+        raise ValueError("Supply domains only for competitors on the list, by their exact names.")
     own = (urlsplit(tools._clean_url(site)).hostname or "").lower().removeprefix("www.")
     normalized = {}
     for name, value in domains.items():
+        if value == "":  # an empty value clears a wrong website, and a later suggestion does not bring it back
+            normalized[name] = ""
+            continue
         domain = value.lower().removeprefix("www.") if isinstance(value, str) else ""
         if (len(domain) > 253 or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain)
                 or domain.endswith((".invalid", ".localhost", ".local", ".internal", ".example", ".test", ".onion",
@@ -401,18 +404,54 @@ def apply_domains(rows, domains, site):
             else row for row in rows]
 
 
+def rename_rows(rows, rename):
+    """The same competitors under new names. A renamed competitor keeps its website, source and tracking choice."""
+    if not isinstance(rename, dict) or not rename or len(rename) > 20:
+        raise ValueError("Rename up to 20 competitors, each by its exact name with the new name.")
+    known, fresh = {row["name"].casefold() for row in rows}, {}
+    for old, new in rename.items():
+        name = " ".join(new.split()) if isinstance(new, str) else ""
+        if old.casefold() not in known or not name or len(name) > 160:
+            raise ValueError("Rename up to 20 competitors, each by its exact name with the new name.")
+        fresh[old.casefold()] = name
+    out = [{**row, "name": fresh.get(row["name"].casefold(), row["name"])} for row in rows]
+    if len({row["name"].casefold() for row in out}) != len(out):
+        raise ValueError("That competitor name is already on the list. Choose another name.")
+    return out
+
+
+def drop_rows(rows, field, remove):
+    """The list without the named entries. Saved results that mention them are not touched."""
+    if (not isinstance(remove, list) or not remove or len(remove) > 20
+            or any(not isinstance(x, str) for x in remove)):
+        raise ValueError("Remove up to 20 entries by their exact names in this project.")
+    gone = {x.strip().casefold() for x in remove}
+    if not gone <= {row[field].casefold() for row in rows}:
+        raise ValueError("Remove up to 20 entries by their exact names in this project.")
+    return [row for row in rows if row[field].casefold() not in gone]
+
+
 def choose(state, data, panel):
     step = data.get("step")
-    allowed = {"competitors": ("competitors",), "terms": ("terms", "competitors"),
-               "research": ("terms", "competitors")}
+    # manage: the person edits the search terms from the dashboard, outside the guided setup. It works at any
+    # setup step, leaves the guided step where it is and never touches the tracked questions.
+    manage = data.get("manage")
+    if manage is not None and (manage is not True or step != "terms"):
+        raise ValueError("Reload the project and finish the current setup step.")
+    allowed = {"competitors": ("competitors", "terms") if manage else ("competitors",),
+               "terms": ("terms", "competitors"), "research": ("terms", "competitors")}
     if step not in allowed.get(state["stage"], ()):
         raise ValueError("Reload the project and finish the current setup step.")
-    fields = {"revision", "step", step, "use_recommended"}
+    fields = {"revision", "step", step, "use_recommended", "remove"}
     if step == "competitors":
-        fields.add("competitor_domains")
+        fields.update(("competitor_domains", "rename"))
+    else:
+        fields.add("manage")
     work.valid_keys(data, fields)
     field = "name" if step == "competitors" else "term"
     rows = state[step]
+    if "rename" in data:
+        rows = rename_rows(rows, data["rename"])
     if step in data:
         choices = data[step]
         if (data.get("use_recommended") or not isinstance(choices, list) or len(choices) > 20
@@ -428,14 +467,18 @@ def choose(state, data, panel):
         raise ValueError("Select entries or use the recommended selection.")
     elif step == "terms" and data.get("use_recommended") and any(r.get("ai_checked") for r in rows):
         rows = [{**r, "selected": bool(r.get("recommended") or r.get("source") == "panel")} for r in rows]
+    if "remove" in data:
+        rows = drop_rows(rows, field, data["remove"])
     if "competitor_domains" in data:
         rows = apply_domains(rows, data["competitor_domains"], state["website"])
     selected = [r[field] for r in rows if r.get("selected")]
-    result = {**state, step: rows, f"{step}_confirmed": True,
-              "stage": "research" if step == "terms" or state["stage"] == "research" else "terms"}
+    stage = state["stage"] if manage else "research" if step == "terms" or state["stage"] == "research" else "terms"
+    result = {**state, step: rows, f"{step}_confirmed": True, "stage": stage}
     if step == "terms":
         if not selected:
             raise ValueError("Choose at least one term for research.")
+        if manage:
+            return result
         proposals = {q.get("topic", q.get("term")): q.get("prompt", q.get("question"))
                      for q in state.get("questions", []) if isinstance(q, dict)}
         questions = panel or (state["questions"] if state.get("questions_edited") and state.get("questions") else
@@ -444,6 +487,21 @@ def choose(state, data, panel):
         result["tracking_note"] = ("Search research uses the selected terms. AI tracking keeps the existing comparison questions." if panel
                                    else "The selected terms now form the project's AI tracking questions.")
     return result
+
+
+def outside_choices(state, meta):
+    """A competitor list saved outside setup (with the project's brand) after the last setup save is the current
+    one. Setup then shows it: those names are tracked, the others are paused, and nothing is lost."""
+    if not state.get("competitors_revision") or meta.get("_competitors_revision", 0) < state["competitors_revision"]:
+        return state
+    names = [x for x in (meta.get("brand") or {}).get("competitors", []) if isinstance(x, str) and x.strip()]
+    picked = {x.strip().casefold() for x in names}
+    if picked == {r["name"].casefold() for r in state["competitors"] if r.get("selected")}:
+        return state
+    rows = {r["name"].casefold(): r for r in state["competitors"]}
+    for name in names:
+        rows.setdefault(name.strip().casefold(), candidate("name", name.strip(), "project", "Saved project competitor."))
+    return {**state, "competitors": [{**row, "selected": key in picked} for key, row in rows.items()]}
 
 
 async def project_choices(be, project, state):
@@ -494,7 +552,7 @@ async def execute(project, operation, data):
         store = await work.RevisionStore.open(be, private, mutation)
         saved = await store.get(key)
         if saved:
-            state = work.visible(saved)
+            state = outside_choices(work.visible(saved), meta)
         if panel:
             state["questions"] = panel
         if reading:

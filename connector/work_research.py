@@ -186,12 +186,14 @@ def report(project, record):
                                          country=rank.get("country"), engine=rank.get("engine"),
                                          provenance="project_history"))
     onboarding = project.get("onboarding") or {}
-    chosen = [r["term"] for r in onboarding.get("terms", []) if r.get("selected")] if onboarding.get("stage") == "research" else []
+    # Terms count as chosen once the person has saved them: at the end of the guided setup or straight from the dashboard.
+    confirmed = onboarding.get("terms_confirmed", onboarding.get("stage") == "research")
+    chosen = [r["term"] for r in onboarding.get("terms", []) if r.get("selected")] if confirmed else []
     return {**out, "first_party": project.get("first_party", {"gsc": None, "ga4": None}), "revision": record.get("revision", 0), "coverage": {k: len(v) for k,v in out.items()},
             "terms": chosen or list(dict.fromkeys(p.get("topic") or p["prompt"] for p in project["panel"])), "rivals": brand.get("competitors", []),
             "market": tools.search_context(project["meta"].get("settings")),
             "brand": brand, "questions": list(prompts.values()),
-            "provisional_terms": [r["term"] for r in onboarding.get("terms", []) if r.get("selected")] if onboarding.get("stage") != "research" else [],
+            "provisional_terms": [r["term"] for r in onboarding.get("terms", []) if r.get("selected")] if not confirmed else [],
             "rival_domains": {r["domain"]: r["name"] for r in onboarding.get("competitors", []) if onboarding.get("competitors_confirmed", onboarding.get("stage") in ("terms", "research")) and r.get("selected") and r.get("domain")} or
                             {n: n for n in brand.get("competitors", []) if isinstance(n, str) and re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", n)},
             "metric_notes": {"estimated_traffic": "Estimated organic search visits for this ranked page and query.", "position": "AI history averages explicit numbered recommendation list positions across ranked samples. Unranked answers have no position.", "search_volume": "Estimated monthly searches in the source market."}}

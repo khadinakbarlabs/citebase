@@ -3022,7 +3022,28 @@
               "type": "string",
               "maxLength": 253
             },
-            "description": "Confirmed rival names mapped to the corresponding public domains. Applies to the competitors step."
+            "description": "Confirmed rival names mapped to the corresponding public domains. An empty value clears a saved domain. Applies to the competitors step."
+          },
+          "rename": {
+            "type": "object",
+            "maxProperties": 20,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Current rival names mapped to their new names. The rival keeps its domain and tracking choice. Applies to the competitors step."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "description": "Names or terms to take off the list. Saved results are not changed."
+          },
+          "manage": {
+            "type": "boolean",
+            "description": "With the terms step: edit the search terms at any setup step. The guided step and the tracked questions stay as they are."
           }
         },
         "required": [

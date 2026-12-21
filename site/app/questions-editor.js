@@ -67,7 +67,7 @@
   }
 
   /* ---------- the card ---------- */
-  // opts: slug, state (from onboarding_get), onState(state) after every change, cls (card classes).
+  // opts: slug, state (from onboarding_get), onState(state) after every change, cls (card classes). mount() also takes onLoad(state).
   function card(opts) {
     var h = CB.h, slug = opts.slug, state = opts.state, busy = false, open = null, bulkOpen = false, after = null;
     var root = h('section', { class: (opts.cls || 'card') + ' qe', 'aria-label': 'Tracked questions' });
@@ -220,6 +220,7 @@
       host.replaceChildren(h('section', { class: (opts && opts.cls || 'card') + ' qe', 'aria-busy': 'true' }, h('p', { class: 'muted', text: 'Loading your questions…' })));
       CB.work(slug, 'onboarding_get', {}).then(function (state) {
         if (!host.isConnected || (CB.sessionId && session !== CB.sessionId())) return;
+        if (opts && opts.onLoad) opts.onLoad(state);
         host.replaceChildren(card(Object.assign({}, opts, { slug: slug, state: state })));
       }, function (error) {
         if (!host.isConnected) return;
