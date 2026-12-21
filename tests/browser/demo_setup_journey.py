@@ -318,7 +318,15 @@ def check_share_report(page, base):
     sample.get_by_role("button", name="Close", exact=True).first.click()
     assert calls() == [], calls()
 
-    # Signed in (simulated): the window explains what becomes public and waits for the yes.
+    # Rename and Delete show in the sample too, but only point to sign-in: no window, nothing saved.
+    tools = page.locator("details.project-tools")
+    for label in ("Rename", "Delete project"):
+        tools.locator("summary").click()
+        tools.get_by_role("button", name=label, exact=True).click()
+        expect(page.get_by_text("Sign in with Apify to save your own project or run a check.").last).to_be_visible()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        expect(page.get_by_role("heading", name="Reports", exact=True)).to_be_visible()
+
     page.evaluate("""() => { window.CB.demo = false;
       window.CB.tool = (name) => { window.__calls.push(name); return Promise.resolve({ share_url: 'https://example.com/r/sample', note: '' }); }; }""")
 

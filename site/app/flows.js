@@ -822,6 +822,60 @@
     body.appendChild(h('p', { text: 'Anyone with the link can open it. You can make it again later.' }));
     F.dialog(title, body, [{ label: 'Cancel', ghost: true }, { label: 'Create public link', onclick: function (close, btn) { create(btn); } }]);
   };
+  /* ---------- rename and delete a project ---------- */
+  // The name in the address (the slug) never changes. Rename edits only the name people see.
+  F.renameProject = function (project, current, done) {
+    if (sampleOnly()) return;
+    var input = h('input', { type: 'text', maxlength: '80', autocomplete: 'off', value: current || '' });
+    var err = h('p', { class: 'form-err', role: 'alert' });
+    function save(close, btn) {
+      var name = input.value.replace(/\s+/g, ' ').trim();
+      if (!name) { err.textContent = 'Type a name.'; input.focus(); return; }
+      if (name === current) { close(); return; }
+      err.textContent = ''; busy(btn, true, 'Saving…');
+      CB.work(project, 'project_rename', { name: name }).then(function (r) {
+        close(); CB.refresh(); CB.toast('Renamed to ' + r.name); if (done) done(r.name);
+      }, function (e) { busy(btn, false, 'Save'); err.textContent = e.message; });
+    }
+    var d = F.dialog('Rename project', h('div', { class: 'form' },
+      field('Project name', input, 'Only the name changes. Your links stay the same.'), err),
+      [{ label: 'Cancel', ghost: true }, { label: 'Save', onclick: save }]);
+    input.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault(); save(d.close, d.foot.lastChild);
+    });
+    input.focus(); input.select();
+  };
+  F.deleteProject = function (project, name, done) {
+    if (sampleOnly()) return;
+    var input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
+    var status = h('div', { class: 'del-status', role: 'status' }), running = false;
+    var body = h('div', { class: 'form del-form' },
+      h('p', {}, 'This deletes ', h('b', { text: name || project }), ' for good.'),
+      h('ul', { class: 'del-list' }, ['Results and history', 'Questions and rivals', 'To-dos and outreach drafts',
+        'Automatic checks are stopped', 'App connections are removed'].map(function (t) { return h('li', { text: t }); })),
+      h('p', { class: 'muted', text: 'Connected apps stay authorised on their side until you remove Citebase there.' }),
+      h('p', { class: 'del-warn', text: 'This cannot be undone.' }),
+      h('label', { class: 'field' }, h('span', {}, 'Type ', h('code', { text: project }), ' to confirm'), input), status);
+    var d = F.dialog('Delete project', body, [{ label: 'Cancel', ghost: true }, { label: 'Delete project', danger: true, onclick: function (close, btn) {
+      if (running || input.value.trim() !== project) return;
+      running = true; input.disabled = true; busy(btn, true, 'Deleting…');
+      CB.clear(status).appendChild(h('p', { class: 'del-busy' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
+        'Stopping checks and deleting records. This can take a minute.'));
+      CB.work(project, 'project_delete', { confirm: project }).then(function () {
+        close(); CB.refresh(); CB.toast((name || project) + ' deleted');
+        // Leave the deleted project's pages. Someone who already moved on stays where they are.
+        if (location.hash.split('?')[0].indexOf('#/p/' + project + '/') === 0 || location.hash === '#/p/' + project) location.hash = '#/';
+        if (done) done();
+      }, function (e) {
+        running = false; input.disabled = false; busy(btn, false, 'Delete project'); errorIn(status, e);
+      });
+    } }]);
+    var go = d.foot.lastChild;
+    go.disabled = true;
+    input.addEventListener('input', function () { if (!running) go.disabled = input.value.trim() !== project; });
+    input.focus();
+  };
   F.addQuestions = function (project, done, suggestions) {
     if (sampleOnly()) return;
     var qs = h('textarea', { rows: '10', placeholder: 'One buying question per line' });

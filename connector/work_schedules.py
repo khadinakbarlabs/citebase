@@ -288,6 +288,16 @@ class Ledger:
         return False, previous
 
 
+    async def forget(self, key):
+        """Remove one claim. Only a project delete uses this."""
+        unique = si.fingerprint(key)
+        if self.queue is None:
+            self.backend.data.pop("schedule-ledger." + unique, None)
+            return
+        from apify.storage_clients._apify._utils import unique_key_to_request_id
+        await self.queue.delete_request(unique_key_to_request_id(unique))
+
+
 class DuplicateOccurrence(ValueError):
     pass
 
@@ -649,6 +659,70 @@ async def recover_creation(client, name, expected, plan):
                 return existing
             break
     raise ValueError("This creation was already attempted. Review Apify Schedules before retrying.")
+
+
+def runs_actor(resource, actor):
+    actions = getattr(resource, "actions", None) or []
+    items = [a if isinstance(a, dict) else a.model_dump(by_alias=True, exclude_none=True) for a in actions]
+    return bool(items) and all(item.get("actorId") == actor for item in items)
+
+
+async def stop_for_delete(be, project):
+    """Pause, then remove, this project's Apify schedule before its records are deleted.
+
+    Returns how many schedules were removed. Raises when a schedule could not be stopped, so a deleted
+    project never keeps a schedule that starts paid checks."""
+    client, _, actor = await _account()
+    binding = await be.get(storage.key(project, "schedule")) or {}
+    if not binding and not await be.get(storage.key(project, "schedule-create-intent")):
+        return await _stop_schedules(be, project, client, actor, binding)
+    async with schedule_lock(be, project):  # a schedule change in progress finishes or is refused first
+        return await _stop_schedules(be, project, client, actor, binding)
+
+
+async def _stop_schedules(be, project, client, actor, binding):
+    name = "citebase-" + project
+    try:
+        ids = [binding["schedule_id"]] if binding.get("schedule_id") else []
+        async for item in client.schedules().iterate():  # also finds one whose saved link was lost
+            if item.name == name and item.id not in ids:
+                ids.append(item.id)
+        removed = 0
+        for ident in ids:
+            ref = client.schedule(ident)
+            resource = await ref.get()
+            if resource is None:
+                continue  # already removed in Apify
+            if resource.name != name or not runs_actor(resource, actor):
+                if ident == binding.get("schedule_id"):
+                    raise LookupError("changed")
+                continue  # another schedule that only shares the name: never touched
+            await be.set(storage.key(project, "schedule-paused", resource.id), True)
+            if resource.is_enabled and (await ref.update(is_enabled=False)).is_enabled:
+                raise LookupError("still enabled")
+            await ref.delete()
+            if await ref.get() is not None:
+                raise LookupError("still listed")
+            removed += 1
+        return removed
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError(f"Citebase could not stop this project's automatic checks, so nothing was deleted. Delete "
+                         f"the schedule '{name}' in Apify Console, then delete the project again.") from None
+
+
+async def forget_creations(be, project, keys):
+    """Clear the one-time creation claims of this project's schedule plans, so the name can be scheduled again."""
+    plans = storage.key(project, "schedule-plans") + "."
+    attempted = {storage.key(project, "schedule"), storage.key(project, "schedule-create-intent")}
+    rejected = storage.key(project, "schedule-create-rejections") + "."
+    if not any(k in attempted or k.startswith(rejected) for k in keys):
+        return  # no schedule was ever created for this project, so there is nothing to clear
+    ledger = await Ledger.open(be)
+    for key in keys:
+        if key.startswith(plans):
+            await ledger.forget(["schedule-create", project, key[len(plans):]])
 
 
 async def execute(project, operation, data):

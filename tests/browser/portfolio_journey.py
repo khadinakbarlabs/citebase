@@ -96,6 +96,7 @@ def check_portfolio(page, base, call, ops):
     existing.click()
     expect(page.get_by_role("heading", name="Harbor Studio", exact=True)).to_be_visible()
     check_interrupted_creation(page, base, ops)
+    check_rename_and_delete(page, base, call, ops)
     check_older_actor(page, base, ops)
     check_audit_billing(page.context, base)
     page.set_viewport_size({"width": 1366, "height": 900})
@@ -107,6 +108,82 @@ def finish_steps(dialog):
         dialog.get_by_role("button", name="Next").click()
     dialog.get_by_role("button", name="Skip this step").click()
     expect(dialog.get_by_role("button", name="Save without checking")).to_be_visible()
+
+
+def check_rename_and_delete(page, base, call, ops):
+    """Project tools: rename shows everywhere at once; delete needs the typed name, survives a failure, then leaves."""
+    def work(operation):
+        return [r["arguments"] for r in ops[offset:] if r["tool"] == "project_work"
+                and r["arguments"]["operation"] == operation]
+
+    def tool(label):
+        page.locator("details.project-tools summary").click()
+        page.locator("details.project-tools").get_by_role("button", name=label, exact=True).click()
+
+    page.goto(base + "/app/#/p/beacon-studio/home")
+    expect(page.get_by_role("heading", name="Beacon Studio", exact=True, level=1)).to_be_visible()
+    offset = len(ops)
+    tool("Rename")
+    dialog = page.get_by_role("dialog", name="Rename project")
+    name = dialog.get_by_label("Project name")
+    expect(name).to_have_value("Beacon Studio")
+    name.fill("   ")
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    expect(dialog.get_by_role("alert")).to_have_text("Type a name.")
+    assert not work("project_rename")
+    name.fill("Beacon Lighthouse")
+    name.press("Enter")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Beacon Lighthouse", exact=True, level=1)).to_be_visible()
+    expect(page.get_by_label("Switch project").locator("option", has_text="Beacon Lighthouse")).to_have_count(1)
+    assert work("project_rename") == [{"project": "beacon-studio", "operation": "project_rename",
+                                       "data": {"name": "Beacon Lighthouse"}}]
+    assert page.url == base + "/app/#/p/beacon-studio/home", "the address keeps the same project name"
+
+    api_url, failed = base + "/run", []
+
+    def refuse_once(route):
+        req = route.request.post_data_json
+        if req["tool"] == "project_work" and req["arguments"]["operation"] == "project_delete" and not failed:
+            failed.append(req)
+            route.fulfill(json={"ok": False, "error": "Citebase could not stop this project's automatic checks, so "
+                                "nothing was deleted. Delete the schedule 'citebase-beacon-studio' in Apify Console, "
+                                "then delete the project again."})
+        else:
+            route.fallback()
+
+    page.route(api_url, refuse_once)
+    offset = len(ops)
+    tool("Delete project")
+    dialog = page.get_by_role("dialog", name="Delete project")
+    for line in ("Results and history", "Questions and rivals", "To-dos and outreach drafts",
+                 "Automatic checks are stopped", "App connections are removed", "This cannot be undone."):
+        expect(dialog.get_by_text(line, exact=True)).to_be_visible()
+    expect(dialog).to_contain_text("stay authorised on their side")
+    confirm = dialog.get_by_role("button", name="Delete project", exact=True)
+    expect(confirm).to_be_disabled()
+    typed = dialog.get_by_role("textbox")
+    typed.fill("beacon")
+    expect(confirm).to_be_disabled()
+    typed.fill("beacon-studio")
+    expect(confirm).to_be_enabled()
+    fits_viewport(page)
+    confirm.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("nothing was deleted")
+    expect(confirm).to_be_enabled()
+    assert len(failed) == 1 and not work("project_delete"), "the refused delete never reached the service"
+    assert "beacon-studio" in [p["project"] for p in call("get_history", {})["projects"]]
+    confirm.click()
+    expect(page).to_have_url(base + "/app/#/")
+    expect(page.get_by_text("Beacon Lighthouse deleted", exact=True)).to_be_visible()
+    assert work("project_delete") == [{"project": "beacon-studio", "operation": "project_delete",
+                                       "data": {"confirm": "beacon-studio"}}]
+    directory = page.get_by_role("region", name="Project directory")
+    expect(directory.get_by_role("link", name="Harbor Studio", exact=True)).to_be_visible()  # the table view
+    expect(directory.get_by_text("Beacon Lighthouse", exact=True)).to_have_count(0)
+    saved = [p["project"] for p in call("get_history", {})["projects"]]
+    assert "beacon-studio" not in saved and "harbor-example" in saved, saved
+    page.unroute(api_url, refuse_once)
 
 
 def check_interrupted_creation(page, base, ops):
