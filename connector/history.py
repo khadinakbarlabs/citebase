@@ -329,10 +329,13 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     answer_records: dict[str, tuple[str, dict]] = {}
     for label, new_rows in groups.items():
         existing = await be.get(stg.key(slug, "runs", label))
-        if existing and not (append or replace):
+        # A round left with answers only to questions that were since removed or reworded reads as empty everywhere,
+        # so new answers join it. Refusing them here would fail after the paid check has already run.
+        retired_only = bool(existing) and not any(r.get("prompt_id") in panel_rows for r in existing)
+        if existing and not (append or replace or retired_only):
             raise ValueError(f"Round '{label}' already has saved results. Pass append=true to add more repeats, or "
                              "replace=true to overwrite it. Nothing was saved.")
-        if existing and append and not replace:
+        if existing and (append or retired_only) and not replace:
             top: dict[tuple[str, str], int] = {}
             for r in existing:
                 k = (r["prompt_id"], r["platform"])
@@ -654,8 +657,11 @@ async def load_project(project: str) -> dict[str, Any]:
         *[be.get(stg.key(slug, "runs", label)) for label in labels], *[be.get(k) for k in audit_keys])
     run_rows: list[dict] = []
     answered: dict[str, str] = {}
+    # Answers to a question that was since removed or reworded stay stored, but every view and comparison reads
+    # only the questions the project tracks now. Without this, one removed question would break the whole project.
+    tracked = {q["prompt_id"] for q in panel or []}
     for label, rows in zip(labels, fetched[:len(labels)]):
-        run_rows += rows or []
+        run_rows += [r for r in rows or [] if r.get("prompt_id") in tracked]
         answered[label] = max((str(r.get("date") or "") for r in rows or []), default="")
     # A round that `meta` lost track of (a save that stopped half way) is dated by its own answers. Falling back to
     # the project's creation date would sort the newest round first and make an old one look current.

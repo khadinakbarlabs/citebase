@@ -128,17 +128,10 @@
     return url;
   }
   F.projectWebsite = projectWebsite;
-  // New project: a calm full-screen flow of 5 short screens (website, what buyers ask, rivals, an optional Google
-  // step, review), then the site check only after the user clicks "Create and check the site". "Skip for now"
-  // saves the project with no check. In the sample dashboard the same screens run as practice: nothing is saved,
-  // nothing is charged, and it ends with a sample first result. done(project, {connect}) hears where to go next.
-  F.newProject = function (done, onDirectoryChange) {
-    var practice = !!CB.demo;
-    var account = CB.sessionId();
-    var site = h('input', { type: 'text', inputmode: 'url', required: true, autocapitalize: 'none', spellcheck: 'false', placeholder: 'yourbrand.com', autocomplete: 'url' });
-    var name = h('input', { type: 'text', placeholder: 'Your brand', maxlength: 200, autocomplete: 'organization' });
-    var slug = h('input', { type: 'text', placeholder: 'yourbrand-com', maxlength: 40, spellcheck: 'false', autocapitalize: 'none' });
-    var rivals = h('input', { type: 'text', placeholder: 'Rival One, Rival Two' });
+  // Country and language of a project: the same two controls in the new-project flow and in Brand details.
+  // saved = {country, language} fills them in. problem() names the first field to fix, or null.
+  function marketFields(saved) {
+    saved = saved || {};
     var language = h('input',{type:'text', placeholder:'e.g. en', maxlength:'8'});
     var regions = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'],{type:'region'}) : null;
     var markets = 'ae au bd be br ca ch de eg es fr gb id ie in it jp ke mx my ng nl nz ph pk pl pt sa se sg us za'.split(' ');
@@ -150,6 +143,39 @@
     var otherMarket = field('Country code',customCountry,'Use the two-letter code, such as DK for Denmark.');
     otherMarket.hidden = true;
     country.onchange = function () { otherMarket.hidden = country.value !== 'other'; if (!otherMarket.hidden) customCountry.focus(); };
+    var known = String(saved.country || '').toLowerCase();
+    if (markets.indexOf(known) >= 0) country.value = known;
+    else if (/^[a-z]{2}$/.test(known)) { country.value = 'other'; customCountry.value = known.toUpperCase(); otherMarket.hidden = false; }
+    if (saved.language) language.value = saved.language;
+    function code() { return country.value === 'other' ? customCountry.value.trim().toLowerCase() : country.value; }
+    return { language: language, regions: regions, country: country, customCountry: customCountry, otherMarket: otherMarket,
+      code: code, languageCode: function () { return language.value.trim().toLowerCase(); },
+      name: function (value) {
+        var c = value == null ? code() : String(value);
+        if (!/^[a-z]{2}$/i.test(c)) return '';
+        try { return regions ? regions.of(c.toUpperCase()) : c.toUpperCase(); } catch (_) { return c.toUpperCase(); }
+      },
+      problem: function () {
+        if (country.value === 'other' && !/^[a-z]{2}$/.test(code())) return { input: customCountry, message: 'Enter the two-letter country code or choose a market.' };
+        if (language.value.trim() && !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(language.value.trim())) return { input: language, message: 'Use a language code such as en or fr.' };
+        return null;
+      } };
+  }
+  F.marketFields = marketFields;
+  F.field = field;
+  // New project: a calm full-screen flow of 5 short screens (website, what buyers ask, rivals, an optional Google
+  // step, review), then the site check only after the user clicks "Create and check the site". "Skip for now"
+  // saves the project with no check. In the sample dashboard the same screens run as practice: nothing is saved,
+  // nothing is charged, and it ends with a sample first result. done(project, {connect}) hears where to go next.
+  F.newProject = function (done, onDirectoryChange) {
+    var practice = !!CB.demo;
+    var account = CB.sessionId();
+    var site = h('input', { type: 'text', inputmode: 'url', required: true, autocapitalize: 'none', spellcheck: 'false', placeholder: 'yourbrand.com', autocomplete: 'url' });
+    var name = h('input', { type: 'text', placeholder: 'Your brand', maxlength: 200, autocomplete: 'organization' });
+    var slug = h('input', { type: 'text', placeholder: 'yourbrand-com', maxlength: 40, spellcheck: 'false', autocapitalize: 'none' });
+    var rivals = h('input', { type: 'text', placeholder: 'Rival One, Rival Two' });
+    var marketUi = marketFields(), language = marketUi.language, regions = marketUi.regions, country = marketUi.country,
+      customCountry = marketUi.customCountry, otherMarket = marketUi.otherMarket;
     var qs = h('textarea', { rows: '3', placeholder: 'Which payroll software works for a ten-person company?' });
     var touched = false, named = false;
     function hostNow() {
@@ -569,55 +595,112 @@
   }
   F.errorIn = errorIn;
   F.pending = pending;
+  // The AI tools a priced check will ask, read from its runs: the assistants each run names, and Google's two by run name.
+  function quotedEngines(runs) {
+    var keys = [];
+    (runs || []).forEach(function (r) {
+      var named = CB.ENGINES.filter(function (e) { return e[1] === r.name; }).map(function (e) { return e[0]; });
+      ((r.input && r.input.platforms) || []).concat(named).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+    });
+    return CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return keys.indexOf(k) >= 0; });
+  }
+  F.quotedEngines = quotedEngines;
+  var TOOLS_DIFFER = /differ from the first saved round/;
+  var QUOTE_PAUSE_MS = 450;   // several ticks in a row ask for one new price, not one each
   F.aiCheck = function (project, d, done) {
     if (sampleOnly()) return;
     var account = CB.sessionId(), key = watchKey(project);
     var prior = pending().find(function (j) {return j.project === project;});
     if (prior) {reviewStart(project, prior, done); return;}
-    var body = h('div', {}, h('p', { class: 'muted', text: 'Getting the plan…' }));
+    // The tool picker stays; the plan under it (price, runs, usage) is drawn again for every price that is asked for.
+    var tools = h('fieldset', { class: 'ai-tools', hidden: true }, h('legend', { text: 'AI tools to ask' }));
+    var toolNote = h('p', { class: 'ai-tools-note', role: 'status' });
+    var body = h('div', {}), plan = h('div', {}, h('p', { class: 'muted', text: 'Getting the plan…' }));
+    body.appendChild(tools); body.appendChild(toolNote); body.appendChild(plan);
     var dlg = F.dialog('AI check', body, [{ label: 'Cancel', ghost: true }], { wide: true });
-    CB.tool('quote_cost', { pack: 'ai_check_pilot', project: project }).then(function (q) {
-      CB.clear(body);
+    var boxes = null, asked = 0, pause = null;
+    // Only the newest price may start a check. A changed tick takes the old start button away at once.
+    function withdraw(text, alert) {
+      asked++;
+      if (pause) { clearTimeout(pause); pause = null; }
+      CB.clear(dlg.foot).appendChild(h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close }));
+      CB.clear(plan).appendChild(h('p', alert ? { role: 'alert', text: text } : { class: 'muted', text: text }));
+      return asked;
+    }
+    function ask(platforms) {
+      var turn = withdraw(platforms ? 'Updating the price…' : 'Getting the plan…');
+      var args = { pack: 'ai_check_pilot', project: project };
+      if (platforms) args.platforms = platforms;
+      CB.tool('quote_cost', args).then(function (q) { if (turn === asked) show(q, turn, !!platforms); },
+        function (e) { if (turn === asked) errorIn(plan, e); });
+    }
+    function picker(runs) {
+      var on = quotedEngines(runs);
+      boxes = CB.ENGINES.map(function (e) {
+        var input = h('input', { type: 'checkbox', value: e[0], checked: on.indexOf(e[0]) >= 0 });
+        tools.appendChild(h('label', { class: 'ai-tool' }, input, CB.logoTile ? CB.logoTile(e[0], 'sm') : null, h('span', { text: e[1] })));
+        return { key: e[0], input: input };
+      });
+      tools.hidden = false;
+      tools.addEventListener('change', function () {
+        var keys = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.key; });
+        toolNote.textContent = '';
+        if (!keys.length) { withdraw('Pick at least one AI tool.', true); return; }
+        withdraw('Updating the price…');
+        pause = setTimeout(function () { if (dlg.el.isConnected) ask(keys); }, QUOTE_PAUSE_MS);
+      });
+    }
+    function show(q, turn, chosen) {
+      CB.clear(plan);
       var runs = q.ready_runs || [];
-      if (!runs.length) { body.appendChild(h('p', { text: 'This project needs buying questions first. Add them from the Questions tab.' })); return; }
+      if (!runs.length) {
+        plan.appendChild(h('p', { role: chosen ? 'alert' : null, text: chosen ? 'These AI tools cannot be asked right now. Pick another one.'
+          : 'This project needs buying questions first. Add them from the Questions tab.' }));
+        return;
+      }
       if (runs.some(function (r) { return !Number.isFinite(r.max_cost_per_run_usd) || r.max_cost_per_run_usd <= 0 ||
           (r.times != null && (!Number.isSafeInteger(r.times) || r.times <= 0)); })) {
-        body.appendChild(h('p',{role:'alert',text:'Citebase could not work out the price for this check. Close this window and try again.'})); return;
+        plan.appendChild(h('p',{role:'alert',text:'Citebase could not work out the price for this check. Close this window and try again.'})); return;
       }
+      toolNote.textContent = (q.warnings || []).some(function (w) { return TOOLS_DIFFER.test(w); })
+        ? 'Different AI tools than your first check. Totals may not compare.' : '';
       var cap = runs.reduce(function (n,r) { return n + r.max_cost_per_run_usd * (r.times || 1); },0);
       var usage = CB.usage.guard(cap), submitting = false;
       var snaps = d.snapshots || [], now = new Date();
       var round = snaps.length ? now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') : 'baseline';
       var exists = snaps.some(function (s) { return s.snapshot === round; });
-      body.appendChild(h('p', { class: 'lead-s', text: CB.money.line(cap) + ' It asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
-      body.appendChild(h('ul', { class: 'runlist' }, runs.map(function (r) { return h('li', {}, h('b', { text: r.name }), h('span', { text: r.actor })); })));
-      body.appendChild(usage.node);
+      plan.appendChild(h('p', { class: 'lead-s', text: CB.money.line(cap) + ' It asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
+      plan.appendChild(h('ul', { class: 'runlist' }, runs.map(function (r) { return h('li', {}, h('b', { text: r.name }), h('span', { text: r.actor })); })));
+      plan.appendChild(usage.node);
+      if (!boxes) picker(runs);
       var costLine = h('div', { class: 'cost', 'aria-live':'polite' });
-      body.appendChild(costLine);
+      plan.appendChild(costLine);
       CB.clear(dlg.foot);
-      var ask = h('button', { type: 'button', class: 'btn ghost', text: 'What does it cost?' });
-      ask.addEventListener('click', function () {
+      var askCost = h('button', { type: 'button', class: 'btn ghost', text: 'What does it cost?' });
+      askCost.addEventListener('click', function () {
         var estimate = q.runnable_total_usd ?? q.total_usd;
         costLine.textContent = Number.isFinite(estimate) ? 'Citebase estimates ' + CB.usage.usd(estimate) + ' for the runs shown.' : 'The individual run caps are included in the total above.';
       });
       var go = h('button', { type: 'button', class: 'btn', text: 'Yes, start the paid check' });
       usage.bind(go);
       go.addEventListener('click', async function () {
-        if (submitting || go.disabled) return;
+        // A price that is no longer the newest one never starts anything.
+        if (submitting || go.disabled || turn !== asked) return;
         if (account !== CB.sessionId()) { dlg.close(); return; }
         var current = pending().find(function (j) { return j.project === project; });
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         submitting = true;
+        tools.disabled = true;   // the ticks are fixed from here: the runs below are the ones that were priced
         busy(go, true, 'Checking usage…');
         try { await usage.verify(); }
         catch (error) {
-          submitting = false;
+          submitting = false; tools.disabled = false;
           if (account === CB.sessionId()) {
             costLine.textContent = error.message; go.textContent = 'Yes, start the paid check'; usage.bind(go);
           }
           return;
         }
-        if (account !== CB.sessionId() || !dlg.el.open) return;
+        if (account !== CB.sessionId() || !dlg.el.open || turn !== asked) return;
         current = pending().find(function (j) { return j.project === project; });
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         usage.bind(null);
@@ -630,7 +713,7 @@
           rememberJob(job);
         } catch (_) {
           costLine.textContent = 'Your browser could not record the confirmation. Enable tab storage before starting.';
-          submitting = false; busy(go,false,'Yes, start the paid check'); usage.bind(go); return;
+          submitting = false; tools.disabled = false; busy(go,false,'Yes, start the paid check'); usage.bind(go); return;
         }
         starting.add(key);
         try {
@@ -662,8 +745,9 @@
           costLine.textContent = 'Start interrupted. Review Activity before starting another check. Confirmed run IDs: '+(job.runs.join(', ') || 'none received')+'. '+e.message;
         } finally { starting.delete(key); }
       });
-      dlg.foot.appendChild(ask); dlg.foot.appendChild(h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close })); dlg.foot.appendChild(go);
-    }, function (e) { errorIn(body, e); });
+      dlg.foot.appendChild(askCost); dlg.foot.appendChild(h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close })); dlg.foot.appendChild(go);
+    }
+    ask(null);
   };
   function currentJob(account, job) {
     return account === CB.sessionId() && pending().some(function (j) { return matchingJob(j, job); });

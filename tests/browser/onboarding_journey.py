@@ -8,6 +8,8 @@ with sync_playwright() as runner:
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.set_content('<main></main>')
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))
+    page.add_script_tag(path=str(ROOT / 'site/app/icons.js'))
+    page.add_script_tag(path=str(ROOT / 'site/app/questions-editor.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/onboarding.js'))
     page.evaluate("""() => {
       const state={stage:'competitors',revision:1,competitors:[],terms:[{term:'buyer search',selected:true}]};

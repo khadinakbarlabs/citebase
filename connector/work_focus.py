@@ -123,9 +123,13 @@ async def evidence(be, slug, meta):
         values = await asyncio.gather(*(be.get(prefix + label) for label in batch))
         for label, rows in zip(batch, values):
             if (not isinstance(rows, list) or not rows
-                    or any(not isinstance(r, dict) or r.get("snapshot") != label or r.get("prompt_id") not in prompt_ids
+                    or any(not isinstance(r, dict) or r.get("snapshot") != label or not r.get("prompt_id")
                            or not r.get("platform") or r.get("recommended") not in SAVED_VERDICTS for r in rows)):
                 raise ValueError(INCOMPLETE)
+            # Answers to questions that were since removed or reworded are left out, as everywhere else.
+            rows = [r for r in rows if r["prompt_id"] in prompt_ids]
+            if not rows:
+                continue
             day = max((day for r in rows if (day := work_insights._date(r.get("date")))), default=None)
             day = day or work_insights._date(indexed.get(label))
             if day is None:

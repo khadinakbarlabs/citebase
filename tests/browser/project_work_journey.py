@@ -31,6 +31,7 @@ from demo_setup_journey import check_demo_queue, check_demo_setup, check_share_r
 from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
 from connections_journey import check_connections
+from manage_project_journey import check_manage_project
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts")]
@@ -298,8 +299,10 @@ def check_project_focus(page, base, call, ops):
     search_questions = page.get_by_label("Search questions", exact=True)
     topic.select_option(label="Appointments")
     search_questions.fill("weekend")
-    expect(page.get_by_text(busy_questions[0], exact=True)).to_be_visible()
-    expect(page.get_by_text(busy_questions[1], exact=True)).to_have_count(0)
+    # Topic and search filter the results table; the tracked list above it always shows every question.
+    results = page.get_by_role("table")
+    expect(results.get_by_text(busy_questions[0], exact=True)).to_be_visible()
+    expect(results.get_by_text(busy_questions[1], exact=True)).to_have_count(0)
     page.get_by_label("Switch project", exact=True).select_option(project)
     expect(page).to_have_url(base + "/app/" + root + "/answers/questions")
     expect(topic).to_have_value("")
@@ -307,7 +310,7 @@ def check_project_focus(page, base, call, ops):
     expect(topic.get_by_role("option", name="Appointments")).to_have_count(0)
     expect(topic.get_by_role("option", name="Vaccines")).to_have_count(1)
     for question in questions:
-        expect(page.get_by_text(question, exact=True)).to_be_visible()
+        expect(page.get_by_role("table").get_by_text(question, exact=True)).to_be_visible()
 
 
 def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
@@ -566,6 +569,10 @@ def main():
             check_project_focus(page, base, call, ops)
             check_connections(page, base, "clinic", errors)
             assert not errors, errors
+            check_manage_project(page, base, call, ops, errors=errors)
+            assert not errors, errors
+            print("PASS tracked questions add, reword, remove, paste and stale reload; brand details saved and reloaded; "
+                  "AI tool choice priced and started as quoted; sample stays practice only")
             print("PASS signed-in empty project, exact action/finding links, queue retry, cached filters, "
                   "evidence subviews, project switch and isolation, connections page")
 

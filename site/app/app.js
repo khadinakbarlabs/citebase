@@ -850,6 +850,10 @@
   /* ---------- tab: questions ---------- */
   function tabQuestions(body, d, slug) {
     var qs = d.questions || [];
+    // The saved list, with add, reword and remove, sits on this page. A project with no list yet starts from the first-questions window.
+    var onTracked = null;
+    var manage = CB.hasProjectWork && CB.questionsEditor && (qs.length || d.panel_prompts)
+      ? CB.questionsEditor.mount(slug, { cls: 'card', onState: function (state) { if (onTracked) onTracked(state.questions || []); } }) : null;
     if (!qs.length) {
       var saved = d.panel_prompts || 0;
       body.appendChild(CB.journey.emptyState(saved ? {
@@ -862,6 +866,7 @@
         actions: [{ label: 'Add questions', run: function () { CB.flows.addQuestions(slug, function () { route(); }, suggestionsFrom(d)); } }],
         note: 'Start with 5 to 10. You can change them any time.'
       }));
+      if (manage) body.appendChild(manage);
       return;
     }
     var engines = CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return qs.some(function (q) { return q.engines && q.engines[k]; }); });
@@ -873,12 +878,19 @@
       lost: ['Lost', function (q) { return q.before && q.before.recommended > 0 && q.recommended === 0; }] };
     var topics = qs.map(function (q) { return q.topic; }).filter(function (t, i, all) { return t && all.indexOf(t) === i; }).sort();
     if (view.qTopic && !topics.includes(view.qTopic)) view.qTopic = '';
-    var lostN = qs.filter(groups.lost[1]).length;
-    var wonN = qs.filter(groups.won[1]).length, wonStat = stat('Recommended at least once', wonN + ' of ' + qs.length, 'good');
-    var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: qs.length - wonN, label: 'never recommended' }], 'q-stack');
-    if (wonBar) wonStat.appendChild(wonBar);
-    body.appendChild(h('div', { class: 'stats' }, stat('Questions', String(qs.length)), wonStat,
-      stat('New wins', String(qs.filter(groups.gained[1]).length)), stat('Lost', String(lostN), lostN ? 'bad' : null)));
+    var statsBox = h('div', { class: 'stats' });
+    function drawStats() {
+      var lostN = qs.filter(groups.lost[1]).length;
+      var wonN = qs.filter(groups.won[1]).length, wonStat = stat('Recommended at least once', wonN + ' of ' + qs.length, 'good');
+      var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: qs.length - wonN, label: 'never recommended' }], 'q-stack');
+      if (wonBar) wonStat.appendChild(wonBar);
+      CB.clear(statsBox);
+      [stat('Questions', String(qs.length)), wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
+        stat('Lost', String(lostN), lostN ? 'bad' : null)].forEach(function (tile) { statsBox.appendChild(tile); });
+    }
+    drawStats();
+    body.appendChild(statsBox);
+    if (manage) body.appendChild(manage);
     var filterBar = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show' });
     var search = h('input', { class: 'search', type: 'search', placeholder: 'Search questions', 'aria-label': 'Search questions', value: view.qSearch });
     var topicSel = h('select', { 'aria-label': 'Topic' }, h('option', { value: '', text: 'All topics' }), topics.map(function (t) { return h('option', { value: t, selected: t === view.qTopic, text: t }); }));
@@ -916,6 +928,12 @@
     search.addEventListener('input', function () { view.qSearch = search.value; table.redraw(rows()); });
     topicSel.addEventListener('change', function () { view.qTopic = topicSel.value; table.redraw(rows()); });
     drawFilters(); table.redraw(rows());
+    // A removed or reworded question leaves these results at once: its saved answers are no longer counted.
+    onTracked = function (tracked) {
+      var kept = qs.filter(function (q) { return tracked.some(function (t) { return t.prompt_id === q.prompt_id; }); });
+      if (kept.length === qs.length) return;
+      qs = kept; drawStats(); drawFilters(); table.redraw(rows());
+    };
     var exportBtn = h('button', { class: 'btn tiny', type: 'button', text: 'Download CSV', onclick: function () {
       CB.csv(slug + '-questions.csv', ['Question', 'Topic', 'Answers', 'Recommended', 'Recommended before'].concat(engines.map(CB.engine)),
         rows().map(function (q) { return [q.question, q.topic, q.answers, q.recommended, q.before ? q.before.recommended : ''].concat(engines.map(function (k) { var e = q.engines[k]; return e ? e.recommended + '/' + e.answers : ''; })); }));

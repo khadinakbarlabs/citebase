@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "connector"))
+import history
 import storage
+import work_focus
 import work_onboarding as onboarding
 import work_plan
 
@@ -94,6 +96,46 @@ class EditQuestionTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 onboarding.edit_questions(self.base, bad)
 
+    def test_rewording_keeps_place_type_and_topic_and_starts_a_new_id(self):
+        base = [{"prompt": "Which boots last longest?", "prompt_id": "a", "type": "awareness", "topic": "boots"},
+                {"prompt": "Best boots for farmers?", "prompt_id": "b", "type": "consideration", "topic": "Best boots for farmers?"},
+                {"prompt": "Where to buy work boots?", "prompt_id": "c", "type": "consideration", "topic": "shops"}]
+        out = onboarding.edit_questions(base, {"edit": [{"prompt_id": "a", "prompt": "  Which work boots   last longest? "}]})
+        self.assertEqual([q["prompt"] for q in out],
+                         ["Which work boots last longest?", "Best boots for farmers?", "Where to buy work boots?"])
+        self.assertEqual((out[0]["type"], out[0]["topic"]), ("awareness", "boots"))
+        # The new wording is a new question for comparisons, so it gets a new ID.
+        self.assertTrue(out[0]["prompt_id"].startswith("q-") and out[0]["prompt_id"] != "a")
+        self.assertEqual(out[1:], base[1:])
+        # A topic that only copied the old wording follows the new wording.
+        copied = onboarding.edit_questions(base, {"edit": [{"prompt_id": "b", "prompt": "Best boots for sheep farmers?"}]})
+        self.assertEqual(copied[1]["topic"], "Best boots for sheep farmers?")
+        # The same wording again changes nothing, and the ID stays.
+        self.assertEqual(onboarding.edit_questions(base, {"edit": [{"prompt_id": "c", "prompt": "Where to buy work boots?"}]}), base)
+        # One call can reword, remove and add; the reworded question stays in place and the new one goes last.
+        mixed = onboarding.edit_questions(base, {"edit": [{"prompt_id": "b", "prompt": "Best boots for sheep farmers?"}],
+                                                 "remove": ["a"], "add": ["Which boots suit wide feet?"]})
+        self.assertEqual([q["prompt"] for q in mixed],
+                         ["Best boots for sheep farmers?", "Where to buy work boots?", "Which boots suit wide feet?"])
+
+    def test_rewording_refuses_bad_ids_short_wording_and_copies(self):
+        base = [{"prompt": "Which boots last longest?", "prompt_id": "a", "type": "consideration", "topic": "boots"},
+                {"prompt": "Best boots for farmers?", "prompt_id": "b", "type": "consideration", "topic": "boots"}]
+        ok = "Which work boots last longest?"
+        for bad in ({"edit": [{"prompt_id": "zz", "prompt": ok}]}, {"edit": [{"prompt_id": "a", "prompt": "short"}]},
+                    {"edit": [{"prompt_id": "a", "prompt": "x" * 301}]}, {"edit": [{"prompt_id": "a"}]},
+                    {"edit": [{"prompt_id": "a", "prompt": ok, "type": "brand"}]}, {"edit": ["a"]}, {"edit": "a"},
+                    {"edit": [{"prompt_id": ["a"], "prompt": ok}]},
+                    {"edit": [{"prompt_id": "a", "prompt": ok}, {"prompt_id": "a", "prompt": ok + "?"}]},
+                    {"edit": [{"prompt_id": "a", "prompt": ok}], "remove": ["a"]},
+                    {"edit": [{"prompt_id": "a", "prompt": "best BOOTS for farmers?"}]},
+                    {"edit": [{"prompt_id": "a", "prompt": ok}] * 21}):
+            with self.assertRaises(ValueError, msg=bad):
+                onboarding.edit_questions(base, bad)
+        # Rewording a question into the wording of one removed in the same call is fine.
+        out = onboarding.edit_questions(base, {"edit": [{"prompt_id": "a", "prompt": "Best boots for farmers?"}], "remove": ["b"]})
+        self.assertEqual([q["prompt"] for q in out], ["Best boots for farmers?"])
+
 
 class QuestionsUpdateTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -138,6 +180,108 @@ class QuestionsUpdateTests(unittest.IsolatedAsyncioTestCase):
         # A stale revision is refused.
         with self.assertRaises(ValueError):
             await onboarding.execute("shop", "questions_update", {"revision": 0, "add": ["Another question here?"]})
+
+    async def test_a_reworded_question_is_saved_in_place_and_a_stale_edit_is_refused(self):
+        panel = [{"prompt": "Which boots last longest?", "prompt_id": "a", "type": "consideration", "topic": "boots"},
+                 {"prompt": "Best boots for farmers?", "prompt_id": "b", "type": "consideration", "topic": "boots"}]
+        await self.backend.set(storage.key("shop", "panel"), panel)
+        data = {"revision": 0, "edit": [{"prompt_id": "a", "prompt": "Which work boots last longest?"}]}
+        state = await onboarding.execute("shop", "questions_update", data)
+        live = await self.backend.get(storage.key("shop", "panel"))
+        self.assertEqual(live, state["questions"])
+        self.assertEqual([q["prompt"] for q in live], ["Which work boots last longest?", "Best boots for farmers?"])
+        self.assertEqual(live[1], panel[1])
+        self.assertNotEqual(live[0]["prompt_id"], "a")
+        # A reload reads the saved wording back.
+        self.assertEqual((await onboarding.execute("shop", "onboarding_get", {}))["questions"], live)
+        with self.assertRaises(ValueError):
+            await onboarding.execute("shop", "questions_update", {"revision": 0, "edit": [{"prompt_id": "b", "prompt": "Best boots for hill farmers?"}]})
+
+
+class EditedQuestionsWithSavedAnswersTests(unittest.IsolatedAsyncioTestCase):
+    """A project with saved AI answers must stay readable after its questions are removed or reworded."""
+
+    async def asyncSetUp(self):
+        self.backend = storage.MemoryBackend()
+        storage.set_backend(self.backend)
+        self.addCleanup(storage.set_backend, None)
+        self.panel = [{"prompt_id": "q1", "prompt": "Which shop delivers fresh bread?", "type": "awareness", "topic": "Delivery"},
+                      {"prompt_id": "q2", "prompt": "Where can I buy sourdough nearby?", "type": "consideration", "topic": "Sourdough"}]
+        runs = [{"snapshot": "baseline", "prompt_id": q["prompt_id"], "platform": engine, "recommended": True}
+                for q in self.panel for engine in ("chatgpt", "google-aio")]
+        await history.save_results("shop", runs, panel=self.panel, brand={"name": "Shop", "domain": "shop.example"})
+
+    async def edit(self, **change):
+        state = await onboarding.execute("shop", "onboarding_get", {})
+        return await onboarding.execute("shop", "questions_update", {"revision": state["revision"], **change})
+
+    async def test_a_removed_or_reworded_question_keeps_history_and_the_home_queue_working(self):
+        await self.edit(remove=["q2"])
+        state = await self.edit(edit=[{"prompt_id": "q1", "prompt": "Which shop delivers bread on Sundays?"}],
+                                add=["Who bakes gluten free bread?"])
+        loaded = await history.load_project("shop")
+        # The old answers stay stored; the views read only the questions tracked now.
+        self.assertEqual(len(await self.backend.get(storage.key("shop", "runs", "baseline"))), 4)
+        self.assertEqual(loaded["runs"], [])
+        seen = await history.history("shop")
+        self.assertEqual((seen["panel_prompts"], seen["snapshots"], seen["questions"]), (2, [], []))
+        await work_focus.evidence(self.backend, "shop", await history._require_project("shop"))
+        # The next AI check asks the current list and its answers are saved and shown.
+        await history.save_results("shop", [{"snapshot": "2026-12", "prompt_id": q["prompt_id"], "platform": "chatgpt",
+                                             "recommended": False} for q in state["questions"]])
+        seen = await history.history("shop")
+        self.assertEqual([(s["snapshot"], s["prompts"]) for s in seen["snapshots"]], [("2026-12", 2)])
+        self.assertEqual([q["question"] for q in seen["questions"]],
+                         ["Which shop delivers bread on Sundays?", "Who bakes gluten free bread?"])
+        await work_focus.evidence(self.backend, "shop", await history._require_project("shop"))
+
+    async def test_one_removed_question_leaves_the_other_answers_in_the_saved_check(self):
+        await self.edit(remove=["q2"])
+        seen = await history.history("shop")
+        self.assertEqual([(s["snapshot"], s["prompts"], s["recommendation_share"]) for s in seen["snapshots"]], [("baseline", 1, 1.0)])
+        self.assertEqual([q["prompt_id"] for q in seen["questions"]], ["q1"])
+
+    async def test_new_answers_join_a_check_that_only_holds_retired_questions(self):
+        # Every question was reworded, so the first check reads as empty and the dashboard names the next one
+        # "baseline" again. Those answers must be saved, not refused after the paid check has run.
+        state = await self.edit(edit=[{"prompt_id": "q1", "prompt": "Which shop delivers bread on Sundays?"},
+                                      {"prompt_id": "q2", "prompt": "Where can I buy rye bread nearby?"}])
+        fresh = [{"snapshot": "baseline", "prompt_id": q["prompt_id"], "platform": "chatgpt", "recommended": False}
+                 for q in state["questions"]]
+        saved = await history.save_results("shop", fresh)
+        self.assertEqual(saved["snapshots_saved"], {"baseline": 6})
+        seen = await history.history("shop")
+        self.assertEqual([(s["snapshot"], s["prompts"]) for s in seen["snapshots"]], [("baseline", 2)])
+        # A check that still holds live answers is protected as before.
+        with self.assertRaises(ValueError):
+            await history.save_results("shop", fresh)
+
+
+class BrandDetailsTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.backend = storage.MemoryBackend()
+        storage.set_backend(self.backend)
+        self.addCleanup(storage.set_backend, None)
+
+    async def test_saving_some_brand_details_keeps_everything_that_was_not_sent(self):
+        panel = [{"prompt_id": "q1", "prompt": "Which boots last longest?", "type": "consideration"}]
+        await history.save_results("shop", [], panel=panel, settings={"country": "gb", "language": "en", "device": "mobile"},
+                                   brand={"name": "Shop", "domain": "shop.example", "site": "https://shop.example/",
+                                          "competitors": ["Rival"], "aliases": ["Shoppe"]})
+        saved_panel = await self.backend.get(storage.key("shop", "panel"))
+        out = await history.save_results("shop", [], brand={"name": "Shop Ltd", "aliases": ["Shop Limited", "The Shop"]},
+                                         settings={"country": "ie", "language": "ga"})
+        self.assertEqual(out["brand"], {"name": "Shop Ltd", "domain": "shop.example", "site": "https://shop.example/",
+                                        "competitors": ["Rival"], "aliases": ["Shop Limited", "The Shop"]})
+        self.assertEqual(out["settings"], {"country": "ie", "language": "ga", "device": "mobile"})
+        self.assertEqual(await self.backend.get(storage.key("shop", "panel")), saved_panel)
+        # An empty list clears the other names; the brand name and the rivals stay.
+        cleared = await history.save_results("shop", [], brand={"name": "Shop Ltd", "aliases": []})
+        self.assertEqual(cleared["brand"]["aliases"], [])
+        self.assertEqual(cleared["brand"]["competitors"], ["Rival"])
+        loaded = await history.load_project("shop")
+        self.assertEqual(loaded["meta"]["brand"]["name"], "Shop Ltd")
+        self.assertEqual(loaded["meta"]["settings"]["country"], "ie")
 
 
 class SeoPlanTests(unittest.TestCase):

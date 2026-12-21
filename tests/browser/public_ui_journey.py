@@ -141,7 +141,9 @@ def check_public_journey(page, base):
     questions_chip.click()
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/answers/questions")
     expect(questions_chip).to_have_attribute("aria-current", "page")
-    expect(page.get_by_text("best payroll software for a 10 person company", exact=True)).to_be_visible()
+    # The question shows twice now: in the tracked list (to manage it) and in the results table.
+    expect(page.get_by_role("table").get_by_text("best payroll software for a 10 person company", exact=True)).to_be_visible()
+    expect(page.get_by_role("region", name="Tracked questions")).to_be_visible()
     fits_viewport(page)
     sections.get_by_role("link", name="Home").click()
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
