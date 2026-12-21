@@ -187,7 +187,7 @@
     card.fill = function (next) {
       CB.clear(listEl); listEl.setAttribute('aria-busy', 'false');
       next.top.forEach(function (item, i) { listEl.appendChild(nextItem(item, i, ctx)); });
-      if (next.total > next.top.length) count.textContent = next.top.length + ' of ' + next.total + ' suggestions';
+      if (next.total > next.top.length) count.textContent = next.top.length + ' of ' + next.total + ' to-dos';
     };
     return card;
   }

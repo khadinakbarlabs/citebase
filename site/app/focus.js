@@ -9,7 +9,7 @@
     {key: 'review', label: 'Needs review', state: 'Needs review'},
     {key: 'overdue', label: 'Overdue', state: 'Overdue to-do'},
     {key: 'open', label: 'Open to-dos', state: 'Open to-do'},
-    {key: 'opportunity', label: 'Opportunities', state: 'Opportunity'}
+    {key: 'opportunity', label: 'Findings', state: 'Finding'}
   ];
   const groupFor = key => groups.find(group => group.key === key);
   const base = project => '#/p/' + encodeURIComponent(project) + '/';
@@ -92,7 +92,7 @@
     return path ? [' ', h('span', {class: 'focus-page', text: 'on ' + (path.length > 40 ? path.slice(0, 39) + '…' : path)})] : null;
   }
   function primary(project, item) {
-    const cta = item.kind === 'action' ? 'Open to-do' : 'Open opportunity';
+    const cta = item.kind === 'action' ? 'Open to-do' : 'Open finding';
     return h('article', {class: 'focus-feature'}, status(item), h('h3', {}, plainTitle(item.title), pageTag(item)),
       h('details', {class: 'focus-more-info'}, h('summary', {text: 'Why and next step'}), why(item), next(item), metadata(item)),
       h('div', {class: 'focus-choices'}, recordLink(project, item, 'focus-primary', cta, true), sourceLink(project, item.evidence_url)));

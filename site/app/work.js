@@ -464,7 +464,7 @@
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.append(h('div',{class:'record-toolbar todo-toolbar'},searchBtn,
-      button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
+      button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See findings'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
     search.oninput = draw;
     refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(tally, progress, chips, moreFilters, results); draw();});
@@ -804,7 +804,7 @@
       if (list.length) { list.forEach(alert=>box.appendChild(alertRow(project,alert))); return; }
       const t = (result && result.tracked) || {};
       const tracked = t.ranks_saved_on || t.backlinks_saved_on || t.ai_rounds;
-      if (tracked) { box.appendChild(h('p',{class:'muted alerts-quiet',text:'No alerts. Nothing changed for the worse since the last checks.'})); return; }
+      if (tracked) { box.appendChild(h('p',{class:'muted alerts-quiet',text:'No alerts.'})); return; }
       return scheduledTracking(project).then(row => {
         if (session !== CB.sessionId()) return;
         const link = text => h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text});
@@ -946,20 +946,20 @@
       heading(o.question || title),signal ? h('p',{class:'record-signal',text:signal}) : null,
       o.suggested_action ? h('p',{class:'record-next'},h('strong',{text:audit ? 'Found. ' : 'Next step. '}),
         audit ? siteCheckDetail(o.suggested_action) : o.suggested_action) : null,
-      group('Finding details',details([['Finding',o.question ? o.title : null],['Check',title !== o.title ? o.title : null],['Page',source(o.page)],
+      group('Details',details([['Finding',o.question ? o.title : null],['Check',title !== o.title ? o.title : null],['Page',source(o.page)],
         ['Saved source',o.source],['Manual alternative',o.manual_alternative]])),
       actions(button('Add to my to-dos', () => actionEditor(project,{title:o.question || title, page_url:o.page || '',
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),
-      projectEvidence(project,o.evidence_url,'See where it came from')));
+      projectEvidence(project,o.evidence_url,'See the source')));
   }
   function score(sample) {
     if (!sample || !sample.answers) return 'No sample';
     return sample.recommended + ' recommended · ' + sample.cited + ' cited · ' + sample.answers + ' answers';
   }
   function findingsPanel(project) {
-    const opportunities = card('Opportunities');
+    const opportunities = card('Findings');
     const filter = fields([['channel','Channel','select',[['','All channels'],['answers','AI answers'],['technical','Site audit'],['off_page','Cited publishers'],['search','Google search']]],
       ['page','Page'],['question','Question'],['since','Observed since','date']],{});
     let query = {}, enter = true;
@@ -1046,12 +1046,12 @@
     reader(runs,()=>get(project,'runs_list'),(el,data) => {
       recordList(el,data.runs || [],{noun:'run',empty:'No saved run attributed to this project.',
         row:v=>row(heading(v.snapshot ? CB.roundName(v) : v.id),details([['Status',words(v.status)], ['Date',v.observed_on],
-          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'See where it came from')]]))});
+          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'See the source')]]))});
     });
     return runs;
   }
   UI.evidence = function (body,d,project) {
-    const views = [['findings','Opportunities',findingsPanel],['changes','Changes',changesPanel],['runs','Check history',runsPanel]];
+    const views = [['findings','Findings',findingsPanel],['changes','Changes',changesPanel],['runs','Check history',runsPanel]];
     const options = new URLSearchParams(location.hash.split('?')[1] || '');
     const active = !options.has('record') && views.some(([key])=>key === options.get('view')) ? options.get('view') : 'findings';
     const controls = h('div',{class:'record-switch',role:'group','aria-label':'Findings view'});

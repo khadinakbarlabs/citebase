@@ -142,7 +142,7 @@
           var c = h('input', { type: 'checkbox', 'aria-label': 'Select this run for import' });
           c.addEventListener('change', function () { chosen[r.id] = c.checked; refreshBtn(); });
           return c; } },
-        { key: 'actorTitle', label: 'What ran', render: function (r) {
+        { key: 'actorTitle', label: 'Check', render: function (r) {
           var s = P.importState(r, projects), note = s.status === 'imported' ? 'Imported · ' + s.projects.join(', ') : s.status === 'awaiting_import' ? 'Awaiting import · ' + s.projects[0]
             : s.status === 'unassigned' ? 'Unassigned: finished, but not saved to a project yet' : '';
           return h('span', { class: 'act-what' }, r.actorTitle, note ? h('span', { class: 'act-imp', role: 'img', 'data-state': s.status, 'aria-label': note, title: note },
@@ -154,7 +154,7 @@
         { key: 'open', label: '', sortable: false, render: function (r) {
           return h('a', { class: 'ext', href: 'https://console.apify.com/view/runs/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open ' + r.actorTitle + ' in Apify', title: 'Open in Apify' }, CB.icon('arrow', 'ic')); } }],
         runs, { sort: 'startedAt', dir: -1 });
-      body.appendChild(card('Recent runs', 'Tick finished AI-answer runs to import them into a project. A plug icon means a run is not saved to a project yet.', tbl, importBtn));
+      body.appendChild(card('Recent checks', 'Tick finished AI checks to import them into a project. A plug icon means not saved to a project yet.', tbl, importBtn));
     }, function (e) { failBox(body, e); });
   };
 

@@ -188,7 +188,7 @@
     page(); main.appendChild(CB.errorView(err, retry));
   }
   function banner() {
-    if (CB.demo) main.appendChild(h('div', { class: 'banner' }, h('b', { text: 'Sample data. ' }), 'Explore the charts and project workflows. Sign in with Apify to save changes or start checks.'));
+    if (CB.demo) main.appendChild(h('div', { class: 'banner' }, h('b', { text: 'Sample data. ' }), 'Sign in with Apify to save changes or start checks.'));
   }
 
   /* ---------- project list ---------- */
@@ -1132,7 +1132,7 @@
         h('div', { class: 'bignum' }, h('b', { text: num(visits) }), h('span', { text: ' visits, ' + (visits / total * 100).toFixed(1) + '% of all' })),
         assistants.length > 1 ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) })
           : assistants.length ? h('p', { class: 'note', text: 'All from ' + assistants[0].assistant + '.' }) : h('p', { class: 'note', text: 'No visits from AI assistants in this period.' }),
-        fold('Why a floor?', 'A floor: people who read an AI answer without clicking are not counted.')));
+        fold('Why real visits are higher', 'People who read an AI answer without clicking are not counted.')));
     }
     function toGoogle() {
       var slot = document.getElementById('google-connect');
@@ -1164,7 +1164,7 @@
           fmt: function (v) { return v == null ? '–' : num(v); }, aria: 'AI visits by month', series: [{ name: 'Visits from AI', cls: 'cb', vals: months.map(function (m) { return m.ai_visits; }) }],
           tipTitle: function (i) { return months[i].month; }, tipExtra: function (i) { return [num(months[i].all_visits) + ' visits in all']; } }) : null,
         tr.assistants && tr.assistants.length ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: tr.assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) }) : null,
-        fold('Why a floor?', 'A floor: people who read an AI answer without clicking are not counted.'))));
+        fold('Why real visits are higher', 'People who read an AI answer without clicking are not counted.'))));
     } else row.appendChild(aiEmpty = CB.journey.emptyState({ compact: true, icon: 'traffic', title: 'Visits from AI assistants',
       text: 'People who click through from ChatGPT, Perplexity and others. Comes from Google Analytics.', actions: googleAction.length ? googleAction : connectLink('ga4', 'See how to connect') }));
     body.appendChild(row);

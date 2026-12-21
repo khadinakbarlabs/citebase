@@ -119,7 +119,7 @@
     const facts = [n + (n === 1 ? ' answer' : ' answers') + ' named a rival, not you']
       .concat(engines ? [engines] : []).concat(rivalsNamed ? ['Rivals: ' + rivalsNamed] : []);
     const tools = (s.engines || []).map(k => (CB.logoTile && CB.logoTile(k, 'sm')) || h('i', {class: 'dot ' + CB.ecls(k), title: CB.engine(k)}));
-    const btn = h('button', {type: 'button', class: 'btn small ghost src-add', text: type.key === 'rival' ? 'Add as action' : 'Add to outreach'});
+    const btn = h('button', {type: 'button', class: 'btn small ghost src-add', text: type.key === 'rival' ? 'Add as to-do' : 'Add to outreach'});
     btn.onclick = () => {
       if (ctx.demo) { if (CB.toast) CB.toast('This is sample data, so nothing is saved. Signed in, this adds the site to your To-do list.'); return; }
       addAction(ctx, s, type, btn);
@@ -130,7 +130,7 @@
           h('span', {class: 'sr-only', text: ' named a rival, not you' + (engines ? ' · ' + engines : '') + (rivalsNamed ? ' · Rivals: ' + rivalsNamed : '')})),
         tools.length ? h('span', {class: 'src-tools', 'aria-hidden': 'true'}, tools) : null,
         ctx.canSave === false ? null : btn),
-      h('details', {class: 'src-more'}, h('summary', {text: 'How to get in'}),
+      h('details', {class: 'src-more'}, h('summary', {text: 'How to get listed'}),
         (s.example_questions || [])[0] ? h('p', {class: 'src-q', text: 'e.g. “' + s.example_questions[0] + '”'}) : null,
         h('p', {class: 'src-how', text: type.how})));
   }
