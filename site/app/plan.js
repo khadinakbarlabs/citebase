@@ -26,6 +26,8 @@
     } else if (item.next_step === 'citation_contact' && CB.citationOutreach && link && !link.startsWith('#/')) {
       actions.append(h('button', {type:'button', class:'btn small', text:'Find the author and draft a pitch',
         onclick:() => CB.citationOutreach.open(slug, {url:link, term:title})}));
+    } else if (!done) {
+      // The saved to-dos could not be read, so this card cannot say whether the item is tracked already.
     } else if (done.has(item.id)) {
       actions.append(h('span', {class:'plan-tracked', text:'✓ Tracked in To-do'}));
     } else {
@@ -77,9 +79,12 @@
     const box = h('section', {class:'card seo-plan', 'aria-label':'Your plan'},
       h('h3', {text:'Your plan'}), h('p', {class:'loading', text:'Building your plan from saved results…'}));
     container.append(box);
-    Promise.all([CB.work(slug, 'seo_plan'), CB.demo ? Promise.resolve({actions:[]}) : CB.work(slug, 'actions_list').catch(() => ({actions:[]}))])
+    // A failed to-do read is not an empty list: the plan still shows, with a line that says so and a retry.
+    Promise.all([CB.work(slug, 'seo_plan'), CB.demo ? Promise.resolve({actions:[]}) : CB.work(slug, 'actions_list').catch(() => null)])
       .then(([plan, saved]) => {
-        const done = new Set((saved.actions || []).map(a => a.finding_id).filter(Boolean));
+        const done = saved ? new Set((saved.actions || []).map(a => a.finding_id).filter(Boolean)) : null;
+        const unread = saved ? '' : h('div', {class:'plan-unread', role:'alert'}, h('p', {class:'small-note', text:'Couldn’t load your saved to-dos.'}),
+          h('button', {type:'button', class:'btn small ghost', text:'Try again', onclick:() => { box.replaceWith(render(container, slug)); }}));
         const tabs = h('div', {class:'plan-tabs', role:'tablist', 'aria-label':'Plan area'});
         const panel = h('div', {class:'plan-panel', role:'tabpanel'});
         function show(section) {
@@ -128,7 +133,7 @@
             'aria-selected':String(i === 0), onclick:() => show(section)},
             section.label, h('span', {class:'plan-count', text:String(section.total)})));
         });
-        box.replaceChildren(h('h3', {text:'Your plan'}), h('details', {class:'plan-guidelines'}, h('summary', {text:'About this plan'}), h('p', {class:'small-note', text:plan.note})), tabs, panel,
+        box.replaceChildren(h('h3', {text:'Your plan'}), h('details', {class:'plan-guidelines'}, h('summary', {text:'About this plan'}), h('p', {class:'small-note', text:plan.note})), unread, tabs, panel,
           keywordMap(plan.keyword_map), contentQueue(plan.content_queue));
         show(plan.sections[0]);
       })

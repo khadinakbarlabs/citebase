@@ -31,7 +31,7 @@ from demo_setup_journey import check_demo_queue, check_demo_setup, check_share_r
 from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
 from connections_journey import check_connections
-from manage_project_journey import check_manage_project
+from manage_project_journey import check_manage_project, check_rivals_keywords
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts")]
@@ -581,6 +581,10 @@ def main():
             assert not errors, errors
             check_manage_project(page, base, call, ops, errors=errors)
             assert not errors, errors
+            check_rivals_keywords(page, base, call, ops, errors=errors)
+            assert not errors, errors
+            print("PASS competitors added, renamed, paused and removed in place and reloaded; keywords managed without "
+                  "moving the tracked questions; failed to-do read shows a retry")
             print("PASS tracked questions add, reword, remove, paste and stale reload; brand details saved and reloaded; "
                   "AI tool choice priced and started as quoted; sample stays practice only")
             print("PASS signed-in empty project, exact action/finding links, queue retry, cached filters, "
