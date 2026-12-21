@@ -298,6 +298,17 @@ class FindingsWordingTests(unittest.TestCase):
         self.assertIn("h('strong',{text:audit ? 'Found. ' : 'Next step. '})", page)
 
 
+class PlanLengthTests(unittest.TestCase):
+    def test_a_long_plan_opens_short_and_uses_plain_site_check_names(self):
+        plan = (ROOT / "site/app/plan.js").read_text()
+        self.assertIn("const FIRST_ITEMS = 5, MORE_ITEMS = 10;", plan)
+        self.assertIn("list.forEach((card, i) => { card.hidden = i >= shown; });", plan)
+        self.assertIn("h('h4', {text:title})", plan)
+        for name in ("plan.js", "focus.js"):
+            self.assertIn("CB.siteCheckName ? CB.siteCheckName(title) : title", (ROOT / "site/app" / name).read_text())
+        self.assertIn("const siteCheckName = CB.siteCheckName = title =>", (ROOT / "site/app/work.js").read_text())
+
+
 class PageScriptsTests(unittest.TestCase):
     def test_every_script_the_page_loads_exists(self):
         html = (ROOT / "site/app/index.html").read_text()

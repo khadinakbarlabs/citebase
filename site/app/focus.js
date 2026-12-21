@@ -3,6 +3,8 @@
   'use strict';
   const CB = window.CB, h = CB.h, s = CB.s;
   const MAX_ITEMS = 20, PAGE_SIZE = 4;
+  // Site checks are saved under the name of the test; show what is wrong instead.
+  const plainTitle = title => CB.siteCheckName ? CB.siteCheckName(title) : title;
   const groups = [
     {key: 'review', label: 'Needs review', state: 'Needs review'},
     {key: 'overdue', label: 'Overdue', state: 'Overdue to-do'},
@@ -91,14 +93,14 @@
   }
   function primary(project, item) {
     const cta = item.kind === 'action' ? 'Open to-do' : 'Open opportunity';
-    return h('article', {class: 'focus-feature'}, status(item), h('h3', {}, item.title, pageTag(item)),
+    return h('article', {class: 'focus-feature'}, status(item), h('h3', {}, plainTitle(item.title), pageTag(item)),
       h('details', {class: 'focus-more-info'}, h('summary', {text: 'Why and next step'}), why(item), next(item), metadata(item)),
       h('div', {class: 'focus-choices'}, recordLink(project, item, 'focus-primary', cta, true), sourceLink(project, item.evidence_url)));
   }
   function queueRow(project, item) {
-    const link = recordLink(project, item, 'focus-title-link', item.title);
+    const link = recordLink(project, item, 'focus-title-link', plainTitle(item.title));
     const disclosure = h('details', {class: 'focus-details'},
-      h('summary', {'aria-label': 'Details for ' + item.title}, icon('down')),
+      h('summary', {'aria-label': 'Details for ' + plainTitle(item.title)}, icon('down')),
       h('div', {class: 'focus-detail-body'}, why(item), next(item), metadata(item), sourceLink(project, item.evidence_url)));
     return h('li', {class: 'focus-row'}, status(item), h('h4', {}, link, pageTag(item)), disclosure);
   }

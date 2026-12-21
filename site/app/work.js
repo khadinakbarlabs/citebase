@@ -923,7 +923,7 @@
     [/^Valid JSON-LD/,'Machine-readable details have errors'],[/^Entity schema/,'Search engines can’t tell who runs the site'],
     [/^Published \/ updated date/,'Long articles show no date'],[/^Author byline/,'Long articles show no author'],
     [/^About, contact, privacy/,'About, contact, privacy or terms page isn’t linked']];
-  const siteCheckName = title => { const hit = SITE_CHECK_NAMES.find(([test]) => test.test(String(title || ''))); return hit ? hit[1] : title; };
+  const siteCheckName = CB.siteCheckName = title => { const hit = SITE_CHECK_NAMES.find(([test]) => test.test(String(title || ''))); return hit ? hit[1] : title; };
   // The saved detail is what the check saw, sometimes as shorthand ("1 pages", "a -> b (404, 0 urls)").
   function siteCheckDetail(detail) {
     const text = String(detail || '').trim();
