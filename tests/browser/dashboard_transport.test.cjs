@@ -773,3 +773,16 @@ test('a known zero limit or a quote above the entire limit blocks even when spen
   assert.equal(small.room,null); assert.equal(env.cb.usage.decision(small,2).kind,'blocked');
   assert.equal(env.cb.usage.decision(small,0.5).kind,'unknown');
 });
+
+test('a refusal sent with an error status reaches the page in plain words, with the original kept for support', async () => {
+  const raw = "Project 'acme' needs a saved question list and brand name first. Save them with save_results (panel and brand), then ask again.";
+  const env = await tab(() => response({ok: false, error: raw}, 400));
+  Object.assign(env.cb, require('./_plain_words.cjs'));
+  const failure = await env.cb.history().then(() => null, error => error);
+  assert.ok(failure, 'the call should fail');
+  assert.equal(failure.message, 'This project isn’t set up yet. Add your brand name and the questions buyers ask. Then you can run an AI check.');
+  assert.equal(failure.plain.kind, 'setup');
+  assert.equal(failure.raw, raw);
+  assert.equal(failure.status, 400);
+  assert.doesNotMatch(failure.message, /save_results/);
+});
