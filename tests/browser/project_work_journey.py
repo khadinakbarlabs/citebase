@@ -187,8 +187,9 @@ def check_project_focus(page, base, call, ops):
     page.reload()
     expect(selected).to_have_attribute("data-record-id", target["id"])
     expect(selected).to_be_focused()
+    page.get_by_text("Filters", exact=True).click()
     page.get_by_label("Question", exact=True).fill("no matching buyer question")
-    page.get_by_role("button", name="Apply filters").click()
+    page.get_by_label("Question", exact=True).press("Enter")
     expect(page.get_by_text("No saved findings match these filters.")).to_be_visible()
     page.get_by_role("button", name="Clear filters").click()
     expect(page.get_by_label("Question", exact=True)).to_have_value("")
@@ -662,7 +663,9 @@ def main():
             btn("Save to-do").click()
             wait("Fix appointment title")
             observed_title = "Book an appointment"
-            btn("Recheck page").click()
+            fix_row = page.locator("article", has_text="Fix appointment title")
+            fix_row.get_by_label("More actions").click()
+            fix_row.get_by_role("button", name="Recheck page").click()
             btn("Check this page").click()
             expect(page.get_by_text("verified ·", exact=False)).to_be_visible(
                 timeout=5000
@@ -803,7 +806,6 @@ def main():
             btn("Changes").click()
             wait("Changes between saved AI checks")
             btn("Findings").click()
-            btn("Apply filters").click()
             fits_viewport(page)
             assert "[object Object]" not in page.locator("body").inner_text()
             # An uncertain paid child must not cause a repeated POST in the same tab after refresh.

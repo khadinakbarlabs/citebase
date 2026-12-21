@@ -227,3 +227,18 @@
 .todo-dot.is-done { border-color: var(--good-dot); background: var(--good-dot); }
 .todo-dot.is-skipped { border-color: var(--faint); border-style: dashed; }
 .c4-fix-head h4 .todo-dot { margin-right: .5rem; vertical-align: .1em; }
+
+/* A to-do row shows its main buttons; the quieter choices sit behind one "..." button. */
+.row-more { position: relative; }
+.row-more-btn { list-style: none; display: inline-grid; place-items: center; width: var(--h-sm); height: var(--h-sm); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); color: var(--ink-2); font-weight: 700; letter-spacing: 1px; cursor: pointer; }
+.row-more-btn::-webkit-details-marker { display: none; }
+.row-more-btn:hover, .row-more[open] > .row-more-btn { color: var(--ink); border-color: var(--muted); }
+.row-more-list { position: absolute; z-index: 4; top: calc(100% + 5px); left: 0; min-width: 11rem; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--lifted); }
+.row-more-item { display: block; width: 100%; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; white-space: nowrap; padding: 8px 10px; color: var(--ink-2); font: 500 var(--fs-sm)/1.4 var(--sans); cursor: pointer; }
+.row-more-item:hover, .row-more-item:focus-visible { color: var(--brand); background: var(--brand-soft); }
+/* Queue titles read as titles; the underline shows only on hover. */
+.focus-title-link { text-decoration: none; }
+.focus-title-link:hover { text-decoration: underline; }
+@media (max-width: 580px) { .row-more-list { left: auto; right: 0; } }
+/* An open menu can hang below its card; lift that card above the ones after it. */
+.card:has(.row-more[open]) { position: relative; z-index: 5; }
