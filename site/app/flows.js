@@ -69,7 +69,16 @@
     return h('div', { class: 'copybox' }, h('code', { text: text }), b);
   };
   function errorIn(body, e) {
-    var why = CB.explainError(e);
+    var why = CB.explainError(e), plain = e && e.plain;
+    if (plain && plain.kind !== 'other') {
+      // Something the person can fix themselves: say what, and offer the page that fixes it.
+      var slug = (pagePath().match(/^#\/p\/([^/]+)/) || [])[1];
+      var go = { setup: ['setup', 'Finish setup'], connect: ['connections', 'Open Connections'] }[plain.kind];
+      CB.clear(body).appendChild(h('div', { class: 'dlg-need', role: 'alert' }, CB.icon('info', 'fb-icon'),
+        h('div', {}, h('b', { text: plain.title }), h('p', { text: plain.hint }),
+          slug && go ? h('a', { class: 'btn', href: CB.nav.href(slug, go[0]), text: go[1] }) : null)));
+      return;
+    }
     CB.clear(body).appendChild(CB.usage.errorDetails(e) || h('div', { class: 'form-err', role: 'alert' }, CB.icon('alert', 'fb-icon sm'),
       h('span', {}, h('b', { text: why.kind === 'other' ? (e.message || why.title) : why.title + '. ' }), why.kind === 'other' ? null : why.hint)));
   }
@@ -558,6 +567,7 @@
       job.runs.length ? h('ul',{}, job.runs.map(function(id){return h('li',{},h('a',{class:'ext',href:'https://console.apify.com/view/runs/'+encodeURIComponent(id),target:'_blank',rel:'noopener noreferrer',text:id}));})) : null,
       h('a',{class:'ext',href:'#/activity',text:'Review Activity',onclick:function(){ var dlg=this.closest('dialog'); dlg.close(); dlg.remove(); }})),controls);
   }
+  F.errorIn = errorIn;
   F.pending = pending;
   F.aiCheck = function (project, d, done) {
     if (sampleOnly()) return;
@@ -572,7 +582,7 @@
       if (!runs.length) { body.appendChild(h('p', { text: 'This project needs buying questions first. Add them from the Questions tab.' })); return; }
       if (runs.some(function (r) { return !Number.isFinite(r.max_cost_per_run_usd) || r.max_cost_per_run_usd <= 0 ||
           (r.times != null && (!Number.isSafeInteger(r.times) || r.times <= 0)); })) {
-        body.appendChild(h('p',{role:'alert',text:'The quote is missing a spending cap or run count. Request a new quote before starting.'})); return;
+        body.appendChild(h('p',{role:'alert',text:'Citebase could not work out the price for this check. Close this window and try again.'})); return;
       }
       var cap = runs.reduce(function (n,r) { return n + r.max_cost_per_run_usd * (r.times || 1); },0);
       var usage = CB.usage.guard(cap), submitting = false;
@@ -628,7 +638,7 @@
             if (account !== CB.sessionId()) return;
             var child = await CB.apify('POST',actorPath(item.actor)+'/runs?maxTotalChargeUsd='+encodeURIComponent(item.max_cost_per_run_usd),item.input);
             if (account !== CB.sessionId()) return;
-            if (!child || !child.id) throw new Error('The start returned no run ID.');
+            if (!child || !child.id) throw new Error('The check did not confirm it started. Open Activity to see if it is running before you try again.');
             job.runs.push(child.id); rememberJob(job);
           }
           delete job.startState;
