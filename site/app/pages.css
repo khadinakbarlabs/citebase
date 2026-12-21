@@ -176,7 +176,13 @@ div.c4-email-body p { margin: 0 0 8px; }
 .c4-panel-err:empty { display: none; }
 
 /* ---------- Reports ---------- */
-.c4-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0; }
+.c4-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+/* Two per row, and a last odd one takes the full row; all in one row once there is room. Never three and one left over. */
+.c4-stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (min-width: 1100px) {
+  .c4-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .c4-stats > :last-child:nth-child(odd) { grid-column: auto; }
+}
 .c4-stat { display: grid; gap: 2px; align-content: start; padding: 12px 14px; border-radius: var(--r-md); background: var(--card-2); min-width: 0; }
 .c4-stat dt { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .c4-stat dd { margin: 0; display: grid; gap: 2px; }
@@ -315,3 +321,8 @@ div.c4-email-body p { margin: 0 0 8px; }
 .c4-fold-row > .c4-fold-card > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--fast); }
 .c4-fold-row > .c4-fold-card[open] > summary::after { transform: rotate(45deg); }
 @media (max-width: 720px) { .c4-fold-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* To-do plan: the questions folded into one card are plain rows, not cards inside a card. */
+.plan-group .plan-item { margin: 0; padding: 10px 0; border: 0; border-top: 1px solid var(--grid); border-radius: 0; background: none; }
+.plan-group .plan-item::before, .plan-group .plan-item .plan-priority { display: none; }
+.plan-group .plan-item h4 { margin: 0 0 .2rem; font-size: var(--fs-md); font-weight: 500; }

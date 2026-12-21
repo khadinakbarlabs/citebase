@@ -301,9 +301,10 @@ class FindingsWordingTests(unittest.TestCase):
 class PlanLengthTests(unittest.TestCase):
     def test_a_long_plan_opens_short_and_uses_plain_site_check_names(self):
         plan = (ROOT / "site/app/plan.js").read_text()
-        self.assertIn("const FIRST_ITEMS = 5, MORE_ITEMS = 10;", plan)
+        self.assertIn("const FIRST_ITEMS = 5, MORE_ITEMS = 10,", plan)
         self.assertIn("list.forEach((card, i) => { card.hidden = i >= shown; });", plan)
-        self.assertIn("h('h4', {text:title})", plan)
+        self.assertIn("h('h4', {text:shortTitle || title})", plan)
+        self.assertIn("const asked = section.items.filter(item => ANSWER.test(item.title));", plan)
         for name in ("plan.js", "focus.js"):
             self.assertIn("CB.siteCheckName ? CB.siteCheckName(title) : title", (ROOT / "site/app" / name).read_text())
         self.assertIn("const siteCheckName = CB.siteCheckName = title =>", (ROOT / "site/app/work.js").read_text())
@@ -315,6 +316,18 @@ class ReportsGridTests(unittest.TestCase):
         self.assertNotIn("repeat(auto-fit, minmax(230px, 1fr))", css)
         self.assertIn(".report-grid > :first-child:nth-last-child(5) { grid-column: span 2; }", css)
         self.assertIn(".report-grid:has(> :first-child:nth-last-child(4))", css)
+
+
+class ConnectionsTileTests(unittest.TestCase):
+    def test_tiles_say_when_a_service_is_not_available_and_keep_button_names(self):
+        page = (ROOT / "site/app/connections.js").read_text()
+        self.assertIn("unavailable ? 'Not available yet' : ''", page)
+        self.assertIn("button.setAttribute('aria-label', label); button.title = label;", page)
+        self.assertNotIn("cn-pips", page)
+
+    def test_glance_stats_never_leave_one_alone_beside_three(self):
+        css = (ROOT / "site/app/pages.css").read_text()
+        self.assertIn(".c4-stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }", css)
 
 
 class PageScriptsTests(unittest.TestCase):

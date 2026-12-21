@@ -3,15 +3,15 @@
   'use strict';
   const CB = window.CB, h = CB.h;
   const PRIORITY = {high:'High priority', medium:'Worth doing', low:'Minor'};
-  const FIRST_ITEMS = 5, MORE_ITEMS = 10;
+  const FIRST_ITEMS = 5, MORE_ITEMS = 10, MIN_GROUP = 3, ANSWER = /^Answer: /;
   // Site checks are saved under the name of the test; show what is wrong instead.
   const plainTitle = title => CB.siteCheckName ? CB.siteCheckName(title) : title;
 
-  function itemCard(slug, area, item, done) {
+  function itemCard(slug, area, item, done, shortTitle) {
     const title = plainTitle(item.title);
     const card = h('article', {class:'plan-item plan-' + item.priority},
       h('span', {class:'plan-priority', text:PRIORITY[item.priority] || item.priority}),
-      h('h4', {text:title}),
+      h('h4', {text:shortTitle || title}),
       h('details', {class:'plan-more'}, h('summary', {text:'Details'}),
         h('p', {class:'plan-why', text:item.why}),
         h('p', {class:'plan-how'}, h('b', {text:'How: '}), item.how),
@@ -84,7 +84,20 @@
         const panel = h('div', {class:'plan-panel', role:'tabpanel'});
         function show(section) {
           for (const tab of tabs.children) tab.setAttribute('aria-selected', String(tab.dataset.area === section.area));
-          const list = section.items.length ? section.items.map(item => itemCard(slug, section.area, item, done)) :
+          // Many "Answer: <question>" items are one job repeated, so they fold into a single card that lists the questions.
+          const asked = section.items.filter(item => ANSWER.test(item.title));
+          const grouped = asked.length >= MIN_GROUP;
+          const cards = section.items.filter(item => !grouped || !ANSWER.test(item.title)).map(item => itemCard(slug, section.area, item, done));
+          if (grouped) {
+            const first = section.items.findIndex(item => ANSWER.test(item.title));
+            const before = section.items.slice(0, first).filter(item => !ANSWER.test(item.title)).length;
+            cards.splice(before, 0, h('article', {class:'plan-item plan-medium plan-group'},
+              h('span', {class:'plan-priority', text:PRIORITY.medium}),
+              h('h4', {text:asked.length + ' buyer questions where AI never recommends you'}),
+              h('details', {class:'plan-more'}, h('summary', {text:'See the questions'}),
+                asked.map(item => itemCard(slug, section.area, item, done, item.title.replace(ANSWER, ''))))));
+          }
+          const list = cards.length ? cards :
             [h('p', {class:'plan-empty', text:section.missing_evidence || 'Nothing to fix here in the saved results.'})];
           // A long plan opens on its first few items; the rest wait behind one button.
           const capped = section.total > section.items.length ?
