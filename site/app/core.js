@@ -496,8 +496,13 @@
   }
   function requestError(service, status, detail) {
     const message = typeof detail === 'string' ? detail : detail && detail.message;
-    const error = new Error(typeof message === 'string' && message ? message : service + ' answered with an error (' + status + ').');
+    const raw = typeof message === 'string' && message ? message : '';
+    // A refusal can arrive with an error status too. It is worded for AI assistants, so the page shows the plain version.
+    const plain = raw && CB.plainError ? CB.plainError(raw) : null;
+    const error = new Error(plain ? CB.plainMessage(raw) : raw || service + ' answered with an error (' + status + ').');
     error.status = status;
+    if (raw) error.raw = raw;
+    if (plain) error.plain = plain;
     if (detail && typeof detail.type === 'string') error.type = detail.type;
     return error;
   }
