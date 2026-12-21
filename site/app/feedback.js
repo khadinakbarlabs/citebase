@@ -95,6 +95,34 @@
   };
 
   /* ---------- errors: say what happened and what to do ---------- */
+  // The service words its refusals for AI assistants ("Save them with save_results"). A person using the dashboard
+  // gets the same fact in their own words and, where a page can fix it, the name of that page.
+  var PLAIN = [
+    [/needs a saved question list and brand name first|has no question list yet/i, 'setup',
+      'This project isn\u2019t set up yet', 'Add your brand name and the questions buyers ask. Then you can run an AI check.'],
+    [/no saved AI-answer results yet|Save new ones first with save_results/i, 'empty',
+      'No AI check has been run yet', 'Run an AI check first, then come back here.'],
+    [/Call indexnow_setup first/i, 'connect',
+      'Telling search engines isn\u2019t set up yet', 'Set it up on the Connections page first.'],
+    [/Choose a saved person from people_list/i, 'other', 'Choose a saved person first', ''],
+    [/not one of this project's outreach target sites/i, 'other', 'That site isn\u2019t on this project\u2019s outreach list', 'Add it to the list first.'],
+    [/Turn on track_\w+ to choose/i, 'other', 'Turn that tracking on first', 'Then choose what to track.']
+  ];
+  var CODE_WORD = /\b[a-z]+(?:_[a-z0-9]+)+\b/;
+  CB.plainError = function (raw) {
+    var msg = String(raw || '');
+    for (var i = 0; i < PLAIN.length; i++) if (PLAIN[i][0].test(msg)) return { kind: PLAIN[i][1], title: PLAIN[i][2], hint: PLAIN[i][3] };
+    if (!CODE_WORD.test(msg)) return null;
+    // Keep the sentences a person can use; drop the ones that name tools or settings by their code names.
+    var kept = msg.replace(/[.!?]\s+/g, function (stop) { return stop.charAt(0) + '\n'; }).split('\n').filter(function (part) { return !CODE_WORD.test(part); }).join(' ').trim();
+    // Only when the opening sentence survives: without it the rest has lost its subject.
+    return !CODE_WORD.test(msg.split(/[.!?]\s/)[0]) && kept.split(' ').length > 3 ? { kind: 'other', title: kept.replace(/[.\s]+$/, ''), hint: '' }
+      : { kind: 'other', title: 'Citebase could not do that', hint: 'Try again. If it keeps happening, start it again from the project page.' };
+  };
+  CB.plainMessage = function (raw) {
+    var plain = CB.plainError(raw);
+    return plain ? plain.title + '.' + (plain.hint ? ' ' + plain.hint : '') : String(raw || '');
+  };
   CB.explainError = function (err) {
     var msg = String((err && err.message) || err || ''), status = err && (err.status || err.statusCode);
     if (!navigator.onLine || /failed to fetch|networkerror|network request failed|load failed/i.test(msg))

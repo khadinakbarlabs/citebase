@@ -548,7 +548,14 @@
       var reply = await authenticatedJson('Citebase', API + '/run', { method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: tool, arguments: args }) }, safeRead(tool, args));
       var json = reply.json;
-      if (!json || !json.ok) throw new Error((json && json.error) || 'Citebase could not answer.');
+      if (!json || !json.ok) {
+        // The reply is worded for AI assistants; the page shows the plain version and keeps the original for support.
+        var raw = (json && json.error) || 'Citebase could not answer.', plain = CB.plainError ? CB.plainError(raw) : null;
+        var failure = new Error(plain ? CB.plainMessage(raw) : raw);
+        failure.raw = raw;
+        if (plain) failure.plain = plain;
+        throw failure;
+      }
       return json.result;
     } finally {
       // A saved change can reach the server even if its confirmation never reaches this tab.
