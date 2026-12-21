@@ -295,3 +295,23 @@ div.c4-email-body p { margin: 0 0 8px; }
 .audit-finding summary { grid-template-columns: 1.2rem minmax(0,1fr) auto .55rem; }
 .c4-site > .work-details { margin-top: -10px; }
 .c4-site > .work-details:not([open]) { margin-bottom: -6px; }
+
+/* Outreach tidy-up: the add button leads, its help dot sits beside it. */
+.c4-out-tools { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+.c4-info { margin-right: 0; }
+.c4-info[open] { flex: 1 1 100%; }
+/* No sites yet: the strip is a path of steps, without a row of zeros. */
+.c4-pipe.is-empty .c4-pipe-n { display: none; }
+.c4-pipe.is-empty .c4-pipe-s { grid-template-columns: auto minmax(0, 1fr) auto; }
+/* Website names waiting for a search, as chips behind one tap. */
+.c4-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.c4-waiting > summary { font-size: var(--fs-md); }
+/* The two weekly extras share one row and show that they open. */
+.c4-fold-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; margin-bottom: 16px; }
+.c4-fold-row > .c4-fold-card { margin-bottom: 0; }
+.c4-fold-row > .c4-fold-card[open] { grid-column: 1 / -1; }
+.c4-fold-row > .c4-fold-card > summary { justify-content: space-between; list-style: none; }
+.c4-fold-row > .c4-fold-card > summary::-webkit-details-marker { display: none; }
+.c4-fold-row > .c4-fold-card > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--fast); }
+.c4-fold-row > .c4-fold-card[open] > summary::after { transform: rotate(45deg); }
+@media (max-width: 720px) { .c4-fold-row { grid-template-columns: minmax(0, 1fr); } }

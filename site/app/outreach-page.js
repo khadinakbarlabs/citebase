@@ -184,7 +184,8 @@
     const strip = h('div', {class:'c4-pipe-host'}), box = K.card('Sites to contact'), extras = h('div', {class:'c4-pair c4-out-extras'});
     let wanted = openRequest(project), adding = addRequest(project), filter = null;
     body.append(strip, box, extras, ...(CB.linkedinPeople ? [tuckNote(CB.linkedinPeople.card(project), 'How it works')] : []),
-      ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []), foldCard(K.digestBox(project), 'Weekly client summary'), foldCard(UI.weeklyTask(project), 'Weekly task for your assistant'));
+      ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),
+      h('div', {class:'c4-fold-row'}, foldCard(K.digestBox(project), 'Weekly client summary'), foldCard(UI.weeklyTask(project), 'Weekly task for your assistant')));
     // The queue is extra: if it cannot load, the list of sites still works.
     K.reader(box, () => Promise.all([K.get(project, 'prospects_list'), K.get(project, 'outreach_queue').catch(() => null),
       CB.googleDocs && !CB.demo ? K.get(project, 'content_drafts_list').catch(() => null) : null]), (el, [data, queue, docs], refresh) => {
@@ -192,7 +193,8 @@
       const prospects = data.prospects || [], pipe = M.pipeline(prospects), rows = h('div', {class:'c4-sites-list'});
       const head = box.children[0];
       function drawStrip() {
-        strip.replaceChildren(h('div', {class:'c4-pipe', role:'group', 'aria-label':'Steps. Choose one to filter the list.'}, pipe.stages.map((s, i) =>
+        // With no sites yet the strip is a plain path of steps; a row of zeros says nothing.
+        strip.replaceChildren(h('div', {class:'c4-pipe' + (prospects.length ? '' : ' is-empty'), role:'group', 'aria-label':'Steps. Choose one to filter the list.'}, pipe.stages.map((s, i) =>
           h('button', {type:'button', class:'c4-pipe-s', 'data-stage':s.key, 'aria-pressed':String(filter === s.key),
             'aria-label':s.label + ': ' + s.count + (filter === s.key ? '. Showing only these. Choose again to show all.' : '. Show only these.'),
             onclick:() => { filter = filter === s.key ? null : s.key; drawStrip(); drawRows(); }},
@@ -207,15 +209,15 @@
         const label = filter ? pipe.stages.find(s => s.key === filter).label : '';
         if (head) head.textContent = filter ? 'Sites: ' + label.charAt(0).toLowerCase() + label.slice(1) : 'Sites to contact';
         rows.replaceChildren(...(shown.length ? shown.map(p => { const r = siteRow(project, p, data, refresh, p === first); byId.set(p.id, r); return r; })
-          : [K.note(prospects.length ? 'No sites at this step yet.' : 'Save a specific source page and its reader fit before drafting a pitch.')]),
+          : [K.note(prospects.length ? 'No sites at this step yet.' : 'No sites yet. Add one to draft your first pitch.')]),
           ...(filter ? [K.button('Show all steps', () => { filter = null; drawStrip(); drawRows(); })] : []));
       }
       drawStrip();
       const how = h('details', {class:'c4-info'}, h('summary', {'aria-label':'How sending works', title:'How sending works', text:'?'}),
         h('p', {class:'muted', text:'You approve and send every email. Each one needs two yeses from you: approve the exact text, then send it from your own mail. Citebase never sends by itself.'}));
       if (CB.replies) el.appendChild(repliesLine(prospects));
-      el.appendChild(h('div', {class:'c4-out-tools'}, how, h('button', {type:'button', class:'btn small ghost', text:'Add a site to contact',
-        onclick:() => K.prospectEditor(project, {}, data, refresh)})));
+      el.appendChild(h('div', {class:'c4-out-tools'}, h('button', {type:'button', class:'btn small' + (prospects.length ? ' ghost' : ''), text:'Add a site to contact',
+        onclick:() => K.prospectEditor(project, {}, data, refresh)}), how));
       el.appendChild(rows);
       drawRows();
       // Follow-ups and do-not-contact show only when the saved data has them.
