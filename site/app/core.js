@@ -485,7 +485,7 @@
     'brief_save', 'action_save', 'action_recheck', 'schedule_apply', 'schedule_pause',
     'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record', 'speed_import', 'replies_import',
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
-    'content_draft_save']);
+    'content_draft_save', 'project_rename', 'project_delete']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))
       || (tool === 'save_results' && args.check_only === true);

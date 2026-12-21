@@ -497,9 +497,19 @@ def main():
                 setattr(items[key], k, v)
             return items[key]
 
-        return NS(get=AsyncMock(side_effect=lambda: items.get(key)), update=update)
+        async def delete():
+            removed = items.pop(key, None)
+            if removed is not None:
+                items.pop("owner~" + removed.name, None)
 
-    client = NS(schedule=schedule, schedules=lambda: NS(create=create))
+        return NS(get=AsyncMock(side_effect=lambda: items.get(key)), update=update, delete=delete)
+
+    async def iterate():
+        for key, item in list(items.items()):
+            if key == item.id:
+                yield item
+
+    client = NS(schedule=schedule, schedules=lambda: NS(create=create, iterate=iterate))
     work_schedules._account = AsyncMock(return_value=(client, "owner", "actor"))
     observed_title = "Appointments"
     work_actions.sa.fetch = lambda url: {

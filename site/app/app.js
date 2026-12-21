@@ -406,7 +406,7 @@
     var F = CB.flows, summary = h('summary', { class: 'project-tool-trigger' }, h('span', null, h('span', { class: 'wide-only', text: 'Project ' }), h('span', { class: 'phone-cap', text: 'tools' })));
     var list = h('div', { class: 'project-tool-list' }), menu = h('details', { class: 'project-tools' }, summary, list);
     function action(label, run) {
-      list.appendChild(h('button', { type: 'button', text: label, onclick: function () {
+      return list.appendChild(h('button', { type: 'button', text: label, onclick: function () {
         menu.open = false; summary.focus(); run();
       } }));
     }
@@ -419,6 +419,11 @@
       action('Report for a prospect', function () { F.report(slug, true, (d.brand && d.brand.name) || slug); });
     }
     action('Export', function () { exportProject(slug, d); });
+    if (CB.demo || CB.hasProjectWork) {
+      var shown = (d.brand && d.brand.name) || slug;
+      action('Rename', function () { F.renameProject(slug, shown, reload); });
+      action('Delete project', function () { F.deleteProject(slug, shown); }).classList.add('tool-danger');
+    }
     menu.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && menu.open) { menu.open = false; summary.focus(); event.preventDefault(); }
     });

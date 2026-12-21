@@ -103,9 +103,9 @@ TOOL_TEXT = {
         "Project setup and focus",
         "Set up a saved project and see what to work on: project_focus (ranked open work), onboarding_get (resume "
         "setup), onboarding_suggest (suggest competitors, searches and questions), onboarding_save (save a setup "
-        "step), questions_update (add, remove or reword tracked questions), seo_plan (on-page, off-page and technical plan). "
-        "Use after a site check. Not for paid checks. Confirm changes before saving. Returns the project, operation "
-        "and result. No Citebase fee."),
+        "step), questions_update (add, remove or reword tracked questions), seo_plan (on-page, off-page and technical "
+        "plan), project_rename, project_delete (permanent; needs the user's yes). Use after a site check. Not for paid "
+        "checks. Confirm changes before saving. Returns the project, operation and result. No Citebase fee."),
     "project_research": (
         "Project research and findings",
         "Read and add evidence for a saved project: research_get (measured results), research_plan and "

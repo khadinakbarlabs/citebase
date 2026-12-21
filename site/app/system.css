@@ -20,6 +20,16 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .project-tool-list { top: calc(100% + 6px); min-width: 12.5rem; padding: 6px; border-radius: var(--r-md); box-shadow: var(--lifted); }
 .project-tool-list button { border-radius: var(--r-sm); padding: 7px 8px; font-size: var(--fs-sm); font-weight: 500; transition: background var(--fast), color var(--fast); }
 .project-tool-list button:hover, .project-tool-list button:focus-visible { color: var(--ink); background: var(--card-2); }
+/* Delete sits last in the menu, apart from the everyday tools. */
+.project-tool-list button.tool-danger { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); color: var(--bad); }
+.project-tool-list button.tool-danger:hover, .project-tool-list button.tool-danger:focus-visible { color: var(--bad); background: var(--bad-soft); }
+.del-form p { margin: 0; }
+.del-list { margin: 0; padding-left: 1.1rem; display: grid; gap: .2rem; font-size: var(--fs-md); color: var(--ink-2); }
+.del-warn { font-weight: 600; color: var(--bad); }
+.del-form .field code { font-size: inherit; font-weight: 600; color: var(--ink); }
+.del-busy { display: flex; align-items: center; font-size: var(--fs-md); color: var(--ink-2); }
+.del-status:empty { display: none; }
+.btn.danger:disabled { opacity: .45; cursor: not-allowed; }
 .project-layout { display: block; }
 .jr-badge { border-radius: var(--r-md); font-weight: 600; box-shadow: none; letter-spacing: 0; }
 .jr-badge.lg { width: 40px; height: 40px; border-radius: var(--r-md); font-size: var(--fs-lg); }

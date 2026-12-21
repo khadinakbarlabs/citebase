@@ -786,3 +786,24 @@ test('a refusal sent with an error status reaches the page in plain words, with 
   assert.equal(failure.status, 400);
   assert.doesNotMatch(failure.message, /save_results/);
 });
+
+test('renaming or deleting a project reloads that project and the project list, and is sent only once', async () => {
+  for (const [operation, data] of [['project_rename', {name: 'New name'}], ['project_delete', {confirm: 'coffee'}]]) {
+    for (const lost of [false, true]) {
+      const env = await tab(({body}, requests) => {
+        if (body.tool === 'project_work') return lost ? response({ok:false, error:'Lost'}, 502) : toolReply({result:{project:'coffee'}});
+        return toolReply({n: requests.length});
+      });
+      const list = await env.cb.history(), project = await env.cb.history('coffee'), other = await env.cb.history('tea');
+      assert.equal(await env.cb.history(), list);
+      const change = env.cb.work('coffee', operation, data);
+      if (lost) await assert.rejects(change); else assert.deepEqual(await change, {project:'coffee'});
+      const sent = env.requests.filter(request => request.body.tool === 'project_work');
+      assert.equal(sent.length, 1, operation + ' is a write: never replayed');
+      assert.deepEqual(sent[0].body.arguments, {project:'coffee', operation, data});
+      assert.notEqual((await env.cb.history()).n, list.n, 'the project list is read again');
+      assert.notEqual((await env.cb.history('coffee')).n, project.n);
+      assert.equal(await env.cb.history('tea'), other, 'another project keeps its cached read');
+    }
+  }
+});

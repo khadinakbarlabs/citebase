@@ -92,6 +92,16 @@ class RevisionStore:
         result = await self.queue.add_request({"uniqueKey": slot, "url": "https://example.invalid/" + token})
         return await self.winner(slot) if result.was_already_present else token
 
+    async def forget(self, slot):
+        """Remove one election. Only a project delete uses this, so its name can be saved again later."""
+        if storage._read_only.get():
+            raise ValueError("This project operation only reads saved records.")
+        if self.queue is None:
+            self.store.data.pop("vote." + slot, None)
+            return
+        from apify.storage_clients._apify._utils import unique_key_to_request_id
+        await self.queue.delete_request(unique_key_to_request_id(slot))
+
     async def version(self, key, rev):
         base = f"{key}.v.{rev:012d}"
         token = await self.winner(tag(base))

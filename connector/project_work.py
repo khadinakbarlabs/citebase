@@ -24,6 +24,7 @@ Operation = Literal[
     "indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit",
     "content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save",
     "outlook_replies_save",
+    "project_rename", "project_delete",
 ]
 MODULES = {
     "work_onboarding": {"onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update"},
@@ -45,6 +46,7 @@ MODULES = {
     "work_indexnow": {"indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit"},
     "work_docs": {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save"},
     "work_outlook_replies": {"outlook_replies_save"},
+    "work_project": {"project_rename", "project_delete"},
 }
 
 
