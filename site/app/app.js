@@ -1182,7 +1182,7 @@
     var rk = d.ranks;
     if (rk && rk.positions && rk.positions.length) {
       body.appendChild(card('Search positions', rk.top_10 + ' of ' + rk.keywords + ' keywords in the top 10 · ' + day(rk.saved_on) + (rk.previous_date ? ' vs ' + day(rk.previous_date) : ''),
-        h('div', {}, rankBuckets(rk), CB.table([{ key: 'keyword', label: 'Keyword' }, { key: 'engine', label: 'Where' },
+        h('div', {}, rankBuckets(rk), CB.table([{ key: 'keyword', label: 'Keyword' }, { key: 'engine', label: 'Where', render: function (m) { return m.engine === 'bing' ? 'Bing' : m.engine === 'google' ? 'Google' : m.engine; } },
           { key: 'now', label: 'Now', num: true, render: function (m) { return m.now == null ? 'not found' : String(m.now); } },
           { key: 'before', label: 'Before', num: true, render: function (m) { return m.checked_before ? (m.before == null ? 'not found' : String(m.before)) : 'new'; } },
           { key: 'moved_up_by', label: 'Move', num: true, render: function (m) { return m.moved_up_by ? arrow(m.moved_up_by) : '–'; } }], rk.positions, { sort: 'moved_up_by' }))));
@@ -1242,7 +1242,7 @@
     var top = Math.max(1, Math.max.apply(null, trend.map(function (t) { return Math.max.apply(null, t.points.map(function (p) { return p.traffic || 0; })); })));
     var step = Math.pow(10, Math.floor(Math.log10(top))) / 2, ceiling = Math.ceil(top * 1.05 / step) * step;
     var chart = months.length > 1 ? h('div', { class: 'rival-trend' }, legend(trend.map(function (t, i) { return [t.domain, 'e' + (i + 1)]; })),
-      CB.lineChart({ aria: 'Estimated search visits per month', labels: months, width: 760, height: 220, max: ceiling,
+      CB.lineChart({ aria: 'Estimated search visits per month', labels: months.map(function (m) { return CB.short(m); }), width: 760, height: 220, max: ceiling,
         fmt: function (v) { return v == null ? '–' : num(Math.round(v)); },
         series: trend.map(function (t, i) { return { name: t.domain, cls: 'e' + (i + 1), vals: t.points.map(function (p) { return p.traffic; }) }; }) })) : null;
     var details = (rs.rivals || []).map(function (r) {

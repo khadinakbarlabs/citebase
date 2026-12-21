@@ -156,3 +156,10 @@ body :is(.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--l
   body .audit-finding summary .audit-level { grid-column: 3; grid-row: 1 / 3; }
   body .audit-finding summary::after { grid-column: 4; grid-row: 1 / 3; }
 }
+
+/* Home: a score card with no bars lets its trend fill down to the card's foot, so no card ends in blank space. */
+@media (min-width: 901px) { body .home-score:not(.has-engines) .home-spark { max-height: none; } }
+/* Search and backlink number tiles use the same white tile as the rest. */
+body .rank-bucket { background: var(--card); border-radius: var(--r); }
+/* Connections: the empty ring said nothing; a dot shows only when there is a state to show. */
+body .cn-card:not([data-tone="good"], [data-tone="action"], [data-tone="soon"]) .cn-dot { display: none; }
