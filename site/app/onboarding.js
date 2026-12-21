@@ -135,7 +135,7 @@
       container.append(card);
     }
   };
-  CB.onboarding = function (body, project, slug) {
+  CB.onboarding = function (body, project, slug, reload) {
     const root = h('section', {class:'setup-work'}), status = h('p',{role:'status'}), content = h('div',{class:'setup-work'});
     body.appendChild(root);
     let state, step, sequence = 0, practice=false;
@@ -172,31 +172,9 @@
       }));
       return card;
     }
-    // Tracked questions: remove any, add suggested ones or write your own.
+    // Tracked questions: the same editor as AI answers › Questions. It keeps this page's saved revision in step.
     function questionsCard() {
-      const card=h('section',{class:'setup-card questions-card'},h('h3',{text:'Questions AI assistants are asked'}),
-        h('p',{class:'small-note',text:'Citebase asks these in each AI check. Reports compare only the questions two checks share, so changes stay fair.'}));
-      const tracked=state.questions || [], ideas=state.question_ideas || [];
-      async function update(change){
-        if(CB.demo){
-          const removed=new Set(change.remove || []), added=(change.add || []).map(x=>typeof x==='string'?x:x.prompt);
-          state.questions=tracked.filter(q=>!removed.has(q.prompt_id)).concat(added.map((prompt,i)=>({prompt,prompt_id:'practice-'+Date.now()+i,type:'consideration'})));
-          state.question_ideas=ideas.filter(q=>!added.includes(q.prompt));
-          draw();status.textContent='Practice only: sign in to save your questions.';return;
-        }
-        state=await work('questions_update',{revision:state.revision,...change});draw();status.textContent='Tracked questions updated.';
-      }
-      const run=fn=>async e=>{const b=e.currentTarget;b.disabled=true;try{await fn();}catch(err){b.disabled=false;error(err);}};
-      card.append(h('ul',{class:'question-list'},tracked.map(q=>h('li',{},h('span',{text:q.prompt || q.question}),
-        tracked.length>1?h('button',{type:'button',class:'btn tiny',text:'Remove','aria-label':'Remove question: '+(q.prompt || q.question),
-          onclick:run(()=>update({remove:[q.prompt_id]}))}):null))));
-      if(ideas.length)card.append(h('h4',{text:'Suggested from your business profile'}),h('ul',{class:'question-list ideas'},ideas.map(q=>h('li',{},
-        h('span',{},q.prompt,q.reason?h('small',{text:' · '+q.reason}):null),
-        h('button',{type:'button',class:'btn tiny',text:'Add','aria-label':'Add question: '+q.prompt,onclick:run(()=>update({add:[{prompt:q.prompt,type:q.type,topic:q.topic}]}))})))));
-      const own=h('input',{type:'text',placeholder:'Write a question a buyer would ask','aria-label':'Your own question'});
-      card.append(h('div',{class:'question-add'},own,h('button',{type:'button',class:'btn small',text:'Add question',onclick:run(async()=>{
-        if(own.value.trim().length<8)throw Error('Write a full question of at least 8 characters.');await update({add:[own.value.trim()]});})})));
-      return card;
+      return CB.questionsEditor.card({slug, state, cls:'setup-card questions-card', onState:next=>{state=next;}});
     }
     function button(text, action) { return h('button',{type:'button',class:'btn ghost',text,onclick:action}); }
     function work(op, data) { return CB.work(slug, op, data || {}); }
@@ -216,7 +194,8 @@
         draw();
       } catch(e) {error(e); content.replaceChildren(button('Retry setup',load));}
     }
-    root.append(h('h2',{text:'Project setup'}),h('p',{text:project.brand && project.brand.site || slug}),status,content);
+    // The brand card names the website; without it the address is shown on its own line.
+    root.append(h('h2',{text:'Project setup'}),CB.brandDetails?CB.brandDetails.card(slug,project,reload):h('p',{text:project.brand && project.brand.site || slug}),status,content);
     function draw() {
       const token = ++sequence;
       status.textContent='';

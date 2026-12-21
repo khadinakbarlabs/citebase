@@ -311,27 +311,58 @@ def question_ideas(terms, competitors, context):
 MAX_QUESTIONS = 50
 
 
+def question_wording(prompt):
+    if not isinstance(prompt, str) or not 8 <= len(prompt.strip()) <= 300:
+        raise ValueError("Write each question in 8 to 300 characters, with type awareness, consideration, brand or control.")
+    return " ".join(prompt.split())
+
+
+def reworded(questions, edit, remove):
+    """The same list with new wording where asked. A reworded question keeps its place, type and topic and gets
+    a new ID: reports compare only the questions two checks share, so the new wording starts fresh."""
+    if not isinstance(edit, list) or len(edit) > 20:
+        raise ValueError("Send up to 20 questions to reword, each with its question ID and the new wording.")
+    known, wording = {q["prompt_id"] for q in questions}, {}
+    for row in edit:
+        ref = row.get("prompt_id") if isinstance(row, dict) and set(row) == {"prompt_id", "prompt"} else None
+        if not isinstance(ref, str) or ref not in known or ref in remove or ref in wording:
+            raise ValueError("Reword each question once, by its exact question ID in this project, with the new wording.")
+        wording[ref] = question_wording(row["prompt"])
+    out = []
+    for q in questions:
+        new = wording.get(q["prompt_id"])
+        if new is None or new == q["prompt"]:
+            out.append(q)
+            continue
+        # A topic that was only a copy of the old wording follows the new wording; a real topic stays.
+        topic = new[:160] if q.get("topic") in (None, "", q["prompt"], q["prompt"][:160]) else q["topic"]
+        out.append({**q, "prompt": new, "topic": topic, "prompt_id": "q-" + work.tag(new)[:16]})
+    texts = [q["prompt"].casefold() for q in out if q["prompt_id"] not in remove]
+    if wording and len(set(texts)) != len(texts):
+        raise ValueError("That wording is already a tracked question. Change the wording or remove the other question.")
+    return out
+
+
 def edit_questions(questions, data):
-    """Add or remove tracked questions. Reports compare only the questions both rounds share, so this stays fair."""
-    work.valid_keys(data, ("revision", "add", "remove"))
-    add, remove = data.get("add", []), data.get("remove", [])
-    if (not isinstance(add, list) or not isinstance(remove, list) or not (add or remove)
+    """Add, remove or reword tracked questions. Reports compare only the questions both rounds share, so this stays fair."""
+    work.valid_keys(data, ("revision", "add", "remove", "edit"))
+    add, remove, edit = data.get("add", []), data.get("remove", []), data.get("edit", [])
+    if (not isinstance(add, list) or not isinstance(remove, list) or not (add or remove or edit)
             or len(add) > 20 or len(remove) > MAX_QUESTIONS):
         raise ValueError("Send up to 20 questions to add and the question IDs to remove.")
     known = {q["prompt_id"] for q in questions}
     if any(not isinstance(x, str) or x not in known for x in remove):
         raise ValueError("Remove questions by the exact question IDs in this project.")
-    kept = [q for q in questions if q["prompt_id"] not in set(remove)]
+    kept = [q for q in reworded(questions, edit, set(remove)) if q["prompt_id"] not in set(remove)]
     texts = {q["prompt"].casefold() for q in kept}
     for item in add:
         row = {"prompt": item} if isinstance(item, str) else item
         if not isinstance(row, dict):
             raise ValueError("Each added question needs its wording.")
-        prompt, kind = row.get("prompt"), row.get("type", "consideration")
-        if (not isinstance(prompt, str) or not 8 <= len(prompt.strip()) <= 300
-                or kind not in ("awareness", "consideration", "brand", "control")):
+        kind = row.get("type", "consideration")
+        if kind not in ("awareness", "consideration", "brand", "control"):
             raise ValueError("Write each question in 8 to 300 characters, with type awareness, consideration, brand or control.")
-        prompt = " ".join(prompt.split())
+        prompt = question_wording(row.get("prompt"))
         if prompt.casefold() in texts:
             continue
         texts.add(prompt.casefold())

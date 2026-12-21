@@ -481,7 +481,7 @@
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
     'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check', 'indexnow_status', 'content_drafts_list']);
-  var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'research_import', 'citation_prospect_save', 'outreach_claim',
+  var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',
     'brief_save', 'action_save', 'action_recheck', 'schedule_apply', 'schedule_pause',
     'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record', 'speed_import', 'replies_import',
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
