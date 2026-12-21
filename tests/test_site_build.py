@@ -280,6 +280,24 @@ class ActivityFilterTests(unittest.TestCase):
         self.assertIn("return runs.filter(function (r) { return isCitebaseActor(actorCache[r.actId]); })", source)
 
 
+class FindingsWordingTests(unittest.TestCase):
+    def test_every_site_check_has_a_plain_name_on_the_findings_page(self):
+        audit = (ROOT / "scripts/site_audit.py").read_text()
+        names = re.findall(r'"(?:technical|on-page|ai-search)",\s*f?"([^"]+)"', audit)
+        self.assertGreater(len(names), 30)
+        page = (ROOT / "site/app/work.js").read_text()
+        table = page[page.index("const SITE_CHECK_NAMES = ["):page.index("const siteCheckName")]
+        patterns = [re.compile(p.replace("\\/", "/")) for p in re.findall(r"\[/(\^.+?)/,'", table)]
+        self.assertGreater(len(patterns), 30)
+        missing = [n for n in names if not any(p.search(re.sub(r"\{[^}]*\}", "5", n)) for p in patterns)]
+        self.assertEqual(missing, [])
+
+    def test_a_site_finding_never_shows_the_audit_run_status_as_its_verdict(self):
+        page = (ROOT / "site/app/work.js").read_text()
+        self.assertIn("const signal = audit ? (o.severity === 'fail' ? 'Needs fixing' : 'Worth a look') : o.coverage;", page)
+        self.assertIn("h('strong',{text:audit ? 'Found. ' : 'Next step. '})", page)
+
+
 class PageScriptsTests(unittest.TestCase):
     def test_every_script_the_page_loads_exists(self):
         html = (ROOT / "site/app/index.html").read_text()
