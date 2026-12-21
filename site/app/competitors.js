@@ -256,7 +256,9 @@
       var peers = Object.keys(share).map(function (k) { return share[k].share; }).concat(you ? [you.share] : []);
       var scale = Math.max.apply(null, peers.concat([0.1])) * 1.15;
       var sorted = rows.slice().sort(function (a, b) { return (b.selected ? 1 : 0) - (a.selected ? 1 : 0); });
-      var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, you ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
+      // The "You" marker belongs to the bars: it shows only when a listed rival has a bar to compare with.
+      var compared = !!you && rows.some(function (r) { return !!share[String(r.name).toLowerCase()]; });
+      var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, compared ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
         sorted.map(function (r, i) { return tile(r, scale, (sorted[i + 1] || sorted[i - 1] || {}).name, full); })) :
         h('div', { class: 'cx-empty' }, J().icon('target', 'es-icon'), h('div', {}, h('b', { text: 'No competitors yet' }),
           h('p', { text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks whether AI recommends them instead of you.' })));

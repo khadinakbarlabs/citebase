@@ -304,6 +304,8 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     expect(count).to_have_text("1 of 20")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Rival Bakes")
+    # No rival has an AI share yet, so the "You" marker has no bars to sit on and is not drawn.
+    expect(card.locator(".cx-you-head")).to_have_count(0)
 
     # Add: a one-letter name and a name already listed are refused on the page; a full one is saved with its website.
     name.fill("R")
