@@ -22,7 +22,7 @@
     if (link) actions.append(h('a', {class:'ext', href:link, target:link.startsWith('#/') ? null : '_blank',
       rel:'noopener noreferrer', text:'View evidence'}));
     if (CB.demo) {
-      actions.append(h('small', {text:'Sign in to track', title:'Sign in to track this as a to-do.'}));
+      actions.append(h('small', {text:'Sign in to save', title:'Sign in to track this as a to-do.'}));
     } else if (item.next_step === 'citation_contact' && CB.citationOutreach && link && !link.startsWith('#/')) {
       actions.append(h('button', {type:'button', class:'btn small', text:'Find the author and draft a pitch',
         onclick:() => CB.citationOutreach.open(slug, {url:link, term:title})}));

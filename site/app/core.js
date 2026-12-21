@@ -114,18 +114,36 @@
 
   /* ---------- charts: inline SVG, hover tooltips, no libraries ---------- */
   // o: {labels, series:[{name, cls, vals}], band:{lo,hi}, max, fmt, width, height, aria, tipTitle(i), tipExtra(i), endLabels}
+  // The chart is drawn at the width it is shown at, so its labels keep one size on a wide card and on a phone.
   CB.lineChart = function (o) {
-    var W = o.width || 460, H = o.height || 230, L = 40, R = o.endLabels ? 104 : 18, T = 14, B = 30, n = o.labels.length;
-    var max = o.max || 1, fmt = o.fmt || CB.pct;
+    var H = o.height || 230, drawn = o.width || 460;
+    var svg = s('svg', { class: 'chart', viewBox: '0 0 ' + drawn + ' ' + H, role: 'img', 'aria-label': o.aria });
+    paintLineChart(svg, o, drawn, H);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(function (entries) {
+      var shown = Math.round(entries[0].contentRect.width);
+      if (shown < MIN_CHART_WIDTH || Math.abs(shown - drawn) < 8) return;
+      drawn = shown;
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      svg.setAttribute('viewBox', '0 0 ' + drawn + ' ' + H);
+      paintLineChart(svg, o, drawn, H);
+    }).observe(svg);
+    return svg;
+  };
+  var MIN_CHART_WIDTH = 220, END_LABEL_CHAR = 6.4;
+  function paintLineChart(svg, o, W, H) {
+    var max = o.max || 1, fmt = o.fmt || CB.pct, n = o.labels.length;
+    // Room on the right for the longest end label, so none is cut off by the card edge.
+    var longest = o.endLabels ? Math.max.apply(null, o.series.map(function (se) { var v = se.vals.filter(function (x) { return x != null; }).pop(); return (se.name + ' ' + fmt(v)).length; }).concat(0)) : 0;
+    var widest = Math.max.apply(null, [0, .25, .5, .75, 1].map(function (f) { return String(fmt(f * max)).length; }));
+    var L = Math.max(40, 12 + widest * END_LABEL_CHAR), R = o.endLabels ? Math.min(W * .4, Math.max(104, 18 + longest * END_LABEL_CHAR)) : 18, T = 14, B = 30;
     var x = function (i) { return n === 1 ? L + (W - L - R) / 2 : L + i * (W - L - R) / (n - 1); };
     var y = function (v) { return T + (1 - Math.max(0, Math.min(max, v)) / max) * (H - T - B); };
-    var svg = s('svg', { class: 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.aria });
     [0, .25, .5, .75, 1].forEach(function (f) {
       var t = f * max;
       svg.appendChild(s('line', { class: 'gl', x1: L, x2: W - R, y1: y(t), y2: y(t) }));
       svg.appendChild(s('text', { class: 'ax', x: L - 8, y: y(t) + 4, 'text-anchor': 'end', text: fmt(t) }));
     });
-    var every = Math.ceil(n / 7);
+    var every = Math.ceil(n / Math.max(2, Math.min(7, Math.floor((W - L - R) / 72))));
     o.labels.forEach(function (lab, i) {
       if (i % every && i !== n - 1) return;
       if (i !== n - 1 && n - 1 - i < every * 0.6) return; // too close to the last label
@@ -179,8 +197,7 @@
       flag.addEventListener('mouseleave', CB.untip);
       svg.appendChild(flag);
     });
-    return svg;
-  };
+  }
   // Horizontal bars. o: {items:[{label, value, cls, tip, onclick}], max, fmt, width, labelWidth, aria}
   CB.barChart = function (o) {
     var items = o.items, W = o.width || 460, row = 30, L = o.labelWidth || 150, R = 56, H = items.length * row + 6;

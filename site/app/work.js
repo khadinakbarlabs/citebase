@@ -324,6 +324,16 @@
       who ? chip('owner who-' + who, CB.pageModels.whoLabel(who)) : null,
       tags.size ? h('span', {class:'sr-only', text:tags.size}) : null);
   }
+  // Quieter choices for a row sit behind one "..." button, so each row shows the same few buttons.
+  function moreMenu(items) {
+    const trigger = h('summary',{class:'row-more-btn','aria-label':'More actions',title:'More actions'},h('span',{'aria-hidden':'true',text:'···'}));
+    const list = h('div',{class:'row-more-list'}), menu = h('details',{class:'row-more'},trigger,list);
+    items.forEach(item => { item.className = 'row-more-item'; item.addEventListener('click',() => { menu.open = false; }); list.appendChild(item); });
+    const outside = e => { if (!menu.contains(e.target)) menu.open = false; };
+    menu.addEventListener('toggle',() => { document[menu.open ? 'addEventListener' : 'removeEventListener']('pointerdown',outside,true); });
+    menu.addEventListener('keydown',e => { if (e.key === 'Escape' && menu.open) { menu.open = false; trigger.focus(); } });
+    return menu;
+  }
   const statePill = {open:'wait', in_progress:'info', approved:'ok', done:'mute', skipped:'mute'};
   // One main button per row; `lead` marks the single solid button of the list. Every other button is quiet.
   function actionRow(project, item, refresh, lead) {
@@ -339,23 +349,25 @@
       buttons.appendChild(main('Review or edit', review));
       if (tags && CB.actionTags.isOpen(item)) buttons.appendChild(button('Mark done', () => quickStatus(project,item,'done',refresh)));
     }
-    if (tags && CB.actionTags.isOpen(item)) buttons.appendChild(button('Dismiss', () => quickStatus(project,item,'skipped',refresh)));
-    if (item.technical_ticket) buttons.appendChild(button('Copy ticket', e => F.copy(item.technical_ticket, e.currentTarget)));
+    const extra = [];
+    if (tags && CB.actionTags.isOpen(item)) extra.push(button('Dismiss', () => quickStatus(project,item,'skipped',refresh)));
+    if (item.technical_ticket) extra.push(button('Copy ticket', e => F.copy(item.technical_ticket, e.currentTarget)));
     if (item.after_title || item.after_description) {
-      if (item.after_title) buttons.appendChild(button('Copy proposed title',e=>F.copy(item.after_title,e.currentTarget)));
-      if (item.status !== 'skipped') buttons.appendChild(button('Keep current copy',()=>formDialog('Keep the current page copy?',[
+      if (item.after_title) extra.push(button('Copy proposed title',e=>F.copy(item.after_title,e.currentTarget)));
+      if (item.status !== 'skipped') extra.push(button('Keep current copy',()=>formDialog('Keep the current page copy?',[
         details([['Current title',item.before_title],['Proposed title',item.after_title],['Current description',item.before_description],['Proposed description',item.after_description]])
       ],'Keep current copy',()=>write(project,'action_save',{id:item.id,expected_revision:item.revision,status:'skipped',outcome:'Reviewed and kept the current copy.'}),refresh)));
     }
     if (CB.webflowUI) { const send = CB.webflowUI.fixButton(project, item, refresh); if (send) buttons.appendChild(send); }
     if (CB.wordpressUI) { const wp = CB.wordpressUI.fixButton(project, item, refresh); if (wp) buttons.appendChild(wp); }
     if (item.page_url && (item.after_title || item.after_description || item.technical_check)) {
-      buttons.appendChild(button('Recheck page', () => formDialog('Recheck page', [
+      extra.push(button('Recheck page', () => formDialog('Recheck page', [
         note('Read the current HTML at this URL and compare it with the saved expectations.'),
         source(item.page_url), details([['Expected title',item.after_title],['Expected description',item.after_description], ['Check',words(item.technical_check)], ['Expected value',item.expected_value]])],
         'Check this page', () => write(project, 'action_recheck', {id:item.id, expected_revision:item.revision}), refresh)));
     }
     if (item.status === 'done' && item.page_url && CB.indexNow && !CB.demo) buttons.appendChild(CB.indexNow.tellButton(project, [item.page_url]));
+    if (extra.length) buttons.appendChild(moreMenu(extra));
     const status = (states.find(([key]) => key === item.status) || ['',words(item.status)])[1];
     const linkedFinding = /^[0-9a-f]{24}$/.test(item.finding_id) || (CB.demo && (item.finding_id || '').startsWith('sample/'));
     const finding = linkedFinding ?
@@ -464,7 +476,7 @@
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.append(h('div',{class:'record-toolbar todo-toolbar'},searchBtn,
-      button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See opportunities'),
+      button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See findings'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
     search.oninput = draw;
     refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(tally, progress, chips, moreFilters, results); draw();});
@@ -804,7 +816,7 @@
       if (list.length) { list.forEach(alert=>box.appendChild(alertRow(project,alert))); return; }
       const t = (result && result.tracked) || {};
       const tracked = t.ranks_saved_on || t.backlinks_saved_on || t.ai_rounds;
-      if (tracked) { box.appendChild(h('p',{class:'muted alerts-quiet',text:'No alerts. Nothing changed for the worse since the last checks.'})); return; }
+      if (tracked) { box.appendChild(h('p',{class:'muted alerts-quiet',text:'No alerts.'})); return; }
       return scheduledTracking(project).then(row => {
         if (session !== CB.sessionId()) return;
         const link = text => h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text});
@@ -941,32 +953,40 @@
     const audit = o.channel === 'technical' ? SITE_COVERAGE.exec(o.coverage || '') : null;
     const title = o.channel === 'technical' ? siteCheckName(o.title) : o.title;
     const signal = audit ? (o.severity === 'fail' ? 'Needs fixing' : 'Worth a look') : o.coverage;
-    return row(h('div',{class:'record-meta'},h('span',{class:'record-state',text:channel}),
-      o.observed_on ? h('span',{text:CB.day(o.observed_on)}) : null, audit ? h('span',{text:audit[1]}) : null),
-      heading(o.question || title),signal ? h('p',{class:'record-signal',text:signal}) : null,
-      o.suggested_action ? h('p',{class:'record-next'},h('strong',{text:audit ? 'Found. ' : 'Next step. '}),
-        audit ? siteCheckDetail(o.suggested_action) : o.suggested_action) : null,
-      group('Finding details',details([['Finding',o.question ? o.title : null],['Check',title !== o.title ? o.title : null],['Page',source(o.page)],
-        ['Saved source',o.source],['Manual alternative',o.manual_alternative]])),
+    const next = o.suggested_action ? h('p',{class:'record-next'},h('strong',{text:audit ? 'Found. ' : 'Next step. '}),
+      audit ? siteCheckDetail(o.suggested_action) : o.suggested_action) : null;
+    // One tight row: the title, then one quiet line (kind, date, what was seen) that opens the rest.
+    const more = h('details',{class:'work-details find-more'},
+      h('summary',{},h('span',{class:'sr-only',text:'Details: '}),h('span',{class:'record-state',text:channel}),
+        o.observed_on ? h('span',{text:CB.day(o.observed_on)}) : null, audit ? h('span',{text:audit[1]}) : null,
+        signal ? h('span',{class:'find-signal',text:signal}) : null),
+      next, details([['Finding',o.question ? o.title : null],['Check',title !== o.title ? o.title : null],['Page',source(o.page)],
+        ['Saved source',o.source],['Manual alternative',o.manual_alternative]]));
+    const item = row(heading(o.question || title),
       actions(button('Add to my to-dos', () => actionEditor(project,{title:o.question || title, page_url:o.page || '',
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),
-      projectEvidence(project,o.evidence_url,'See where it came from')));
+      projectEvidence(project,o.evidence_url,'Source')), more);
+    item.classList.add('find-row'); item.dataset.channel = o.channel || '';
+    return item;
   }
   function score(sample) {
     if (!sample || !sample.answers) return 'No sample';
     return sample.recommended + ' recommended · ' + sample.cited + ' cited · ' + sample.answers + ' answers';
   }
   function findingsPanel(project) {
-    const opportunities = card('Opportunities');
+    const opportunities = card('Findings');
     const filter = fields([['channel','Channel','select',[['','All channels'],['answers','AI answers'],['technical','Site audit'],['off_page','Cited publishers'],['search','Google search']]],
       ['page','Page'],['question','Question'],['since','Observed since','date']],{});
     let query = {}, enter = true;
     const reset = button('Clear filters',()=>{filterForm.reset();query={};reload();});
     reset.hidden = true;
-    const filterForm = h('form',{class:'work-filters'}, filter.nodes, h('button',{class:'btn small',type:'submit',text:'Apply filters'}),reset);
-    opportunities.appendChild(filterForm);
+    const filterForm = h('form',{class:'work-filters'}, filter.nodes);
+    // The type chips already pick the kind, so the same choice is not shown twice.
+    const kindField = filter.controls.channel.closest('label'); if (kindField) kindField.hidden = true;
+    filterForm.onchange = () => filterForm.requestSubmit();
+    opportunities.appendChild(h('div',{class:'find-tools'},h('details',{class:'todo-more find-filters'},h('summary',{text:'Filters'}),filterForm),reset));
     // The kind chips count the whole list (all kinds, same other filters), so picking one never hides the others.
     const reload = reader(opportunities,async()=>{
       const result = await get(project,'opportunities_list', query);
@@ -1046,12 +1066,12 @@
     reader(runs,()=>get(project,'runs_list'),(el,data) => {
       recordList(el,data.runs || [],{noun:'run',empty:'No saved run attributed to this project.',
         row:v=>row(heading(v.snapshot ? CB.roundName(v) : v.id),details([['Status',words(v.status)], ['Date',v.observed_on],
-          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'See where it came from')]]))});
+          ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'See the source')]]))});
     });
     return runs;
   }
   UI.evidence = function (body,d,project) {
-    const views = [['findings','Opportunities',findingsPanel],['changes','Changes',changesPanel],['runs','Check history',runsPanel]];
+    const views = [['findings','Findings',findingsPanel],['changes','Changes',changesPanel],['runs','Check history',runsPanel]];
     const options = new URLSearchParams(location.hash.split('?')[1] || '');
     const active = !options.has('record') && views.some(([key])=>key === options.get('view')) ? options.get('view') : 'findings';
     const controls = h('div',{class:'record-switch',role:'group','aria-label':'Findings view'});

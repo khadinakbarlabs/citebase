@@ -139,7 +139,7 @@ def check_project_focus(page, base, call, ops):
     page.unroute(base + "/run", unavailable)
     retry.press("Enter")
     expect(priority.locator('option[value="all"]')).to_have_text("All priorities (4)")
-    expect(priority.locator('option[value="opportunity"]')).to_have_text("Opportunities (2)")
+    expect(priority.locator('option[value="opportunity"]')).to_have_text("Findings (2)")
     expect(focus.get_by_role("heading", name=urgent["title"])).to_be_visible()
     priority.select_option("review")
     expect(focus.get_by_role("heading", name="No to-dos need review")).to_be_visible()
@@ -187,8 +187,9 @@ def check_project_focus(page, base, call, ops):
     page.reload()
     expect(selected).to_have_attribute("data-record-id", target["id"])
     expect(selected).to_be_focused()
+    page.get_by_text("Filters", exact=True).click()
     page.get_by_label("Question", exact=True).fill("no matching buyer question")
-    page.get_by_role("button", name="Apply filters").click()
+    page.get_by_label("Question", exact=True).press("Enter")
     expect(page.get_by_text("No saved findings match these filters.")).to_be_visible()
     page.get_by_role("button", name="Clear filters").click()
     expect(page.get_by_label("Question", exact=True)).to_have_value("")
@@ -283,12 +284,12 @@ def check_project_focus(page, base, call, ops):
     more.press("Enter")
     expect(focus.get_by_text(re.compile(r"^8 of 23$"))).to_be_visible()
     priority.select_option("opportunity")
-    expect(focus.get_by_role("link", name="Open opportunity")).to_be_visible()
+    expect(focus.get_by_role("link", name="Open finding")).to_be_visible()
     assert [req.get("priority") for req in focus_requests(busy)] == [None, "opportunity"]
     priority.select_option("all")
     expect(focus.get_by_role("heading", name="Check clinic listing 0")).to_be_visible()
     priority.select_option("opportunity")
-    expect(focus.get_by_role("link", name="Open opportunity")).to_be_visible()
+    expect(focus.get_by_role("link", name="Open finding")).to_be_visible()
     assert len(focus_requests(busy)) == 2
 
     nav.get_by_role("link", name="AI answers").press("Enter")
@@ -662,7 +663,9 @@ def main():
             btn("Save to-do").click()
             wait("Fix appointment title")
             observed_title = "Book an appointment"
-            btn("Recheck page").click()
+            fix_row = page.locator("article", has_text="Fix appointment title")
+            fix_row.get_by_label("More actions").click()
+            fix_row.get_by_role("button", name="Recheck page").click()
             btn("Check this page").click()
             expect(page.get_by_text("verified ·", exact=False)).to_be_visible(
                 timeout=5000
@@ -802,8 +805,7 @@ def main():
             go("evidence")
             btn("Changes").click()
             wait("Changes between saved AI checks")
-            btn("Opportunities").click()
-            btn("Apply filters").click()
+            btn("Findings").click()
             fits_viewport(page)
             assert "[object Object]" not in page.locator("body").inner_text()
             # An uncertain paid child must not cause a repeated POST in the same tab after refresh.

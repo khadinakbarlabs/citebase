@@ -12,7 +12,7 @@
       if (!q.answers || q.recommended) continue;
       find.push({id:'sample/'+q.prompt_id, title:'Review a buyer question', channel:'answers', question:q.question,
         source:'Sample AI answers', observed_on:round.saved_on, observations:q.answers, coverage:'0 recommendations in '+q.answers+' sample answers.',
-        suggested_action:'Read the page a buyer would use to answer this question. Check that it gives a specific, accurate answer.',
+        suggested_action:'Check that your page answers this clearly.',
         manual_alternative:'Compare the question with the current page.', evidence_url:section(d,'questions')});
     }
     for (const site of (d.citation_gap || {}).sites || []) {

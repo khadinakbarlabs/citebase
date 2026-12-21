@@ -188,7 +188,7 @@
     page(); main.appendChild(CB.errorView(err, retry));
   }
   function banner() {
-    if (CB.demo) main.appendChild(h('div', { class: 'banner' }, h('b', { text: 'Sample data. ' }), 'Explore the charts and project workflows. Sign in with Apify to save changes or start checks.'));
+    if (CB.demo) main.appendChild(h('div', { class: 'banner' }, h('b', { text: 'Sample data. ' }), 'Sign in with Apify to save changes or start checks.'));
   }
 
   /* ---------- project list ---------- */
@@ -1132,7 +1132,7 @@
         h('div', { class: 'bignum' }, h('b', { text: num(visits) }), h('span', { text: ' visits, ' + (visits / total * 100).toFixed(1) + '% of all' })),
         assistants.length > 1 ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) })
           : assistants.length ? h('p', { class: 'note', text: 'All from ' + assistants[0].assistant + '.' }) : h('p', { class: 'note', text: 'No visits from AI assistants in this period.' }),
-        fold('Why a floor?', 'A floor: people who read an AI answer without clicking are not counted.')));
+        fold('Why real visits are higher', 'People who read an AI answer without clicking are not counted.')));
     }
     function toGoogle() {
       var slot = document.getElementById('google-connect');
@@ -1164,7 +1164,7 @@
           fmt: function (v) { return v == null ? '–' : num(v); }, aria: 'AI visits by month', series: [{ name: 'Visits from AI', cls: 'cb', vals: months.map(function (m) { return m.ai_visits; }) }],
           tipTitle: function (i) { return months[i].month; }, tipExtra: function (i) { return [num(months[i].all_visits) + ' visits in all']; } }) : null,
         tr.assistants && tr.assistants.length ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: tr.assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) }) : null,
-        fold('Why a floor?', 'A floor: people who read an AI answer without clicking are not counted.'))));
+        fold('Why real visits are higher', 'People who read an AI answer without clicking are not counted.'))));
     } else row.appendChild(aiEmpty = CB.journey.emptyState({ compact: true, icon: 'traffic', title: 'Visits from AI assistants',
       text: 'People who click through from ChatGPT, Perplexity and others. Comes from Google Analytics.', actions: googleAction.length ? googleAction : connectLink('ga4', 'See how to connect') }));
     body.appendChild(row);
@@ -1182,7 +1182,7 @@
     var rk = d.ranks;
     if (rk && rk.positions && rk.positions.length) {
       body.appendChild(card('Search positions', rk.top_10 + ' of ' + rk.keywords + ' keywords in the top 10 · ' + day(rk.saved_on) + (rk.previous_date ? ' vs ' + day(rk.previous_date) : ''),
-        h('div', {}, rankBuckets(rk), CB.table([{ key: 'keyword', label: 'Keyword' }, { key: 'engine', label: 'Where' },
+        h('div', {}, rankBuckets(rk), CB.table([{ key: 'keyword', label: 'Keyword' }, { key: 'engine', label: 'Where', render: function (m) { return m.engine === 'bing' ? 'Bing' : m.engine === 'google' ? 'Google' : m.engine; } },
           { key: 'now', label: 'Now', num: true, render: function (m) { return m.now == null ? 'not found' : String(m.now); } },
           { key: 'before', label: 'Before', num: true, render: function (m) { return m.checked_before ? (m.before == null ? 'not found' : String(m.before)) : 'new'; } },
           { key: 'moved_up_by', label: 'Move', num: true, render: function (m) { return m.moved_up_by ? arrow(m.moved_up_by) : '–'; } }], rk.positions, { sort: 'moved_up_by' }))));
@@ -1242,7 +1242,7 @@
     var top = Math.max(1, Math.max.apply(null, trend.map(function (t) { return Math.max.apply(null, t.points.map(function (p) { return p.traffic || 0; })); })));
     var step = Math.pow(10, Math.floor(Math.log10(top))) / 2, ceiling = Math.ceil(top * 1.05 / step) * step;
     var chart = months.length > 1 ? h('div', { class: 'rival-trend' }, legend(trend.map(function (t, i) { return [t.domain, 'e' + (i + 1)]; })),
-      CB.lineChart({ aria: 'Estimated search visits per month', labels: months, width: 760, height: 220, max: ceiling,
+      CB.lineChart({ aria: 'Estimated search visits per month', labels: months.map(function (m) { return CB.short(m); }), width: 760, height: 220, max: ceiling,
         fmt: function (v) { return v == null ? '–' : num(Math.round(v)); },
         series: trend.map(function (t, i) { return { name: t.domain, cls: 'e' + (i + 1), vals: t.points.map(function (p) { return p.traffic; }) }; }) })) : null;
     var details = (rs.rivals || []).map(function (r) {

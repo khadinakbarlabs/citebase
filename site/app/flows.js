@@ -85,7 +85,7 @@
 
   function sampleOnly() {
     if (!CB.demo) return false;
-    CB.toast('Sign in with Apify to save your own project or run a check.');
+    CB.toast('Sign in with Apify to save your own project or run a check.', { tone: 'info' });
     return true;
   }
 

@@ -87,7 +87,7 @@
     }
     if (src.gscEmpty === true) {
       out.push({ id: 'conn-gsc', group: 'connections', kind: 'connect', logo: 'gsc', title: 'Connect Google Search Console',
-        where: 'Your Google page is empty until you connect. Read-only.', gain: '', who: '', when: '',
+        where: 'Connect to fill your Google page. Read-only.', gain: '', who: '', when: '',
         action: { label: 'Connect', section: 'connections' } });
     }
     return out;
