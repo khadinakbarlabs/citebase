@@ -324,6 +324,10 @@ class ConnectionsTileTests(unittest.TestCase):
         self.assertIn("unavailable ? 'Not available yet' : ''", page)
         self.assertIn("button.setAttribute('aria-label', label); button.title = label;", page)
         self.assertNotIn("cn-pips", page)
+        css = (ROOT / "site/app/connections.css").read_text()
+        self.assertIn(".cn-page .cn-manage > :empty{display:none}", css)
+        self.assertIn(".cn-card.is-unavailable .cn-manage{display:none}", css)
+        self.assertIn(".cn-page .cn-manage .actions{margin:0}", css)
 
     def test_glance_stats_never_leave_one_alone_beside_three(self):
         css = (ROOT / "site/app/pages.css").read_text()

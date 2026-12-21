@@ -95,3 +95,10 @@
 .cn-card.is-unavailable .cn-word{font-weight:500;white-space:nowrap}
 .cn-card.is-unavailable .cn-dot{display:none}
 @media (min-width:640px){.cn-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}}
+
+/* A service's panel can hold empty holders (a list not filled yet) whose default margins leave a gap under the button. */
+.cn-page .cn-manage > :empty{display:none}
+.cn-page .cn-manage :is(ul,ol,p){margin-top:0;margin-bottom:0}
+.cn-card.is-unavailable .cn-manage{display:none}
+/* The shared .actions row carries a bottom margin meant for forms; in a tile it pushed the button off the bottom edge. */
+.cn-page .cn-manage .actions{margin:0}
