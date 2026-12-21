@@ -2,7 +2,6 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h;
-  var RECONNECT = ' If it keeps happening, choose Reconnect Outlook.';
   var KINDS = { other: 'Reply', auto_reply: 'Automatic reply', bounced: 'Could not be delivered' };
 
   /* ---------- status logic (pure; covered by tests/browser/outlook_ui.test.cjs) ---------- */
@@ -10,7 +9,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Outlook is not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect Outlook');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect Outlook to send outreach emails you approve from your own address, and to see replies to them.' };
     return { tone: 'good', label: 'Connected', account: state.account || undefined,
@@ -46,7 +45,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message }; }
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
       if (!active()) return;
       card.set(status(state)); actions.replaceChildren();
       if (state.configured === false) return;
@@ -87,7 +86,7 @@
     }
     async function load() {
       var state, saved;
-      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message }; }
+      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
       try { saved = await CB.work(project, 'outlook_replies_save', { replies: [] }); } catch (e) { saved = null; }
       if (!active()) return;
       var replies = (saved && saved.replies) || [];

@@ -1,11 +1,12 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Plain-language states for the Google Docs card and draft buttons (site/app/google-docs.js).
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const {join}=require('node:path');
-const CB={h:()=>({})};
+const CB={...PLAIN_WORDS, h:()=>({})};
 runInNewContext(readFileSync(join(__dirname,'../../site/app/google-docs.js'),'utf8'),{window:{CB}});
 const docs=CB.googleDocs;
 

@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Local card (site/app/local-profile.js) and the Business Profile Connections card wording.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -7,7 +8,7 @@ const {runInNewContext}=require('node:vm');
 const {join}=require('node:path');
 
 function load(file){
- const CB={num:x=>x==null?'–':Math.round(Number(x)).toLocaleString('en-US'),day:d=>d};
+ const CB={...PLAIN_WORDS, num:x=>x==null?'–':Math.round(Number(x)).toLocaleString('en-US'),day:d=>d};
  runInNewContext(readFileSync(join(__dirname,'../../site/app',file),'utf8'),{window:{CB}});
  return CB;
 }

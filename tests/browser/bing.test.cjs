@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Bing Webmaster Tools: the data library, the sign-in function and the dashboard status. Offline fixtures only.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -208,7 +209,7 @@ test('Bad requests are refused before any storage or Bing call', async () => {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function loadUI() {
-  const CB = {day: d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : d; }};
+  const CB = {...PLAIN_WORDS, day: d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : d; }};
   runInNewContext(readFileSync(join(__dirname, '../../site/app/bing.js'), 'utf8'), {window: {CB}, Date, Object, Number, isFinite});
   runInNewContext(readFileSync(join(__dirname, '../../site/app/connections.js'), 'utf8'), {window: {CB}});
   return CB;

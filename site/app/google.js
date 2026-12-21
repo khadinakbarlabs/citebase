@@ -54,7 +54,7 @@
    function button(text,fn,mark){
     const b=h('button',{type:'button',class:mark==='primary'?'btn':'btn ghost',text});
     if(mark)withLogo(b,mark==='primary'?LOGOS[service]:mark,'g-logo sm');
-    b.onclick=async()=>{actions.inert=true;try{await fn();}catch(e){status.textContent=e.message;report({error:e.message});}finally{actions.inert=false;}};
+    b.onclick=async()=>{actions.inert=true;try{await fn();}catch(e){status.textContent=opts.onState?'':CB.plainMessage(e.message);report({error:e.message});}finally{actions.inert=false;}};
     actions.append(b);
    }
    async function load(){
@@ -98,7 +98,7 @@
     }
     button('Disconnect from project',async()=>{await call('disconnect');await load();status.textContent='Disconnected from this project. You can revoke Google’s permission in your Google Account.';});
    }
-   load().catch(e=>{status.textContent=e.message;report({error:e.message});});
+   load().catch(e=>{status.textContent=opts.onState?'':CB.plainMessage(e.message);report({error:e.message,unchecked:true});});
   }
   return box;
  }

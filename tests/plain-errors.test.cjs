@@ -6,12 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const source = fs.readFileSync(path.join(ROOT, 'site/app/feedback.js'), 'utf8');
-const start = source.indexOf('  var PLAIN = [');
-const end = source.indexOf('  CB.explainError = function');
-assert.ok(start > 0 && end > start, 'the plain-words block is in feedback.js');
-const CB = {};
-new Function('CB', source.slice(start, end))(CB);
+const CB = require('./browser/_plain_words.cjs');
 const CODE_WORD = /\b[a-z]+(?:_[a-z0-9]+)+\b/;
 
 test('the AI check refusal for an unfinished project names the fix, not the tool', () => {
@@ -46,5 +41,28 @@ test('every refusal the service can send reaches a person without code words', (
     const shown = CB.plainMessage(message);
     assert.ok(!CODE_WORD.test(shown), 'still shows a code word: ' + shown + ' <= ' + message);
     assert.ok(shown.length > 10, 'something is shown for: ' + message);
+  }
+});
+
+test('a connection that could not be checked stays calm and shows no service wording', () => {
+  const tile = CB.connectionTrouble({ error: 'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.', unchecked: true }, 'Reconnect');
+  assert.strictEqual(tile.tone, 'off');
+  assert.strictEqual(tile.label, 'Couldn’t check');
+  assert.ok(!/Google operation|project history/.test(tile.detail));
+});
+
+test('a failed action on a connection keeps a short reason and one reconnect hint', () => {
+  const google = CB.connectionTrouble({ error: 'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.' }, 'Reconnect');
+  assert.strictEqual(google.label, 'Needs action');
+  assert.strictEqual(google.detail, 'Google didn’t finish that. Look at this project\u2019s history before importing again. If it keeps happening, reconnect Google.');
+  const slack = CB.connectionTrouble({ error: 'Slack refused the channel.' }, 'Reconnect Slack');
+  assert.strictEqual(slack.detail, 'Slack refused the channel. If it keeps happening, choose Reconnect Slack.');
+});
+
+test('every connection tile uses the shared rule', () => {
+  const dir = path.join(ROOT, 'site/app');
+  for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.js') && !name.startsWith('bundle.'))) {
+    const text = fs.readFileSync(path.join(dir, file), 'utf8');
+    assert.ok(!/label: 'Needs action', detail: state\.error/.test(text), file + ' shows a raw error on its tile');
   }
 });

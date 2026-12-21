@@ -3,7 +3,6 @@
 (function () {
   'use strict';
   var CB = window.CB;
-  var RECONNECT = ' If it keeps happening, choose Reconnect.';
   var PR_WORDS = { open: 'Waiting for review', merged: 'Merged (live after your site rebuilds)', closed: 'Closed without merging' };
 
   /* ---------- status logic (pure; covered by tests/browser/github_ui.test.cjs) ---------- */
@@ -11,7 +10,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'GitHub publishing is not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect GitHub to send the fixes you approve to your website code as a pull request. Your developer reviews it before anything goes live.' };
     if (!state.repo) return { tone: 'action', label: 'Needs action', account: state.login,
@@ -133,7 +132,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(project, 'status'); } catch (e) { state = (e.data && e.data.configured === false) ? e.data : { error: e.message }; }
+      try { state = await call(project, 'status'); } catch (e) { state = (e.data && e.data.configured === false) ? e.data : { error: e.message, unchecked: true }; }
       if (!active()) return;
       card.set(status(state)); actions.replaceChildren(); pulls.replaceChildren();
       if (state.configured === false) return;
@@ -160,7 +159,7 @@
     var b = CB.h('button', { type: 'button', class: 'btn ghost', text: 'Publish as pull request' });
     b.addEventListener('click', async function () {
       var state;
-      try { state = await call(project, 'status'); } catch (e) { state = e.data || { error: e.message }; }
+      try { state = await call(project, 'status'); } catch (e) { state = e.data || { error: e.message, unchecked: true }; }
       if (state.configured && state.connected && state.repo) return publish(project, {});
       location.hash = CB.nav ? CB.nav.href(project, 'connections') : '#/p/' + encodeURIComponent(project) + '/settings/connections';
     });

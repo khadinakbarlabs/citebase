@@ -6,7 +6,6 @@
   // A connected Bing report refreshes itself when the dashboard opens and the last import is a week old or more.
   var SYNC_EVERY_DAYS = 7;
   var TOP_ROWS = 10;
-  var RECONNECT = ' If it keeps happening, choose Reconnect.';
   function ageDays(day) { return day ? (Date.now() - Date.parse(day + 'T00:00:00Z')) / 86400000 : Infinity; }
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
 
@@ -15,7 +14,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Bing connections are not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect to import a read-only report of the last 28 days from Bing.' };
     if (!state.site) return { tone: 'action', label: 'Needs action',
       detail: 'Signed in to Bing. Choose site to pick the one that matches this website.' };
@@ -106,7 +105,7 @@
       });
     }
     if (CB.demo) { statusLine.textContent = 'Sign in to connect your own Bing account.'; return box; }
-    load().catch(function (e) { statusLine.textContent = e.message; report({ error: e.message }); });
+    load().catch(function (e) { statusLine.textContent = e.message; report({ error: e.message, unchecked: true }); });
     return box;
   }
 

@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // IndexNow dashboard pieces (site/app/indexnow.js) with a tiny fake DOM and a fake CB.work.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -24,7 +25,7 @@ function buttons(node) {
 }
 function load(replies) {
   const calls = [], toasts = [];
-  const CB = {h: el, day: d => String(d).slice(0, 10), toast: (t, bad) => toasts.push([t, Boolean(bad)]),
+  const CB = {...PLAIN_WORDS, h: el, day: d => String(d).slice(0, 10), toast: (t, bad) => toasts.push([t, Boolean(bad)]),
     done: () => {}, work: async (slug, op, data) => { calls.push([slug, op, data]); return replies[op]; }};
   runInNewContext(readFileSync(join(__dirname, '../../site/app/indexnow.js'), 'utf8'), {window: {CB}});
   return {CB, calls, toasts};

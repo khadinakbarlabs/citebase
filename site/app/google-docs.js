@@ -11,7 +11,7 @@
     if (!state) return {tone: 'checking', label: 'Checking…', detail: 'Checking this connection.'};
     if (state.configured === false) return {tone: 'off', label: 'Not available',
       detail: 'Google Docs is not switched on for this Citebase website yet.'};
-    if (state.error) return {tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect.'};
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return {tone: 'off', label: 'Not set up',
       detail: 'Connect to open your drafts in Google Docs, edit them there and bring the edits back.'};
     return {tone: 'good', label: 'Connected',
@@ -139,7 +139,7 @@
     }
     async function load() {
       let state;
-      try { state = await api.status(slug); } catch (e) { state = {error: e.message}; }
+      try { state = await api.status(slug); } catch (e) { state = { error: e.message, unchecked: true }; }
       if (!active()) return;
       card.set(docsStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;
