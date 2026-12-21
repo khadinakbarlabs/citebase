@@ -102,7 +102,8 @@
           // A long plan opens on its first few items; the rest wait behind one button.
           const capped = section.total > section.items.length ?
             h('p', {class:'small-note', text:'Showing ' + section.items.length + ' of ' + section.total + '.'}) : '';
-          let shown = Math.min(list.length, FIRST_ITEMS);
+          // One item past the limit is shown too: a "Show 1 more" button would take the same room.
+          let shown = list.length <= FIRST_ITEMS + 1 ? list.length : FIRST_ITEMS;
           list.forEach((card, i) => { card.hidden = i >= shown; });
           if (capped) capped.hidden = shown < list.length;
           const more = h('button', {type:'button', class:'btn ghost small plan-show-more', hidden:shown >= list.length});
