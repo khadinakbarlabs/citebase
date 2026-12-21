@@ -216,9 +216,9 @@
   function confirmDisconnect(app, run) {
     var h = CB.h, copy = disconnectCopy(app), error = h('p', { class: 'form-err', role: 'alert' }), home = homeOf();
     var logo = CB.logo ? CB.logo(copy.logo, 20) : null;
-    return CB.flows.dialog(copy.title, h('div', { class: 'cs-pick' },
-      h('ul', { class: 'cs-facts' }, [copy.stops, copy.provider, copy.scope].map(function (t, i) {
-        return h('li', {}, i === 0 && logo ? h('span', { class: 'cs-logo', 'aria-hidden': 'true' }, logo) : h('span', { class: 'cs-bullet', 'aria-hidden': 'true' }), h('span', { text: t }));
+    var dialog = CB.flows.dialog(copy.title, h('div', { class: 'cs-pick' },
+      h('ul', { class: 'cs-facts' }, [copy.stops, copy.provider, copy.scope].map(function (t) {
+        return h('li', {}, h('span', { class: 'cs-bullet', 'aria-hidden': 'true' }), h('span', { text: t }));
       })), error), [
       { label: 'Cancel', ghost: true },
       { label: 'Disconnect', danger: true, onclick: async function (close, btn) {
@@ -226,6 +226,10 @@
         btn.disabled = true; error.textContent = '';
         try { await run(); close(); refocus(home); } catch (e) { error.textContent = CB.plainMessage(e.message); btn.disabled = false; }
       } }]);
+    // The app's logo sits beside the title, so the three lines below share one marker and one left edge.
+    var heading = logo && dialog && dialog.el && dialog.el.querySelector ? dialog.el.querySelector('.dlg-head h2') : null;
+    if (heading) { heading.classList.add('cs-title'); heading.insertBefore(h('span', { class: 'cs-logo', 'aria-hidden': 'true' }, logo), heading.firstChild); }
+    return dialog;
   }
 
   /* ---------- sample mode: walk the steps with stand-in data ---------- */

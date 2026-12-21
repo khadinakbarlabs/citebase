@@ -10,6 +10,8 @@
   font-size:var(--fs-md);font-weight:500;line-height:1.4;box-shadow:var(--lifted);
   animation:toast-in .32s cubic-bezier(.16,1,.3,1)}
 .toast2 .fb-icon{margin-top:1px}
+/* The toast has its own icon: the page-wide ".ok" tick must not be added in front of it. */
+.toast2.ok::before{content:none}
 .toast2.ok .fb-icon{color:var(--good)}
 .toast2.info .fb-icon{color:var(--spark)}
 .toast2.bad{background:var(--bad);color:var(--on-status)}

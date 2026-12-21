@@ -136,8 +136,9 @@
 .cs-help summary{cursor:pointer;font-size:var(--fs-md);font-weight:500;color:var(--brand)}
 .cs-help p{margin:.4rem 0 0;font-size:var(--fs-md);line-height:1.45;color:var(--ink-2)}
 .cs-facts{display:grid;gap:.55rem;margin:0;padding:0;list-style:none;font-size:var(--fs-md)}
-.cs-facts li{display:flex;align-items:center;gap:.6rem}
-.cs-bullet{flex:none;display:grid;place-items:center;width:32px}
+.cs-facts li{display:flex;align-items:baseline;gap:.6rem}
+.cs-bullet{flex:none;display:grid;place-items:center;width:6px;height:6px;transform:translateY(-2px)}
+.cs-title{display:flex;align-items:center;gap:.6rem}
 .cs-bullet::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted)}
 .cs-pick .actions{display:flex;flex-wrap:wrap;gap:.45rem;margin:0}
 @media (max-width:480px){.cs-row{flex-wrap:wrap}.cs-row :is(.cs-tag,.cs-why){margin-left:1.6rem}}
