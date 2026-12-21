@@ -76,3 +76,22 @@
 .cn-signin { font-weight: 400; }
 .cn-detail details summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
 .cn-detail details p{margin:.2rem 0 0}
+
+/* Compact tiles: logo, name and status on one line; one quiet button pinned to the bottom so a row of tiles lines up. */
+.cn-page .cn-card{display:flex;flex-direction:column;gap:.45rem;padding:.75rem .8rem}
+.cn-head .cn-name{flex:1 1 auto;min-width:0}
+.cn-page .cn-mark{width:32px;height:32px}
+.cn-page .cn-more{padding-top:0;border-top:0}
+.cn-page .cn-card.is-open .cn-more{padding-top:.5rem;border-top:1px solid var(--grid)}
+.cn-detail details summary{min-height:28px}
+.cn-page .cn-manage,.cn-page .cn-act{margin-top:auto}
+.cn-page .cn-manage .btn:not(.ghost):not(.danger){background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:none}
+.cn-page .cn-manage .btn:not(.ghost):not(.danger):hover{background:var(--card-2);border-color:var(--muted)}
+.cn-page .cn-summary{font-size:var(--fs-md);color:var(--muted);font-weight:500}
+/* What works comes first; what is not switched on yet goes last and stays quiet. */
+.cn-card[data-tone="good"],.cn-card[data-tone="action"]{order:-1}
+.cn-card.is-unavailable{order:1;background:transparent;box-shadow:none}
+.cn-card.is-unavailable .cn-name,.cn-card.is-unavailable .cn-badge{color:var(--muted)}
+.cn-card.is-unavailable .cn-word{font-weight:500;white-space:nowrap}
+.cn-card.is-unavailable .cn-dot{display:none}
+@media (min-width:640px){.cn-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}}

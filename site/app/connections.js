@@ -69,11 +69,24 @@
   var LOGO_FOR = { replies: null, bots: null, traffic: null };
   // Connect and Reconnect buttons carry the service's mark. Each service draws its own buttons after a status
   // check, so the card watches its action area and adds the mark to those buttons as they appear. Look only.
+  // The tile already names the service, so "Connect Google Analytics 4" shows as "Connect"; the full name stays as the
+  // button's accessible name and hover text.
+  function shortLabel(button) {
+    var label = button.textContent.trim();
+    if (!/^Connect \S/.test(label) || button.hasAttribute('aria-label')) return;
+    var holder = Array.prototype.filter.call(button.childNodes, function (n) {
+      return (n.nodeType === 3 || (n.nodeType === 1 && n.tagName === 'SPAN' && !n.classList.contains('lchip'))) && n.textContent.trim();
+    })[0];
+    if (!holder) return;
+    button.setAttribute('aria-label', label); button.title = label;
+    holder.textContent = 'Connect';
+  }
   function markButtons(slot, id) {
     if (typeof MutationObserver !== 'function') return;
     function decorate() {
       Array.prototype.forEach.call(slot.querySelectorAll('button.btn, a.btn'), function (button) {
-        if (button.querySelector('svg.lg') || !/^(Connect|Reconnect|Sign in)\b/.test(button.textContent.trim())) return;
+        shortLabel(button);
+        if (!id || button.querySelector('svg.lg') || !/^(Connect|Reconnect|Sign in)\b/.test(button.textContent.trim())) return;
         var logo = CB.logo(id, 14);
         if (logo) button.insertBefore(CB.h('span', { class: 'lchip', 'aria-hidden': 'true' }, logo), button.firstChild);
       });
@@ -85,14 +98,8 @@
   function render(body, d, slug) {
     var h = CB.h, icon = CB.journey.icon, live = Boolean(CB.googleUI && CB.hasProjectWork && !CB.demo);
     var cards = [], total = h('p', { class: 'cn-summary', 'aria-live': 'polite' });
-    // One dot per connection (green set up, ring not set up, triangle needs action); the sentence stays as the text alternative.
-    function refreshSummary() {
-      var text = summary(cards.map(function (c) { return c.tone; }));
-      total.title = text;
-      CB.clear(total).append(h('span', { class: 'cn-pips', 'aria-hidden': 'true' }, cards.filter(function (c) { return c.tone !== 'soon'; }).map(function (c) {
-        return h('span', { class: 'cn-pip', 'data-tone': c.tone });
-      })), h('span', { class: 'sr-only', text: text }));
-    }
+    // One short line: how many are ready, need action or are not set up.
+    function refreshSummary() { total.textContent = summary(cards.map(function (c) { return c.tone; })); }
 
     function card(opts) {
       var dot = h('span', { class: 'cn-dot', 'aria-hidden': 'true' }), word = h('span', { class: 'cn-word' });
@@ -105,8 +112,8 @@
       var toggle = h('button', { type: 'button', class: 'btn ghost small cn-toggle', 'aria-expanded': 'false', 'aria-controls': 'cn-more-' + opts.key });
       var more = h('div', { class: 'cn-more', id: 'cn-more-' + opts.key }, what, h('div', { class: 'cn-status' }, account, sync), detail);
       var node = h('article', { class: 'cn-card', 'data-connection': opts.key, 'aria-labelledby': 'cn-' + opts.key, 'aria-describedby': 'cn-what-' + opts.key },
-        h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')), badge),
-        h('h3', { id: 'cn-' + opts.key, class: 'cn-name', title: opts.short || opts.text, text: opts.name }),
+        h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')),
+          h('h3', { id: 'cn-' + opts.key, class: 'cn-name', title: opts.short || opts.text, text: opts.name }), badge),
         h('div', { class: 'cn-act' }, toggle), more);
       var entry = { node: node, tone: 'checking', slot: null, open: false };
       // What shows: problems and the connect button stay in view; a working connection folds into one Manage button.
@@ -131,7 +138,10 @@
         entry.tone = s.label === 'Not used yet' ? 'idle' : s.tone; node.dataset.tone = s.tone;
         badge.setAttribute('aria-label', s.label); badge.title = s.label;
         // Colour is never the only signal: the dot changes shape too, and a problem also says so in words.
-        word.textContent = s.tone === 'action' ? s.label : '';
+        // A service that is not switched on has no button, so its tile says so instead of sitting empty.
+        var unavailable = s.label === 'Not available';
+        node.classList.toggle('is-unavailable', unavailable);
+        word.textContent = s.tone === 'action' ? s.label : unavailable ? 'Not available yet' : '';
         account.textContent = s.account ? (opts.accountLabel || 'Account') + ': ' + s.account : '';
         sync.textContent = s.sync || '';
         CB.clear(detail);
@@ -140,7 +150,7 @@
         else if (s.detail) detail.appendChild(h('p', { text: s.detail }));
         layout(); refreshSummary();
       };
-      if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); if (mark) markButtons(entry.slot, LOGO_FOR[opts.key] || opts.key); }
+      if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); markButtons(entry.slot, mark ? LOGO_FOR[opts.key] || opts.key : null); }
       cards.push(entry);
       return entry;
     }
@@ -185,7 +195,7 @@
     if (live && CB.sheetsUI) { sheets.set(CB.sheetsUI.status(null));
       sheets.slot.appendChild(CB.sheetsUI.controls(slug, { returnTo: 'connections', setState: function (s) { sheets.set(CB.sheetsUI.status(s)); } }));
     } else offline(sheets, 'Google account');
-    var indexnow = card({ key: 'indexnow', name: 'Tell search engines about changes (IndexNow)', icon: 'search', manage: live, accountLabel: 'Site',
+    var indexnow = card({ key: 'indexnow', name: 'Tell search engines (IndexNow)', icon: 'search', manage: live, accountLabel: 'Site',
       short: 'Tell search engines at once', text: 'Tells Bing, Yandex and other search engines the moment you publish or fix a page. No sign-in needed.' });
     if (live && CB.indexNow) CB.indexNow.manage(indexnow, slug); else offline(indexnow, 'site to IndexNow');
 
