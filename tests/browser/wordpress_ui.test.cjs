@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Plain status lines for the WordPress card. Run: node --test tests/browser/wordpress_ui.test.cjs
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -6,7 +7,7 @@ const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const {join}=require('node:path');
 
-const CB={day:d=>String(d).slice(0,10),host:u=>new URL(u).host.replace(/^www\./,'')};
+const CB={...PLAIN_WORDS, day:d=>String(d).slice(0,10),host:u=>new URL(u).host.replace(/^www\./,'')};
 runInNewContext(readFileSync(join(__dirname,'../../site/app/wordpress.js'),'utf8'),{window:{CB}});
 const {status,list,fixButton,connectDialog}=CB.wordpressUI;
 
@@ -43,7 +44,7 @@ test('only approved title or description fixes get a WordPress button',()=>{
 test('Connect asks for the site address, prefilled with the project website, then opens WordPress',async()=>{
  const seen={};
  const el=(tag,attrs,...kids)=>({tag,attrs:attrs||{},kids,get value(){return this.attrs.value;}});
- const ctx={CB:{h:el,sessionId:()=>'s1',token:'t',flows:{dialog:(title,body,buttons)=>{seen.title=title;seen.body=body;seen.buttons=buttons;}}},
+ const ctx={CB:{...PLAIN_WORDS, h:el,sessionId:()=>'s1',token:'t',flows:{dialog:(title,body,buttons)=>{seen.title=title;seen.body=body;seen.buttons=buttons;}}},
   location:{assign:u=>{seen.went=u;}},
   fetch:async(url,o)=>{seen.request=JSON.parse(o.body);return {ok:true,json:async()=>({url:'https://www.example.com/wp-admin/authorize-application.php?app_name=Citebase'})};}};
  ctx.window=ctx;
@@ -65,7 +66,7 @@ function fakeUI(replies){
  const el=(tag,attrs,...kids)=>({tag,attrs:attrs||{},kids:kids.flat(),isConnected:true,textContent:attrs&&attrs.text||'',
   get value(){return this.attrs.value??'';},set value(v){this.attrs.value=v;},
   append(...k){this.kids.push(...k);},replaceChildren(){this.kids=[];},addEventListener(){}});
- const ctx={CB:{h:el,sessionId:()=>'s1',token:'t',safeUrl:u=>u,day:d=>d,host:u=>u,
+ const ctx={CB:{...PLAIN_WORDS, h:el,sessionId:()=>'s1',token:'t',safeUrl:u=>u,day:d=>d,host:u=>u,
   flows:{dialog:(title,body,buttons)=>{const d={title,body,buttons,closed:false,close(){d.closed=true;}};seen.dialogs.push(d);return d;}}},
   location:{assign:u=>{seen.went=u;},reload:()=>{seen.reloaded=true;}},
   fetch:async(url,o)=>{const body=JSON.parse(o.body);seen.requests.push({url,method:o.method,body});

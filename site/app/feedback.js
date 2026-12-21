@@ -104,6 +104,8 @@
       'No AI check has been run yet', 'Run an AI check first, then come back here.'],
     [/Call indexnow_setup first/i, 'connect',
       'Telling search engines isn\u2019t set up yet', 'Set it up on the Connections page first.'],
+    [/Could not confirm this Google operation/i, 'other',
+      'Google didn\u2019t finish that', 'Look at this project\u2019s history before importing again. If it keeps happening, reconnect Google.'],
     [/Choose a saved person from people_list/i, 'other', 'Choose a saved person first', ''],
     [/not one of this project's outreach target sites/i, 'other', 'That site isn\u2019t on this project\u2019s outreach list', 'Add it to the list first.'],
     [/Turn on track_\w+ to choose/i, 'other', 'Turn that tracking on first', 'Then choose what to track.']
@@ -122,6 +124,16 @@
   CB.plainMessage = function (raw) {
     var plain = CB.plainError(raw);
     return plain ? plain.title + '.' + (plain.hint ? ' ' + plain.hint : '') : String(raw || '');
+  };
+  // A connection tile's trouble line. A status check that fails says nothing about the connection itself (the
+  // service may never have been connected), so the tile stays calm. A failed action keeps its reason in plain
+  // words, with the reconnect hint only when the reason does not already give one.
+  CB.connectionTrouble = function (state, reconnect) {
+    if (state.unchecked) return { tone: 'off', label: 'Couldn\u2019t check',
+      detail: 'Citebase couldn\u2019t check this connection just now. Reload the page to try again.' };
+    var why = CB.plainMessage(state.error).trim();
+    return { tone: 'action', label: 'Needs action',
+      detail: /reconnect/i.test(why) || !reconnect ? why : why + ' If it keeps happening, choose ' + reconnect + '.' };
   };
   CB.explainError = function (err) {
     var msg = String((err && err.message) || err || ''), status = err && (err.status || err.statusCode);

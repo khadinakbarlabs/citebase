@@ -8,7 +8,7 @@
   /* ---------- status logic (pure; covered by tests/browser/indexnow.test.cjs) ---------- */
   function status(state) {
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error };
+    if (state.error) return CB.connectionTrouble(state);
     if (!state.set_up) return { tone: 'off', label: 'Not set up',
       detail: 'Choose Set up to get a small file for your site. No sign-in needed.' };
     if (!state.verified) return { tone: 'action', label: 'Needs action',

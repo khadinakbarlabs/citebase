@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Slack card status text on the Connections page (site/app/slack.js).
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,7 +8,7 @@ const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
 function load() {
-  const CB = {day: d => 'day:' + d};
+  const CB = {...PLAIN_WORDS, day: d => 'day:' + d};
   runInNewContext(readFileSync(join(__dirname, '../../site/app/slack.js'), 'utf8'), {window: {CB}, location: {hash: ''}, setTimeout});
   return CB.slackUI.status;
 }

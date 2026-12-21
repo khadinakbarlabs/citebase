@@ -120,7 +120,10 @@ def check_connections(page, base, slug, errors):
     sync_fails.append(True)
     gsc.get_by_role("button", name="Import 28 days").click()
     expect(gsc.locator(".cn-badge")).to_have_attribute("aria-label", "Needs action")
-    expect(gsc).to_contain_text("If it keeps happening, choose Reconnect.")
+    # The refusal is shown once, in plain words, and never as the service wrote it.
+    expect(gsc).to_contain_text("Google didn\u2019t finish that. Look at this project\u2019s history before importing again. "
+                                "If it keeps happening, reconnect Google.")
+    expect(gsc).not_to_contain_text("Could not confirm this Google operation")
     expect(gsc.get_by_role("button", name="Reconnect")).to_be_visible()
     expect(page.locator(".cn-summary")).to_have_text("1 ready · 2 need action · 13 not set up")
     # The refused import above is the only expected failure: one HTTP 400 and Chrome's matching console line.

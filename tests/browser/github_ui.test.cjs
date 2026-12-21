@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Plain wording of the GitHub card and review dialog (site/app/github.js).
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,7 +7,7 @@ const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
-const CB = {day: d => d};
+const CB = {...PLAIN_WORDS, day: d => d};
 runInNewContext(readFileSync(join(__dirname, '../../site/app/github.js'), 'utf8'), {window: {CB}});
 const ui = CB.githubUI;
 

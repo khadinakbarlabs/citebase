@@ -9,7 +9,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Webflow connections are not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect Webflow.' };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect Webflow');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect Webflow to send the fixes and articles you approve to your site.' };
     if (!state.site) return { tone: 'action', label: 'Needs action', detail: 'Signed in to Webflow. Choose site to pick the one that uses this website address.' };
     var last = state.log && state.log[0];
@@ -35,7 +35,7 @@
   }
   var cached = {};
   function status(project, fresh) {
-    if (fresh || !cached[project]) cached[project] = call(project, 'status').catch(function (e) { return { error: e.message }; });
+    if (fresh || !cached[project]) cached[project] = call(project, 'status').catch(function (e) { return { error: e.message, unchecked: true }; });
     return cached[project];
   }
 

@@ -4,7 +4,6 @@
   var CB = window.CB;
 
   /* ---------- status logic (pure; covered by tests/browser/connections.test.cjs) ---------- */
-  var RECONNECT = ' If it keeps happening, choose Reconnect.';
   var CHECKING = { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
   function googleStatus(state, noun) {
     noun = noun || 'property';
@@ -12,7 +11,7 @@
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: noun === 'location' ? 'Google Business Profile is not switched on for this Citebase website yet.'
         : 'Google connections are not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect to import a read-only report of the last 28 days.' };
     if (!state.property) return { tone: 'action', label: 'Needs action',
       detail: 'Signed in to Google. Choose ' + noun + ' to pick the one that matches this website.' };
@@ -26,7 +25,7 @@
     if (!state) return CHECKING;
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Gmail sending is not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect Gmail to send outreach emails you approve, from your own address.' };
     return { tone: 'good', label: 'Connected', detail: 'Ready to send outreach emails you approve. Nothing is sent without your OK.' };
   }
@@ -295,7 +294,7 @@
     }
     async function load() {
       var state;
-      try { state = await mail.status(slug); } catch (e) { state = { error: e.message }; }
+      try { state = await mail.status(slug); } catch (e) { state = { error: e.message, unchecked: true }; }
       if (!active()) return;
       card.set(gmailStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;

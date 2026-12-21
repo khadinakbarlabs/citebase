@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
@@ -17,7 +18,7 @@ function load(file, CB, extra = {}) {
 }
 
 test('Outlook card status: off until switched on, then set up, then connected with the mailbox', () => {
-  const {status} = load('outlook.js', {h: element}).outlookUI;
+  const {status} = load('outlook.js', {...PLAIN_WORDS, h: element}).outlookUI;
   assert.equal(status(null).tone, 'checking');
   assert.deepEqual([status({configured: false}).tone, status({configured: false}).label], ['off', 'Not available']);
   assert.equal(status({configured: true, connected: false}).label, 'Not set up');
@@ -31,7 +32,7 @@ test('Outlook card status: off until switched on, then set up, then connected wi
 test('Outreach review offers Outlook next to Gmail and sends only the exact approved draft', async () => {
   const body = element('body'), sent = [];
   const draft = {approved: true, to: 'editor@example.org', subject: 'Source', body: 'Exact body', version: 'abc'};
-  const CB = {sessionId: () => 1, h: element, safeUrl: u => u,
+  const CB = {...PLAIN_WORDS, sessionId: () => 1, h: element, safeUrl: u => u,
     work: async (_p, op) => op === 'outreach_status' ? {status: 'unclaimed'} : draft,
     googleUI: {gmail: {status: async () => ({configured: true, connected: false}), connect: async () => {}}},
     outlookUI: {state: async () => ({configured: true, connected: true, account: 'owner@contoso.test'}),
@@ -52,7 +53,7 @@ test('Outreach review offers Outlook next to Gmail and sends only the exact appr
 test('Outreach review offers to connect Outlook when it is switched on but not connected', async () => {
   const body = element('body');
   const draft = {approved: true, to: 'editor@example.org', subject: 'Source', body: 'Exact body', version: 'abc'};
-  const CB = {sessionId: () => 1, h: element, safeUrl: u => u,
+  const CB = {...PLAIN_WORDS, sessionId: () => 1, h: element, safeUrl: u => u,
     work: async (_p, op) => op === 'outreach_status' ? {status: 'unclaimed'} : draft,
     outlookUI: {state: async () => ({configured: true, connected: false})}};
   load('citation-outreach.js', CB, {document: {body}});

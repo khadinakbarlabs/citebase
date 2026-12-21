@@ -1,3 +1,4 @@
+const PLAIN_WORDS = require('./_plain_words.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
@@ -21,7 +22,7 @@ async function mount(service,replies){
   calls.push(body);
   return {ok:true,json:async()=>replies[body.action]};
  };
- const CB={h:element,token:'t',refresh(){},demo:false};
+ const CB={...PLAIN_WORDS, h:element,token:'t',refresh(){},demo:false};
  runInNewContext(readFileSync(join(__dirname,'../../site/app/google.js'),'utf8'),{window:{CB},fetch,location:{assign(){}}});
  const box=CB.googleUI.panel('featured-forge');
  await settle();
@@ -76,7 +77,7 @@ test('one service can be shown alone and reports each status change',async()=>{
   if(body.action==='sync')return {ok:true,json:async()=>({measure:'m',startDate:'2026-10-21',endDate:'2026-11-17',count:3,saved:true})};
   if(body.action==='properties')return {ok:false,json:async()=>({error:'Could not confirm this Google operation.'})};
   return {ok:true,json:async()=>replies[body.action]};};
- const CB={h:element,token:'t',refresh(){},demo:false};
+ const CB={...PLAIN_WORDS, h:element,token:'t',refresh(){},demo:false};
  runInNewContext(readFileSync(join(__dirname,'../../site/app/google.js'),'utf8'),{window:{CB},fetch,location:{assign(url){CB.went=url;}}});
  const box=CB.googleUI.panel('featured-forge',{only:'ga4',returnTo:'connections',onState:s=>seen.push(s)});
  await settle();

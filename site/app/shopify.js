@@ -9,7 +9,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Shopify connections are not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect Shopify.' };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect Shopify');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect your store to send the SEO fixes and blog articles you approve. Nothing changes without your OK.' };
     return { tone: 'good', label: 'Connected', account: state.shop,
@@ -49,7 +49,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message }; }
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
       if (!active()) return;
       card.set(status(state));
       box.replaceChildren();

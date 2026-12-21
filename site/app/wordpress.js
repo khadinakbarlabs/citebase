@@ -11,7 +11,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'WordPress publishing is not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect WordPress.' };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect WordPress');
     if (state.notice && !state.connected) return { tone: 'action', label: 'Needs action', detail: state.notice };
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect ' + (state.website || 'your site') + ' to send drafts and approved fixes. You approve Citebase on your own ' +
@@ -164,7 +164,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message }; }
+      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
       if (!actions.isConnected) return;
       card.set(status(state)); actions.replaceChildren(); recent.replaceChildren(); hint.textContent = '';
       if (state.configured === false) return;

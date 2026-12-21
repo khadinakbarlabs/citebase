@@ -10,7 +10,7 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Slack alerts are not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + ' If it keeps happening, choose Reconnect Slack.' };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect Slack');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Add to Slack and pick one channel. Alerts and a weekly summary will show up there.' };
     var where = (state.channel || 'your channel') + (state.team ? ' in ' + state.team : '');
@@ -52,7 +52,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message }; }
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
       if (!active()) return;
       card.set(slackStatus(state)); box.replaceChildren();
       if (state.configured === false) return;

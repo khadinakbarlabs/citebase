@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Export to Google Sheets: the plain status shown on the Connections card, and the only link the page will show.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,7 +8,7 @@ const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const CB = {day: d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : d; }};
+const CB = {...PLAIN_WORDS, day: d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : d; }};
 runInNewContext(readFileSync(join(__dirname, '../../site/app/sheets.js'), 'utf8'), {window: {CB}});
 const ui = CB.sheetsUI;
 
@@ -30,7 +31,8 @@ test('not connected, connected without and with an export', () => {
 test('an error needs action and says how to recover', () => {
   const s = ui.status({error: 'Reconnect Google Sheets and allow Citebase to create its spreadsheet.'});
   assert.equal(s.tone, 'action');
-  assert.match(s.detail, /choose Reconnect/);
+  // The reason already says to reconnect, so the hint is not added a second time.
+  assert.equal(s.detail, 'Reconnect Google Sheets and allow Citebase to create its spreadsheet.');
   assert.equal(ui.status(null).tone, 'checking');
 });
 

@@ -3,14 +3,13 @@
 (function () {
   'use strict';
   var CB = window.CB;
-  var RECONNECT = ' If it keeps happening, choose Reconnect.';
 
   /* ---------- status logic (pure; covered by tests/browser/sheets.test.cjs) ---------- */
   function sheetsStatus(state) {
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Google Sheets export is not switched on for this Citebase website yet.' };
-    if (state.error) return { tone: 'action', label: 'Needs action', detail: state.error + RECONNECT };
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect to copy this project into a Google Sheet you own. Citebase can only open sheets it made.' };
     return { tone: 'good', label: 'Connected',
@@ -62,7 +61,7 @@
     function showLink(url) { link.replaceChildren(); var a = sheetLink(url); if (a) link.appendChild(a); }
     async function load() {
       var state;
-      try { state = await api.status(project); } catch (e) { state = { error: e.message }; }
+      try { state = await api.status(project); } catch (e) { state = { error: e.message, unchecked: true }; }
       report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url);
       note.textContent = '';
       if (state.configured === false) { if (opts.compact) note.textContent = sheetsStatus(state).detail; return; }

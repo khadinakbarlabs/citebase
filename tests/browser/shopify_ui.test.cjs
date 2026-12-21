@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 // Shopify card on Connections: plain status wording and the "Send to Shopify" result notes.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,7 +7,7 @@ const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
-const CB = {};
+const CB = {...PLAIN_WORDS, };
 runInNewContext(readFileSync(join(__dirname, '../../site/app/shopify.js'), 'utf8'), {window: {CB}});
 const ui = CB.shopifyUI;
 

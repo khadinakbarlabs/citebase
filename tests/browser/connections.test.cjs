@@ -1,4 +1,5 @@
 'use strict';
+const PLAIN_WORDS = require('./_plain_words.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
@@ -7,7 +8,7 @@ const {join} = require('node:path');
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function load(extra = {}) {
-  const CB = {day: d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : d; }, ...extra};
+  const CB = {...PLAIN_WORDS, day: d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : d; }, ...extra};
   runInNewContext(readFileSync(join(__dirname, '../../site/app/connections.js'), 'utf8'), {window: {CB}});
   return CB.connectionsUI.status;
 }
@@ -50,7 +51,10 @@ test('Google: connected but never imported asks for the first import', () => {
 test('Google: a failed check or a refused sign-in needs action with Reconnect', () => {
   const s = status.google({error: 'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.'});
   assert.equal(s.tone, 'action');
-  assert.match(s.detail, /Reconnect/);
+  assert.equal(s.detail, 'Google didn\u2019t finish that. Look at this project\u2019s history before importing again. If it keeps happening, reconnect Google.');
+  // A status check that failed says nothing about the connection, so the card does not call it a problem.
+  const unchecked = status.google({error: 'Could not confirm this Google operation.', unchecked: true});
+  assert.deepEqual([unchecked.tone, unchecked.label], ['off', 'Couldn\u2019t check']);
 });
 
 test('Google: unknown state while loading is Checking, not a guess', () => {
