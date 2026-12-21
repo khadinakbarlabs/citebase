@@ -163,3 +163,33 @@ body :is(.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--l
 body .rank-bucket { background: var(--card); border-radius: var(--r); }
 /* Connections: the empty ring said nothing; a dot shows only when there is a state to show. */
 body .cn-card:not([data-tone="good"], [data-tone="action"], [data-tone="soon"]) .cn-dot { display: none; }
+
+/* ---------- "Your first week" card: a quiet checklist, not a second page ---------- */
+body .cb-setup { grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; align-items: center; }
+body .cb-setup > * { grid-column: 1 / -1; }
+body .cb-setup h2 { font: 600 var(--fs-md)/1.3 var(--sans); letter-spacing: -.01em; }
+body .cb-setup-hide { font-size: var(--fs-xs); font-weight: 500; }
+/* Count and bar share one line. */
+body .cb-setup > .cb-setup-count { grid-column: 1; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+body .cb-setup-count b { font: 600 var(--fs-xs)/1 var(--sans); color: var(--ink); }
+body .cb-setup > .cb-setup-bar { grid-column: 2; height: 4px; border-radius: var(--r-pill); }
+body .cb-setup-bar i { background: var(--brand); border-radius: var(--r-pill); }
+body .cb-setup-next { margin-top: 2px; font-size: var(--fs-xs); color: var(--muted); }
+body .cb-setup-next b { margin-top: 1px; font: 600 var(--fs-md)/1.35 var(--sans); color: var(--ink); }
+body .cb-setup.is-side .cb-setup-go { min-height: var(--h-sm); padding-block: 0; font-size: var(--fs-sm); }
+/* The fold: our own small arrow, no browser triangle. */
+body .cb-setup-more > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); padding: 0; font: 500 var(--fs-xs)/1.4 var(--sans); color: var(--muted); }
+body .cb-setup-more > summary::-webkit-details-marker { display: none; }
+body .cb-setup-more > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 0 2px 3px; opacity: 1; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+body .cb-setup-more[open] > summary::before { transform: rotate(45deg); }
+body .cb-setup-more > summary:hover { color: var(--ink); }
+/* The steps: plain lines. A tick says done; the next step is the only strong one. */
+body .cb-setup-list { margin-top: 2px; gap: 0; }
+body .cb-setup-list li { align-items: center; gap: 8px; min-height: var(--h-sm); font-size: var(--fs-sm); line-height: 1.3; }
+body .cb-setup-list li.is-done, body .cb-setup-list li.is-done s { color: var(--muted); text-decoration: none; }
+body .cb-setup-tick { width: 14px; height: 14px; margin-top: 0; border-color: var(--line-2); }
+body .cb-setup-list li.is-done .cb-setup-tick { background: var(--good-soft); border-color: transparent; color: var(--good); }
+body .cb-setup-step { color: var(--ink); font-weight: 600; text-decoration: none; }
+body .cb-setup-list li:not(.is-done) ~ li:not(.is-done) .cb-setup-step { color: var(--ink-2); font-weight: 400; }
+body .cb-setup-list li:not(.is-done):not(li:not(.is-done) ~ li) .cb-setup-tick { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+body .cb-setup-step:hover, body .cb-setup-step:focus-visible { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
