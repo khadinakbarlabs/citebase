@@ -309,6 +309,14 @@ class PlanLengthTests(unittest.TestCase):
         self.assertIn("const siteCheckName = CB.siteCheckName = title =>", (ROOT / "site/app/work.js").read_text())
 
 
+class ReportsGridTests(unittest.TestCase):
+    def test_report_tiles_never_leave_one_alone_on_a_row(self):
+        css = (ROOT / "site/app/home.css").read_text()
+        self.assertNotIn("repeat(auto-fit, minmax(230px, 1fr))", css)
+        self.assertIn(".report-grid > :first-child:nth-last-child(5) { grid-column: span 2; }", css)
+        self.assertIn(".report-grid:has(> :first-child:nth-last-child(4))", css)
+
+
 class PageScriptsTests(unittest.TestCase):
     def test_every_script_the_page_loads_exists(self):
         html = (ROOT / "site/app/index.html").read_text()
