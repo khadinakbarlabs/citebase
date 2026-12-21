@@ -102,14 +102,27 @@ class QuestionsUpdateTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(storage.set_backend, None)
         await self.backend.set(storage.key("shop", "meta"), {"brand": {"name": "Shop", "domain": "shop.example"}})
 
-    async def test_edits_before_the_baseline_become_the_baseline(self):
-        state = await onboarding.execute("shop", "questions_update", {"revision": 0, "add": ["Where can I buy work boots?"]})
+    async def test_first_question_edit_saves_the_list_an_ai_check_needs(self):
+        # Without this, a person who adds questions before finishing the earlier setup steps has no saved
+        # list, and the AI check refuses with "needs a saved question list".
+        data = {"revision": 0, "add": ["Where can I buy work boots?"]}
+        state = await onboarding.execute("shop", "questions_update", data)
         self.assertEqual([q["prompt"] for q in state["questions"]], ["Where can I buy work boots?"])
-        self.assertIsNone(await self.backend.get(storage.key("shop", "panel")))
+        self.assertEqual(await self.backend.get(storage.key("shop", "panel")), state["questions"])
+        # A repeated request (lost reply) gives the same list and keeps it saved.
+        self.assertEqual((await onboarding.execute("shop", "questions_update", data))["questions"], state["questions"])
+        # The later setup steps keep the person's own questions.
         await onboarding.execute("shop", "onboarding_save", {"revision": 1, "step": "competitors", "competitors": []})
         ready = await onboarding.execute("shop", "onboarding_save", {"revision": 2, "step": "terms", "terms": ["boots"]})
         self.assertEqual([q["prompt"] for q in ready["questions"]], ["Where can I buy work boots?"])
         self.assertEqual(await self.backend.get(storage.key("shop", "panel")), ready["questions"])
+
+    async def test_a_second_edit_before_the_other_steps_updates_the_saved_list(self):
+        first = await onboarding.execute("shop", "questions_update", {"revision": 0, "add": ["Where can I buy work boots?"]})
+        second = await onboarding.execute("shop", "questions_update", {
+            "revision": first["revision"], "add": ["Which boots last longest?"], "remove": [first["questions"][0]["prompt_id"]]})
+        self.assertEqual([q["prompt"] for q in second["questions"]], ["Which boots last longest?"])
+        self.assertEqual(await self.backend.get(storage.key("shop", "panel")), second["questions"])
 
     async def test_edits_after_the_baseline_update_the_live_list_and_retry_safely(self):
         panel = [{"prompt": "Which boots last longest?", "prompt_id": "a", "type": "consideration", "topic": "boots"},

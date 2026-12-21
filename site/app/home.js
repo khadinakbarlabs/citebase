@@ -131,19 +131,36 @@
         toggle),
       list);
   }
+  // Setup still open: the card must not say "All done". It names the next setup step and opens it,
+  // the same way the "Your first week" card does (setup-card.js), so both always agree.
+  function setupCard(card, st, slug, run) {
+    var w = st.next.where, fill = h('i', {});
+    fill.style.setProperty('--cb-setup-done', String(st.done / st.total));
+    card.classList.add('is-done', 'is-setup');
+    card.append(h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('flag')),
+      h('h2', { id: 'home-queue-h', text: 'Finish setup' }),
+      h('p', { class: 'sub' }, 'Next: ', h('b', { text: st.next.label })),
+      h('span', { class: 'cb-setup-bar', role: 'progressbar', 'aria-label': 'Setup progress', 'aria-valuemin': '0',
+        'aria-valuemax': String(st.total), 'aria-valuenow': String(st.done), title: st.summary }, fill),
+      w.run && run && run[w.run]
+        ? h('button', { type: 'button', class: 'btn small', text: 'Continue', onclick: run[w.run] })
+        : h('a', { class: 'btn small', href: CB.nav.href(slug, w.section || 'home', w.query), text: 'Continue' }));
+  }
   // Nothing waiting: a calm card that says so, with what happened this week when the records say.
-  function doneCard(card, d, rows, openAsk) {
-    var fresh = !(d.snapshots || []).length && !(d.audits || []).length, said = HQ.weekSummary(rows);
+  function doneCard(card, d, rows, openAsk, slug, run) {
+    var setup = CB.setupCard ? CB.setupCard.state(d, CB.hasProjectWork) : null, kind = HQ.emptyState(d, setup);
+    if (kind === 'setup') { setupCard(card, setup, slug, run); return; }
+    var fresh = kind === 'fresh', said = HQ.weekSummary(rows);
     card.classList.add('is-done');
     card.append(h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
       h('h2', { id: 'home-queue-h', text: fresh ? 'Nothing needs your yes yet' : 'All done' }),
       h('p', { class: 'sub', text: fresh ? 'Emails to approve and fixes to publish show up here as soon as they are ready.'
         : 'Nothing needs your yes right now.' + (said ? ' ' + said : '') }),
-      h('button', { type: 'button', class: 'btn small ghost', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask what’s next' })));
+      h('button', { type: 'button', class: 'btn small ghost', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask what\u2019s next' })));
   }
-  function fillQueue(card, q, d, slug, rows, openAsk) {
+  function fillQueue(card, q, d, slug, rows, openAsk, run) {
     CB.clear(card); card.setAttribute('aria-busy', 'false');
-    if (!q.total) { doneCard(card, d, rows, openAsk); return; }
+    if (!q.total) { doneCard(card, d, rows, openAsk, slug, run); return; }
     card.append(h('div', { class: 'card-top' }, h('div', {},
       h('h2', { id: 'home-queue-h' }, 'Needs your yes', countPill(q.total, q.total + (q.total === 1 ? ' thing' : ' things') + ' waiting for your yes')),
       h('p', { class: 'sub', text: 'Nothing is sent or published until you click.' }))));
@@ -356,7 +373,7 @@
       state.queue = HQ.queue(d, src);
       state.next = HD.nextSteps(d, Object.assign({}, src, { queued: true, queuedRecords: state.queue.records }));
       ctx.next = state.next;
-      fillQueue(queueEl, state.queue, d, slug, rows, openAsk);
+      fillQueue(queueEl, state.queue, d, slug, rows, openAsk, ctx.run);
       next.fill(state.next);
       if (worked) story.appendChild(workedStrip(worked));
       if (rows.length) weekSlot.appendChild(weekCard(rows, HQ.strip(d, src, today(d))));

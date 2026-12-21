@@ -429,9 +429,16 @@ async def project_choices(be, project, state):
 
 async def publish_questions(be, project, panel, state):
     """After the edit is recorded, update the live list. Saved rounds keep their answers and
-    comparisons use only the questions both rounds share. A retry reapplies the recorded list."""
-    if panel and panel != state["questions"]:
-        await be.set(storage.key(project, "panel"), state["questions"])
+    comparisons use only the questions both rounds share. A retry reapplies the recorded list.
+    A project with no saved list yet gets its first one here, so an AI check can run as soon as the
+    person has picked questions, whichever setup step they did first."""
+    questions = state["questions"]
+    if not questions:
+        return state
+    if not panel:
+        panel = await history.first_panel(be, project, questions)
+    if panel != questions:
+        await be.set(storage.key(project, "panel"), questions)
     return state
 
 

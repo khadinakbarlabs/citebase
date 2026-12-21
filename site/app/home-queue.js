@@ -233,6 +233,14 @@
     return out.slice(0, QUEUE_RULES.promptCount);
   }
 
-  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary,
+  /* What the queue card says when nothing waits for a yes. setup: the 5 setup steps from CB.setupCard.state().
+     'setup' wins: a project that cannot run an AI check yet must never read "All done". */
+  function emptyState(d, setup) {
+    if (setup && !setup.complete && setup.next) return 'setup';
+    var has = function (list) { return Array.isArray(list) && list.length > 0; };
+    return !has((d || {}).snapshots) && !has((d || {}).audits) ? 'fresh' : 'done';
+  }
+
+  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
     prompts: prompts, runBelongs: runBelongs, hostOf: hostOf };
 })();

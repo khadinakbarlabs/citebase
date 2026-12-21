@@ -260,3 +260,22 @@ test('strip gives one block per day, oldest first, with a failed day beating a s
   assert.equal(blocks[13].state, 'none');
   assert.equal(plain(Q.strip({}, {}, now, 3)).length, 3);
 });
+
+test('the empty queue card never says "All done" while setup is still open', () => {
+  const context = vm.createContext({window: win});
+  for (const file of ['journey.js', 'setup-card.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
+  }
+  const state = d => win.CB.setupCard.state(d, true);
+  // A site check is saved but no questions are picked: the AI check would refuse, so the card points at setup.
+  const half = {brand: {site: 'https://shop.example/', name: 'Shop'}, audits: [{at: '2027-02-01'}], snapshots: []};
+  assert.equal(Q.emptyState(half, state(half)), 'setup');
+  assert.equal(state(half).next.key, 'questions');
+  // Every setup step done: the calm "All done" card.
+  const full = plain(sample('acme-payroll'));
+  assert.equal(state(full).complete, true);
+  assert.equal(Q.emptyState(full, state(full)), 'done');
+  // No setup reading at all (older build): fall back to the old two states.
+  assert.equal(Q.emptyState({}, null), 'fresh');
+  assert.equal(Q.emptyState({audits: [{}]}, null), 'done');
+});

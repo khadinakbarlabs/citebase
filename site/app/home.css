@@ -101,6 +101,14 @@
 .home-queue.is-done .sub { max-width: 46ch; margin: 0 0 8px; }
 .hq-done-mark { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; border-radius: 50%; background: var(--good-dot); color: var(--on-status); }
 .hq-done-mark .ic { width: 22px; height: 22px; stroke-width: 2; }
+/* Setup still open: same calm card, brand tint instead of the green "done" look, with the progress bar. */
+.home-queue.is-setup { border-color: var(--line); background: var(--card); }
+.home-queue.is-setup .hq-done-mark { background: var(--brand-soft, var(--grid)); color: var(--brand); }
+.home-queue.is-setup .sub { margin: 0; }
+.home-queue.is-setup .cb-setup-bar { width: min(220px, 70%); height: 4px; margin: 6px 0 12px; border-radius: var(--r-pill); }
+.home-queue.is-setup .cb-setup-bar i { background: var(--brand); border-radius: var(--r-pill); }
+/* Phones show the first-week card right under the queue: with the setup card above it, it would say the same thing twice. */
+.home-queue.is-setup + .home-firstweek { display: none; }
 
 /* ---------- Home: yardstick under the AI score ---------- */
 .home-yard { margin-top: 6px; }
