@@ -94,3 +94,7 @@
   .record-list > .find-row { grid-template-columns: minmax(0,1fr); }
   .find-row > .work-buttons { grid-column: 1; grid-row: 3; margin-top: 6px; }
 }
+
+/* One line where part of a page could not be read, with its own "Try again". */
+.read-failed { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: 0 0 .9rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--warn-soft); }
+.read-failed p { margin: 0; color: var(--ink); }

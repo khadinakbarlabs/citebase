@@ -24,6 +24,7 @@ Operation = Literal[
     "indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit",
     "content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save",
     "outlook_replies_save",
+    "check_job_get", "check_job_save", "check_job_clear",
     "project_rename", "project_delete",
 ]
 MODULES = {
@@ -46,6 +47,7 @@ MODULES = {
     "work_indexnow": {"indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit"},
     "work_docs": {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save"},
     "work_outlook_replies": {"outlook_replies_save"},
+    "work_check_jobs": {"check_job_get", "check_job_save", "check_job_clear"},
     "work_project": {"project_rename", "project_delete"},
 }
 
@@ -63,7 +65,7 @@ READ_ONLY = {"onboarding_get", "research_get", "research_plan", "citation_contac
              "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "plays_plan",
              "people_plan", "people_list",
              "alerts_list", "assistant_tasks", "drop_diagnosis", "speed_plan", "speed_get", "replies_to_check", "indexnow_status",
-             "content_drafts_list", "doc_draft_get"}
+             "content_drafts_list", "doc_draft_get", "check_job_get"}
 
 
 async def execute(project, operation, data=None, *, read_only=False):

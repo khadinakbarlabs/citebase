@@ -1,5 +1,6 @@
 /* Citebase dashboard Customize panel: accent colour, density, tips and which overview blocks show.
-   ../appearance.js keeps the choice in this browser and applies it before the page paints.
+   ../appearance.js keeps the choice in this browser and applies it before the page paints; account-settings.js
+   keeps it in the visitor's Apify account too, so it follows them to other devices.
    Section explanations collapse into small "?" buttons unless tips are on. */
 (function () {
   'use strict';
@@ -11,7 +12,8 @@
   var store = window.CitebasePrefs || { get: function () { return { accent: 'violet', density: 'comfortable', tips: false, hide: [] }; },
     set: function () {}, reset: function () {} };
   var prefs = store.get();
-  function save() { store.set(prefs); }
+  // Only what was just changed is saved: the rest may have been updated from the account since the panel opened.
+  function save(patch) { store.set(Object.assign(store.get(), patch)); prefs = store.get(); }
 
   document.addEventListener('DOMContentLoaded', function () {
     var CB = window.CB, h = CB.h;
@@ -56,20 +58,18 @@
         setTimeout(function () { if (dlg.open) dlg.close(); dlg.remove(); if (opener) opener.focus(); }, 180);
       }
       var body = h('div', { class: 'cz-body' },
-        choice('Accent colour', ACCENTS, prefs.accent, function (v) { prefs.accent = v; save(); }),
+        choice('Accent colour', ACCENTS, prefs.accent, function (v) { save({ accent: v }); }),
         choice('View', [['simple', 'Simple'], ['full', 'Full']], prefs.view || 'simple', function (v) {
-          prefs.view = v; prefs.viewAsked = true; save(); if (CB.fullUI) CB.fullUI.changed();
+          save({ view: v, viewAsked: true }); if (CB.fullUI) CB.fullUI.changed();
         }),
-        choice('Spacing', [['comfortable', 'Comfortable'], ['compact', 'Compact']], prefs.density, function (v) { prefs.density = v; save(); }),
+        choice('Spacing', [['comfortable', 'Comfortable'], ['compact', 'Compact']], prefs.density, function (v) { save({ density: v }); }),
         toggle('Show tips', 'A short line under each section explains it. Off keeps tips behind the ? buttons.', prefs.tips,
-          function (v) { prefs.tips = v; save(); }),
+          function (v) { save({ tips: v }); }),
         // These two switches only change a project's Home, so they show only while a project is open.
         /^#\/p\//.test(location.hash) ? h('div', { class: 'cz-row' }, h('span', { class: 'cz-label', text: 'Project overview shows' }),
           h('div', { class: 'cz-blocks' }, BLOCKS.map(function (b) {
             return toggle(b[1], null, prefs.hide.indexOf(b[0]) < 0, function (on) {
-              prefs.hide = prefs.hide.filter(function (k) { return k !== b[0]; });
-              if (!on) prefs.hide.push(b[0]);
-              save();
+              save({ hide: store.get().hide.filter(function (k) { return k !== b[0]; }).concat(on ? [] : [b[0]]) });
             });
           }))) : null);
       dlg.append(

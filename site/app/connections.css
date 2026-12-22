@@ -48,6 +48,7 @@
 .cn-fact{font-size:var(--fs-md);color:var(--ink);font-variant-numeric:tabular-nums}
 .cn-detail{font-size:var(--fs-md);color:var(--muted)}
 .cn-detail p{margin:0}
+.cn-detail .read-failed{margin:0}
 .cn-card[data-tone="action"] .cn-detail{color:var(--ink)}
 
 /* Embedded Google panel: the card header already names the service and its status. */

@@ -117,9 +117,9 @@ TOOL_TEXT = {
         "Project tracking, schedules and alerts",
         "Keep a saved project moving: alerts_list (start each session here), schedule_preview, schedule_list, "
         "schedule_apply, schedule_pause, schedule_resume, runs_list, changes_list, assistant_tasks (a weekly task "
-        "for the user's own assistant), digest_get, digest_save, digest_handoff, and indexnow_status, setup, "
-        "verify and submit. Use for weekly upkeep. Not for one-off checks. Returns the project, operation and "
-        "result. No Citebase fee."),
+        "for the user's own assistant), digest_get, digest_save, digest_handoff, indexnow_status, setup, verify and "
+        "submit, and check_job_get, save and clear (the dashboard's note of a started AI check). Use for weekly "
+        "upkeep. Not for one-off checks. Returns the project, operation and result. No Citebase fee."),
     "project_content": (
         "Project pages, briefs and actions",
         "Work on pages and to-dos for a saved project: actions_list, action_save, action_recheck, brief_get, "

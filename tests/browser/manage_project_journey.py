@@ -216,13 +216,13 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
 
     def pretend_start(route):
         started.append((route.request.url, route.request.post_data_json))
-        route.fulfill(json={"data": {"id": "tools-fixture"}})
+        route.fulfill(json={"data": {"id": "toolsFixtureRun01"}})
 
     def still_running(route):
-        route.fulfill(json={"data": {"id": "tools-fixture", "status": "RUNNING"}})
+        route.fulfill(json={"data": {"id": "toolsFixtureRun01", "status": "RUNNING"}})
 
     page.context.route("https://api.apify.com/v2/acts/*/runs?*", pretend_start)
-    page.context.route("https://api.apify.com/v2/actor-runs/tools-fixture", still_running)
+    page.context.route("https://api.apify.com/v2/actor-runs/toolsFixtureRun01", still_running)
     start.click()
     expect(dialog).to_have_count(0)
     assert len(started) == quoted[0]["times"] == 1, started
@@ -231,8 +231,12 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     # Leave no half-finished check behind for the journeys that follow.
     page.goto(base + "/app/#/")
     page.evaluate("sessionStorage.removeItem('cb.pending')")
+    saved = call("project_work", {"project": project, "operation": "check_job_get"})["result"]
+    assert saved["job"]["runs"] == ["toolsFixtureRun01"] and saved["job"]["start_state"] is None, saved
+    call("project_work", {"project": project, "operation": "check_job_clear",
+                          "data": {"at": saved["job"]["at"], "expected_revision": saved["revision"]}})
     page.context.unroute("https://api.apify.com/v2/acts/*/runs?*", pretend_start)
-    page.context.unroute("https://api.apify.com/v2/actor-runs/tools-fixture", still_running)
+    page.context.unroute("https://api.apify.com/v2/actor-runs/toolsFixtureRun01", still_running)
 
     # ---- the sample: suggestions add on screen only, and the page says nothing was saved ----
     before = len(ops)

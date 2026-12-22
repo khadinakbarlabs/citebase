@@ -63,7 +63,8 @@
         s('circle', { class: 'jr-ring-value', cx: 24, cy: 24, r: r, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 24 24)' })),
       h('b', { text: score == null ? '–' : String(v) }));
   }
-  function projectCard(item, url) {
+  // tools(item): a small menu for this one project, or null.
+  function projectCard(item, url, tools) {
     var name = item.brand || item.project, sm = summary(item), host = item.site ? CB.host(item.site) : item.project;
     var stepsDone = sm.steps.filter(Boolean).length;
     var dots = h('span', { class: 'jr-dots', 'aria-hidden': 'true' }, sm.steps.map(function (on) { return h('i', { class: on ? 'on' : '' }); }));
@@ -72,7 +73,7 @@
     return h('li', { class: 'pc' + (sm.due ? ' is-due' : '') },
       h('a', { class: 'pc-link', href: url(item.project, 'overview'), 'aria-label': label }),
       h('div', { class: 'pc-top' }, badge(name), h('div', { class: 'pc-name' }, h('h3', { text: name }), h('span', { text: host })),
-        sm.due ? h('span', { class: 'pc-flag', text: plural(sm.due, 'check due', 'checks due') }) : null),
+        sm.due ? h('span', { class: 'pc-flag', text: plural(sm.due, 'check due', 'checks due') }) : null, tools ? tools(item) : null),
       h('div', { class: 'pc-stats' },
         h('div', { class: 'pc-stat' }, ring(sm.health), h('span', { class: 'pc-k', text: 'Site health' })),
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.rounds) }), h('span', { class: 'pc-k', text: sm.rounds === 1 ? 'AI check' : 'AI checks' })),
@@ -81,8 +82,8 @@
       h('div', { class: 'pc-progress', role: 'img', 'aria-label': stepsDone + ' of 4 steps done', title: stepsDone + ' of 4 steps done' }, dots),
       h('p', { class: 'pc-next', title: 'Next: ' + sm.next }, icon('arrow-right', 'jr-icon sm'), h('span', { class: 'pc-next-v', text: sm.next })));
   }
-  function cards(list, url, onNew) {
-    var grid = h('ul', { class: 'pc-grid', 'aria-label': 'Saved projects' }, list.map(function (item) { return projectCard(item, url); }));
+  function cards(list, url, onNew, tools) {
+    var grid = h('ul', { class: 'pc-grid', 'aria-label': 'Saved projects' }, list.map(function (item) { return projectCard(item, url, tools); }));
     if (onNew) {
       var add = h('button', { type: 'button', class: 'pc-link', 'aria-label': 'Add a new project' });
       add.addEventListener('click', onNew);

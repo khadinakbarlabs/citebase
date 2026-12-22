@@ -10,29 +10,31 @@ const dir = process.argv[2];
 let handle, relay, base;
 let consents = 0, starts = 0;
 const directories = new Map();
-const billingStores = new Map();
+const stores = new Map();  // id -> {store, records}
+const STORE_NAMES = ['citebase-billing-balances', 'citebase-dashboard-settings'];
 function storageReply(url,init) {
   const owner = /^Bearer fixture-access-(\d+)$/.exec(init.headers.Authorization || '')?.[1];
   if (!owner) return Response.json({}, {status:401});
-  const name='citebase-billing-balances', id='MockStore000'+owner, username='fixture-owner-'+owner;
-  const path = new URL(url).pathname.slice(4);
+  const username='fixture-owner-'+owner, path = new URL(url).pathname.slice(4);
   const data = value => Response.json({data:value});
   const missing = () => Response.json({}, {status:404});
   if (path==='users/me') return data({id:owner,username});
-  if (!billingStores.has(owner)) billingStores.set(owner,{store:null,records:new Map()});
-  const bucket=billingStores.get(owner);
-  if (path==='key-value-stores/'+username+'~'+name) return bucket.store?.name ? data(bucket.store) : missing();
   if (path==='key-value-stores' && init.method==='POST') {
-    bucket.store={id,userId:owner};
-    return data(bucket.store);
+    const id='MockStore'+owner+'x'+stores.size;
+    stores.set(id,{store:{id,userId:owner},records:new Map()});
+    return data(stores.get(id).store);
   }
-  if (path==='key-value-stores/'+id && init.method==='PUT') {
-    Object.assign(bucket.store,JSON.parse(init.body));
-    return data(bucket.store);
+  const named = STORE_NAMES.find(name => path==='key-value-stores/'+username+'~'+name);
+  if (named) {
+    const found=[...stores.values()].find(row => row.store.userId===owner && row.store.name===named);
+    return found ? data(found.store) : missing();
   }
-  if (bucket.store?.generalAccess!=='RESTRICTED') return missing();
-  if (path==='key-value-stores/'+id+'/keys') return data({items:[...bucket.records.keys()].sort().slice(0,1).map(key=>({key}))});
-  const key = path.split('key-value-stores/'+id+'/records/')[1];
+  const [, id, rest] = /^key-value-stores\/([^/]+)(?:\/(.+))?$/.exec(path) || [], bucket=stores.get(id);
+  if (!bucket || bucket.store.userId!==owner) return missing();
+  if (!rest && init.method==='PUT') return data(Object.assign(bucket.store,JSON.parse(init.body)));
+  if (bucket.store.generalAccess!=='RESTRICTED') return missing();
+  if (rest==='keys') return data({items:[...bucket.records.keys()].sort().slice(0,1).map(key=>({key}))});
+  const key = /^records\/(.+)$/.exec(rest || '')?.[1];
   if (key && init.method==='PUT') {
     bucket.records.set(key,JSON.parse(init.body));
     return new Response(null,{status:201});

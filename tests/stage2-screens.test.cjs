@@ -41,6 +41,11 @@ class El {
     const event = {currentTarget: this, target: this, preventDefault() {}};
     for (const fn of [...(this.listeners[type] || []), ...(this['on' + type] ? [this['on' + type]] : [])]) await fn(event);
   }
+  get classList() {
+    const names = () => (this.attrs.class || '').split(' ').filter(Boolean);
+    return {contains: name => names().includes(name), add: name => { this.classList.toggle(name, true); },
+      toggle: (name, on) => { this.attrs.class = [...names().filter(n => n !== name), ...(on ? [name] : [])].join(' '); }};
+  }
   reportValidity() { return true; }
   closest() { return null; }
   focus() {}
@@ -192,6 +197,39 @@ test('outreach shows the empty steps and no approve button when nothing waits', 
   assert(!byText(body, 'Read and approve'));
 });
 
+test('outreach says so when follow-ups cannot be read, keeps the sites, and tries again', async () => {
+  let broken = true;
+  const work = outreachWork([]);
+  const {UI} = load(op => {
+    if (op !== 'outreach_queue') return work(op);
+    if (broken) throw new Error('offline');
+    return {to_approve: [], limits: {}, follow_up_due: [{prospectId: 'p1', email: 'editor@site.example', nextFollowUp: '2027-01-04'}]};
+  });
+  const body = new El('div');
+  UI.outreach(body, {}, 'cafe');
+  await settle();
+  const sites = body.children[1], extras = body.children[2];
+  assert(sites.textContent.includes('editor@site.example'));
+  assert(sites.textContent.includes('Couldn’t load your follow-ups.'));
+  assert(!extras.textContent.includes('Follow-ups due'));
+  broken = false;
+  await byText(sites, 'Try again').fire('click');
+  await settle();
+  assert(!sites.textContent.includes('Couldn’t load'));
+  assert(extras.textContent.includes('Follow-ups due'));
+});
+
+test('outreach never shows an empty list when the sites cannot be read', async () => {
+  const work = outreachWork([]);
+  const {UI} = load(op => { if (op === 'prospects_list') throw new Error('offline'); return work(op); });
+  const body = new El('div');
+  UI.outreach(body, {}, 'cafe');
+  await settle();
+  assert(body.children[1].textContent.includes('Couldn’t load your sites to contact.'));
+  assert(byText(body.children[1], 'Try again'));
+  assert(!body.children[1].textContent.includes('No sites yet'));
+});
+
 async function planCheck(fill) {
   const loaded = load(op => op === 'schedule_list' ? {schedules: []} :
     {project: 'acme', plan_id: 'p', scope: 'site_only', checks_per_occurrence: 2, monthly_allowance: 20, cap_per_occurrence_usd: 0.05,
@@ -318,4 +356,36 @@ test('sample project answers the new screens', () => {
   assert(packs.tracking.rivals_cost_usd > 0 && packs.tracking.rivals_note.includes('first check of each month'));
   const plain = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly'});
   assert(!('tracking' in plain) && !('max_month_usd' in plain));
+});
+
+test('Connections: replies that cannot be read say so with a retry, never "not used yet"', async () => {
+  let down = true;
+  const {CB, calls} = load(() => {
+    if (down) throw new Error('Storage did not answer.');
+    return {prospects: [{outcome: 'contacted', lastReply: {date: '2026-12-09', classification: 'interested', observedOn: '2026-12-10'}}]};
+  });
+  Object.assign(CB, {hasProjectWork: true, journey: {icon: () => new El('svg')}});
+  ['replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+    {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
+  const body = new El('div');
+  CB.connectionsUI.render(body, {ai_traffic: {date: '2026-12-01'}}, 'acme');
+  await settle();
+  const card = all(body).find(n => n.attrs['data-connection'] === 'replies');
+  const badge = () => all(card).find(n => n.attrs.class === 'cn-badge').attrs['aria-label'];
+  const failed = () => all(card).find(n => n.classList.contains('read-failed'));
+  const total = () => all(body).find(n => n.attrs.class === 'cn-summary').textContent;
+  assert.equal(badge(), 'Couldn\u2019t check');
+  assert.equal(failed().attrs.role, 'alert');
+  assert.match(failed().textContent, /^Couldn\u2019t load your replies\./);
+  assert.equal(all(card).find(n => n.attrs.class === 'cn-more').hidden, false, 'the line shows without opening the card');
+  // An unread card is not counted as "not set up": nobody knows yet.
+  const others = all(body).filter(n => n.attrs['data-connection'] && n !== card && n.dataset.tone === 'off').length;
+  assert.equal(total(), '1 ready \u00b7 ' + others + ' not set up');
+
+  down = false;
+  await byText(card, 'Try again').fire('click');
+  await settle();
+  assert.equal(failed(), undefined);
+  assert.equal(badge(), 'Working');
+  assert.deepEqual(calls.map(c => c[0]), ['prospects_list', 'prospects_list']);
 });

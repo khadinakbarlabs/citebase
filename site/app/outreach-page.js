@@ -186,10 +186,19 @@
     body.append(strip, box, extras, ...(CB.linkedinPeople ? [tuckNote(CB.linkedinPeople.card(project), 'How it works')] : []),
       ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),
       h('div', {class:'c4-fold-row'}, foldCard(K.digestBox(project), 'Weekly client summary'), foldCard(UI.weeklyTask(project), 'Weekly task for your assistant')));
-    // The queue is extra: if it cannot load, the list of sites still works.
-    K.reader(box, () => Promise.all([K.get(project, 'prospects_list'), K.get(project, 'outreach_queue').catch(() => null),
-      CB.googleDocs && !CB.demo ? K.get(project, 'content_drafts_list').catch(() => null) : null]), (el, [data, queue, docs], refresh) => {
+    // The queue and the Google Docs links are extra: if one cannot load, the list of sites still works and says what is missing.
+    const extra = (operation, what, missed) => K.get(project, operation).catch(() => { missed.push(what); return null; });
+    const load = async () => {
+      const missed = [];
+      const [data, queue, docs] = await Promise.all([
+        K.get(project, 'prospects_list').catch(() => { throw new Error('Couldn’t load your sites to contact.'); }),
+        extra('outreach_queue', 'follow-ups', missed),
+        CB.googleDocs && !CB.demo ? extra('content_drafts_list', 'Google Docs links', missed) : null]);
+      return [data, queue, docs, missed];
+    };
+    K.reader(box, load, (el, [data, queue, docs, missed], refresh) => {
       if (docs) data = {...data, docs:docs.outreach_docs || {}};
+      if (missed.length) el.appendChild(h('div', {class:'read-failed', role:'alert'}, K.note('Couldn’t load your ' + missed.join(' or ') + '.'), K.button('Try again', refresh)));
       const prospects = data.prospects || [], pipe = M.pipeline(prospects), rows = h('div', {class:'c4-sites-list'});
       const head = box.children[0];
       function drawStrip() {

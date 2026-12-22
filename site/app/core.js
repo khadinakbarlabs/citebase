@@ -476,16 +476,21 @@
 
   /* ---------- Citebase calls ---------- */
   var readTools = new Set(['get_history', 'quote_cost', 'next_steps', 'get_playbook', 'measure_recommendation_share',
-    'check_ai_content', 'check_outreach_draft', 'dashboard_storage_review', 'dashboard_balance_read']);
+    'check_ai_content', 'check_outreach_draft', 'dashboard_storage_review', 'dashboard_balance_read', 'dashboard_settings_read']);
   // Some list/get operations also create records or pause an expired schedule. Only replay known reads.
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
-    'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check', 'indexnow_status', 'content_drafts_list']);
+    'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check', 'indexnow_status', 'content_drafts_list',
+    'check_job_get']);
+  // Everything that changes a project: afterwards its saved reads are loaded again. tests/work-operations.test.cjs
+  // fails when an operation of the service is in neither list.
   var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',
     'brief_save', 'action_save', 'action_recheck', 'schedule_apply', 'schedule_pause',
     'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record', 'speed_import', 'replies_import',
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
-    'content_draft_save', 'project_rename', 'project_delete']);
+    'content_draft_save', 'project_rename', 'project_delete', 'check_job_save', 'check_job_clear',
+    'plays_import', 'outreach_settings', 'outreach_finish', 'dnc_save', 'doc_link_save', 'doc_import_save',
+    'outlook_replies_save', 'people_message']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))
       || (tool === 'save_results' && args.check_only === true);
