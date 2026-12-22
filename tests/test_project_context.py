@@ -2,6 +2,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "connector"))
 import history
@@ -158,6 +159,25 @@ class QuestionsUpdateTests(unittest.IsolatedAsyncioTestCase):
         ready = await onboarding.execute("shop", "onboarding_save", {"revision": 2, "step": "terms", "terms": ["boots"]})
         self.assertEqual([q["prompt"] for q in ready["questions"]], ["Where can I buy work boots?"])
         self.assertEqual(await self.backend.get(storage.key("shop", "panel")), ready["questions"])
+
+    async def test_suggested_questions_are_marked_unsaved_until_the_person_keeps_them(self):
+        # Setup drafts questions from the website. An AI check reads only the saved list, so a screen must be able
+        # to tell the two apart, and keeping the draft as it is must save it.
+        pages = [{"url": "https://shop.example/", "title": "Work boots for farmers", "h1": ["Work boots"], "h2": [],
+                  "keywords": "work boots, steel toe boots", "description": "Work boots for farmers."}]
+        with mock.patch.object(onboarding, "site_pages", return_value=pages):
+            drafted = await onboarding.execute("shop", "onboarding_suggest", {"revision": 0})
+        self.assertTrue(drafted["questions"])
+        self.assertIs(drafted["questions_saved"], False)
+        opened = await onboarding.execute("shop", "onboarding_get", {})
+        self.assertIs(opened["questions_saved"], False)
+        self.assertIsNone(await self.backend.get(storage.key("shop", "panel")))  # opening the page saves nothing
+        kept = await onboarding.execute("shop", "questions_update", {
+            "revision": opened["revision"], "add": [opened["questions"][0]["prompt"]]})
+        self.assertIs(kept["questions_saved"], True)
+        self.assertEqual([q["prompt"] for q in kept["questions"]], [q["prompt"] for q in opened["questions"]])
+        self.assertEqual(await self.backend.get(storage.key("shop", "panel")), kept["questions"])
+        self.assertIs((await onboarding.execute("shop", "onboarding_get", {}))["questions_saved"], True)
 
     async def test_a_second_edit_before_the_other_steps_updates_the_saved_list(self):
         first = await onboarding.execute("shop", "questions_update", {"revision": 0, "add": ["Where can I buy work boots?"]})

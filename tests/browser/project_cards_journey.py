@@ -1,12 +1,14 @@
 """Projects page cards: rename and delete one project in place. A project with no questions starts from the editor."""
 
 import re
+from unittest import mock
 
 from playwright.sync_api import expect
 
 from public_ui_journey import fits_viewport
 
 EMPTY, QUESTION = "lantern-shop", "Which shop sells paper lanterns?"
+DRAFT = "beacon-shop"
 WIDE, PHONE = {"width": 1440, "height": 900}, {"width": 375, "height": 812}
 SMALL = {"width": 320, "height": 700}
 ARROW = "e => getComputedStyle(e, '::before').content"
@@ -57,6 +59,7 @@ def check_project_cards(page, base, call, ops, shots=None):
 
     check_card_menu(page, base, ops, shot)
     check_empty_questions(page, base, call, ops, shot)
+    check_draft_questions(page, base, call, ops, shot)
 
 
 def check_card_menu(page, base, ops, shot):
@@ -134,6 +137,38 @@ def check_empty_questions(page, base, call, ops, shot):
     assert [q["prompt"] for q in state["questions"]] == [QUESTION]
     shot("first-question-added", page.get_by_role("heading", name="1 question saved"))
     call("project_work", {"project": EMPTY, "operation": "project_delete", "data": {"confirm": EMPTY}})
+
+
+def check_draft_questions(page, base, call, ops, shot):
+    """Questions setup drafted from the website are not tracked until the person keeps them, and the page says so."""
+    import work_onboarding  # the caller puts connector/ on the path before this runs
+
+    def setup(operation, data):
+        return call("project_work", {"project": DRAFT, "operation": operation, "data": data})["result"]
+
+    call("save_results", {"project": DRAFT, "brand": {"name": "Beacon Shop", "site": "https://beacon.example/"}})
+    website = [{"url": "https://beacon.example/", "title": "Paper lanterns for shops", "h1": ["Paper lanterns"],
+                "h2": [], "keywords": "paper lanterns, garden lanterns", "description": "Paper lanterns for shops."}]
+    with mock.patch.object(work_onboarding, "site_pages", return_value=website):
+        drafted = [q["prompt"] for q in setup("onboarding_suggest", {"revision": 0})["questions"]]
+    assert drafted
+    page.goto(base + f"/app/#/p/{DRAFT}/answers/questions")
+    editor = page.get_by_role("region", name="Tracked questions")
+    expect(editor).to_contain_text("Suggested from your website. Not saved yet.")
+    expect(editor.get_by_label("questions used", exact=False)).to_have_text("0 of 50")
+    expect(editor.get_by_role("list", name="Questions not saved yet").get_by_role("listitem")).to_have_count(len(drafted))
+    expect(page.get_by_role("heading", name=re.compile("questions? saved"))).to_have_count(0)
+    shot("draft-questions")
+    before = len(ops)
+    editor.get_by_role("button", name=re.compile("^Save th")).click()
+    expect(editor.get_by_role("status")).to_have_text("Saved")
+    expect(editor.locator(".qe-draft")).to_have_count(0)
+    expect(editor.get_by_label("questions used", exact=False)).to_have_text(f"{len(drafted)} of 50")
+    expect(page.get_by_role("heading", name=re.compile("questions? saved"))).to_be_visible()
+    assert not [r for r in ops[before:] if r["tool"] in {"quote_cost", "import_ai_results"}]
+    state = setup("onboarding_get", {})
+    assert state["questions_saved"] is True and [q["prompt"] for q in state["questions"]] == drafted
+    setup("project_delete", {"confirm": DRAFT})
 
 
 def check_follow_up_retry(page, base, shots=None):

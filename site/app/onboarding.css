@@ -156,6 +156,8 @@
 .qe-row .qe-hint { flex-basis: 100%; }
 .qe-ask { color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; margin-right: .2rem; }
 .qe .btn.qe-yes { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line-2)); }
+.qe-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--warn-soft); }
+.qe-draft p { margin: 0; color: var(--ink); font-size: var(--fs-md); }
 .qe-empty { margin: 0; color: var(--muted); font-size: var(--fs-md); }
 .qe-ideas h4 { margin: 0 0 .45rem; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .qe-idea-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }

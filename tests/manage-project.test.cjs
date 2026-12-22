@@ -72,6 +72,16 @@ test('an empty list is offered real searches after the setup ideas, without repe
   assert.deepEqual(Array.from(Q.offers({})), []);
 });
 
+test('suggested questions that were never saved are not counted as tracked, and one save keeps them as they are', () => {
+  assert.equal(Q.unsaved({questions: tracked, questions_saved: false}), true);
+  assert.equal(Q.unsaved({questions: tracked, questions_saved: true}), false);
+  assert.equal(Q.unsaved({questions: tracked}), false, 'an older service does not say, so nothing changes');
+  assert.equal(Q.unsaved({questions: [], questions_saved: false}), false);
+  assert.equal(Q.savedCount({questions: tracked, questions_saved: false}), 0);
+  assert.equal(Q.savedCount({questions: tracked, questions_saved: true}), 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(Q.keepChange({questions: tracked}))), {add: [tracked[0].prompt]});
+});
+
 test('practice in the sample changes a copy and never the saved state', () => {
   const state = {revision: 3, questions: tracked, question_ideas: [{prompt: 'Which boots suit wide feet?'}, {prompt: 'Are leather boots worth it?'}]};
   const next = Q.practise(state, {remove: ['b'], edit: [{prompt_id: 'a', prompt: 'Which work boots last longest?'}],
