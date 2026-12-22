@@ -8,6 +8,32 @@ from public_ui_journey import fits_viewport
 
 EMPTY, QUESTION = "lantern-shop", "Which shop sells paper lanterns?"
 WIDE, PHONE = {"width": 1440, "height": 900}, {"width": 375, "height": 812}
+SMALL = {"width": 320, "height": 700}
+ARROW = "e => getComputedStyle(e, '::before').content"
+
+
+def check_directory_layout(page, name):
+    """Cards line up with the tiles above them, with room for a card's outline; the table fits too."""
+    directory = page.get_by_role("region", name="Project directory")
+    cards = directory.get_by_role("list", name="Saved projects")
+    for size in (WIDE, PHONE, SMALL):
+        page.set_viewport_size(size)
+        directory.get_by_role("button", name="Cards", exact=True).click()
+        expect(cards).to_be_visible()
+        fits_viewport(page)
+        panel, grid = directory.bounding_box(), cards.bounding_box()
+        tiles = directory.locator(".portfolio-filter-bar button")
+        first, last = tiles.first.bounding_box(), tiles.last.bounding_box()
+        assert abs(grid["x"] - first["x"]) < 1.5, (name, size, grid, first)
+        assert abs(grid["x"] + grid["width"] - last["x"] - last["width"]) < 1.5, (name, size, grid, last)
+        below = panel["y"] + panel["height"] - grid["y"] - grid["height"]
+        assert below >= 8, (name, size, f"only {below}px under the cards")
+        directory.get_by_role("button", name="Table", exact=True).click()
+        expect(directory.get_by_role("table", name="Saved projects")).to_be_visible()
+        expect(cards).to_be_hidden()
+        fits_viewport(page)
+    directory.get_by_role("button", name="Cards", exact=True).click()
+    page.set_viewport_size(WIDE)
 
 
 def check_project_cards(page, base, call, ops, shots=None):
@@ -49,6 +75,7 @@ def check_card_menu(page, base, ops, shot):
         card.get_by_label("Rename or delete " + name).click()
         return card.locator(".project-tool-list")
 
+    check_directory_layout(page, "signed in")
     # Opening the menu does not open the project; Escape and a click elsewhere close it.
     items = menu("Old Kiln")
     expect(items.get_by_role("button")).to_have_text(["Rename", "Delete project"])
@@ -84,6 +111,7 @@ def check_card_menu(page, base, ops, shot):
     page.goto(base + "/app/?demo=1#/")
     expect(page.get_by_role("list", name="Saved projects")).to_be_visible()
     expect(page.locator(".pc-tools")).to_have_count(0)
+    check_directory_layout(page, "sample")
 
 
 def check_empty_questions(page, base, call, ops, shot):
@@ -121,10 +149,15 @@ def check_follow_up_retry(page, base, shots=None):
     page.goto(base + "/app/#/p/clinic/outreach")
     failed = page.get_by_role("alert").filter(has_text="Couldn’t load your follow-ups.")
     expect(failed).to_be_visible()
+    mark = page.get_by_label("How sending works")
     for size in (WIDE, PHONE):
         page.set_viewport_size(size)
         page.wait_for_timeout(500)
         fits_viewport(page)
+        # The round "?" is only a mark: no arrow above it, and a circle at every size.
+        assert mark.evaluate(ARROW) == "none"
+        box = mark.bounding_box()
+        assert abs(box["width"] - box["height"]) < 1, (size, box)
         if shots:
             failed.scroll_into_view_if_needed()
             page.screenshot(path=str(shots / f"follow-ups-retry-{size['width']}.png"))
@@ -132,3 +165,39 @@ def check_follow_up_retry(page, base, shots=None):
     page.unroute(base + "/run", refuse)
     failed.get_by_role("button", name="Try again").click()
     expect(failed).to_have_count(0)
+
+
+def check_replies_retry(page, base, shots=None):
+    """Connections: replies that cannot be read are named, with a retry. They never read as "not used yet"."""
+    def refuse(route):
+        body = route.request.post_data_json or {}
+        if (body.get("arguments") or {}).get("operation") == "prospects_list":
+            route.fulfill(json={"ok": False, "error": "Storage did not answer."})
+        else:
+            route.fallback()
+
+    # Every sign-in service is switched off here: only the replies card is under test.
+    services = re.compile(re.escape(base) + r"/api/[a-z]+/(\?.*)?$")
+    page.route(services, lambda route: route.fulfill(json={"configured": False}))
+    page.route(base + "/run", refuse)
+    page.goto(base + "/app/#/p/clinic/settings/connections")
+    card = page.locator('[data-connection="replies"]')
+    failed = card.get_by_role("alert")
+    expect(failed).to_contain_text("Couldn’t load your replies.")
+    expect(card.locator(".cn-badge")).to_have_attribute("aria-label", "Couldn’t check")
+    for size in (WIDE, PHONE):
+        page.set_viewport_size(size)
+        page.wait_for_timeout(500)
+        fits_viewport(page)
+        if shots:
+            failed.scroll_into_view_if_needed()
+            page.screenshot(path=str(shots / f"connections-replies-retry-{size['width']}.png"))
+    page.set_viewport_size(WIDE)
+    page.unroute(base + "/run", refuse)
+    failed.get_by_role("button", name="Try again").click()
+    expect(failed).to_have_count(0)
+    expect(card.locator(".cn-badge")).not_to_have_attribute("aria-label", "Couldn’t check")
+    # A real fold on the same page keeps its arrow.
+    fold = page.locator(".cn-detail details > summary").first
+    assert fold.evaluate(ARROW) == '""'
+    page.unroute(services)

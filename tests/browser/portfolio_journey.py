@@ -212,7 +212,8 @@ def check_interrupted_creation(page, base, ops):
     expect(page.get_by_role("heading", name="saved-once.example", exact=True)).to_be_visible()
     writes = [r["tool"] for r in ops[offset:] if r["tool"] in {"save_results", "audit_site"}]
     assert writes == ["save_results"], writes
-    page.unroute(api_url, lose_confirmation)
+    # The route stays: it only touches this one save. Removing a page's last route while its reads are still in
+    # flight lets the browser answer them first, and the shared handler then fails with "Route is already handled".
 
 
 def check_older_actor(page, base, ops):

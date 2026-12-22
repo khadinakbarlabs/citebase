@@ -33,7 +33,7 @@ from full_view_journey import check_full_view
 from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
 from saved_check_journey import check_saved_check
-from project_cards_journey import check_follow_up_retry, check_project_cards
+from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts")]
@@ -595,6 +595,7 @@ def main():
             cards_page = browser_page(browser, base, errors, signed_in=True)
             check_project_cards(cards_page, base, call, ops, shots)
             check_follow_up_retry(cards_page, base, shots)
+            check_replies_retry(cards_page, base, shots)
             assert not errors, errors
             cards_page.context.close()
             print("PASS rename and delete from a Projects card; a project with no questions starts in the editor; "

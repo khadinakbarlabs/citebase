@@ -41,6 +41,11 @@ class El {
     const event = {currentTarget: this, target: this, preventDefault() {}};
     for (const fn of [...(this.listeners[type] || []), ...(this['on' + type] ? [this['on' + type]] : [])]) await fn(event);
   }
+  get classList() {
+    const names = () => (this.attrs.class || '').split(' ').filter(Boolean);
+    return {contains: name => names().includes(name), add: name => { this.classList.toggle(name, true); },
+      toggle: (name, on) => { this.attrs.class = [...names().filter(n => n !== name), ...(on ? [name] : [])].join(' '); }};
+  }
   reportValidity() { return true; }
   closest() { return null; }
   focus() {}
@@ -351,4 +356,36 @@ test('sample project answers the new screens', () => {
   assert(packs.tracking.rivals_cost_usd > 0 && packs.tracking.rivals_note.includes('first check of each month'));
   const plain = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly'});
   assert(!('tracking' in plain) && !('max_month_usd' in plain));
+});
+
+test('Connections: replies that cannot be read say so with a retry, never "not used yet"', async () => {
+  let down = true;
+  const {CB, calls} = load(() => {
+    if (down) throw new Error('Storage did not answer.');
+    return {prospects: [{outcome: 'contacted', lastReply: {date: '2026-12-09', classification: 'interested', observedOn: '2026-12-10'}}]};
+  });
+  Object.assign(CB, {hasProjectWork: true, journey: {icon: () => new El('svg')}});
+  ['replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+    {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
+  const body = new El('div');
+  CB.connectionsUI.render(body, {ai_traffic: {date: '2026-12-01'}}, 'acme');
+  await settle();
+  const card = all(body).find(n => n.attrs['data-connection'] === 'replies');
+  const badge = () => all(card).find(n => n.attrs.class === 'cn-badge').attrs['aria-label'];
+  const failed = () => all(card).find(n => n.classList.contains('read-failed'));
+  const total = () => all(body).find(n => n.attrs.class === 'cn-summary').textContent;
+  assert.equal(badge(), 'Couldn\u2019t check');
+  assert.equal(failed().attrs.role, 'alert');
+  assert.match(failed().textContent, /^Couldn\u2019t load your replies\./);
+  assert.equal(all(card).find(n => n.attrs.class === 'cn-more').hidden, false, 'the line shows without opening the card');
+  // An unread card is not counted as "not set up": nobody knows yet.
+  const others = all(body).filter(n => n.attrs['data-connection'] && n !== card && n.dataset.tone === 'off').length;
+  assert.equal(total(), '1 ready \u00b7 ' + others + ' not set up');
+
+  down = false;
+  await byText(card, 'Try again').fire('click');
+  await settle();
+  assert.equal(failed(), undefined);
+  assert.equal(badge(), 'Working');
+  assert.deepEqual(calls.map(c => c[0]), ['prospects_list', 'prospects_list']);
 });

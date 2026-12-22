@@ -145,7 +145,9 @@
         sync.textContent = s.sync || '';
         CB.clear(detail);
         // Long, calm explanations sit behind one tap; problems stay in view.
-        if (s.detail && s.tone !== 'action' && s.detail.split(/\s+/).length > 9) detail.appendChild(h('details', {}, h('summary', { text: 'How it works' }), h('p', { text: s.detail })));
+        if (s.retry) detail.appendChild(h('div', { class: 'read-failed', role: 'alert' }, h('p', { text: s.detail }),
+          h('button', { type: 'button', class: 'btn tiny', text: 'Try again', onclick: s.retry })));
+        else if (s.detail && s.tone !== 'action' && s.detail.split(/\s+/).length > 9) detail.appendChild(h('details', {}, h('summary', { text: 'How it works' }), h('p', { text: s.detail })));
         else if (s.detail) detail.appendChild(h('p', { text: s.detail }));
         layout(); refreshSummary();
       };
@@ -243,10 +245,12 @@
       short: 'Replies to your outreach', text: 'Your AI assistant checks your Gmail or Outlook for replies to your outreach emails and saves them here.' });
     if (!CB.replies) replies.set({ tone: 'off', label: 'Not used yet', detail: 'Ask your AI assistant to check replies to your outreach emails.' });
     else if (!CB.hasProjectWork || CB.demo || !CB.work) replies.set(CB.replies.status([]));
-    else {
+    else readReplies();
+    // A read that failed says so: it is never shown as "not used yet", and "not set up" does not count it.
+    function readReplies() {
       replies.set(CB.replies.status(null));
       CB.work(slug, 'prospects_list', {}, true).then(function (r) { replies.set(CB.replies.status((r && r.prospects) || [])); },
-        function () { replies.set(CB.replies.status([])); });
+        function () { replies.set({ tone: 'unread', label: 'Couldn\u2019t check', detail: 'Couldn\u2019t load your replies.', retry: readReplies }); });
     }
 
     var soon = SOON.map(function (s) {
