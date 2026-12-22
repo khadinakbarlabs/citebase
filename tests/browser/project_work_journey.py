@@ -33,6 +33,7 @@ from full_view_journey import check_full_view
 from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
 from saved_check_journey import check_saved_check
+from project_cards_journey import check_follow_up_retry, check_project_cards
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts")]
@@ -588,8 +589,16 @@ def main():
                   "moving the tracked questions; failed to-do read shows a retry")
             print("PASS tracked questions add, reword, remove, paste and stale reload; brand details saved and reloaded; "
                   "AI tool choice priced and started as quoted; sample stays practice only")
-            check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, be)
+            shots = Path(os.environ["CITEBASE_SCREENSHOTS"]) if os.environ.get("CITEBASE_SCREENSHOTS") else None
+            check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, be, shots)
             assert not errors, errors
+            cards_page = browser_page(browser, base, errors, signed_in=True)
+            check_project_cards(cards_page, base, call, ops, shots)
+            check_follow_up_retry(cards_page, base, shots)
+            assert not errors, errors
+            cards_page.context.close()
+            print("PASS rename and delete from a Projects card; a project with no questions starts in the editor; "
+                  "follow-ups that cannot be read say so and load on retry")
             print("PASS a paid check whose tab was closed: progress, one import and no second start on another device")
             print("PASS signed-in empty project, exact action/finding links, queue retry, cached filters, "
                   "evidence subviews, project switch and isolation, connections page")

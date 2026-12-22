@@ -5,7 +5,7 @@
   'use strict';
   var CB = window.CB;
   // The service's own limits (connector/work_onboarding.py): 50 tracked, 20 added or reworded per save, 8 to 300 characters.
-  var MAX = 50, PER_SAVE = 20, MIN_LENGTH = 8, MAX_LENGTH = 300;
+  var MAX = 50, PER_SAVE = 20, MIN_LENGTH = 8, MAX_LENGTH = 300, SEARCH_IDEAS = 10;
 
   /* ---------- plain rules, no page needed ---------- */
   function tidy(text) { return String(text == null ? '' : text).split(/\s+/).filter(Boolean).join(' '); }
@@ -67,7 +67,14 @@
   }
 
   /* ---------- the card ---------- */
-  // opts: slug, state (from onboarding_get), onState(state) after every change, cls (card classes). mount() also takes onLoad(state).
+  // What to offer under the list: the ideas from setup, then real searches (Search Console) not tracked or offered yet.
+  function offers(state, searches) {
+    var ideas = state.question_ideas || [], seen = new Set((state.questions || []).map(wording).concat(ideas.map(wording)).map(function (t) { return t.toLowerCase(); }));
+    return ideas.concat((searches || []).map(tidy).filter(function (t) { return !wordingError(t) && !seen.has(t.toLowerCase()); }).slice(0, SEARCH_IDEAS)
+      .map(function (t) { return { prompt: t, type: 'consideration', topic: t, reason: 'People search this on Google.' }; }));
+  }
+  // opts: slug, state (from onboarding_get), onState(state) after every change, cls (card classes), ideas (searches to suggest).
+  // mount() also takes onLoad(state).
   function card(opts) {
     var h = CB.h, slug = opts.slug, state = opts.state, busy = false, open = null, bulkOpen = false, after = null;
     var root = h('section', { class: (opts.cls || 'card') + ' qe', 'aria-label': 'Tracked questions' });
@@ -191,7 +198,7 @@
       return h('div', { class: 'qe-bulk' }, area, h('div', { class: 'qe-bulk-foot' }, count, add));
     }
     function draw() {
-      var tracked = state.questions || [], ideas = state.question_ideas || [], full = tracked.length >= MAX;
+      var tracked = state.questions || [], ideas = offers(state, opts.ideas), full = tracked.length >= MAX;
       var counter = h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': tracked.length + ' of ' + MAX + ' questions used', text: tracked.length + ' of ' + MAX });
       var parts = [h('div', { class: 'card-top qe-top' }, h('div', {}, h('h3', { text: 'Tracked questions' }),
         h('p', { class: 'sub', text: 'Asked in every AI check.' })), counter), addOne(full)];
@@ -233,7 +240,7 @@
     return host;
   }
 
-  CB.questionsEditor = { card: card, mount: mount, MAX: MAX, PER_SAVE: PER_SAVE, tidy: tidy, wordingError: wordingError, room: room,
+  CB.questionsEditor = { card: card, mount: mount, MAX: MAX, PER_SAVE: PER_SAVE, tidy: tidy, wordingError: wordingError, room: room, offers: offers,
     parseLines: parseLines, linesSummary: linesSummary, chunks: chunks, rewordChange: rewordChange, rewordFallback: rewordFallback,
     staleList: staleList, rewordUnsupported: rewordUnsupported, practise: practise };
 })();

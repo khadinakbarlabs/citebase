@@ -266,7 +266,7 @@
         return match(p) && [p.project, p.brand, p.site].join(' ').toLowerCase().includes(term);
       }).sort(function (a, b) { return portfolioOrders[state.sort](a, b) || projectNameOrder(a, b); });
       CB.clear(body); rows.forEach(function (p) { body.appendChild(projectRow(p)); });
-      CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : openNew));
+      CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : openNew, CB.demo || !CB.hasProjectWork ? null : cardTools));
       table.hidden = !rows.length || layout !== 'table'; grid.hidden = !rows.length || layout !== 'cards'; none.hidden = !!rows.length;
       layoutButtons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(['cards', 'table'][i] === layout)); });
       count.textContent = rows.length === list.length ? rows.length + (rows.length === 1 ? ' project' : ' projects') : rows.length + ' of ' + list.length + ' projects';
@@ -403,14 +403,35 @@
     shell.switcher.appendChild(select);
   }
 
-  function projectTools(slug, d, site, reload) {
-    var F = CB.flows, summary = h('summary', { class: 'project-tool-trigger' }, h('span', null, h('span', { class: 'wide-only', text: 'Project ' }), h('span', { class: 'phone-cap', text: 'tools' })));
-    var list = h('div', { class: 'project-tool-list' }), menu = h('details', { class: 'project-tools' }, summary, list);
-    function action(label, run) {
+  // A small menu that closes on a choice, Escape, or a move elsewhere. Used by the project page and the project cards.
+  function toolMenu(summary, cls) {
+    var list = h('div', { class: 'project-tool-list' }), menu = h('details', { class: 'project-tools' + (cls ? ' ' + cls : '') }, summary, list);
+    menu.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && menu.open) { menu.open = false; summary.focus(); event.preventDefault(); }
+    });
+    menu.addEventListener('focusout', function (event) {
+      if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+    });
+    return { menu: menu, action: function (label, run) {
       return list.appendChild(h('button', { type: 'button', text: label, onclick: function () {
         menu.open = false; summary.focus(); run();
       } }));
-    }
+    } };
+  }
+  // Rename and delete, the same two windows wherever a project is listed.
+  function manageActions(action, slug, name, renamed, deleted) {
+    action('Rename', function () { CB.flows.renameProject(slug, name, renamed); });
+    action('Delete project', function () { CB.flows.deleteProject(slug, name, deleted); }).classList.add('tool-danger');
+  }
+  function cardTools(p) {
+    var name = p.brand || p.project, current = currentRequest(), again = function () { if (current()) route(); };
+    var tools = toolMenu(h('summary', { class: 'pc-tools-trigger', 'aria-label': 'Rename or delete ' + name, title: 'Rename or delete' }, CB.journey.icon('more')), 'pc-tools');
+    manageActions(tools.action, p.project, name, again, again);
+    return tools.menu;
+  }
+  function projectTools(slug, d, site, reload) {
+    var F = CB.flows, tools = toolMenu(h('summary', { class: 'project-tool-trigger' }, h('span', null, h('span', { class: 'wide-only', text: 'Project ' }), h('span', { class: 'phone-cap', text: 'tools' }))));
+    var action = tools.action;
     action('Check my site', function () { F.checkSite(slug, site, reload); });
     action('Next steps', function () { F.nextSteps(slug, reload); });
     action('Schedule', function () { F.schedule(slug, reload); });
@@ -420,18 +441,8 @@
       action('Report for a prospect', function () { F.report(slug, true, (d.brand && d.brand.name) || slug); });
     }
     action('Export', function () { exportProject(slug, d); });
-    if (CB.demo || CB.hasProjectWork) {
-      var shown = (d.brand && d.brand.name) || slug;
-      action('Rename', function () { F.renameProject(slug, shown, reload); });
-      action('Delete project', function () { F.deleteProject(slug, shown); }).classList.add('tool-danger');
-    }
-    menu.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && menu.open) { menu.open = false; summary.focus(); event.preventDefault(); }
-    });
-    menu.addEventListener('focusout', function (event) {
-      if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
-    });
-    return menu;
+    if (CB.demo || CB.hasProjectWork) manageActions(action, slug, (d.brand && d.brand.name) || slug, reload);
+    return tools.menu;
   }
   document.addEventListener('pointerdown', function (event) {
     var menu = document.querySelector('.project-tools[open]');
@@ -524,7 +535,7 @@
       // Real job progress: runs finished out of runs started. A tip changes every few seconds while it waits.
       live.appendChild(h('div', { class: 'livebox' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
         h('div', {}, h('b', { text: CB.waiting.counter('Checking AI tools', st.done, st.total) }),
-          h('span', { text: 'Results are saved here by themselves when all runs finish. You can leave this page.' }),
+          h('span', { text: 'You can leave this page. When the runs finish, the results are saved while this project is open, on any device.' }),
           CB.waiting.tip().el),
         h('span', { class: 'track' }, bar)));
       watchTimer = setTimeout(function () { watchRuns(slug, live); }, 15000);
@@ -866,25 +877,31 @@
   /* ---------- tab: questions ---------- */
   function tabQuestions(body, d, slug) {
     var qs = d.questions || [];
-    // The saved list, with add, reword and remove, sits on this page. A project with no list yet starts from the first-questions window.
+    // The saved list, with add, reword and remove, sits on this page, also for a project with no questions yet.
     // The Questions tile counts the tracked list, the same number as the editor's "N of 50".
     var onTracked = null, onCount = null, trackedCount = null;
     function counted(state) { trackedCount = (state.questions || []).length; if (onCount) onCount(); }
-    var manage = CB.hasProjectWork && CB.questionsEditor && (qs.length || d.panel_prompts)
-      ? CB.questionsEditor.mount(slug, { cls: 'card', onLoad: counted, onState: function (state) { counted(state); if (onTracked) onTracked(state.questions || []); } }) : null;
+    var manage = CB.hasProjectWork && CB.questionsEditor
+      ? CB.questionsEditor.mount(slug, { cls: 'card', ideas: qs.length || d.panel_prompts ? null : suggestionsFrom(d), onLoad: counted, onState: function (state) { counted(state); if (onTracked) onTracked(state.questions || []); } }) : null;
     if (!qs.length) {
-      var saved = d.panel_prompts || 0;
-      body.appendChild(CB.journey.emptyState(saved ? {
-        icon: 'questions', title: saved + (saved === 1 ? ' question saved' : ' questions saved'),
-        text: 'Run an AI check to see how AI assistants answer each one and whether they recommend you.',
-        actions: [{ label: 'Run AI check', icon: 'spark', run: function () { journeyActions(slug, d).aiCheck(); } }]
-      } : {
+      // Saved but never asked: the next step is a check. Follows the list as questions are added below.
+      var ready = h('div', {}), drawReady = function (saved) {
+        CB.clear(ready);
+        if (saved) ready.appendChild(CB.journey.emptyState({
+          icon: 'questions', title: saved + (saved === 1 ? ' question saved' : ' questions saved'),
+          text: 'Run an AI check to see how AI assistants answer each one and whether they recommend you.',
+          actions: [{ label: 'Run AI check', icon: 'spark', run: function () { journeyActions(slug, d).aiCheck(); } }]
+        }));
+      };
+      drawReady(d.panel_prompts || 0); onCount = function () { drawReady(trackedCount); };
+      if (!manage && !d.panel_prompts) ready.appendChild(CB.journey.emptyState({
         icon: 'questions', title: 'Add the questions your buyers ask AI',
         text: 'For example “best payroll software for a small team”. Citebase asks AI assistants these questions and checks who they recommend.',
         actions: [{ label: 'Add questions', run: function () { CB.flows.addQuestions(slug, function () { route(); }, suggestionsFrom(d)); } }],
         note: 'Start with 5 to 10. You can change them any time.'
       }));
-      if (manage) body.appendChild(manage);
+      // An empty list starts with the editor itself; the next step appears under it, so nothing jumps while typing.
+      body.append.apply(body, (d.panel_prompts ? [ready, manage] : [manage, ready]).filter(Boolean));
       return;
     }
     var engines = CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return qs.some(function (q) { return q.engines && q.engines[k]; }); });

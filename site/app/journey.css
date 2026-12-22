@@ -32,6 +32,15 @@
 .pc-name h3{font:600 var(--fs-xl)/1.25 var(--display);margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-name span{color:var(--muted);font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-flag{flex:none;font-size:var(--fs-xs);font-weight:600;color:var(--warn);background:var(--warn-soft);border-radius:var(--r-pill);padding:.2rem .55rem}
+/* Rename and delete sit in a small menu above the card's own link. The open card rises over its neighbours. */
+.project-tools.pc-tools{position:relative;z-index:2;flex:none;margin:-.35rem -.45rem 0 0;align-self:flex-start}
+.pc:has(.pc-tools[open]){z-index:3;transform:none}
+.pc-tools-trigger{display:grid;place-items:center;width:36px;height:36px;border-radius:var(--r-sm);list-style:none;color:var(--muted);cursor:pointer;transition:background .15s,color .15s}
+.pc-tools-trigger::-webkit-details-marker{display:none}
+.pc-tools-trigger:hover,.pc-tools[open] .pc-tools-trigger{background:var(--card-2);color:var(--ink)}
+.pc-tools-trigger:focus-visible{outline:2px solid var(--solid);outline-offset:1px}
+body .pc-tools .project-tool-list{left:auto;right:0;top:calc(100% + 4px);min-width:10.5rem}
+@media (max-width:600px){.pc-tools-trigger{width:44px;height:44px}}
 .pc-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;padding:.7rem .25rem;border-block:1px solid var(--grid)}
 .pc-stat{display:grid;justify-items:center;align-content:center;gap:.3rem;text-align:center}
 .pc-big{font:600 var(--fs-3xl)/48px var(--display);height:48px;color:var(--ink)}

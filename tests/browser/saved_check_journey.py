@@ -62,7 +62,10 @@ def check_saved_check(new_page, base, call, ops, be, shots=None):
     for width, height in ((1440, 900), (375, 812)):
         second.set_viewport_size({"width": width, "height": height})
         fits_viewport(second)
+        # Nothing is saved while no dashboard is open, and the page says so.
+        expect(box).to_contain_text("the results are saved while this project is open")
         if shots:
+            second.wait_for_timeout(1200)
             second.screenshot(path=str(shots / f"check-other-device-{width}.png"))
     # A check that is already recorded cannot be started again from this device.
     second.get_by_role("button", name="Run AI check", exact=True).last.click()

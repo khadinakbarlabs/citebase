@@ -63,6 +63,15 @@ test('the two refusals the editor handles itself are recognised from the service
   assert.equal(Q.rewordUnsupported(stale), false);
 });
 
+test('an empty list is offered real searches after the setup ideas, without repeats or fragments', () => {
+  const state = {questions: tracked, question_ideas: [{prompt: 'Which boots suit wide feet?'}]};
+  const offered = Q.offers(state, ['which boots suit wide feet?', 'boots', ' best boots  for roofing ', tracked[0].prompt.toUpperCase()]);
+  assert.deepEqual(offered.map(q => q.prompt), ['Which boots suit wide feet?', 'best boots for roofing']);
+  assert.equal(offered[1].type, 'consideration');
+  assert.equal(Q.offers({}, Array.from({length: 40}, (_, i) => 'search number ' + i)).length, 10);
+  assert.deepEqual(Array.from(Q.offers({})), []);
+});
+
 test('practice in the sample changes a copy and never the saved state', () => {
   const state = {revision: 3, questions: tracked, question_ideas: [{prompt: 'Which boots suit wide feet?'}, {prompt: 'Are leather boots worth it?'}]};
   const next = Q.practise(state, {remove: ['b'], edit: [{prompt_id: 'a', prompt: 'Which work boots last longest?'}],
