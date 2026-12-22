@@ -17,7 +17,7 @@ import tools
 # A new project_work operation must be added to one of these lists to be reachable from a stage tool.
 STAGES: dict[str, tuple[str, ...]] = {
     "project_setup": ("project_focus", "onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update",
-                      "seo_plan", "project_rename", "project_delete"),
+                      "seo_plan", "names_preview", "project_rename", "project_delete"),
     "project_research": ("research_get", "research_plan", "research_import", "plays_plan", "plays_import",
                          "opportunities_list", "drop_diagnosis", "speed_plan", "speed_import", "speed_get"),
     "project_tracking": ("alerts_list", "schedule_preview", "schedule_apply", "schedule_list", "schedule_pause",
@@ -98,8 +98,8 @@ class WhatNextResult(BaseModel):
 
 
 def _project_row(row: dict) -> dict:
-    keep = ("project", "site", "brand", "rounds", "last_round_saved", "last_site_check", "health_score", "open_todos",
-            "updated", "due")
+    keep = ("project", "label", "site", "brand", "rounds", "last_round_saved", "last_site_check", "health_score",
+            "pages_checked", "open_todos", "updated", "due")
     return {k: row.get(k) for k in keep}
 
 
@@ -133,7 +133,7 @@ async def project_state(slug: str) -> dict:
     rounds = [d for d in (meta.get("snapshots") or {}).values() if d]
     audit = meta.get("last_audit") or {}
     if not audit:  # projects saved before the last check was kept in meta
-        audit = {k: v for k, v in (await history.latest_audit(slug) or {}).items() if k in ("date", "health_score")}
+        audit = {k: v for k, v in (await history.latest_audit(slug) or {}).items() if k in ("date", "health_score", "pages_checked")}
     stage = (setup or {}).get("stage")
     return {
         "site": brand.get("site") or brand.get("domain"),
@@ -142,6 +142,7 @@ async def project_state(slug: str) -> dict:
         "setup_done": stage == "research",
         "last_site_check": audit.get("date"),
         "health_score": audit.get("health_score"),
+        "pages_checked": audit.get("pages_checked"),
         "ai_rounds": len(meta.get("snapshots") or {}),
         "last_ai_round": max(rounds) if rounds else None,
         "due": history.due_lines(meta),

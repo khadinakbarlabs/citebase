@@ -47,9 +47,9 @@
     project: 'acme-payroll', brand: { name: 'Acme Payroll', site: 'https://acmepayroll.example', domain: 'acmepayroll.example' }, panel_prompts: 26,
     snapshots: [round('baseline', '2026-11-14', .12, .27, .09, [.15, .09, .11, .08]), round('2026-12', '2026-12-14', .15, .32, .12, [.2, .1, .15, .1]),
       round('2027-01', '2027-01-14', .23, .41, .18, [.3, .14, .27, .16]), round('2027-02', '2027-02-14', .31, .5, .23, [.39, .2, .38, .22])],
-    audits: [{ date: '2026-11-13', health_score: 71, subscores: { 'ai-search': 62, 'on-page': 80, technical: 70 } },
-      { date: '2026-12-12', health_score: 79, subscores: { 'ai-search': 76, 'on-page': 84, technical: 77 } },
-      { date: '2027-02-10', health_score: 88, subscores: { 'ai-search': 90, 'on-page': 91, technical: 82 } }],
+    audits: [{ date: '2026-11-13', health_score: 71, pages_checked: 6, subscores: { 'ai-search': 62, 'on-page': 80, technical: 70 } },
+      { date: '2026-12-12', health_score: 79, pages_checked: 8, subscores: { 'ai-search': 76, 'on-page': 84, technical: 77 } },
+      { date: '2027-02-10', health_score: 88, pages_checked: 8, subscores: { 'ai-search': 90, 'on-page': 91, technical: 82 } }],
     site_changes: { since: '2026-12-12', fixed: ['Missing meta descriptions', 'AI bots blocked in robots.txt', 'No FAQ schema'], 'new': ['Slow main image'], still_open: ['Thin pricing page'] },
     experiments: [{ date: '2026-12-20', action: 'Published "Payroll for 10-person teams" guide', mechanism: 'Answers a buying question directly' },
       { date: '2027-01-08', action: 'Got listed on a comparison page', mechanism: 'Site cited for rivals in 6 answers' },
@@ -141,8 +141,8 @@
     sample_search: false,   // this sample has no Search Console connected: its Google page shows the empty state
     snapshots: [cafeRound('baseline', '2026-12-02', .05, .15, .05, .07, .02), cafeRound('2027-01', '2027-01-02', .09, .22, .07, .12, .05),
       cafeRound('2027-02', '2027-02-02', .14, .31, .1, .18, .09)],
-    audits: [{ date: '2026-12-01', health_score: 64, subscores: { 'ai-search': 58, 'on-page': 71, technical: 62 } },
-      { date: '2027-02-01', health_score: 74, subscores: { 'ai-search': 72, 'on-page': 78, technical: 70 } }],
+    audits: [{ date: '2026-12-01', health_score: 64, pages_checked: 5, subscores: { 'ai-search': 58, 'on-page': 71, technical: 62 } },
+      { date: '2027-02-01', health_score: 74, pages_checked: 6, subscores: { 'ai-search': 72, 'on-page': 78, technical: 70 } }],
     site_changes: { since: '2026-12-01', fixed: ['AI bots blocked in robots.txt', 'Menu shown only as an image'], 'new': [], still_open: ['Opening hours missing from business markup'] },
     experiments: [{ date: '2026-12-10', action: 'Unblocked GPTBot in robots.txt', mechanism: 'Lets ChatGPT read the menu and hours' },
       { date: '2027-01-12', action: 'Published the menu and opening hours as text', mechanism: 'AI answers can quote prices and times' }],
@@ -284,6 +284,7 @@
     return { projects: Object.keys(projects).map(function (k) {
       var p = projects[k], a = p.audits[p.audits.length - 1], s = p.snapshots[p.snapshots.length - 1];
       return { project: k, site: p.brand.site, brand: p.brand.name, rounds: p.snapshots.length, health_score: a ? a.health_score : null,
+        pages_checked: a ? a.pages_checked : null,
         last_site_check: a ? a.date : null,
         last_round_saved: s ? s.saved_on : null, open_todos: p.todo.filter(function (t) { return t.status === 'open' || t.status === 'in_progress' || t.status === 'approved'; }).length,
         updated: s ? s.saved_on : null, due: p.due, attributed_runs: p.attributed_runs || {} };

@@ -194,12 +194,15 @@
         draw();
       } catch(e) {error(e); content.replaceChildren(button('Retry setup',load));}
     }
+    const ideaBox=h('div',{});
     // The brand card names the website; without it the address is shown on its own line.
-    root.append(h('h2',{text:'Project setup'}),CB.brandDetails?CB.brandDetails.card(slug,project,reload):h('p',{text:project.brand && project.brand.site || slug}),status,content);
+    root.append(h('h2',{text:'Project setup'}),CB.brandDetails?CB.brandDetails.card(slug,project,reload):h('p',{text:project.brand && project.brand.site || slug}),ideaBox,status,content);
     function draw() {
       const token = ++sequence;
       status.textContent='';
       syncAddress();
+      const idea=CB.brandDetails && CB.brandDetails.suggestion?CB.brandDetails.suggestion(slug,project,state.brand_name_idea,reload):null;
+      ideaBox.replaceChildren(...(idea?[idea]:[]));
       const nav=h('nav',{class:'setup-steps','aria-label':'Project setup steps'});
       stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','page');nav.append(b);});
       const panel=h('section',{class:'setup-card',tabindex:'-1'});

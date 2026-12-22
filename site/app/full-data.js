@@ -45,14 +45,20 @@
     var HD = CB.homeData, sc = HD && d ? HD.scores(d)[2] : null;
     return sc && sc.has ? sc.value : null;
   }
+  // Pages behind the site score, so 100 from one page never looks like 100 from thirty.
+  function pages(p, d) {
+    if (finite(p && p.pages_checked)) return p.pages_checked;
+    var audits = (d && d.audits) || [], cur = audits[audits.length - 1];
+    return cur && finite(cur.pages_checked) ? cur.pages_checked : null;
+  }
   function lastCheck(p, d) {
     var dates = [p && p.last_round_saved, p && p.last_site_check, d && CB.homeData ? CB.homeData.latestDate(d) : null].map(stamp).filter(Boolean).sort();
     return dates.length ? dates[dates.length - 1] : null;
   }
   // p: the project's row in the projects list. d: its saved history, q: its queue (home-queue.js), both null until read.
   function row(p, d, q) {
-    return { slug: p.project, name: p.brand || p.project, site: hostOf(p.site) || p.project, loaded: !!d,
-      ai: ai(d), place: d ? place(d) : null, health: health(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
+    return { slug: p.project, name: p.label || p.brand || p.project, site: hostOf(p.site) || p.project, loaded: !!d,
+      ai: ai(d), place: d ? place(d) : null, health: health(p, d), pages: pages(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
   }
 
   /* ---------- sort, search, filter ---------- */

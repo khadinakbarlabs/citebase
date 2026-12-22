@@ -42,8 +42,9 @@
 body .pc-tools .project-tool-list{left:auto;right:0;top:calc(100% + 4px);min-width:10.5rem}
 @media (max-width:600px){.pc-tools-trigger{width:44px;height:44px}}
 .pc-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;padding:.7rem .25rem;border-block:1px solid var(--grid)}
-.pc-stat{display:grid;justify-items:center;align-content:center;gap:.3rem;text-align:center}
+.pc-stat{display:grid;justify-items:center;align-content:start;gap:.3rem;text-align:center}
 .pc-big{font:600 var(--fs-3xl)/48px var(--display);height:48px;color:var(--ink)}
+.pc-pages{font-size:var(--fs-xs);color:var(--muted)}
 .pc-k{font-size:var(--fs-xs);color:var(--muted);font-weight:500}
 .jr-ring{position:relative;width:48px;height:48px;display:inline-grid;place-items:center}
 .jr-ring svg{position:absolute;inset:0;width:48px;height:48px}

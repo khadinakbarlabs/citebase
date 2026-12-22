@@ -14,20 +14,26 @@ import datetime as dt
 import difflib
 import hashlib
 import json
+import logging
 import re
 from typing import Any
 
 import engine_report
 import fact_checks
 import insights
+import rescore
 import scheduled_import
 import storage as stg
 import tools
+import wording
 
 cl = tools.cl  # tools puts the shared scripts folder on the import path
 
+log = logging.getLogger(__name__)
 MAX_AUDIT_PROBLEMS = 40  # every problem a site check returns, so the next check can say what was fixed
 MAX_AUDITS = 90
+SCHEDULE_NAMES = ("Automatic checks still use the old brand details, so their next results will not be saved. Open Automatic "
+                  "checks and save them again with the new details.")
 MAX_TEXT = 300
 RECHECK_DAYS = 30
 BRAND_KEYS = ("name", "domain", "competitors", "aliases", "site")
@@ -275,16 +281,18 @@ def check_frozen(stored_panel: list[dict] | None, panel_rows: dict[str, dict]) -
 async def save_results(project: str, runs: list[dict], panel: list[dict] | None = None,
                        experiments: list[dict] | None = None, brand: dict | None = None,
                        replace: bool = False, append: bool = False, settings: dict | None = None,
-                       todo: list[dict] | None = None, source_ids: list[str] | None = None, *, create_only: bool = False) -> dict:
+                       todo: list[dict] | None = None, source_ids: list[str] | None = None, *, create_only: bool = False,
+                       imported: bool = False) -> dict:
     slug = stg.clean_slug(project)
     async with lock_for(slug):
         return await _save_results(slug, runs, panel, experiments, brand, replace, append, settings, todo,
-                                   source_ids, create_only)
+                                   source_ids, create_only, imported)
 
 
 async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, experiments: list[dict] | None,
                         brand: dict | None, replace: bool, append: bool, settings: dict | None = None,
-                        todo: list[dict] | None = None, source_ids: list[str] | None = None, create_only: bool = False) -> dict:
+                        todo: list[dict] | None = None, source_ids: list[str] | None = None, create_only: bool = False,
+                        imported: bool = False) -> dict:
     be = await stg.get_backend()
     meta = await be.get(stg.key(slug, "meta"))
     created = meta is None
@@ -308,6 +316,10 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     # clean round names BEFORE checking for repeats, so '2026 12' and '2026-12' cannot sneak in as two rounds
     cleaned = [{**r, "snapshot": stg.clean_part(r.get("snapshot"))} for r in runs]
     rows = tools.normalise_runs(cleaned, panel_rows) if runs else []
+    if imported:
+        for row, raw in zip(rows, cleaned):
+            if raw.get("said"):
+                row["said"] = raw["said"]
     if source_ids:
         for row, raw in zip(rows, cleaned):
             if raw.get("source_dataset_id") in source_ids:
@@ -329,6 +341,10 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
         raise ValueError(f"A project can hold {stg.MAX_SNAPSHOTS} rounds and this one is full. Nothing was saved. "
                          "Start a new project with the same question list and brand (for example the same name with "
                          "the year added); the old one stays readable for comparison.")
+
+    known_brand = {**meta.get("brand", {}), **new_brand}
+    checked_as = sorted(wording.names(known_brand))  # the names the answers in this save were judged with
+    had_rounds = bool(meta["snapshots"])
 
     # 1) validate every round and build what will be written; nothing is stored yet
     to_write: dict[str, list[dict]] = {}
@@ -379,7 +395,11 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
                     ref = fact_checks.answer_id(row)
                     text[ref] = row.pop("answer_text")
                     row["answer_ref"] = ref
-                saved_rows.append(row)
+                    if imported or row.get("source_dataset_id"):  # judged by Citebase, not by a person
+                        # `said` is the check's own verdict, before the wording of the answer was read.
+                        said = row.get("said") or row
+                        row["check"] = {**{f: said.get(f) for f in rescore.FIELDS}, "names": checked_as}
+                saved_rows.append({k: v for k, v in row.items() if k != "said"})
             encoded = json.dumps(text).encode()
             if len(encoded) > 8_000_000:
                 raise ValueError("This batch is too large to store with the answer text. Import fewer datasets at once.")
@@ -430,8 +450,23 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
         await be.set(stg.key(slug, "experiments"), current)
     if "competitors" in new_brand:
         meta["_competitors_revision"], _ = await setup_competitors(be, slug)
+    rescored = None
+    if had_rounds:  # rounds saved before `scored` existed: note whose name they were judged with, even if this try fails
+        meta.setdefault("scored", {"rule": 0, "names": sorted(wording.names(meta.get("brand")))})
+    if had_rounds and rescore.is_due(meta, known_brand):
+        try:
+            rescored = await rescore.apply(be, slug, meta, known_brand)
+            meta["scored"] = rescore.signature(known_brand)
+        except Exception as error:  # the results are saved already; the next save tries again, as `scored` is not set
+            log.warning("Saved answers of a project could not be scored again: %s", type(error).__name__)
+            notes.append("The saved answers could not be scored again with these names yet. Save the brand once more to retry.")
+    elif not had_rounds:
+        meta["scored"] = rescore.signature(known_brand)
+    if new_brand and wording.names(known_brand).keys() != wording.names(meta.get("brand")).keys() \
+            and await be.get(stg.key(slug, "schedule")):
+        notes.append(SCHEDULE_NAMES)
     if new_brand:
-        meta["brand"] = {**meta.get("brand", {}), **new_brand}
+        meta["brand"] = known_brand
     if new_settings:
         meta["settings"] = {**meta.get("settings", {}), **new_settings}
     if new_todo:
@@ -442,7 +477,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     return {"project": slug, "snapshots_saved": {k: len(v) for k, v in to_write.items()},
             "panel_prompts": len(panel_rows), "snapshots_in_project": sorted(meta["snapshots"]),
             "brand": meta.get("brand", {}), "settings": meta.get("settings", {}), "todo": meta.get("todo", []),
-            "created": created, "stored_in": "your own Apify account (key-value store 'citebase-projects')",
+            "rescored": rescored, "created": created, "stored_in": "your own Apify account (key-value store 'citebase-projects')",
             "warnings": [*new_project_warnings(slug, created, others), *cl.panel_warnings(panel_rows, meta.get("brand")),
                          *notes]}
 
@@ -492,7 +527,8 @@ async def save_audit(project: str, audit: dict) -> dict:
         for old in keys[:-MAX_AUDITS]:  # keep the newest MAX_AUDITS checks
             await be.delete(old)
         meta.setdefault("brand", {}).setdefault("site", record["site"])
-        meta["last_audit"] = {"date": record["date"], "health_score": record["health_score"]}
+        meta["last_audit"] = {"date": record["date"], "health_score": record["health_score"],
+                              "pages_checked": record["pages_checked"]}
         meta["updated"] = today()
         await be.set(stg.key(slug, "meta"), meta)
     return {"project": slug, "saved_on": record["date"], "trend": trend, "created": created,
@@ -776,9 +812,10 @@ async def overview() -> dict:
         imported_ids = sorted({ds for values in (meta.get("imports") or {}).values() for ds in values
                                if isinstance(ds, str) and stg.DATASET_ID.fullmatch(ds)})
         projects.append({"imported_dataset_ids": imported_ids, "attributed_runs": parent_ids, "project": name, "site": (meta.get("brand") or {}).get("site") or (meta.get("brand") or {}).get("domain"),
-                         "brand": (meta.get("brand") or {}).get("name"), "rounds": len(rounds),
+                         "brand": (meta.get("brand") or {}).get("name"), "label": meta.get("label"), "rounds": len(rounds),
                          "last_round_saved": max(rounds.values()) if any(rounds.values()) else None,
                          "last_site_check": last_audit.get("date"), "health_score": last_audit.get("health_score"),
+                         "pages_checked": last_audit.get("pages_checked"),
                          "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") in ("open", "in_progress", "approved")),
                          "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta)})
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)
@@ -819,7 +856,8 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     except Exception:
         # History and alerts remain readable if the optional private store is unavailable.
         facts = None
-    audits = [{"date": a["date"], "health_score": a.get("health_score"), "subscores": a.get("subscores", {})}
+    audits = [{"date": a["date"], "health_score": a.get("health_score"), "subscores": a.get("subscores", {}),
+               "pages_checked": a.get("pages_checked")}
               for a in data["audits"]]
     lines = [f"# History: {data['slug']}"]
     if snaps:
@@ -866,7 +904,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
                "first for the caps).")
     else:
         nxt = "Nothing is due. Offer next_steps with this project name to pick one thing to work on."
-    return {"project": data["slug"], "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
+    return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
             "snapshots": snaps, "audits": audits, "latest_audit": latest_audit, "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
             "ai_bot_visits": signals["bots"][-1] if signals["bots"] else None,

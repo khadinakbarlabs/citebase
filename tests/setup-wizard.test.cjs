@@ -110,7 +110,7 @@ test('the step label counts the 4 questions and names the optional ones', () => 
 });
 
 test('the website step shows only what the address itself tells', () => {
-  assert.deepEqual(plain(W.brandFrom('WWW.Bakery.example')), {host: 'bakery.example', name: 'bakery.example', letter: 'B'});
+  assert.deepEqual(plain(W.brandFrom('WWW.Bakery.example')), {host: 'bakery.example', name: 'Bakery', letter: 'B'});
   assert.equal(W.brandFrom(''), null);
   assert.equal(W.brandFrom('bakery'), null);
 });

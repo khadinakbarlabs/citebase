@@ -1,6 +1,7 @@
-"""Rename a saved project's display name, or permanently delete one project and everything saved for it.
+"""Rename a saved project, preview what new brand names would change, or delete one project and all it saved.
 
-The project name in storage keys (the slug) never changes: a rename only edits the brand name people see.
+A project has two names. Its own name (`label`) is only for the person's list of projects. The brand name is what
+Citebase looks for in AI answers, so a rename never touches it. The name in storage keys (the slug) never changes.
 A delete stops the project's automatic checks first, then removes its private records, its saved connections
 and its project records. The project's own record goes last, so an interrupted delete still shows the
 project and can simply be sent again.
@@ -12,11 +13,12 @@ import re
 import unicodedata
 
 import history
+import rescore
 import storage
 import work_actions
 import work_schedules
 
-OPERATIONS = {"project_rename", "project_delete"}
+OPERATIONS = {"project_rename", "project_delete", "names_preview"}
 MAX_NAME = 80
 BATCH = 12  # the same bound the private reads use, so Apify is never sent a burst
 # Dashboard connections live beside the project records: 'oauth.<app>.<project>.<part>' and 'wordpress.<project>.site'.
@@ -43,10 +45,20 @@ async def rename(slug, data):
         meta = await be.get(key)
         if not meta:
             raise ValueError(history.unknown_project(slug, await history.list_projects()))
-        brand = {**(meta.get("brand") or {}), "name": name}
-        if brand != meta.get("brand"):
-            await be.set(key, {**meta, "brand": brand, "updated": history.today()})
-    return {"project": slug, "name": name, "brand": brand}
+        if name != meta.get("label"):
+            await be.set(key, {**meta, "label": name, "updated": history.today()})
+    return {"project": slug, "name": name, "brand": meta.get("brand") or {}}
+
+
+async def names_preview(slug, data):
+    """What saving these brand names would change in the answers already saved. Reads only."""
+    work_actions.valid_keys(data, ("name", "aliases"))
+    names = history.clean_brand({k: v for k, v in data.items() if v is not None})
+    if not names.get("name"):
+        raise ValueError("Send the brand name to try.")
+    be = await storage.get_backend()
+    saved = await history.load_project(slug)
+    return await rescore.preview(be, slug, saved["meta"], {**(saved["meta"].get("brand") or {}), **names}, saved["panel"])
 
 
 async def in_batches(items, run):
@@ -103,7 +115,7 @@ async def delete(slug, data):
     gone = meta is None and not (private_keys or project_keys or links or stopped)
     return {
         "project": slug, "deleted": not gone, "already_removed": gone,
-        "name": ((meta or {}).get("brand") or {}).get("name"),
+        "name": (meta or {}).get("label") or ((meta or {}).get("brand") or {}).get("name"),
         "records_removed": removed, "private_records_removed": len(private_keys),
         "connections_removed": sorted(set(links.values())),
         "automatic_checks": "stopped" if stopped else "none", "schedules_removed": stopped,
@@ -117,4 +129,5 @@ async def execute(project, operation, data):
         raise ValueError("Unknown project work operation.")
     if not isinstance(data, dict):
         raise ValueError("Send project work fields as an object.")
-    return await (rename(slug, data) if operation == "project_rename" else delete(slug, data))
+    run = {"project_rename": rename, "project_delete": delete, "names_preview": names_preview}[operation]
+    return await run(slug, data)

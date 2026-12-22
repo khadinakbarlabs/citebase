@@ -72,7 +72,7 @@
 
   function schedules(body, projects) {
     const status = h('div', {'aria-live': 'polite'}), select = h('select', {'aria-label': 'Project to schedule'},
-      projects.map(p => h('option', {value: p.project, text: p.brand || p.project})));
+      projects.map(p => h('option', {value: p.project, text: p.label || p.brand || p.project})));
     async function load() {
       CB.clear(status).append(h('p', {text: 'Reading project schedules…'}));
       try {

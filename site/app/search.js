@@ -188,7 +188,7 @@
     })));
     return c;
   }
-  var FILTERS = [['all', 'All'], ['wins', 'Quick wins'], ['top10', 'Top 10'], ['brand', 'Brand'], ['other', 'Not brand']];
+  var FILTERS = [['all', 'All'], ['wins', 'Quick wins'], ['top10', 'Position 1 to 10'], ['brand', 'Brand'], ['other', 'Not brand']];
   var COLUMNS = [['term', 'Search'], ['clicks', 'Clicks'], ['impressions', 'Impressions'], ['ctr', 'Click rate'], ['position', 'Position'], ['move', 'Change']];
   function queriesCard(model, slug) {
     var hasPrev = !!(model.previous && model.previous.rows.length);

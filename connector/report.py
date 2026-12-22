@@ -150,8 +150,10 @@ def render_html(project: str, data: dict, snaps: list[dict], measure: dict | Non
     if audits:
         pts = [(a["date"], float(a.get("health_score") or 0), float(a.get("health_score") or 0), float(a.get("health_score") or 0))
                for a in audits]
+        read = audits[-1].get("pages_checked")
+        extent = f", from {read} page{'' if read == 1 else 's'}" if isinstance(read, int) else ""
         parts.append(f'<h2>Website health</h2><div class="card"><div class="big">{esc(audits[-1].get("health_score"))}/100</div>'
-                     f'<p>Latest check on {esc(audits[-1]["date"])}.</p>{spark(pts, False)}</div>')
+                     f'<p>Latest check on {esc(audits[-1]["date"])}{extent}.</p>{spark(pts, False)}</div>')
         probs = audits[-1].get("problems") or []
         if probs:
             parts.append("<h2>Top problems to fix</h2><table><tr><th>Problem</th><th>Detail</th></tr>" +

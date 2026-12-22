@@ -93,9 +93,9 @@ class RenameTests(ProjectCase):
         result = await work_project.execute("shop", "project_rename", {"name": "  The   Boot Shop "})
         after = await self.be.get(storage.key("shop", "meta"))
         self.assertEqual(result["name"], "The Boot Shop")
-        self.assertEqual(after["brand"], {**before["brand"], "name": "The Boot Shop"})
-        self.assertEqual({k: v for k, v in after.items() if k not in ("brand", "updated")},
-                         {k: v for k, v in before.items() if k not in ("brand", "updated")})
+        self.assertEqual(after["label"], "The Boot Shop")
+        self.assertEqual({k: v for k, v in after.items() if k not in ("label", "updated")},
+                         {k: v for k, v in before.items() if k != "updated"})  # the brand Citebase looks for included
         self.assertEqual((await self.be.get(storage.key("shop-two", "meta")))["brand"]["name"], "Shop Two")
         self.assertEqual(await history.list_projects(), ["shop", "shop-two"])
 

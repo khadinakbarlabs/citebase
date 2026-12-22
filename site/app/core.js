@@ -78,6 +78,8 @@
   CB.pct = function (x) { return x == null || isNaN(x) ? '–' : Math.round(x * 100) + '%'; };
   CB.num = function (x) { return x == null || isNaN(x) ? '–' : Math.round(Number(x)).toLocaleString('en-US'); };
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // Always beside a site score: 100 from one page is not 100 from thirty.
+  CB.pagesRead = function (n) { return n + (n === 1 ? ' page read' : ' pages read'); };
   CB.day = function (d) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : (d || '–'); };
   CB.short = function (d) { var m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + (m[3] ? ' ' + (+m[3]) : " '" + m[1].slice(2)) : (d || ''); };
   CB.host = function (u) { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return u || ''; } };
@@ -481,7 +483,7 @@
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
     'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check', 'indexnow_status', 'content_drafts_list',
-    'check_job_get']);
+    'check_job_get', 'names_preview']);
   // Everything that changes a project: afterwards its saved reads are loaded again. tests/work-operations.test.cjs
   // fails when an operation of the service is in neither list.
   var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',

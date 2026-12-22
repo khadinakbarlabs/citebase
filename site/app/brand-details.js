@@ -34,6 +34,25 @@
     if (Object.keys(settings).length) args.settings = settings;
     return { args: args };
   }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function says(n, verb) { return n + ' ' + verb + (n === 1 ? 's' : '') + ' you'; }
+  // What the corrected names did to the answers already saved, or '' when none were read again.
+  function rescoreText(r) {
+    if (!r || !r.answers) return '';
+    var same = r.recommended_before === r.recommended_after && r.named_before === r.named_after;
+    return 'Read ' + plural(r.answers, 'saved answer', 'saved answers') + ' again. ' + (same ? 'Nothing changed.'
+      : says(r.recommended_after, 'recommend') + ' (was ' + r.recommended_before + ') and ' + says(r.named_after, 'name') + ' (was ' + r.named_before + ').') +
+      (r.unread ? ' ' + r.unread + (r.unread === 1 ? ' was saved only in part and keeps its old result.' : ' were saved only in part and keep their old results.') : '');
+  }
+  function previewText(r) {
+    if (!r || !r.answers) return 'There are no saved answers to try these names on yet.';
+    return 'With these names, ' + r.recommended_after + ' of ' + plural(r.answers, 'saved answer', 'saved answers') + ' recommend' + (r.recommended_after === 1 ? 's' : '') + ' you (now ' + r.recommended_before +
+      ') and ' + says(r.named_after, 'name') + ' (now ' + r.named_before + ').';
+  }
+  // The one warning a name change can cause that nobody would see before it costs a check.
+  function scheduleWarning(result) {
+    return ((result && result.warnings) || []).filter(function (w) { return /^Automatic checks/.test(w); })[0] || '';
+  }
   function summary(d, countryName) {
     var brand = (d && d.brand) || {}, settings = (d && d.settings) || {};
     return { name: brand.name || '', site: brand.site || brand.domain || '', aliases: (brand.aliases || []).slice(),
@@ -88,6 +107,16 @@
       [name, market.language, market.country, market.customCountry].forEach(function (el) { el.addEventListener('input', function () { tell(''); }); });
       addBtn.addEventListener('click', addTyped);
       typed.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTyped(); } });
+      var tried = h('p', { class: 'bd-tried', role: 'status' });
+      // Free and changes nothing: reads the answers already saved with the names typed here.
+      var tryNames = CB.hasProjectWork && (saved.snapshots || []).length ? h('button', { type: 'button', class: 'btn small ghost bd-try', text: 'Try these names on saved answers', onclick: async function () {
+        addTyped();
+        if (!tidy(name.value)) { tell('Enter your brand name.', true); name.focus(); return; }
+        tryNames.disabled = true; tell(''); tried.textContent = 'Reading saved answers…';
+        try { tried.textContent = previewText(await CB.work(slug, 'names_preview', { name: tidy(name.value), aliases: names })); }
+        catch (error) { tried.textContent = ''; tell(error.message || 'Could not read the saved answers. Try again.', true); }
+        tryNames.disabled = false;
+      } }) : null;
       var save = h('button', { type: 'submit', class: 'btn small', text: 'Save' });
       var cancel = h('button', { type: 'button', class: 'btn small ghost', text: 'Cancel', onclick: function () { editing = false; draw(); focusEdit(); } });
       var body = h('form', { class: 'bd-form', novalidate: true },
@@ -95,7 +124,8 @@
         F.field('Brand name', name),
         h('div', { class: 'field' }, h('span', { text: 'Website' }), h('p', { class: 'bd-fixed', text: s.site ? (CB.host(s.site) || s.site) : 'Not saved yet' })),
         h('div', { class: 'field' }, h('span', { text: 'Other names' }), h('div', { class: 'wiz-add' }, typed, addBtn), chips,
-          h('small', { text: 'Counted as your brand in AI answers.' })),
+          h('small', { text: 'Citebase looks for the brand name and these names in AI answers.' })),
+        tryNames ? h('div', { class: 'bd-trybox' }, tryNames, tried) : null,
         h('div', { class: 'two' }, F.field('Country', market.country), F.field('Language code', market.language, 'For example, en or fr.')),
         market.otherMarket, note, h('div', { class: 'bd-foot' }, save, cancel));
       body.addEventListener('submit', async function (event) {
@@ -115,7 +145,7 @@
           if (!root.isConnected) return;
           saved = Object.assign({}, saved, { brand: result.brand || saved.brand, settings: result.settings || saved.settings });
           editing = false; draw(); tell('Saved'); focusEdit();
-          CB.toast('Brand details saved');
+          CB.toast(['Brand details saved.', rescoreText(result.rescored), scheduleWarning(result)].filter(Boolean).join(' '));
           // The project name in the header and every later check read the saved details.
           if (reload) reload();
         } catch (error) {
@@ -134,5 +164,24 @@
     return root;
   }
 
-  CB.brandDetails = { card: card, addNames: addNames, payload: payload, summary: summary, MAX_NAMES: MAX_NAMES };
+  // "Your site writes it as Mail Otter": one tap makes that the brand name. Null when there is nothing to suggest.
+  function suggestion(slug, d, idea, reload) {
+    var h = CB.h, current = ((d && d.brand) || {}).name || '';
+    if (!idea || CB.demo || idea === current) return null;
+    var note = h('p', { class: 'bd-note', role: 'status' });
+    var use = h('button', { type: 'button', class: 'btn small ghost', text: 'Use “' + idea + '”', onclick: async function () {
+      use.disabled = true; note.classList.remove('bad'); note.textContent = 'Saving…';
+      try {
+        var result = await CB.tool('save_results', { project: slug, brand: { name: idea } });
+        box.remove();
+        CB.toast(['Brand name saved.', rescoreText(result.rescored), scheduleWarning(result)].filter(Boolean).join(' '));
+        if (reload) reload();
+      } catch (error) { use.disabled = false; note.classList.add('bad'); note.textContent = error.message || 'Could not save. Try again.'; }
+    } });
+    var box = h('section', { class: 'card bd-idea', 'aria-label': 'Brand name suggestion' },
+      h('p', { text: 'Your site writes the brand as “' + idea + '”. Citebase looks for “' + (current || slug) + '” in AI answers.' }), use, note);
+    return box;
+  }
+
+  CB.brandDetails = { card: card, suggestion: suggestion, rescoreText: rescoreText, previewText: previewText, addNames: addNames, payload: payload, summary: summary, MAX_NAMES: MAX_NAMES };
 })();

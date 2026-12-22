@@ -1,0 +1,97 @@
+"""Scores saved AI answers again when the brand's names, or the way answers are read, change. No new check is run.
+
+Only answers Citebase imported itself and kept the wording of are read again. A verdict a person recorded is never
+changed. Each row keeps what the check first said under `check`, so correcting a name twice never adds up mistakes.
+"""
+from __future__ import annotations
+
+import asyncio
+
+import fact_checks
+import storage as stg
+import wording
+
+RULE = 1  # raise when wording.read changes, so older rounds are read the same way before a new one is compared
+MAX_CHANGES = 20
+FIELDS = ("mentioned", "recommended", "sentiment")
+
+
+def signature(brand: dict | None) -> dict:
+    """What the saved scores were made with. Kept in the project's record as `scored`."""
+    return {"rule": RULE, "names": sorted(wording.names(brand))}
+
+
+def is_due(meta: dict, brand: dict | None) -> bool:
+    return bool(meta.get("snapshots")) and meta.get("scored") != signature(brand)
+
+
+def _by_citebase(row: dict) -> bool:
+    """Imported by Citebase. Older rows only show it through the finished run they came from."""
+    return bool(row.get("check") or row.get("source_dataset_id"))
+
+
+def _again(row: dict, text: str, brand: dict, checked_as: list[str]) -> tuple[dict, bool]:
+    check = row.get("check") or {**{f: row.get(f) for f in FIELDS}, "names": checked_as}
+    result = wording.verdict(check, check["names"], text, wording.is_cut(row, text), brand)
+    scored = {"mentioned": int(result["mentioned"]), "recommended": int(result["recommended"]),
+              "sentiment": result["sentiment"]}
+    if "check" not in row and set(checked_as) == set(wording.names(brand)) and all(
+            (row.get(f) or 0) == (scored[f] or 0) for f in FIELDS):
+        return row, result["unread"]  # same names, same score: nothing to store
+    return {**row, **scored, "check": check}, result["unread"]
+
+
+async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
+    """{rounds: {label: rows to store}, pairs: [(before, after)], unread}. Reads only; nothing is stored."""
+    checked_as = (meta.get("scored") or {}).get("names") or sorted(wording.names(meta.get("brand")))
+    labels = sorted(meta.get("snapshots") or {})
+    fetched = await asyncio.gather(*(be.get(stg.key(slug, "runs", label)) for label in labels))
+    rounds, pairs, unread = {}, [], 0
+    for label, rows in zip(labels, fetched):
+        ours = {ref: r for ref, r in fact_checks.text_answers(rows or []).items() if _by_citebase(r)}
+        texts = await fact_checks.load_text(be, ours)
+        after = []
+        for row in rows or []:
+            text = texts.get(row.get("answer_ref")) if _by_citebase(row) else None
+            if not text:
+                after.append(row)
+                continue
+            new, missing = _again(row, text, brand, checked_as)
+            unread += missing
+            pairs.append((row, new))
+            after.append(new)
+        if any(new != old for new, old in zip(after, rows or [])):
+            rounds[label] = after
+    return {"rounds": rounds, "pairs": pairs, "unread": unread}
+
+
+def totals(planned: dict) -> dict:
+    """Counts of saved answers before and after. All zero when no saved answer could be read again."""
+    def count(field: str, side: int) -> int:
+        return sum(bool(pair[side].get(field)) for pair in planned["pairs"])
+    return {"answers": len(planned["pairs"]),
+            "recommended_before": count("recommended", 0), "recommended_after": count("recommended", 1),
+            "named_before": count("mentioned", 0), "named_after": count("mentioned", 1), "unread": planned["unread"]}
+
+
+async def apply(be, slug: str, meta: dict, brand: dict) -> dict | None:
+    """Stores the new scores round by round. Safe to repeat: every score starts from the row's own `check`."""
+    planned = await plan(be, slug, meta, brand)
+    for label, rows in planned["rounds"].items():
+        # Read again right before writing: a scheduled check may have added answers to this round meanwhile.
+        key = stg.key(slug, "runs", label)
+        scored = {row["answer_ref"]: {f: row.get(f) for f in (*FIELDS, "check")} for row in rows if row.get("check")}
+        current = await be.get(key) or []
+        await be.set(key, [{**row, **scored.get(row.get("answer_ref"), {})} for row in current])
+    return totals(planned) if planned["pairs"] else None
+
+
+async def preview(be, slug: str, meta: dict, brand: dict, panel: list[dict]) -> dict:
+    """What correcting the names would change, with the answers it changes. Nothing is stored."""
+    planned = await plan(be, slug, meta, brand)
+    questions = {q["prompt_id"]: q["prompt"] for q in panel}
+    changed = [(b, a) for b, a in planned["pairs"]
+               if wording.counted_as(b) != wording.counted_as(a) and b["prompt_id"] in questions]
+    return {"project": slug, **totals(planned), "changed": len(changed),
+            "changes": [{"question": questions[b["prompt_id"]], "engine": b["platform"], "before": wording.counted_as(b),
+                         "after": wording.counted_as(a)} for b, a in changed[:MAX_CHANGES]]}

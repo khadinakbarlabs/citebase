@@ -8,6 +8,7 @@ import history
 import insights
 import storage
 import tools
+import wording
 import work_actions as work
 
 
@@ -203,7 +204,10 @@ async def suggest(be, project, state, meta, data, store):
     ideas = question_ideas([r["term"] for r in reviewed if r.get("selected")],
                            [r["name"] for r in competitors if r.get("selected")], context)
     tracked = {q.get("prompt", "").casefold() for q in questions}
+    written = wording.name_on_page([text for p in pages for text in (p["title"], *p.get("h1", []), p.get("description", ""))],
+                                   website)
     return {**state, "terms": reviewed, "profile": context,
+            "brand_name_idea": written if written != (meta.get("brand") or {}).get("name") else "",
             "question_ideas": [q for q in ideas if q["prompt"].casefold() not in tracked],
             "competitors": competitors,
             "competitor_help": ("" if competitors else "No direct competitor was identified. Add a known rival or "
@@ -272,6 +276,17 @@ def topic_parts(text):
     return {"topic": t, "kind": "place" if place else "activity" if activity else "thing", "plural": plural}
 
 
+_SENTENCE = re.compile(r"^(?:what|which|who|whom|whose|how|why|when|where|is|are|can|could|do|does|did|should|would|will|we|our|you|"
+                       r"your|i)\b", re.I)
+MAX_TOPIC_WORDS = 7
+
+
+def is_topic(term):
+    """A search such as "shared inbox software". A saved question or a line from the site cannot go inside a question."""
+    text = " ".join(str(term or "").split())
+    return bool(text) and not text.endswith(("?", ".", "!")) and len(text.split()) <= MAX_TOPIC_WORDS and not _SENTENCE.match(text)
+
+
 def question_ideas(terms, competitors, context):
     """Buyer questions built from the product context. None of them names the brand, so they measure discovery."""
     audiences = [a["name"] for a in context.get("audiences", [])][:2]
@@ -279,6 +294,7 @@ def question_ideas(terms, competitors, context):
     article = "the " if re.match(r"(?:United|Netherlands|Philippines|UAE|UK|US\b)", market) else ""
     market_where = f" in {article}{market}" if market else ""
     ideas = []
+    terms = [term for term in terms if is_topic(term)]
 
     def add(prompt, kind, topic, reason):
         ideas.append({"prompt": prompt, "type": kind, "topic": topic, "reason": reason,

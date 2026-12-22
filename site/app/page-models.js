@@ -96,22 +96,27 @@
       return token.length >= PAGE_RULES.minRivalToken && labels.indexOf(token) >= 0;
     });
   }
+  // How the answer counted in the score. An older service does not say, so then it is read from the wording.
+  function countedAs(answer, check) {
+    return (answer && answer.counted_as) || (check && check.namesYou ? 'named' : 'not named');
+  }
+  var VERDICTS = { recommended: 'Recommends you', named: 'Names you', 'not named': 'Leaves you out' };
   function answerPanel(answer, check, ctx) {
     answer = answer || {}; check = check || {}; ctx = ctx || {};
-    var gap = list(ctx.gapSites);
+    var gap = list(ctx.gapSites), counted = countedAs(answer, check), namesYou = counted !== 'not named';
     var sites = list(check.links).slice(0, PAGE_RULES.maxQuotedSites).map(function (link) {
       var host = hostOf(link.host || link.url);
       var hit = gap.find(function (s) { return onSite(host, hostOf(s && s.site)); });
       var missed = hit && finite(hit.answers_for_rivals_without_you) ? hit.answers_for_rivals_without_you : 0;
       var rival = isRivalSite(host, ctx.rivals);
-      var leftOut = !check.namesYou || missed > 0;
+      var leftOut = !namesYou || missed > 0;
       return { host: host, url: link.url || '', rival: rival,
         note: rival ? 'A rival’s own site' : missed > 0 ? 'Quoted in ' + plural(missed, 'answer', 'answers') + ' that named a rival, not you'
-          : !check.namesYou ? 'Quoted in this answer, which leaves you out' : 'Quoted in this answer, which names you',
+          : !namesYou ? 'Quoted in this answer, which leaves you out' : 'Quoted in this answer, which names you',
         getListed: !!ctx.outreach && !rival && leftOut };
     });
     return { engine: answer.engine || '', question: text(answer.question) || 'Saved question', text: text(answer.text),
-      truncated: !!answer.truncated, namesYou: !!check.namesYou, verdict: check.namesYou ? 'Names you' : 'Leaves you out',
+      truncated: !!answer.truncated, namesYou: namesYou, counted: counted, verdict: VERDICTS[counted] || VERDICTS['not named'], because: text(answer.because),
       rivals: list(check.rivals), sites: sites };
   }
 
@@ -236,7 +241,7 @@
     if (audits.length) {
       var now = audits[audits.length - 1], was = audits.length > 1 ? audits[audits.length - 2] : null;
       out.push({ key: 'health', label: 'Site health', value: String(Math.round(now.health_score)), change: was ? Math.round(now.health_score - was.health_score) : null,
-        unit: ' pts', note: was ? 'since the check before' : 'out of 100' });
+        unit: ' pts', note: (was ? 'since the check before' : 'out of 100') + (finite(now.pages_checked) ? ', from ' + plural(now.pages_checked, 'page', 'pages') : '') });
     }
     // Dated changes, counted once each (proof.js drops a logged change that repeats a finished to-do).
     var done = CB.proof ? CB.proof.changes(d).length : 0;
@@ -259,7 +264,7 @@
   }
 
   CB.pageModels = { RULES: PAGE_RULES, STAGES: STAGES, WHO: WHO, ordinal: ordinal, lead: lead, toolBars: toolBars, place: place,
-    answerPanel: answerPanel, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep,
+    answerPanel: answerPanel, countedAs: countedAs, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep,
     followUps: followUps, doNotContact: doNotContact, whoCanDo: whoCanDo, whoGroups: whoGroups, whoLabel: whoLabel, fixAction: fixAction, openTodoCount: openTodoCount, todoTally: todoTally, queueSplit: queueSplit,
     reportSummary: reportSummary, scheduleGlance: scheduleGlance };
 })();

@@ -51,8 +51,9 @@ def check_demo_setup(page, base):
         expect(dialog.get_by_role("button", name="Back")).to_be_hidden()
         website = dialog.get_by_label("Website", exact=True)
         website.fill("bakery.example")
-        # Only what the address itself tells: the site and the name it is saved under.
-        expect(dialog.locator(".wiz-found")).to_contain_text('Saved under the brand name "bakery.example"')
+        # The address gives the site and a first guess at the brand name, shown for the person to correct.
+        expect(dialog.locator(".wiz-found")).to_contain_text("bakery.example")
+        expect(dialog.get_by_role("textbox", name=re.compile("^Brand name"))).to_have_value("Bakery")
         website.press("Enter")
         heading = dialog.get_by_role("heading", name="What do you sell?")
         expect(heading).to_be_focused()

@@ -2,18 +2,17 @@
 
 Results from five kinds of Actor are read, each recognised by its own fields because several carry no `platform`:
 
-* AI Brand Monitor: one item per brand x question x AI, with sentiment. Only positive wording counts as recommended.
+* AI Brand Monitor: one item per brand x question x AI, with sentiment and the start of the answer.
 * Google AI Overviews: one item per question. Sources and a brand match, no wording to judge.
 * Google AI Mode: one item per question. Answer text and citations, no brand match field, so the brand is needed.
 * AI Search Visibility Tracker: per AI, whether the tracked domain was cited, and at which rank.
 * AI Citations Tracker: per AI, whether the tracked domain was cited, with the kind of evidence.
 
-Honesty rules (the same for every kind): `recommended` needs positive wording, and never follows negative wording. A
-position, a rank or a citation says where or whether the brand appeared, not that it was recommended, so those only
-set `cited` (and `mentioned` when the answer text names the brand). Results with no wording to judge (everything
-except the Brand Monitor) therefore never count as recommended by themselves: every mention or citation goes to
-`needs_review` with the reason and the sentence around it. Anything that cannot be judged at all is skipped and
-counted with a plain reason, never counted silently.
+Honesty rules (the same for every kind): `recommended` needs positive wording from the check, or an answer whose own
+words clearly pick the brand (wording.py), and never follows negative wording. A position, a rank or a citation says
+where or whether the brand appeared, not that it was recommended, so those only set `cited` (and `mentioned` when the
+answer text names the brand). Every other mention or citation goes to `needs_review` with the reason and the sentence
+around it. Anything that cannot be judged at all is skipped and counted with a plain reason, never counted silently.
 
 Where an answer came from (model, country, language, device, collection method, time) is copied onto the row when
 the results say it. Settings the Actor does not echo can be supplied once as `context`; the results' own value wins.
@@ -28,6 +27,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import citation_loop as cl  # noqa: E402
+import wording  # noqa: E402
 
 PLATFORM_ALIASES = {"google_ai_overviews": "google-aio", "ai_overviews": "google-aio", "google-ai-overviews": "google-aio",
                     "ai_mode": "google-aimode", "google_ai_mode": "google-aimode", "google-ai-mode": "google-aimode"}
@@ -414,6 +414,22 @@ ADAPTERS = {BRAND_MONITOR: adapt_brand_monitor, AI_OVERVIEWS: adapt_ai_overviews
             VISIBILITY: adapt_visibility, CITATIONS: adapt_citations}
 
 
+def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
+    """The row after reading the answer itself: it can show a mention or a clear recommendation the check missed."""
+    if not answer:
+        return row
+    known = brand if isinstance(brand, dict) and brand else {"name": item.get("brand_name")}
+    said = wording.verdict(row, list(wording.names(known)), answer, False, known)
+    if said["recommended"] and not row["recommended"]:
+        return {**row, "mentioned": True, "recommended": True, "sentiment": said["sentiment"], "review": None,
+                "said": {f: row[f] for f in ("mentioned", "recommended", "sentiment")}}
+    if said["mentioned"] and not row["mentioned"]:
+        review = row["review"] or review_entry("named in the answer, though the check did not report it", answer, 1)
+        return {**row, "mentioned": True, "review": review,
+                "said": {f: row[f] for f in ("mentioned", "recommended", "sentiment")}}
+    return row
+
+
 # ---------------------------------------------------------------- the whole import
 def explain_nothing_imported(total: int, tally: Tally) -> str:
     parts = [SKIP_TEXT[code][1].format(n=e["count"], e=_example(code, e["example"])) for code, e in tally.skips.items()]
@@ -435,7 +451,8 @@ def notes_for(tally: Tally, shapes: dict[str, int]) -> list[str]:
     wordless = [SHAPE_LABELS[s] for s in shapes if s in SHAPE_LABELS]
     if wordless:
         notes.append(f"Results from {', '.join(wordless)} have no wording to judge: they count as cited (or mentioned), "
-                     "never as recommended, until you review them. Read them in needs_review.")
+                     "never as recommended, until you review them. Read them in needs_review. The one exception is an "
+                     "answer whose own words clearly pick the brand.")
     if tally.warnings:
         notes.append("The Actor reported: " + "; ".join(tally.warnings[:3]))
     for field in sorted(tally.conflicts):
@@ -486,15 +503,16 @@ def convert(items: list[dict], panel: list[dict], snapshot: str, brand: dict | N
         except Skip as skip:
             tally.skip(skip.code, skip.example)
             continue
+        answer = first_text(item, ("ai_response_summary",)) if shape == BRAND_MONITOR else (
+            first_text(item, TEXT_KEYS) if shape in (AI_OVERVIEWS, AI_MODE) else "")
+        if shape == AI_OVERVIEWS and item.get("aioPresent") is False:
+            answer = ""
+        row = read_answer(row, answer[:cl.ANSWER_TEXT_LIMIT], item, brand)
         platform = row["platform"]
         seq[(pid, platform)] += 1
         shapes[shape] += 1
         stamp = provenance(item, tally, not google_context_only or shape in (AI_OVERVIEWS, AI_MODE))
         day = cl.parse_date(stamp["answered_at"])
-        answer = first_text(item, ("ai_response_summary",)) if shape == BRAND_MONITOR else (
-            first_text(item, TEXT_KEYS) if shape in (AI_OVERVIEWS, AI_MODE) else "")
-        if shape == AI_OVERVIEWS and item.get("aioPresent") is False:
-            answer = ""
         runs.append({
             "snapshot": snapshot, "prompt_id": pid, "platform": platform, "repeat": seq[(pid, platform)],
             "mentioned": row["mentioned"], "cited": row["cited"], "recommended": row["recommended"],
@@ -504,6 +522,8 @@ def convert(items: list[dict], panel: list[dict], snapshot: str, brand: dict | N
             "answer_truncated": (item.get("answer_truncated") is True or len(answer) > cl.ANSWER_TEXT_LIMIT)
             if answer else None,
             "date": day.isoformat() if day else None, "metric_version": METRIC_VERSION, **stamp})
+        if row.get("said"):
+            runs[-1]["said"] = row["said"]
         if item_origins:
             runs[-1]["source_dataset_id"] = item_origins[item_index]
         urls = evidence_urls(item, shape)

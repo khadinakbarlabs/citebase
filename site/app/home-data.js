@@ -70,11 +70,13 @@
       empty: 'Shows up after your first site check.' });
     var prev = audits.length > 1 ? audits[audits.length - 2] : null, change = prev ? cur.health_score - prev.health_score : null;
     var v = cur.health_score, word = v >= HOME_RULES.siteGood ? ['Good', 'good'] : v >= HOME_RULES.siteFair ? ['Fair', 'warn'] : ['Poor', 'bad'];
+    var pages = finite(cur.pages_checked) ? plural(cur.pages_checked, 'page', 'pages') : '';
     var problems = siteProblems(d), left = problems.length ? ' · ' + plural(problems.length, 'fix', 'fixes') + ' left' : '';
-    return Object.assign(base, { has: true, value: v, word: word[0], tone: word[1], change: change,
-      changeText: (change == null ? 'First site check' : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change)) + ' since last check') + left,
+    return Object.assign(base, { has: true, value: v, word: word[0], tone: word[1], change: change, pages: pages,
+      changeText: (change == null ? 'First site check' : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change)) + ' since last check') + (pages ? ' · from ' + pages : '') + left,
       trend: audits.map(function (a) { return a.health_score; }), max: 100, date: cur.date,
-      help: 'How easy your site is for Google and AI tools to read. ' + HOME_RULES.siteGood + ' or more is good.' });
+      help: 'How easy your site is for Google and AI tools to read. ' + HOME_RULES.siteGood + ' or more is good.' +
+        (cur.pages_checked === 1 ? ' A score from 1 page says little about a whole site.' : '') });
   }
   function siteProblems(d) {
     var audit = d.latest_audit, latest = last(d.audits || []);
@@ -94,7 +96,7 @@
     var ai = list[0], google = list[1], site = list[2], parts = [];
     if (ai.has) parts.push('AI tools recommend you in ' + ai.value + '% of buying questions' +
       (ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') : '') + '.');
-    if (site.has) parts.push('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100).');
+    if (site.has) parts.push('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100' + (site.pages ? ', from ' + site.pages : '') + ').');
     if (google.has) {
       var now = ' (' + google.value + ' of ' + google.total + ' now)';
       if (google.lost) parts.push(plural(google.lost, 'more search', 'more searches') + ' dropped off Google page one' + now + '.');

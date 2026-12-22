@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.12
+- An AI answer that clearly picks the brand now counts as a recommendation. Imports read the saved wording of each answer, not only the check's own label, and find the brand the way people write it ("Mail Otter" for mailotter.com). Only a plain, unconditional pick counts; anything unclear stays in `needs_review`. English wording only.
+- Correcting the brand name or its other names scores the saved answers again, with no new paid check. Results a person recorded are never changed. `save_results` returns `rescored` with the counts before and after. The first save on an older project also reads its imported answers again, so past scores can change.
+- New read-only operation `names_preview` (in `project_setup`, no paid check): shows how saved answers would count under other names before anything is saved.
+- `save_results` warns when names change while automatic checks still use the old ones.
+- Site checks report how many pages the score came from (`pages_checked`), and the dashboard and reports show it.
+- Question ideas skip stray words that are not topics, and page advice no longer suggests building pages without Search Console data behind it.
+- Renaming a project changes its label only, not the brand name that AI answers are searched for.
+- Dashboard: brand name on the first setup step, "Try these names on saved answers", a suggested brand name read from the site, and the sentence that made an answer count.
+
 ## 0.5.11
 - New start tool `what_next {project?}`. One call (no Citebase fee) returns the saved projects, the chosen project's state (setup stage, last site check, AI rounds, what is due, high alerts, open inbox items) and `next_action`: the single best next step with the exact tool and arguments, and whether it is paid. Assistants are told to call it first in every chat and after each finished step.
 - Five stage tools make `project_work` easier to find: `project_setup`, `project_research`, `project_tracking`, `project_content` and `project_outreach`. Each takes `{project, operation, data?}` with only its own operations listed, and runs exactly like `project_work`, which still works unchanged for every operation.

@@ -3,7 +3,7 @@
   "info": {
     "title": "Citebase: get cited by AI",
     "description": "Plain-language SEO and get-recommended-by-AI helper. Start with POST /run using tool get_playbook and name start, then follow it. Saves nothing unless you give a project name; then it saves in your own Apify account.",
-    "version": "0.5.11"
+    "version": "0.5.12"
   },
   "paths": {
     "/run": {

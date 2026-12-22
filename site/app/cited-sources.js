@@ -176,7 +176,7 @@
 
   function answerCard(answer, ctx) {
     const text = clean(answer.text);
-    const check = checkAnswer(text, ctx);
+    const check = Object.assign(checkAnswer(text, ctx), answer.counted_as ? {namesYou: answer.counted_as !== 'not named'} : {});
     const short = excerpt(text);
     const quote = h('blockquote', {class: 'ans-quote', text: short || text});
     let more = null;
@@ -197,7 +197,7 @@
       check.links.map(l => h('a', {class: 'ans-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.host})));
     return h('article', {class: 'ans-card' + (check.namesYou ? ' yes' : ' no')},
       h('div', {class: 'ans-top'}, (CB.logoTile && CB.logoTile(answer.engine, 'sm')) || h('i', {class: 'dot ' + CB.ecls(answer.engine)}), h('span', {class: 'ans-engine', text: CB.engine(answer.engine)}),
-        h('span', {class: 'ans-badge', text: check.namesYou ? 'Names you' : 'Leaves you out'})),
+        h('span', {class: 'ans-badge', text: answer.counted_as === 'recommended' ? 'Recommends you' : check.namesYou ? 'Names you' : 'Leaves you out'})),
       h('p', {class: 'ans-qn', text: clean(answer.question) || 'Saved question'}),
       quote, more,
       answer.truncated ? h('p', {class: 'note', text: 'Only part of this answer was saved.'}) : null,
@@ -225,7 +225,7 @@
         Array.from(seg.children).forEach((b, i) => b.setAttribute('aria-pressed', String(FILTERS[i][0] === f[0])));
         draw();
       }})));
-    const keep = a => state.filter === 'all' || (checkAnswer(a.text, ctx).namesYou === (state.filter === 'yes'));
+    const keep = a => state.filter === 'all' || ((a.counted_as ? a.counted_as !== 'not named' : checkAnswer(a.text, ctx).namesYou) === (state.filter === 'yes'));
     function draw() {
       const rows = state.answers.filter(keep);
       CB.clear(list);

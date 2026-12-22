@@ -35,7 +35,7 @@ import work_auth
 import runner  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.11"
+VERSION = "0.5.12"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -192,7 +192,7 @@ TOOL_TEXT = {
         "Bring the results of a paid or scheduled AI-answer check (AI Brand Monitor, Google AI Overviews, Google AI "
         "Mode or the two tracker Actors) into a project. Use after the runs finish: pass their dataset ids as "
         "dataset_ids and Citebase reads them itself; for a first round also send panel and brand with save true. "
-        "Not for running the check. Only clearly positive wording counts as recommended; the rest goes to "
+        "Not for running the check. Only clear picks of the brand count as recommended; the rest goes to "
         "needs_review. Results are never counted twice. Returns counts, the review list and skipped. "
         "No Citebase fee."),
     "schedule_checks": (
