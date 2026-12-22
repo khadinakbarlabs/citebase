@@ -35,7 +35,9 @@ async function request(url, options) {
     // Keep only Bing's short error code (never tokens or secrets) so failures can be diagnosed in the logs.
     let code = '';
     try { code = String((await res.json())?.error || '').replace(/[^a-z_]/gi, '').slice(0, 40); } catch { await res.body?.cancel().catch(() => {}); }
-    throw Error('Upstream ' + res.status + (code ? ' ' + code : ''));
+    const error = Error('Upstream ' + res.status + (code ? ' ' + code : ''));
+    error.status = res.status;
+    throw error;
   }
   const chunks = []; let size = 0;
   for await (const chunk of res.body) {
@@ -138,14 +140,17 @@ module.exports = async function bingHandler(req, res) {
       return json(200, {report: snapshot?.site === chosen ? snapshot : null});
     }
     if (!conn?.refresh) return json(409, {error: 'Connect your Bing Webmaster Tools account.'});
-    const token = await grant({grant_type: 'refresh_token', refresh_token: conn.refresh});
+    // Bing answers 400 or 401 when the saved sign-in was removed or ran out: say so, so the page can offer "Sign in again".
+    const token = await grant({grant_type: 'refresh_token', refresh_token: conn.refresh})
+      .catch(error => { if (error?.status === 400 || error?.status === 401) return null; throw error; });
+    if (!token) return json(409, {error: 'Your Bing sign-in ended. Sign in again.', expired: true});
     if (!token.access_token) throw Error('Grant expired');
     const bing = (method, params) => request(API_BASE + method + (params ? '?' + new URLSearchParams(params) : ''),
       {method: 'GET', headers: {Authorization: 'Bearer ' + token.access_token, Accept: 'application/json'}});
 
     const found = await scan(bing, site);
     await requireActive();
-    if (body.action === 'sites') return json(200, {choices: found.choices, website: found.website, checked: found.checked, unverified: found.unverified, others: found.others});
+    if (body.action === 'sites') return json(200, {choices: found.choices, website: found.website, checked: found.checked, unverified: found.unverified, others: found.others, rest: found.rest || []});
     const chosen = body.action === 'select' ? body.site : await selectedSite();
     if (!found.choices.some(s => s.id === chosen)) return json(409, {error: 'Choose a verified Bing site for this project.'});
     if (body.action === 'select') { await api(selectionRecord, {method: 'PUT', body: {site: chosen}}); await requireActive(); return json(200, {site: chosen}); }

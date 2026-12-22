@@ -85,6 +85,9 @@
     });
   }
 
+  // WordPress has no list to pick from: the site address comes first, then the approval on that site.
+  var STEPS = ['Site address', 'Approve', 'Connected'];
+  function steps(at) { return CB.connectSteps.indicator(at, STEPS); }
   var BLOCKED = 'Blocked by your host? Connect with a code instead';
   var FORBIDDEN = 'If WordPress shows a blank “Forbidden” page after you approve, your web host blocked the way back to Citebase. ' +
     'Come back here and choose “' + BLOCKED + '”.';
@@ -101,15 +104,18 @@
   function connectDialog(project, state) {
     var address = siteField(state), dialog = null;
     dialog = ask('Connect your WordPress site', [
+      steps(1),
       h('p', { text: 'Next, your WordPress site asks you to approve Citebase. Sign in there if asked, then choose Yes, I approve of this connection.' }),
       field('WordPress site address', address, siteHint(state)),
       h('p', { class: 'muted', text: 'Citebase can then save drafts and change titles and descriptions you approve. You can disconnect any time.' }),
-      h('p', { class: 'muted', text: FORBIDDEN }),
-      h('p', {}, codeLink(project, state, function () { if (dialog) dialog.close(); }))
+      h('details', { class: 'cs-help' }, h('summary', { text: 'Stuck after you approve?' }), h('p', { text: FORBIDDEN }),
+        h('p', {}, codeLink(project, state, function () { if (dialog) dialog.close(); })))
     ], 'Continue to WordPress', async function () {
       var account = CB.sessionId(), r = await call(project, 'connect', { site: address.value });
       if (!/^https:\/\//.test(r.url || '')) throw Error('WordPress is unavailable.');
-      if (account === CB.sessionId()) location.assign(r.url);
+      if (account !== CB.sessionId()) return;
+      CB.connectSteps.leave('wordpress', project);
+      location.assign(r.url);
     });
   }
 
@@ -118,6 +124,7 @@
   function codeDialog(project, state, onDone) {
     var address = siteField(state);
     ask('Connect with a code', [
+      steps(1),
       h('p', { text: 'Use this if your web host blocks the normal approval. Your WordPress site shows Citebase a one-time password, and you paste it here.' }),
       field('WordPress site address', address, siteHint(state))
     ], 'Next', async function (close) {
@@ -130,6 +137,7 @@
     var user = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     var code = h('input', { type: 'password', maxlength: '80', autocomplete: 'off', spellcheck: 'false' });
     ask('Connect with a code', [
+      steps(2),
       h('ol', {},
         h('li', {}, h('a', { href: CB.safeUrl(started.url), target: '_blank', rel: 'noopener noreferrer',
           text: 'Open the approval page on ' + (started.site || 'your site') }), ' (it opens in a new tab). Sign in if asked.'),
@@ -169,6 +177,12 @@
       card.set(status(state)); actions.replaceChildren(); recent.replaceChildren(); hint.textContent = '';
       if (state.configured === false) return;
       var connect = function () { connectDialog(project, state); };
+      // Straight back from the approval on the WordPress site: say what is connected, with the way to change it.
+      if (CB.connectSteps.arrived('wordpress', project) && state.connected && state.site && state.site.matches !== false) {
+        msg.textContent = 'Connected: ' + status(state).account;
+        if (card.openUp) card.openUp();
+        if (CB.toast) CB.toast('WordPress connected: ' + CB.host(state.site.url), { tone: 'ok', ms: 9000, action: { label: 'Change', run: connect } });
+      }
       if (!state.connected) {
         actions.append(button(state.notice || state.error ? 'Reconnect WordPress' : 'Connect WordPress', connect),
           h('button', { type: 'button', class: 'btn link', text: BLOCKED, onclick: function () { codeDialog(project, state, load); } }));
@@ -178,8 +192,9 @@
       if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
         draftForm(project, state.website, function (sent) { msg.textContent = sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.'; load(); });
       }));
-      actions.append(button('Reconnect WordPress', connect, true), button('Disconnect', async function () {
-        var r = await call(project, 'disconnect'); await load(); msg.textContent = r.note;
+      // A healthy connection offers Change; one for the wrong website keeps the word its warning uses.
+      actions.append(button(state.site && state.site.matches === false ? 'Reconnect WordPress' : 'Change', connect, true), button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('wordpress', async function () { var r = await call(project, 'disconnect'); await load(); msg.textContent = r.note; });
       }, true));
       var published = (state.recent || []).filter(function (e) { return e.kind === 'publish'; }).map(function (e) { return e.post_id; });
       (state.recent || []).forEach(function (e) {

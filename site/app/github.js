@@ -38,7 +38,11 @@
     if (!response.ok) { var e = Error(result.error || 'GitHub is unavailable right now.'); e.data = result; throw e; }
     return result;
   }
-  async function connect(project, back) { location.assign((await call(project, 'connect', { return_to: back || 'connections' })).url); }
+  async function connect(project, back) {
+    var url = (await call(project, 'connect', { return_to: back || 'connections' })).url;
+    CB.connectSteps.leave('github', project);
+    location.assign(url);
+  }
 
   /* ---------- choose repository ---------- */
   async function chooseRepo(project, done) {
@@ -61,7 +65,7 @@
         (r.can_write ? '' : ' · you cannot write here'));
     }));
     var error = h('p', { role: 'alert', class: 'form-err' });
-    info.append(h('p', { text: 'Pick the repository whose code builds this website. Citebase only ever opens pull requests there.' }), list, error, install || '');
+    info.append(CB.connectSteps.indicator(2), h('p', { text: 'Pick the repository whose code builds this website. Citebase only ever opens pull requests there.' }), list, error, install || '');
     var save = h('button', { type: 'button', class: 'btn', text: 'Use this repository' });
     save.addEventListener('click', async function () {
       var chosen = list.querySelector('input:checked');
@@ -136,10 +140,14 @@
       if (!active()) return;
       card.set(status(state)); actions.replaceChildren(); pulls.replaceChildren();
       if (state.configured === false) return;
-      if (!state.connected) { button(state.error ? 'Reconnect GitHub' : 'Connect GitHub', function () { return connect(project); }); return; }
+      if (!state.connected) { CB.connectSteps.arrived('github', project); button(state.error ? 'Reconnect GitHub' : 'Connect GitHub', function () { return connect(project); }); return; }
       if (state.repo) button('Publish approved fixes', function () { return publish(project, { onDone: load }); });
-      button(state.repo ? 'Change repository' : 'Choose repository', function () { return chooseRepo(project, load); }, Boolean(state.repo));
-      button('Disconnect GitHub', async function () { await call(project, 'disconnect'); await load(); }, true);
+      button(state.repo ? 'Change' : 'Choose repository', function () { return chooseRepo(project, load); }, Boolean(state.repo));
+      button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('github', async function () { await call(project, 'disconnect'); await load(); });
+      }, true);
+      // Straight back from GitHub's sign-in with no repository chosen yet: the chooser opens by itself.
+      if (!state.repo && CB.connectSteps.arrived('github', project)) chooseRepo(project, load);
       (state.pulls || []).forEach(function (p) {
         pulls.appendChild(h('li', {}, h('a', { class: 'ext', href: CB.safeUrl(p.url), target: '_blank', rel: 'noopener noreferrer', text: '#' + p.number }),
           ' ' + (PR_WORDS[p.status] || p.status) + ' · ' + CB.day(String(p.opened_at || '').slice(0, 10))));

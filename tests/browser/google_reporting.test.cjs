@@ -42,16 +42,19 @@ test('an empty Search Console scan names the website and what the account can op
  assert.deepEqual(found.choices,[]);
  assert.deepEqual(found.unverified,['https://featuredforge.vercel.app/']);
  assert.deepEqual(found.others,['sc-domain:featuredforge.com'],'unverified sites for other addresses stay hidden');
+ // The chooser's full list: names and a reason only, never an id that could be sent back as a choice.
+ assert.deepEqual(found.rest,[{label:'https://featuredforge.vercel.app/',why:'unverified'},{label:'sc-domain:featuredforge.com',why:'other'}]);
 });
 test('an Analytics scan lists other web streams only when none covers the website',async()=>{
  const {scan}=require('../../site/api/_lib/google-reporting');
  const api=async url=>url.includes('accountSummaries')?{accountSummaries:[{propertySummaries:[{property:'properties/12',displayName:'A'}]}]}
   :{dataStreams:[{name:'properties/12/dataStreams/9',type:'WEB_DATA_STREAM',webStreamData:{defaultUri:'https://featuredforge.com'}}]};
  const empty=await scan('ga4',api,'featuredforge.vercel.app');
- assert.deepEqual({...empty,choices:empty.choices.length},{website:'featuredforge.vercel.app',checked:1,choices:0,unverified:[],others:['https://featuredforge.com']});
+ assert.deepEqual({...empty,choices:empty.choices.length},{website:'featuredforge.vercel.app',checked:1,choices:0,unverified:[],others:['https://featuredforge.com'],rest:[{label:'A',why:'other'}]});
  const match=await scan('ga4',api,'https://featuredforge.com/');
  assert.deepEqual(match.choices.map(c=>c.id),['properties/12']);
  assert.deepEqual(match.others,[]);
+ assert.deepEqual(match.rest,[],'a property that matches is a choice, not part of the rest');
 });
 test('a Search Console sync adds daily, page, country, device and previous-period lists',async()=>{
  const asked=[];

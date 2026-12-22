@@ -77,7 +77,9 @@
         showLink(r.url);
         report(await api.status(project).catch(function () { return state; }));
       }, opts.compact);
-      if (!opts.compact) button('Disconnect', async function () { await api.disconnect(project); await load(); }, true);
+      if (!opts.compact) button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('sheets', async function () { await api.disconnect(project); await load(); });
+      }, true);
     }
     load();
     return box;
