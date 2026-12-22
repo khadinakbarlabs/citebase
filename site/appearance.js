@@ -7,7 +7,8 @@
 })();
 
 /* Dashboard look preferences (accent, spacing, tips, hidden overview blocks), applied before paint.
-   Storage stays here; app/customize.js only calls window.CitebasePrefs. */
+   This browser's copy stays here; app/customize.js only calls window.CitebasePrefs. A signed-in dashboard also
+   keeps them in the visitor's Apify account (app/account-settings.js); this file never calls anything. */
 (function () {
   'use strict';
   const key = 'citebase.prefs';
@@ -38,7 +39,21 @@
   function read() {
     try { return clean(JSON.parse(localStorage.getItem(key) || '{}')); } catch { return fresh(); }
   }
-  let prefs = read();
+  // When this browser's copy last changed, and which account it belongs to (a short tag, '' for nobody yet).
+  function readMark() {
+    try {
+      const s = JSON.parse(localStorage.getItem(key) || '{}');
+      return { changedAt: Number.isSafeInteger(s.changedAt) && s.changedAt > 0 ? s.changedAt : 0,
+        account: /^(?:[a-f0-9]{16}|unknown)$/.test(s.account) ? s.account : '' };
+    } catch { return { changedAt: 0, account: '' }; }
+  }
+  function equal(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function store() {
+    try { localStorage.setItem(key, JSON.stringify(Object.assign({}, prefs, mark))); } catch { /* Keep this tab's choice. */ }
+  }
+  // A look chosen in the sample stays in this browser: it is not a newer choice for anyone's account.
+  const sample = typeof location !== 'undefined' && /[?&]demo=1(?:&|$)/.test(location.search || '');
+  let prefs = read(), mark = readMark();
   function apply() {
     root.dataset.accent = prefs.accent;
     root.dataset.density = prefs.density;
@@ -50,12 +65,32 @@
   window.CitebasePrefs = {
     get: function () { return clean(prefs); },
     set: function (next) {
-      prefs = clean(next); apply();
-      try { localStorage.setItem(key, JSON.stringify(prefs)); } catch { /* Keep this tab's choice. */ }
+      const wanted = clean(next);
+      if (equal(wanted, prefs)) return;
+      prefs = wanted; apply();
+      // Always later than the copy it replaces, even when this device's clock is behind.
+      if (!sample) mark = { changedAt: Math.max(Date.now(), mark.changedAt + 1), account: mark.account };
+      store();
+      if (!sample && window.dispatchEvent) window.dispatchEvent(new Event('citebase-prefs'));
     },
-    reset: function () { this.set(fresh()); }
+    reset: function () { this.set(fresh()); },
+    // For app/account-settings.js: this copy with its mark, and taking over the account's copy.
+    record: function () { return { prefs: clean(prefs), changedAt: mark.changedAt, account: mark.account }; },
+    own: function (account) {
+      mark = { changedAt: mark.changedAt, account: account };
+      try { if (localStorage.getItem(key) !== null) store(); } catch { /* Storage is optional. */ }
+    },
+    adopt: function (next, changedAt, account) {
+      const wanted = clean(next), changed = !equal(wanted, prefs);
+      if (!changed && mark.changedAt === changedAt && mark.account === account) return false;
+      prefs = wanted; mark = { changedAt: changedAt, account: account };
+      if (changed) apply();
+      store();
+      return changed;
+    },
+    fresh: function () { return fresh(); }
   };
   window.addEventListener('storage', function (event) {
-    if (event.key === key || event.key === null) { prefs = read(); apply(); }
+    if (event.key === key || event.key === null) { prefs = read(); mark = readMark(); apply(); }
   });
 })();

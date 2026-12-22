@@ -476,7 +476,7 @@
 
   /* ---------- Citebase calls ---------- */
   var readTools = new Set(['get_history', 'quote_cost', 'next_steps', 'get_playbook', 'measure_recommendation_share',
-    'check_ai_content', 'check_outreach_draft', 'dashboard_storage_review', 'dashboard_balance_read']);
+    'check_ai_content', 'check_outreach_draft', 'dashboard_storage_review', 'dashboard_balance_read', 'dashboard_settings_read']);
   // Some list/get operations also create records or pause an expired schedule. Only replay known reads.
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',

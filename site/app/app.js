@@ -295,6 +295,7 @@
       if (!current()) return;
       page();
       var list = r.projects || [];
+      CB.accountSettings.keepOnly(list.map(function (p) { return p.project; }));
       var newBtn = CB.demo && CB.api ? h('a', { class: 'btn', href: './?signin=1#/new', text: 'Add your own project' }) :
         h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: openNew });
       // Sample dashboard: the same 3 setup steps as practice. Nothing is saved or charged.
@@ -574,7 +575,8 @@
     var FR = CB.firstResult;
     if (CB.demo || !FR || !(shownResult === slug || FR.due(slug, d, FR.seenList()))) return null;
     var model = FR.model(d);
-    if (!model) return null;
+    // Another device may already have shown it: wait for the account's copy, which then draws Home again.
+    if (!model || !CB.accountSettings.settled()) return null;
     shownResult = slug;
     return FR.panel(model, { name: name, onDone: function () { FR.markSeen(slug); shownResult = null; } });
   }
@@ -1360,7 +1362,7 @@
   CB.startAuth().then(function (state) {
     if (state === 'redirecting') return;
     if (state === 'unavailable') { failed(new Error('Could not check your sign-in. Check your connection and try again.'), function () { location.reload(); }); return; }
-    if (state === 'demo' || state === 'in') { access = state; accountBar(); route(); return; }
+    if (state === 'demo' || state === 'in') { access = state; accountBar(); CB.accountSettings.start(); route(); return; }
     // A signed-out visitor always sees the Citebase sign-in screen first, never a surprise Apify page.
     signedOut(state === 'failed' ? 'Sign-in could not be finished. Please try again.' : state === 'cancelled' ? 'Sign-in was cancelled.'
       : state === 'ended' ? CB.endedMessage : '');

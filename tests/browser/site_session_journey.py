@@ -23,6 +23,44 @@ def sign_out(page):
     page.get_by_role("button", name="Sign out").click()
 
 
+def choose_look(page):
+    with page.expect_response(lambda r: r.request.method == "POST" and "dashboard_settings_save" in (r.request.post_data or "")) as saved:
+        page.locator(".customize-open").click()
+        panel = page.get_by_role("dialog", name="Customize")
+        panel.get_by_role("radio", name="Teal").click()
+        panel.get_by_role("radio", name="Compact").click()
+        panel.get_by_role("button", name="Done").click()
+    assert saved.value.json()["result"]["saved"] is True
+
+
+def check_second_browser(pw, base, rules, cookies):
+    """The same account in a browser that has never seen Citebase: only the sign-in is shared."""
+    browser = pw.chromium.launch(channel=os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome"),
+                                 args=["--host-resolver-rules=" + rules, "--no-proxy-server"])
+    try:
+        ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+        ctx.add_cookies(cookies)
+        page = ctx.new_page()
+        settings_calls = []
+        page.on("request", lambda r: settings_calls.append(r.url) if "dashboard_settings" in (r.post_data or "") else None)
+        page.goto(base + "/app/?demo=1")
+        expect(page.get_by_role("heading", name="Sample projects")).to_be_visible()
+        page.goto(base)
+        expect(page.locator("html")).to_have_attribute("data-accent", "violet")
+        assert not settings_calls, "the sample and the landing page never load account settings"
+        page.goto(base + "/app/")
+        expect_signed_in(page)
+        expect(page.locator("html")).to_have_attribute("data-accent", "teal")
+        expect(page.locator("html")).to_have_attribute("data-density", "compact")
+        page.reload()
+        # Painted from this browser's copy before anything is asked.
+        assert page.evaluate("document.documentElement.dataset.accent") == "teal"
+        expect_signed_in(page)
+    finally:
+        browser.close()
+    print("PASS look settings chosen in one browser appear in a second one, never in the sample or the landing page")
+
+
 def main():
     script = Path(__file__).with_name("site_session_fixture.cjs")
     with tempfile.TemporaryDirectory() as output, tempfile.TemporaryDirectory() as profile:
@@ -123,6 +161,8 @@ def main():
                 assert any(call["tool"] == "get_history" for call in project_calls)
                 assert not remote_actor_calls
                 print("PASS signed-in first project and saved audit through the same-origin Actor function")
+                choose_look(page)
+                check_second_browser(pw, base, rules, ctx.cookies())
                 page.goto(base)
                 expect(page.locator("[data-account-link]").and_(page.get_by_role("link", name="Dashboard", exact=True))).to_have_count(3)
                 ctx.close()
@@ -149,6 +189,8 @@ def main():
                 page.get_by_role("link", name="Sign in with Apify").first.click()
                 page.get_by_role("link", name="Allow fixture").click()
                 expect(page.get_by_text("fixture-owner-2", exact=True)).to_be_visible()
+                # The first account's look stays with that account.
+                expect(page.locator("html")).to_have_attribute("data-accent", "violet")
                 expect(stale.get_by_text("fixture-owner-1", exact=True)).to_be_visible()
                 stale.evaluate("""() => { CB.apify('POST', 'acts/fixture~offline/runs', {}).catch(() => {}); }""")
                 expect(stale.get_by_text("fixture-owner-2", exact=True)).to_be_visible()

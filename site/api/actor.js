@@ -1,6 +1,7 @@
 'use strict';
 const {actorCredential, trustedPost} = require('./session.js');
 const {accountBalance} = require('./_lib/balance.js');
+const {accountSettings} = require('./_lib/settings.js');
 
 const ACTOR = 'https://khadinakbar--citebase.apify.actor/run';
 const MAX_BODY = 2 * 1024 * 1024;  // Same wire-size limit as connector/server.py.
@@ -149,14 +150,16 @@ module.exports = async function actorHandler(req, res) {
   if (body.tooLarge) return fail(res, 413, 'Request is too large (limit 2 MB). Send less data.');
   if (!body.raw) return fail(res, 400, 'Send a Citebase tool and its arguments as JSON.');
   const balanceAction = ['dashboard_balance_read','dashboard_balance_save'].includes(body.data.tool);
-  if (balanceAction || ['dashboard_storage_review', 'dashboard_restrict_storage'].includes(body.data.tool)) {
+  const settingsAction = ['dashboard_settings_read','dashboard_settings_save'].includes(body.data.tool);
+  if (balanceAction || settingsAction || ['dashboard_storage_review', 'dashboard_restrict_storage'].includes(body.data.tool)) {
     try {
-      const operation = balanceAction ? accountBalance : projectStorage;
+      const operation = balanceAction ? accountBalance : settingsAction ? accountSettings : projectStorage;
       const result = await operation(body.data.tool, body.data.arguments, (path, options) => apifyStorage(access, path, options));
       return reply(res, 200, {ok:true, result});
     } catch (error) {
       if (error instanceof StorageReviewError) return fail(res, error.status, error.message);
       if (balanceAction) return fail(res, 400, 'Could not verify the billing balance. Check the amount, billing dates and private storage in your Apify account.');
+      if (settingsAction) return fail(res, 400, 'Could not save or read the look settings in your Apify account.');
       return fail(res, 502, 'Could not verify project storage. Review its current sharing in Apify before retrying.');
     }
   }

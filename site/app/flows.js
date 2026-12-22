@@ -939,6 +939,7 @@
         'Stopping checks and deleting records. This can take a minute.'));
       CB.work(project, 'project_delete', { confirm: project }).then(function () {
         J.forgetProject(project);
+        CB.accountSettings.drop(project);
         close(); CB.refresh(); CB.toast((name || project) + ' deleted');
         // Leave the deleted project's pages. Someone who already moved on stays where they are.
         if (location.hash.split('?')[0].indexOf('#/p/' + project + '/') === 0 || location.hash === '#/p/' + project) location.hash = '#/';
