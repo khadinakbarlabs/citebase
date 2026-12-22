@@ -880,7 +880,7 @@
     // The saved list, with add, reword and remove, sits on this page, also for a project with no questions yet.
     // The Questions tile counts the tracked list, the same number as the editor's "N of 50".
     var onTracked = null, onCount = null, trackedCount = null;
-    function counted(state) { trackedCount = (state.questions || []).length; if (onCount) onCount(); }
+    function counted(state) { trackedCount = CB.questionsEditor.savedCount(state); if (onCount) onCount(); }
     var manage = CB.hasProjectWork && CB.questionsEditor
       ? CB.questionsEditor.mount(slug, { cls: 'card', ideas: qs.length || d.panel_prompts ? null : suggestionsFrom(d), onLoad: counted, onState: function (state) { counted(state); if (onTracked) onTracked(state.questions || []); } }) : null;
     if (!qs.length) {

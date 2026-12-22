@@ -532,6 +532,14 @@ async def publish_questions(be, project, panel, state):
 
 
 async def execute(project, operation, data):
+    """The setup state. `questions_saved` says whether its questions are the project's saved list, the one an AI check
+    asks, or still a draft from the website that nobody has kept yet."""
+    state = await _execute(project, operation, data)
+    be = await storage.get_backend()
+    return {**state, "questions_saved": bool(await be.get(storage.key(project, "panel")))}
+
+
+async def _execute(project, operation, data):
     reading = operation == "onboarding_get"
     if reading:
         work.valid_keys(data, ())

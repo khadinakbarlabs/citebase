@@ -51,6 +51,12 @@
   function said(error, pattern) { return pattern.test(String((error && (error.raw || error.message)) || '')); }
   function staleList(error) { return said(error, /revision has changed/i); }
   function rewordUnsupported(error) { return said(error, /only the supported fields/i); }
+  // Setup drafts questions from the website. Until one save keeps them, an AI check cannot ask them.
+  // An older service does not say which it is; then the list is shown as before.
+  function unsaved(state) { return state.questions_saved === false && (state.questions || []).length > 0; }
+  function savedCount(state) { return unsaved(state) ? 0 : (state.questions || []).length; }
+  // The service leaves out a question it already lists, so this saves the draft exactly as it is.
+  function keepChange(state) { return { add: [wording(state.questions[0])] }; }
   // The sample: the same change applied to a copy. Nothing is sent anywhere.
   function practise(state, change, stamp) {
     var removed = new Set(change.remove || []), edits = new Map((change.edit || []).map(function (e) { return [e.prompt_id, e.prompt]; }));
@@ -198,13 +204,16 @@
       return h('div', { class: 'qe-bulk' }, area, h('div', { class: 'qe-bulk-foot' }, count, add));
     }
     function draw() {
-      var tracked = state.questions || [], ideas = offers(state, opts.ideas), full = tracked.length >= MAX;
-      var counter = h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': tracked.length + ' of ' + MAX + ' questions used', text: tracked.length + ' of ' + MAX });
+      var tracked = state.questions || [], ideas = offers(state, opts.ideas), full = tracked.length >= MAX, draft = unsaved(state), used = savedCount(state);
+      var counter = h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': used + ' of ' + MAX + ' questions used', text: used + ' of ' + MAX });
       var parts = [h('div', { class: 'card-top qe-top' }, h('div', {}, h('h3', { text: 'Tracked questions' }),
         h('p', { class: 'sub', text: 'Asked in every AI check.' })), counter), addOne(full)];
       if (bulkOpen && !full) parts.push(bulk(tracked));
       parts.push(note);
-      parts.push(tracked.length ? h('ul', { class: 'qe-list', 'aria-label': 'Tracked questions' }, tracked.map(function (q, i) { return row(q, i, tracked); }))
+      if (draft) parts.push(h('div', { class: 'qe-draft' }, h('p', { text: 'Suggested from your website. Not saved yet.' }),
+        h('button', { type: 'button', class: 'btn small qe-keep', text: tracked.length === 1 ? 'Save this question' : 'Save these ' + tracked.length,
+          onclick: function () { save([keepChange(state)], focusOn('.qe-new')); } })));
+      parts.push(tracked.length ? h('ul', { class: 'qe-list', 'aria-label': draft ? 'Questions not saved yet' : 'Tracked questions' }, tracked.map(function (q, i) { return row(q, i, tracked); }))
         : h('p', { class: 'qe-empty', text: 'No questions yet. Add your first one above.' }));
       if (ideas.length) parts.push(h('div', { class: 'qe-ideas' }, h('h4', { text: 'Suggested' }),
         h('ul', { class: 'qe-idea-list', 'aria-label': 'Suggested questions' }, ideas.map(function (q, i) {
@@ -240,7 +249,7 @@
     return host;
   }
 
-  CB.questionsEditor = { card: card, mount: mount, MAX: MAX, PER_SAVE: PER_SAVE, tidy: tidy, wordingError: wordingError, room: room, offers: offers,
+  CB.questionsEditor = { card: card, mount: mount, MAX: MAX, PER_SAVE: PER_SAVE, tidy: tidy, wordingError: wordingError, room: room, offers: offers, unsaved: unsaved, savedCount: savedCount, keepChange: keepChange,
     parseLines: parseLines, linesSummary: linesSummary, chunks: chunks, rewordChange: rewordChange, rewordFallback: rewordFallback,
     staleList: staleList, rewordUnsupported: rewordUnsupported, practise: practise };
 })();
