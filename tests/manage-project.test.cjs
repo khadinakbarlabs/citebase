@@ -127,7 +127,7 @@ test('the AI check reads its tools from the priced runs and only the newest pric
     {name: 'AI assistants, questions 2 of 2', input: {platforms: ['perplexity', 'chatgpt']}}, {name: 'Google AI Overviews', input: {queries: ['x']}}];
   assert.deepEqual(Array.from(quotedEngines(runs)), ['chatgpt', 'google-aio', 'perplexity']);
   assert.deepEqual(Array.from(quotedEngines([])), []);
-  const check = flows.slice(flows.indexOf('  F.aiCheck = function'), flows.indexOf('  function currentJob('));
+  const check = flows.slice(flows.indexOf('  F.aiCheck = function'), flows.indexOf('  function openPrior('));
   // Chosen tools travel with the price request, and a start checks it still holds the newest price.
   assert.match(check, /args\.platforms = platforms/);
   assert.match(check, /if \(submitting \|\| go\.disabled \|\| turn !== asked\) return;/);

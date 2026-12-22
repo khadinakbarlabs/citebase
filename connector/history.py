@@ -124,6 +124,13 @@ def answer_key(row: dict) -> tuple:
             row.get("language") or "", row.get("device") or "")
 
 
+def resent_sources(existing: list[dict], new_rows: list[dict]) -> set[str]:
+    """Finished runs whose answers this round already holds. A round's rows are stored in one write, so a run is either
+    fully there or not there at all: seeing one of its answers means a repeated import has nothing left to add."""
+    held = {r.get("source_dataset_id") for r in existing} - {None}
+    return held & {r.get("source_dataset_id") for r in new_rows}
+
+
 def clean_experiments(experiments: list[dict] | None) -> list[dict]:
     if not experiments:
         return []
@@ -327,8 +334,15 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     to_write: dict[str, list[dict]] = {}
     notes: list[str] = []
     answer_records: dict[str, tuple[str, dict]] = {}
+    resent: dict[str, set[str]] = {}  # rounds that already hold every answer sent: only the project record may need them
     for label, new_rows in groups.items():
         existing = await be.get(stg.key(slug, "runs", label))
+        held = resent_sources(existing or [], new_rows) if not replace else set()
+        if held and all(r.get("source_dataset_id") in held for r in new_rows):
+            # The same finished runs again, for example after an import that was cut off between the two writes below.
+            notes.append(f"Round '{label}': {len(new_rows)} answers were already saved and were not added again.")
+            resent[label] = held
+            continue
         # A round left with answers only to questions that were since removed or reworded reads as empty everywhere,
         # so new answers join it. Refusing them here would fail after the paid check has already run.
         retired_only = bool(existing) and not any(r.get("prompt_id") in panel_rows for r in existing)
@@ -343,7 +357,8 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             # The same answers sent twice (a retry after a slow save) must not count twice: an answer already saved
             # for this question and engine at the same moment is left out.
             seen = {answer_key(r) for r in existing if has_time(r.get("answered_at"))}
-            fresh = [r for r in new_rows if not (has_time(r.get("answered_at")) and answer_key(r) in seen)]
+            fresh = [r for r in new_rows if r.get("source_dataset_id") not in held
+                     and not (has_time(r.get("answered_at")) and answer_key(r) in seen)]
             if len(fresh) < len(new_rows):
                 notes.append(f"Round '{label}': {len(new_rows) - len(fresh)} answers were already saved and were not "
                              "added again.")
@@ -399,6 +414,11 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
         kept = [] if replace else list(imports.get(label) or [])  # a replaced round holds none of its old datasets
         if source_ids or replace:
             imports[label] = list(dict.fromkeys([*kept, *(source_ids or [])]))
+    for label, held in resent.items():
+        meta.setdefault("panel_hashes", {}).setdefault(label, cl.panel_hash(panel_rows))
+        meta["snapshots"].setdefault(label, today())
+        linked = list(imports.get(label) or [])
+        imports[label] = [*linked, *(ds for ds in source_ids or [] if ds in held and ds not in linked)]
     if new_experiments:
         current = await be.get(stg.key(slug, "experiments")) or []
         for e in new_experiments:

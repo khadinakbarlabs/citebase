@@ -563,18 +563,13 @@
   };
 
   /* ---------- paid AI check: plan, confirm, start, watch, import ---------- */
-  function pending() { try { return JSON.parse(sessionStorage.getItem('cb.pending') || '[]'); } catch (e) { return []; } }
-  function setPending(list) { sessionStorage.setItem('cb.pending', JSON.stringify(list)); }
-  var starting = new Set(), watching = new Map();
-  function watchKey(project) { return CB.sessionId() + '/' + project; }
-  function rememberJob(job) {
-    setPending(pending().filter(function (j) { return j.project !== job.project; }).concat([job]));
-  }
-  function matchingJob(a, b) { return a.project === b.project && a.at === b.at; }
-  function clearJob(job) { setPending(pending().filter(function (j) { return !matchingJob(j, job); })); }
+  // The receipt of a started check, this tab's copy and the one in the visitor's Apify account, lives in check-job.js.
+  var J = CB.checkJob, pending = J.pending, starting = J.starting, watching = J.watching, watchKey = J.key;
   function reviewStart(project, job, done) {
     var account = CB.sessionId(), key = watchKey(project);
-    var unresolvedStart = job.startState && !starting.has(key), unresolvedImport = job.importState && !watching.has(key);
+    var unresolvedStart = job.startState && !starting.has(key) && !(job.startState === 'starting' && J.active(job));
+    // A saved receipt finishes an interrupted import by itself. Only a refused or unconfirmed one needs a person.
+    var unresolvedImport = job.importState && !watching.has(key) && (!J.kept() || job.importState === 'refused' || !!job.unconfirmed);
     var explanation = 'This project already has a check in progress. Its results appear here when the runs finish.';
     if (unresolvedStart) explanation = 'A previous start has an unknown outcome. Review the account activity and import its finished results before clearing this notice.';
     if (job.startState === 'partial') explanation = 'Apify accepted the runs listed below and declined the next start for billing. Review their results in Activity before clearing this notice.';
@@ -585,8 +580,11 @@
     if (unresolvedStart || unresolvedImport) controls.push({label:unresolvedImport ? 'I reviewed this import in Activity' : 'I reconciled these starts in Activity', onclick:function (close) {
       close();
       if (account !== CB.sessionId()) return;
-      clearJob(job);
-      if (done) done();
+      J.clear(job).then(function (cleared) {
+        if (account !== CB.sessionId()) return;
+        if (!cleared) CB.toast('This check changed in another tab or device.', { tone: 'info' });
+        if (done) done();
+      }, function (e) { if (account === CB.sessionId()) CB.toast('Could not clear this notice. ' + e.message, true); });
     }});
     F.dialog('Previous AI check', h('div',{},
       h('p',{text:explanation}),
@@ -610,8 +608,8 @@
   F.aiCheck = function (project, d, done) {
     if (sampleOnly()) return;
     var account = CB.sessionId(), key = watchKey(project);
-    var prior = pending().find(function (j) {return j.project === project;});
-    if (prior) {reviewStart(project, prior, done); return;}
+    var prior = J.mine(project);
+    if (prior) {openPrior(project, prior, d, done); return;}
     // The tool picker stays; the plan under it (price, runs, usage) is drawn again for every price that is asked for.
     var tools = h('fieldset', { class: 'ai-tools', hidden: true }, h('legend', { text: 'AI tools to ask' }));
     var toolNote = h('p', { class: 'ai-tools-note', role: 'status' });
@@ -687,7 +685,7 @@
         // A price that is no longer the newest one never starts anything.
         if (submitting || go.disabled || turn !== asked) return;
         if (account !== CB.sessionId()) { dlg.close(); return; }
-        var current = pending().find(function (j) { return j.project === project; });
+        var current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         submitting = true;
         tools.disabled = true;   // the ticks are fixed from here: the runs below are the ones that were priced
@@ -701,101 +699,94 @@
           return;
         }
         if (account !== CB.sessionId() || !dlg.el.open || turn !== asked) return;
-        current = pending().find(function (j) { return j.project === project; });
+        current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         usage.bind(null);
         busy(go, true, 'Starting…');
         var job = {project:project, round:round, append:exists, runs:[], startState:'starting', at:new Date().toISOString()};
         var starts = [];
         runs.forEach(function (r) { for (var i = 0; i < (r.times || 1); i++) starts.push(r); });
-        try {
-          // Persist before the first POST. A lost response requires reconciliation, never an automatic paid retry.
-          rememberJob(job);
-        } catch (_) {
-          costLine.textContent = 'Your browser could not record the confirmation. Enable tab storage before starting.';
-          submitting = false; tools.disabled = false; busy(go,false,'Yes, start the paid check'); usage.bind(go); return;
+        function notStarted(text) {
+          costLine.textContent = text;
+          submitting = false; tools.disabled = false; busy(go,false,'Yes, start the paid check'); usage.bind(go);
         }
         starting.add(key);
         try {
-          for (var item of starts) {
-            if (account !== CB.sessionId()) return;
-            var child = await CB.apify('POST',actorPath(item.actor)+'/runs?maxTotalChargeUsd='+encodeURIComponent(item.max_cost_per_run_usd),item.input);
-            if (account !== CB.sessionId()) return;
-            if (!child || !child.id) throw new Error('The check did not confirm it started. Open Activity to see if it is running before you try again.');
-            job.runs.push(child.id); rememberJob(job);
-          }
-          delete job.startState;
-          rememberJob(job); dlg.close(); CB.toast('Started '+job.runs.length+' runs'); if (done) done();
-        } catch (e) {
+          // Persist before the first POST. A lost response requires reconciliation, never an automatic paid retry.
+          var before = await recordStart(job, starts.length);
           if (account !== CB.sessionId()) return;
-          var billingError = CB.usage.errorDetails(e);
-          if (billingError) {
-            try {
-              if (job.runs.length) { job.startState = 'partial'; rememberJob(job); }
-              else clearJob(job);
-            } catch (_) { /* The original receipt remains available for manual reconciliation. */ }
-            CB.clear(costLine).appendChild(billingError);
-            costLine.appendChild(h('p',{text:job.runs.length ? 'Apify accepted ' + job.runs.length + (job.runs.length === 1 ? ' run' : ' runs') + ' before declining the next start. Review Activity for results.' : 'No runs were started.'}));
-            if (job.runs.length) costLine.appendChild(h('a',{class:'ext',href:'#/activity',text:'Review accepted runs',onclick:dlg.close}));
-            go.textContent = 'Start declined';
-            return;
-          }
-          job.startState = 'uncertain';
-          try { rememberJob(job); } catch (_) { /* The original pending receipt still prevents a direct retry. */ }
-          costLine.textContent = 'Start interrupted. Review Activity before starting another check. Confirmed run IDs: '+(job.runs.join(', ') || 'none received')+'. '+e.message;
+          if (before.other) { dlg.close(); starting.delete(key); reviewStart(project, before.other, done); return; }
+          if (before.error) { notStarted(before.error); return; }
+          if (!dlg.el.open) { J.withdraw(job).catch(function () { /* An empty receipt is left for review. */ }); return; }
+          await startRuns(job, starts, { account: account, dlg: dlg, costLine: costLine, go: go, done: done });
         } finally { starting.delete(key); }
       });
       dlg.foot.appendChild(askCost); dlg.foot.appendChild(h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close })); dlg.foot.appendChild(go);
     }
     ask(null);
   };
-  function currentJob(account, job) {
-    return account === CB.sessionId() && pending().some(function (j) { return matchingJob(j, job); });
+  // A notice from an earlier visit may be settled on another device by now, so it is read again first.
+  function openPrior(project, prior, d, done) {
+    var account = CB.sessionId();
+    J.current(project).then(function (job) {
+      if (account !== CB.sessionId()) return;
+      if (job) reviewStart(project, job, done); else F.aiCheck(project, d, done);
+    }, function () { if (account === CB.sessionId()) reviewStart(project, prior, done); });
   }
-  async function checkRuns(job, account) {
-    var runs = await Promise.all(job.runs.map(function (id) { return CB.apify('GET', 'actor-runs/' + id); }));
-    if (!currentJob(account, job)) return null;
-    var finished = runs.filter(function (r) { return ['SUCCEEDED','FAILED','ABORTED','TIMED-OUT'].includes(r.status); });
-    var status = {job:job, runs:runs, done:finished.length, total:runs.length};
-    if (finished.length !== runs.length) return status;
-    var accepted = runs.filter(function (r) { return r.status === 'SUCCEEDED'; });
-    if (!accepted.length) {
-      clearJob(job);
-      status.error = 'No runs succeeded, so there are no results to import.';
-      return status;
-    }
-    // Record the attempt before sending it. A reloaded tab can reconcile these IDs and the saved round.
-    job.importState = 'submitted';
-    rememberJob(job);
+  // Saves the receipt before anything is paid for. {} means it is recorded; otherwise nothing may start.
+  async function recordStart(job, count) {
+    if (count > J.MAX_RUNS) return { error: 'This check is too large to start here. Pick fewer AI tools.' };
+    try { J.remember(job); }
+    catch (_) { return { error: 'Your browser could not record the confirmation. Enable tab storage before starting.' }; }
+    var reply = null;
+    try { reply = await J.save(job); } catch (_) { /* told below */ }
+    if (reply && reply.saved) return {};
+    if (reply && reply.job) return { other: J.adopt(job.project, reply) };
+    await J.withdraw(job).catch(function () { /* An empty receipt is left for review. */ });
+    return { error: 'Citebase could not record the confirmation in your Apify account. Nothing was started. Try again.' };
+  }
+  async function keepStep(job) {
+    var reply = await J.save(job);
+    if (!reply.saved) throw new Error('This check changed in another tab or device.');
+  }
+  async function startRuns(job, starts, ui) {
+    function gone() { return ui.account !== CB.sessionId(); }
     try {
-      status.imported = await CB.tool('import_ai_results', { project:job.project, dataset_ids:accepted.map(function (r) { return r.defaultDatasetId; }),
-        save:true, snapshot:job.round, append:!!job.append });
+      for (var i = 0; i < starts.length; i++) {
+        if (gone()) return;
+        var item = starts[i];
+        var child = await CB.apify('POST',actorPath(item.actor)+'/runs?maxTotalChargeUsd='+encodeURIComponent(item.max_cost_per_run_usd),item.input);
+        if (gone()) return;
+        if (!child || !child.id) throw new Error('The check did not confirm it started. Open Activity to see if it is running before you try again.');
+        job.runs.push(child.id);
+        // The last accepted run and "everything started" are one step.
+        if (i === starts.length - 1) delete job.startState;
+        await keepStep(job);
+      }
+      ui.dlg.close(); CB.toast('Started '+job.runs.length+' runs'); if (ui.done) ui.done();
     } catch (e) {
-      if (!currentJob(account, job)) return null;
-      status.error = 'Review the saved AI check and Activity before importing again. ' + e.message;
-      return status;
+      if (!gone()) await startStopped(job, e, ui);
     }
-    if (!currentJob(account, job)) return null;
-    clearJob(job);
-    CB.refresh();
-    return status;
   }
-  // Project views can ask about the same run while its poll or import is still outstanding.
-  F.watch = function (project) {
-    var key = watchKey(project);
-    if (watching.has(key)) return watching.get(key);
-    var job = pending().find(function (j) { return j.project === project; });
-    if (!job) return Promise.resolve(null);
-    if (job.importState) return Promise.resolve({job:job, error:'An earlier import needs review. Compare the saved AI check with Activity, then open Run AI check to clear the notice.'});
-    if (job.startState) {
-      if (starting.has(key)) return Promise.resolve({job:job, runs:[], done:0, total:1});
-      if (job.startState === 'partial') return Promise.resolve({job:job, error:'Apify declined part of the check for billing. Open Run AI check to review the accepted runs in Activity.'});
-      return Promise.resolve({job:job, error:'A previous start needs review. Open Run AI check to reconcile it against Activity.'});
+  async function startStopped(job, e, ui) {
+    var billingError = CB.usage.errorDetails(e), count = job.runs.length;
+    if (billingError && !count) {
+      await J.clear(job).catch(function () { /* The original receipt remains available for manual reconciliation. */ });
+    } else {
+      job.startState = billingError ? 'partial' : 'uncertain';
+      await J.save(job).catch(function () { job.unsaved = true; try { J.remember(job); } catch (_) { /* The receipt in the account still prevents a direct retry. */ } });
     }
-    var poll = checkRuns(job, CB.sessionId()).finally(function () { watching.delete(key); });
-    watching.set(key, poll);
-    return poll;
-  };
+    if (ui.account !== CB.sessionId()) return;
+    if (!billingError) {
+      ui.costLine.textContent = 'Start interrupted. Review Activity before starting another check. Confirmed run IDs: '+(job.runs.join(', ') || 'none received')+'. '+e.message;
+      return;
+    }
+    CB.clear(ui.costLine).appendChild(billingError);
+    ui.costLine.appendChild(h('p',{text:count ? 'Apify accepted ' + count + (count === 1 ? ' run' : ' runs') + ' before declining the next start. Review Activity for results.' : 'No runs were started.'}));
+    if (count) ui.costLine.appendChild(h('a',{class:'ext',href:'#/activity',text:'Review accepted runs',onclick:ui.dlg.close}));
+    ui.go.textContent = 'Start declined';
+  }
+  F.watch = J.watch;
   F.importRuns = function (runs, projects, done) {
     if (sampleOnly()) return;
     var sel = h('select', {}, projects.map(function (p) { return h('option', { value: p.project, text: p.brand || p.project }); }));
@@ -947,6 +938,7 @@
       CB.clear(status).appendChild(h('p', { class: 'del-busy' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
         'Stopping checks and deleting records. This can take a minute.'));
       CB.work(project, 'project_delete', { confirm: project }).then(function () {
+        J.forgetProject(project);
         close(); CB.refresh(); CB.toast((name || project) + ' deleted');
         // Leave the deleted project's pages. Someone who already moved on stays where they are.
         if (location.hash.split('?')[0].indexOf('#/p/' + project + '/') === 0 || location.hash === '#/p/' + project) location.hash = '#/';

@@ -505,16 +505,18 @@
   var watchTimer = null;
   function watchRuns(slug, live) {
     clearTimeout(watchTimer);
-    if (!live.isConnected || live.awaitingCheck || !CB.flows.pending().some(function (x) { return x.project === slug; })) return;
+    if (!live.isConnected || live.awaitingCheck) return;
     live.awaitingCheck = true;
     CB.flows.watch(slug).then(function (st) {
       live.awaitingCheck = false;
       if (!st || !document.body.contains(live)) return;
       CB.clear(live);
+      if (st.gone) { route(); return; }   // finished in another tab or device: show its saved results
       if (st.imported || st.error) {
         live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
           h('span', { text: st.error || 'Saved as AI check "' + st.job.round + '". The charts below are up to date.' })));
         if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected) route(); }, 1200);
+        if (st.retry) watchTimer = setTimeout(function () { watchRuns(slug, live); }, 60000);
         return;
       }
       var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(st.done / st.total * 100) + '%';

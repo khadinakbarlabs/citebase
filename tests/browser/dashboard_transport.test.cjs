@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {webcrypto} = require('node:crypto');
+const checkJobs = require('./_check_jobs.cjs');
 
 const source = name => fs.readFileSync(path.join(__dirname, '../../site/app', name), 'utf8');
 const tokenUrl = 'https://signin.example.test/token';
@@ -12,6 +13,7 @@ const actorOrigin = 'https://khadinakbar--citebase.apify.actor';
 const runUrl = actorOrigin + '/run';
 const relayUrl = '/api/actor/';
 const turn = () => new Promise(resolve => setImmediate(resolve));
+const settle = async () => { for (let i = 0; i < 12; i++) await turn(); };
 const response = (body, status = 200) => ({status, ok: status >= 200 && status < 300, json: async () => body});
 const toolReply = result => response({ok: true, result});
 const newTokens = () => response({access_token: 'access-2', refresh_token: 'refresh-2'});
@@ -475,8 +477,11 @@ test('PKCE still checks state and sends the verifier only in the code exchange',
 
 test('a confirmed paid check keeps all accepted run IDs across a valid session refresh', async () => {
   let started = 0;
+  const jobs = checkJobs();
   const env = await tab(({url,body,bearer}) => {
     if (url === tokenUrl) return newTokens();
+    const kept = jobs.answer(body);
+    if (kept) return toolReply(kept);
     if (body) return toolReply({ready_runs:[{name:'Fixture',actor:'owner/fixture',times:2,max_cost_per_run_usd:1,input:{}}]});
     if (url.includes('/users/me')) return usageReply(url, 2, 10, 30);
     if (bearer === 'Bearer access-1') return response({},401);
@@ -497,6 +502,7 @@ test('a confirmed paid check keeps all accepted run IDs across a valid session r
 
 const receipt = id => ({project:'coffee', round:'baseline', at:'fixture-'+id, runs:[id]});
 function runFixtures(env) {
+  vm.runInContext(source('check-job.js'), env.context);
   vm.runInContext(source('flows.js'), env.context);
   env.values.set('cb.pending', JSON.stringify([receipt('child-1')]));
   return env.cb.flows;
@@ -505,12 +511,16 @@ const finished = dataset => response({data:{status:'SUCCEEDED', defaultDatasetId
 
 test('overlapping project views checking a finished run submit one import', async () => {
   const status = deferred(), imported = deferred();
-  const env = await tab(({url}) => url === runUrl ? imported.promise : status.promise);
+  const jobs = checkJobs();
+  const env = await tab(({url, body}) => {
+    const kept = jobs.answer(body);
+    return kept ? toolReply(kept) : url === runUrl ? imported.promise : status.promise;
+  });
   const flows = runFixtures(env);
   const watches = [flows.watch('coffee'), flows.watch('coffee')];
   assert.equal(env.requests.length, 1);
   status.resolve(finished('dataset-1'));
-  await turn();
+  await settle();
   watches.push(flows.watch('coffee'));
   assert.equal(env.requests.filter(q => q.body?.tool === 'import_ai_results').length, 1);
   imported.resolve(toolReply({saved:true}));
@@ -522,14 +532,17 @@ test('overlapping project views checking a finished run submit one import', asyn
 test('an unfinished import from another sign-in cannot poll, submit or clear the new account’s receipt', async () => {
   for (const stage of ['status', 'import']) {
     const late = deferred(), second = deferred();
-    const env = await tab(({url, bearer}) => {
+    const kept = {'Bearer access-1': checkJobs(), 'Bearer other': checkJobs()};   // one set of receipts per account
+    const env = await tab(({url, body, bearer}) => {
+      const receipts = kept[bearer] && kept[bearer].answer(body);
+      if (receipts) return toolReply(receipts);
       if (bearer === 'Bearer other') return url === runUrl ? toolReply({saved:true}) : second.promise;
       if (stage === 'status' || url === runUrl) return late.promise;
       return finished('dataset-1');
     });
     const flows = runFixtures(env);
     const first = flows.watch('coffee').catch(() => null);
-    await turn();
+    await settle();
     env.cb.forget();
     env.values.set('cb.t','other');
     env.values.set('cb.r','other-refresh');
@@ -549,20 +562,37 @@ test('an unfinished import from another sign-in cannot poll, submit or clear the
   }
 });
 
-test('an interrupted import is retained for manual review and never resubmitted after reload', async () => {
-  const confirmation = deferred();
-  const env = await tab(({url}) => url === runUrl ? confirmation.promise : finished('dataset-1'));
+test('an interrupted import is finished after a reload by repeating exactly the same request', async () => {
+  // The service leaves out answers it already holds (tests/test_import_again.py), so the repeat cannot count twice.
+  const confirmation = deferred(), jobs = checkJobs();
+  const env = await tab(({url, body}) => {
+    const kept = jobs.answer(body);
+    return kept ? toolReply(kept) : url === runUrl ? confirmation.promise : finished('dataset-1');
+  });
   const flows = runFixtures(env);
   const first = flows.watch('coffee');
-  await turn();
-  const reopened = await tab(() => { throw new Error('An unconfirmed import was automatically repeated'); },
-    {values:Object.fromEntries(env.values)});
+  await settle();
+  const reopened = await tab(({url, body}) => {
+    const kept = jobs.answer(body);
+    return kept ? toolReply(kept) : url === runUrl ? toolReply({saved:true}) : finished('dataset-1');
+  }, {values:Object.fromEntries(env.values)});
+  vm.runInContext(source('check-job.js'), reopened.context);
   vm.runInContext(source('flows.js'), reopened.context);
-  const recovered = await reopened.cb.flows.watch('coffee');
-  assert.match(recovered.error, /review/i);
-  assert.equal(reopened.requests.length, 0);
+  assert.equal((await reopened.cb.flows.watch('coffee')).imported.saved, true);
+  const imports = tab => tab.requests.filter(q => q.body?.tool === 'import_ai_results').map(q => q.body);
+  assert.equal(imports(env).length, 1);
+  assert.deepEqual(imports(reopened), imports(env));
   confirmation.reject(new TypeError('Response lost'));
-  assert.match((await first).error, /review/i);
+  assert.equal((await first).retry, true);
+  // The first tab finds the check finished elsewhere and does not send it a second time.
+  assert.equal(await flows.watch('coffee'), null);
+  assert.equal(imports(env).length, 1);
+});
+
+test('without saved receipts an interrupted import still waits for manual review', async () => {
+  const env = await tab(({url}) => url === runUrl ? offline() : finished('dataset-1'), {projectWork: false});
+  const flows = runFixtures(env);
+  assert.match((await flows.watch('coffee')).error, /review/i);
   assert.match((await flows.watch('coffee')).error, /review/i);
   assert.equal(JSON.parse(env.values.get('cb.pending'))[0].runs[0], 'child-1');
   assert.equal(env.requests.filter(q => q.body?.tool === 'import_ai_results').length, 1);
@@ -592,6 +622,7 @@ function billingDialog(env) {
   env.cb.clear = el => { el.children = []; el.textContent = ''; return el; };
   env.cb.toast = () => {};
   vm.runInContext(source('usage.js'), env.context);
+  vm.runInContext(source('check-job.js'), env.context);
   vm.runInContext(source('flows.js'), env.context);
   env.cb.flows.dialog = () => ({foot:env.cb.h('div'),el:{open:true},close() {}});
   return {buttons, inputs};
@@ -669,7 +700,10 @@ test('hard-limit changes between quote and confirmation prevent every paid launc
 
 test('overage requires acknowledgement, and a confirmed billing refusal leaves no phantom run', async () => {
   let starts=0;
+  const jobs=checkJobs();
   const env=await tab(({url,body})=>{
+    const kept=jobs.answer(body);
+    if (kept) return toolReply(kept);
     if (body) return toolReply({ready_runs:[{actor:'fixture/actor',name:'Fixture',times:1,max_cost_per_run_usd:1,input:{}}]});
     if (url.includes('/users/me')) return usageReply(url,11,10,30);
     starts++; return response({error:{type:'not-enough-usage-to-run-paid-actor',message:'Usage refused'}},403);
@@ -681,11 +715,15 @@ test('overage requires acknowledgement, and a confirmed billing refusal leaves n
   inputs[0].checked=true; if(inputs[0].change) inputs[0].change();
   await go.click(); assert.equal(starts,1);
   assert.equal(JSON.parse(env.values.get('cb.pending') || '[]').length,0);
+  assert.equal(jobs.record('coffee').job,null);
 });
 
 test('a billing refusal after one child preserves the confirmed run for review with no retry', async () => {
   let starts=0;
+  const jobs=checkJobs();
   const env=await tab(({url,body})=>{
+    const kept=jobs.answer(body);
+    if(kept) return toolReply(kept);
     if(body) return toolReply({ready_runs:[{actor:'fixture/actor',name:'Fixture',times:3,max_cost_per_run_usd:1,input:{}}]});
     if(url.includes('/users/me')) return usageReply(url,1,10,40);
     return ++starts===1?response({data:{id:'child1'}}):response({error:{type:'not-enough-usage-to-run-paid-actor',message:'Shortfall'}},403);
@@ -694,6 +732,7 @@ test('a billing refusal after one child preserves the confirmed run for review w
   await buttons.get('Yes, start the paid check').click();
   const saved=JSON.parse(env.values.get('cb.pending'));
   assert.equal(starts,2);assert.deepEqual(saved[0].runs,['child1']);assert.equal(saved[0].startState,'partial');
+  assert.equal(jobs.record('coffee').job.start_state,'partial');
 });
 
 test('a Standby payment refusal yields a billing action while normal quota failures keep their own meaning', async () => {

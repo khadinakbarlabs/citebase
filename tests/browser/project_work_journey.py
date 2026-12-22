@@ -32,6 +32,7 @@ from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
 from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
+from saved_check_journey import check_saved_check
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts")]
@@ -239,7 +240,7 @@ def check_project_focus(page, base, call, ops):
     assert all(op in {"project_focus", "actions_list", "opportunities_list", "brief_get",
                       "offers_list", "schedule_list", "changes_list", "runs_list", "seo_plan",
                       "alerts_list", "outreach_queue", "prospects_list", "research_get",
-                      "content_drafts_list"} for _, op in operations), \
+                      "content_drafts_list", "check_job_get"} for _, op in operations), \
         sorted({op for _, op in operations})
     assert {row["id"]: row["revision"] for row in work("actions_list")["actions"]} == {
         urgent["id"]: urgent["revision"], other["id"]: other["revision"]
@@ -587,6 +588,9 @@ def main():
                   "moving the tracked questions; failed to-do read shows a retry")
             print("PASS tracked questions add, reword, remove, paste and stale reload; brand details saved and reloaded; "
                   "AI tool choice priced and started as quoted; sample stays practice only")
+            check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, be)
+            assert not errors, errors
+            print("PASS a paid check whose tab was closed: progress, one import and no second start on another device")
             print("PASS signed-in empty project, exact action/finding links, queue retry, cached filters, "
                   "evidence subviews, project switch and isolation, connections page")
 
@@ -836,7 +840,7 @@ def main():
                 req = route.request
                 paid_requests.append((req.method, req.url, req.post_data_json))
                 if len(paid_requests) == 1:
-                    route.fulfill(json={"data": {"id": "accepted-fixture"}})
+                    route.fulfill(json={"data": {"id": "acceptedFixture01"}})
                 else:
                     interrupted_requests.add(route.request.url)
                     route.abort()
