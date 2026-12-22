@@ -44,7 +44,6 @@ h1, h2, h3, p, figure, dl, dd { margin: 0; }
 .btn-dark:hover { background: #2b2925; transform: translateY(-1px); }
 .btn-dark:active { transform: translateY(0); }
 .btn-lg { height: 54px; padding: 0 28px; border-radius: 10px; font-size: 17px; }
-.plain-link { font-size: 15px; font-weight: 500; text-underline-offset: 4px; }
 
 /* Hero */
 .hero { text-align: center; padding: 84px 0 0; }
@@ -137,7 +136,7 @@ h3 { font-weight: 500; font-size: 18px; letter-spacing: -0.012em; }
 .feat p { margin-top: 4px; font-size: 14px; color: var(--lp-muted); }
 
 /* Open source */
-.own-actions { margin-top: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 22px; }
+.own-actions { margin-top: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
 /* Questions */
 .faq-list { border-top: 1px solid var(--lp-line); }
@@ -288,7 +287,6 @@ h1 span { width: fit-content; margin-inline: auto; padding-inline: 0.08em;
 .final-panel > * { position: relative; z-index: 1; }
 .final-panel .btn-dark { background: #fff; color: var(--lp-ink); }
 .final-panel .btn-dark:hover { background: #f1ece4; }
-.final-panel .hero-note a { color: #fff; margin-left: 0; }
 .final-panel :focus-visible { outline-color: #fff; }
 
 /* ---------- Motion (skipped when the visitor asks for less) ---------- */
@@ -442,6 +440,12 @@ h1 span { width: fit-content; margin-inline: auto; padding-inline: 0.08em;
 .play::before { content: ""; width: 10px; height: 12px; margin-left: 2px; background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .play::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--lp-accent); opacity: 0; }
 .btn-ghost:hover .play { transform: scale(1.08); }
+.btn .mark { width: 20px; height: 20px; flex: none; }
+.btn.setup-go:hover .arrow { transform: translateY(3px); }
+.final-panel .btn-ghost { background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.28); color: #fff; box-shadow: none; }
+.final-panel .btn-ghost:hover { background: rgb(255 255 255 / 0.16); border-color: rgb(255 255 255 / 0.5); }
+.code-tools :focus-visible { outline-color: #fff; }
+@media (max-width: 720px) { .own-actions .btn { width: 100%; } }
 .hero-free { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; }
 .hero-free i { width: 7px; height: 7px; border-radius: 50%; background: #17803d; box-shadow: 0 0 0 3px rgb(23 128 61 / 0.16); }
 @media (prefers-reduced-motion: no-preference) {
