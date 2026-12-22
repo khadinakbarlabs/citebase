@@ -83,7 +83,7 @@
     Promise.all([CB.work(slug, 'seo_plan'), CB.demo ? Promise.resolve({actions:[]}) : CB.work(slug, 'actions_list').catch(() => null)])
       .then(([plan, saved]) => {
         const done = saved ? new Set((saved.actions || []).map(a => a.finding_id).filter(Boolean)) : null;
-        const unread = saved ? '' : h('div', {class:'plan-unread', role:'alert'}, h('p', {class:'small-note', text:'Couldn’t load your saved to-dos.'}),
+        const unread = saved ? '' : h('div', {class:'plan-unread read-failed', role:'alert'}, h('p', {class:'small-note', text:'Couldn’t load your saved to-dos.'}),
           h('button', {type:'button', class:'btn small ghost', text:'Try again', onclick:() => { box.replaceWith(render(container, slug)); }}));
         const tabs = h('div', {class:'plan-tabs', role:'tablist', 'aria-label':'Plan area'});
         const panel = h('div', {class:'plan-panel', role:'tabpanel'});

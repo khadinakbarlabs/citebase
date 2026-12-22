@@ -192,6 +192,39 @@ test('outreach shows the empty steps and no approve button when nothing waits', 
   assert(!byText(body, 'Read and approve'));
 });
 
+test('outreach says so when follow-ups cannot be read, keeps the sites, and tries again', async () => {
+  let broken = true;
+  const work = outreachWork([]);
+  const {UI} = load(op => {
+    if (op !== 'outreach_queue') return work(op);
+    if (broken) throw new Error('offline');
+    return {to_approve: [], limits: {}, follow_up_due: [{prospectId: 'p1', email: 'editor@site.example', nextFollowUp: '2027-01-04'}]};
+  });
+  const body = new El('div');
+  UI.outreach(body, {}, 'cafe');
+  await settle();
+  const sites = body.children[1], extras = body.children[2];
+  assert(sites.textContent.includes('editor@site.example'));
+  assert(sites.textContent.includes('Couldn’t load your follow-ups.'));
+  assert(!extras.textContent.includes('Follow-ups due'));
+  broken = false;
+  await byText(sites, 'Try again').fire('click');
+  await settle();
+  assert(!sites.textContent.includes('Couldn’t load'));
+  assert(extras.textContent.includes('Follow-ups due'));
+});
+
+test('outreach never shows an empty list when the sites cannot be read', async () => {
+  const work = outreachWork([]);
+  const {UI} = load(op => { if (op === 'prospects_list') throw new Error('offline'); return work(op); });
+  const body = new El('div');
+  UI.outreach(body, {}, 'cafe');
+  await settle();
+  assert(body.children[1].textContent.includes('Couldn’t load your sites to contact.'));
+  assert(byText(body.children[1], 'Try again'));
+  assert(!body.children[1].textContent.includes('No sites yet'));
+});
+
 async function planCheck(fill) {
   const loaded = load(op => op === 'schedule_list' ? {schedules: []} :
     {project: 'acme', plan_id: 'p', scope: 'site_only', checks_per_occurrence: 2, monthly_allowance: 20, cap_per_occurrence_usd: 0.05,

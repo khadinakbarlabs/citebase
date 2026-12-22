@@ -996,13 +996,14 @@
       if (!query.channel) return {...result, everyKind: result.opportunities || []};
       const {channel, ...others} = query;
       const all = await get(project,'opportunities_list', others).catch(() => null);
-      return {...result, everyKind: all ? all.opportunities || [] : result.opportunities || []};
+      // Without the whole list the chips would count every other kind as 0, so they are left out.
+      return {...result, everyKind: all ? all.opportunities || [] : null};
     },(el,result) => {
       const filtered = Object.keys(query).length > 0;
       reset.hidden = !filtered;
       const found = result.opportunities || [];
       const channels = [['answers','AI answers','brand'],['technical','Site audit','e1'],['off_page','Cited publishers','e2'],['search','Google search','e3']];
-      const bar = CB.summaryBar(channels.map(([key,label,tone]) => ({key,label,tone,count:(result.everyKind || found).filter(o => o.channel === key).length})),
+      const bar = result.everyKind && CB.summaryBar(channels.map(([key,label,tone]) => ({key,label,tone,count:result.everyKind.filter(o => o.channel === key).length})),
         query.channel || 'all', key => { filter.controls.channel.value = key === 'all' ? '' : key; filterForm.requestSubmit(); }, 'Filter findings by type');
       const list = h('div',{});
       el.append(...(bar ? [bar] : []), list);
