@@ -47,8 +47,10 @@ class ToolNameTests(unittest.TestCase):
             self.assertIn("approval_gate.py", hook["hooks"][0]["command"])
 
     def test_mcp_url_exposes_only_the_tools_the_gate_understands(self):
-        url = load(".mcp.json")["mcpServers"]["apify"]["url"]
-        tools = set(url.split("tools=")[1].split(","))
+        self.assertEqual(load(".mcp.json")["mcpServers"]["apify"]["url"], "https://citebase.dev/mcp")
+        with open(os.path.join(ROOT, "site", "api", "mcp.js"), encoding="utf-8") as fh:
+            relay = fh.read().replace("'\n  + '", "")
+        tools = set(relay.split("&tools=")[1].split("'")[0].split(","))
         self.assertEqual(tools, {"fetch-actor-details", "call-actor", "get-actor-run", "get-dataset-items",
                                  "get-key-value-store-record", "abort-actor-run"})
 

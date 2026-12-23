@@ -33,9 +33,10 @@ import agent_front as front
 import project_work as work
 import work_auth
 import runner  # noqa: E402
+import site_address  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.13"
+VERSION = "0.5.14"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -677,6 +678,6 @@ def build_app():
     authenticated = work_auth.middleware(build_server().streamable_http_app(
         json_response=True, stateless_http=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)))  # Apify proxy fronts this
-    return CORSMiddleware(authenticated, allow_origins=["https://citebase-iota.vercel.app"],
+    return CORSMiddleware(authenticated, allow_origins=[site_address.SITE, *site_address.EARLIER_SITES],
                           allow_methods=["GET", "POST", "PATCH", "PUT"],
                           allow_headers=["Content-Type", "Authorization", "X-Apify-Authorization", "X-Citebase-Authorization"])

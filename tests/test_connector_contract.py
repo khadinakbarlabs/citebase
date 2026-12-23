@@ -243,12 +243,14 @@ class SetupAddressTests(unittest.TestCase):
     """One setup address everywhere: it installs Citebase and the tools that run the paid data jobs the user approves."""
 
     def test_every_setup_address_is_the_full_one(self):
-        for parts in SETUP_DOCS:
-            text = doc(parts)
-            found = re.findall(r"https://mcp\.apify\.com[^\s)\"'`\]>\\]*", text)
+        # The Apify Store page may link only to Apify, so it keeps the direct address. Both reach the same tools.
+        for parts, address in ((SETUP_DOCS[0], "https://citebase.dev/mcp"), (SETUP_DOCS[1], SETUP_URL)):
+            found = re.findall(r"https://(?:mcp\.apify\.com|citebase\.dev/mcp)[^\s)\"'`\]>\\]*", doc(parts))
             self.assertGreaterEqual(len(found), 3, f"{parts[-1]}: copy block, Claude Code command and JSON block")
             for url in found:
-                self.assertEqual(url, SETUP_URL, f"{parts[-1]}: {url}")
+                self.assertEqual(url, address, f"{parts[-1]}: {url}")
+        relay = doc(("site", "api", "mcp.js")).replace("'\n  + '", "")
+        self.assertIn(f"'{SETUP_URL}'", relay, "citebase.dev/mcp must lead to the same tools")
 
     def test_setup_address_adds_the_run_tools_and_sets_one_citebase_connector(self):
         self.assertIn("actors=khadinakbar/citebase", SETUP_URL)

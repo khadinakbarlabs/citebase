@@ -56,7 +56,7 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_saved_schedule_proposal_can_be_reviewed_by_its_account_without_a_run(self):
         pid = self.preview["plan_id"]
-        self.assertEqual(self.preview["review_url"], f"https://citebase-iota.vercel.app/app/#/schedules?project=acme&plan={pid}")
+        self.assertEqual(self.preview["review_url"], f"https://citebase.dev/app/#/schedules?project=acme&plan={pid}")
         with patch.object(self.be, "set", side_effect=AssertionError("review must only read")):
             review = await ws.execute("acme", "schedule_preview", {"plan_id": pid})
             self.assertEqual(review["cadence"], self.preview["cadence"])

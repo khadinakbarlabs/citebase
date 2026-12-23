@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import history
 import scheduled_import as si
+import site_address
 import storage
 
 OPERATIONS = {"schedule_preview", "schedule_list", "schedule_apply", "schedule_pause", "schedule_resume"}
@@ -765,7 +766,7 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
         summary = plan["summary"]
         upcoming = next_occurrence(summary, dt.datetime.now(dt.timezone.utc))
         return {**summary, "plan_id": pid, "cadence": cadence(summary), "revises_existing": bool(plan.get("replaces")),
-                "review_url": f"https://citebase-iota.vercel.app/app/#/schedules?project={project}&plan={pid}",
+                "review_url": f"{site_address.SITE}/app/#/schedules?project={project}&plan={pid}",
                 "planned_next_check": upcoming.isoformat() if upcoming else None}
     if operation == "schedule_list":
         if data:

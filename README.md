@@ -15,10 +15,10 @@
 **Setup address (use this everywhere):**
 
 ```text
-https://mcp.apify.com/?actors=khadinakbar/citebase&tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run
+https://citebase.dev/mcp
 ```
 
-The extra tools in this address let your assistant run the paid data jobs you approve. If your assistant cannot run data jobs, add the connector again using the setup address.
+This address also gives your assistant the tools to run the paid data jobs you approve. If your assistant cannot run data jobs, add the connector again using the setup address.
 
 | Assistant | How to add Citebase |
 |---|---|
@@ -35,14 +35,14 @@ The extra tools in this address let your assistant run the paid data jobs you ap
 | **Web dashboard** | No assistant needed: open the Citebase dashboard and sign in with Apify (see [Dashboard](#dashboard)). |
 
 ```bash
-claude mcp add --transport http citebase "https://mcp.apify.com/?actors=khadinakbar/citebase&tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run"
+claude mcp add --transport http citebase "https://citebase.dev/mcp"
 ```
 
 ```json
 {
   "mcpServers": {
     "citebase": {
-      "url": "https://mcp.apify.com/?actors=khadinakbar/citebase&tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run"
+      "url": "https://citebase.dev/mcp"
     }
   }
 }
@@ -54,7 +54,7 @@ Menu names and file names can differ a little by app version. Apps that cannot s
 
 ## How to update
 
-- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.13.
+- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.14.
 - **ChatGPT, Claude app, Cursor, Codex, Gemini and other apps (and Claude Code connector only):** remove the Citebase connector, then add it again with the setup address above and sign in. Your assistant then sees the newest tool text.
 
 Your saved projects stay in your Apify account when you update.

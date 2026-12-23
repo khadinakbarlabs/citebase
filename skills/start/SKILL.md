@@ -24,7 +24,7 @@ With no address yet, say one sentence ("I can check your site, see if AI assista
 
 Before every paid run, show `quote_cost`'s `cost_line`: "This will cost up to $<total> on your Apify account. OK?" Run only after a clear yes.
 
-If paid data needs a sign-in on Claude Code: type `/mcp`, pick `plugin:citebase:apify` (or `citebase`), press Authenticate, sign in with Apify. On the web, use the Citebase setup address on mcp.apify.com (Apify sign-in or API token only). Never ask for other vendors' keys.
+If paid data needs a sign-in on Claude Code: type `/mcp`, pick `plugin:citebase:apify` (or `citebase`), press Authenticate, sign in with Apify. On the web, use the Citebase setup address, https://citebase.dev/mcp (Apify sign-in or API token only). Never ask for other vendors' keys.
 Everything else (packs, projects, reports, schedules) appears only when it helps: "Want me to remember this so we can compare next month?" Never mention tool or file names unless the user asks.
 
 ## After the first result

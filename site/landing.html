@@ -130,7 +130,7 @@
           <p class="sub">One link. Paste it, sign in with Apify, start asking.</p>
           <div class="connect-link">
             <div class="code-box"><div class="code-tools"><span>Connector link</span><button type="button" data-copy="connector-address" hidden>Copy link</button></div>
-<pre><code id="connector-address">https://mcp.apify.com/?actors=khadinakbar/citebase&amp;tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run</code></pre></div>
+<pre><code id="connector-address">__SITE__/mcp</code></pre></div>
             <p role="status" class="copy-result"></p>
           </div>
           <a class="btn btn-dark" href="https://github.com/khadinakbarlabs/citebase#set-it-up-2-minutes" rel="noopener"><svg class="gh" aria-hidden="true"><use href="#i-github"></use></svg>Full setup guide</a>
@@ -156,7 +156,7 @@
 <pre><code id="cursor-setup">{
   "mcpServers": {
     "citebase": {
-      "url": "https://mcp.apify.com/?actors=khadinakbar/citebase&amp;tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run"
+      "url": "__SITE__/mcp"
     }
   }
 }</code></pre></div>
@@ -287,6 +287,10 @@ claude plugin install citebase@citebase</code></pre></div>
           <details>
             <summary>How can I check a result?</summary>
             <p>Each saved site audit includes its date, pages checked and findings. AI rounds show the questions and AI tools included. Connect your assistant to the same Apify account to read the saved result, or open a scheduled run in Apify to inspect its outcome.</p>
+          </details>
+          <details>
+            <summary>What can Citebase do with my Google account?</summary>
+            <p>Nothing until you connect it, and you choose each service on its own. Citebase only reads Search Console, Analytics and Business Profile, to show your clicks, visits and local views next to your AI answers. Citebase sends from your Gmail only when you press Send, and it cannot read your mail. Docs and Sheets open only the files Citebase made. Read the <a href="privacy/">privacy policy</a>.</p>
           </details>
           <details>
             <summary>Do I need an Apify account?</summary>
