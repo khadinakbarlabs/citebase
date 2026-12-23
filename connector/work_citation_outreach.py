@@ -1,5 +1,6 @@
 """Evidence-bound editorial contacts and single-use mail handoffs."""
 import asyncio
+import datetime as dt
 import json
 import re
 import uuid
@@ -265,6 +266,83 @@ def inspect_article(url):
     return {'authors': authors, 'contacts': list(contacts.values())[:20], **other_routes(url, article)}
 
 
+PROVIDERS = ("gmail", "outlook")
+MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
+
+
+async def provider_receipt(backend, project, pid, version, claim):
+    """The Google and Microsoft endpoints write this record in the caller's selected Restricted project store,
+    only after Gmail or Outlook accepts the message."""
+    for provider in PROVIDERS:
+        receipt = await backend.get(storage.key(project, provider + '-receipt', claim))
+        expected = {'provider': provider, 'prospectId': pid, 'claimId': claim, 'version': version,
+                    'status': 'provider_accepted'}
+        if (isinstance(receipt, dict) and all(receipt.get(k) == v for k, v in expected.items())
+                and isinstance(receipt.get('messageId'), str) and MESSAGE_ID.fullmatch(receipt['messageId'])):
+            return receipt
+    return None
+
+
+def sent_day(receipt, today):
+    """The day on a receipt or a claim, or None when it has none or it cannot be right."""
+    try:
+        day = dt.date.fromisoformat(receipt['sentAt'][:10])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return day if day <= today else None
+
+
+def answered_since(row, claim, day):
+    """Did this contact answer, or ask to stop, after the email was handed over? Then that newer news is kept."""
+    if row['outcome'] in ('new', 'contacted'):
+        return False
+    if 'outcomeBefore' in claim:
+        return [row['outcome'], row.get('outcomeDate')] != claim['outcomeBefore']
+    return (row.get('outcomeDate') or '') >= day.isoformat()  # handed over before the claim kept the outcome
+
+
+async def finish(backend, store, base, project, slot, current, data):
+    """Record that a claimed email went out: with the mail app's message id, or on the person's own word."""
+    pid, version, message = data.get('prospectId'), data.get('version'), data.get('messageId')
+    by_person = message is None and data.get('sentByMe') is True
+    if (not current or current['claimId'] != data.get('claimId')
+            or not (by_person or (isinstance(message, str) and MESSAGE_ID.fullmatch(message)))):
+        raise ValueError("A verified provider receipt and matching claim are required.")
+    status = 'sent_by_person' if by_person and not current.get('messageId') else 'provider_accepted'
+    if by_person:
+        message = current.get('messageId')
+    if current.get('messageId') and current['messageId'] != message:
+        raise ValueError("This handoff already has a different receipt.")
+    if current.get('status') != status or current.get('messageId') != message:
+        await store.write(slot, {'expected_revision': current['revision']}, current,
+                          {**current, **({'messageId': message} if message else {}), 'status': status})
+    row = await outreach.require_prospect(store, base, pid)
+    if row.get('closedDraftVersion') != version:  # also completes a retry after an interrupted finish
+        receipt = await provider_receipt(backend, project, pid, version, current['claimId'])
+        day = (sent_day(receipt or {}, outreach.today_utc()) or sent_day(current, outreach.today_utc())
+               or await offpage.send_date(store, base, pid) or outreach.today_utc())
+        newer = (row.get('lastContact') or '') > day.isoformat()
+        draft = await store.read(outreach.prospect_key(base, pid) + '.draft') or {}
+        if not newer or draft.get('version') == version:  # an old version of a contact written to again is left alone
+            await offpage.record_sent(store, base, pid, version, current.get('followUp', 0), day,
+                                      close_only=newer or answered_since(row, current, day))
+        row = await outreach.require_prospect(store, base, pid)
+    return {'status': status, **({'messageId': message} if message else {}),
+            'followUps': row.get('followUps') or 0, 'nextFollowUp': row.get('nextFollowUp')}
+
+
+async def handoff_status(backend, store, base, project, current, pid, version):
+    if not current:
+        return {'status': 'unclaimed'}
+    row = await store.read(outreach.prospect_key(base, pid)) or {}
+    known = {'claimId': current['claimId'], 'recorded': row.get('closedDraftVersion') == version}
+    receipt = await provider_receipt(backend, project, pid, version, current['claimId'])
+    message = receipt['messageId'] if receipt else current.get('messageId')
+    if message:
+        return {'status': 'provider_accepted', 'messageId': message, **known}
+    return {'status': 'sent_by_person' if current.get('status') == 'sent_by_person' else 'claimed', **known}
+
+
 async def execute(project, operation, data):
     backend = await storage.get_backend()
     base = work_actions.prefix(backend, project)
@@ -315,37 +393,9 @@ async def execute(project, operation, data):
         slot = key + '.dispatch.' + version
         current = await store.read(slot)
         if operation == 'outreach_status':
-            if not current:
-                return {'status': 'unclaimed'}
-            # The Google and Microsoft endpoints write this record in the caller's selected Restricted
-            # project KVS only after Gmail or Outlook accepts the message.
-            for provider in ('gmail', 'outlook'):
-                receipt = await backend.get(storage.key(project, provider + '-receipt', current['claimId']))
-                expected = {'provider': provider, 'prospectId': pid, 'claimId': current['claimId'],
-                            'version': version, 'status': 'provider_accepted'}
-                if (isinstance(receipt, dict) and all(receipt.get(k) == v for k, v in expected.items())
-                        and isinstance(receipt.get('messageId'), str)
-                        and re.fullmatch('[A-Za-z0-9_-]{1,160}', receipt['messageId'])):
-                    return {'status': 'provider_accepted', 'messageId': receipt['messageId']}
-            if current.get('status') == 'provider_accepted' and current.get('messageId'):
-                return {'status': 'provider_accepted', 'messageId': current['messageId']}
-            return {'status': 'claimed'}
+            return await handoff_status(backend, store, base, project, current, pid, version)
         if operation == 'outreach_finish':
-            receipt = data.get('messageId')
-            if (not current or current['claimId'] != data.get('claimId') or not isinstance(receipt, str)
-                    or not re.fullmatch('[A-Za-z0-9_-]{1,160}', receipt)):
-                raise ValueError("A verified provider receipt and matching claim are required.")
-            if current.get('messageId') != receipt:
-                if current.get('messageId'):
-                    raise ValueError("This handoff already has a different receipt.")
-                await store.write(slot, {'expected_revision': current['revision']}, current,
-                                  {**current, 'messageId': receipt, 'status': 'provider_accepted'})
-            row = await outreach.require_prospect(store, base, pid)
-            if row.get('closedDraftVersion') != version:  # also completes a retry after an interrupted finish
-                await offpage.record_sent(store, base, pid, version, current.get('followUp', 0))
-                row = await outreach.require_prospect(store, base, pid)
-            return {'status': 'provider_accepted', 'messageId': receipt,
-                    'followUps': row.get('followUps') or 0, 'nextFollowUp': row.get('nextFollowUp')}
+            return await finish(backend, store, base, project, slot, current, data)
         if operation not in ('outreach_prepare', 'outreach_claim'):
             raise ValueError("Unknown citation outreach operation.")
         if current:
@@ -365,7 +415,9 @@ async def execute(project, operation, data):
             raise ValueError("Confirm the exact recipient, subject, body and version.")
         # Daily limit, first-week ramp, same-site guard and follow-up timing; counts this send.
         follow_up = await offpage.reserve_send(store, base, await outreach.require_prospect(store, base, pid))
-        await store.write(slot, {}, None, {'claimId': attempt, 'status': 'claimed', 'followUp': follow_up})
+        await store.write(slot, {}, None, {'claimId': attempt, 'status': 'claimed', 'followUp': follow_up,
+                                           'sentAt': outreach.today_utc().isoformat(),
+                                           'outcomeBefore': [row['outcome'], row.get('outcomeDate')]})
         # Repeat suppression and approval checks after election, before releasing the send payload.
         final = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
         if not final['draft'] or not final['draft']['approved'] or final['draft']['version'] != version:

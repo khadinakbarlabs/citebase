@@ -146,6 +146,8 @@
     var s = STAGES.find(function (x) { return x[0] === key; });
     return s ? s[2] : '';
   }
+  // Said wherever an email is approved. The weekly task sends approved emails without asking a second time.
+  var LAST_YES = 'Approving sends nothing right now. If your assistant runs the weekly task, it sends approved emails without asking again, so this is your last yes.';
   // The one main button of a row. The button only opens a screen; it never approves or sends by itself.
   function mainAction(p) {
     var stage = stageOf(p);
@@ -166,7 +168,7 @@
     if (!draft.approved) return { state: 'locked', label: 'Send from ' + (from || 'Gmail'), reason: 'Approve the draft first.' };
     if (!p.citationVerified) return { state: 'by-hand', label: 'Copy the email',
       reason: 'This site was added by hand, so Citebase cannot send it for you. Copy the email and send it from your own mail app.' };
-    if (!from) return { state: 'connect', label: 'Send from Gmail', reason: 'Connect Gmail or Outlook first. Citebase never sends without your click.' };
+    if (!from) return { state: 'connect', label: 'Send from Gmail', reason: 'Connect Gmail or Outlook first, then you can send it from here.' };
     return { state: 'ready', label: 'Send from ' + from, from: from, reason: 'You see the exact email once more before it goes out.' };
   }
   // Follow-ups the saved queue says are due, joined to their site.
@@ -264,7 +266,7 @@
   }
 
   CB.pageModels = { RULES: PAGE_RULES, STAGES: STAGES, WHO: WHO, ordinal: ordinal, lead: lead, toolBars: toolBars, place: place,
-    answerPanel: answerPanel, countedAs: countedAs, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep,
+    answerPanel: answerPanel, countedAs: countedAs, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep, lastYes: LAST_YES,
     followUps: followUps, doNotContact: doNotContact, whoCanDo: whoCanDo, whoGroups: whoGroups, whoLabel: whoLabel, fixAction: fixAction, openTodoCount: openTodoCount, todoTally: todoTally, queueSplit: queueSplit,
     reportSummary: reportSummary, scheduleGlance: scheduleGlance };
 })();

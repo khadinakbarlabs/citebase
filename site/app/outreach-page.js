@@ -69,7 +69,7 @@
     function sendPart(send) {
       const why = send.reason ? h('p', {class:'c4-reason', id:'c4-send-why', text:send.reason}) : null;
       if (send.state === 'ready') {
-        return [h('button', {type:'button', class:'btn', onclick:() => { panel.close(); CB.citationOutreach.review(project, current); }},
+        return [h('button', {type:'button', class:'btn', onclick:() => { panel.close(); CB.citationOutreach.review(project, current, refresh); }},
           CB.logo ? CB.logo(send.from === 'Outlook' ? 'outlook' : 'gmail', 16, 'g-logo sm') : null, h('span', {text:send.label})), why];
       }
       if (send.state === 'by-hand') {
@@ -104,7 +104,7 @@
             draw();
           } catch (err) { status.textContent = err.message || 'Could not approve. Try again.'; btn.disabled = false; }
         }}),
-        approved ? null : h('p', {class:'c4-small', text:'Approval records this version. Nothing is sent by approving.'}));
+        approved ? null : h('p', {class:'c4-small', text:M.lastYes}));
       const send = M.sendStep(current, mail || {});
       const waitingMail = !mail && approved && current.citationVerified && !closed;
       let two;
@@ -114,6 +114,7 @@
           h('p', {class:'c4-step-t', text:current.lastContact ? 'Last contact ' + CB.day(current.lastContact) : 'This email has gone out.'}),
           CB.replies && CB.replies.label(current) ? h('p', {class:'c4-small', text:CB.replies.label(current)}) : null,
           current.proofUrl ? h('p', {class:'c4-small'}, 'They named you: ', K.source(current.proofUrl)) : null,
+          stage === 'sent' && current.nextFollowUp ? h('p', {class:'c4-small', text:'Follow up on ' + CB.day(current.nextFollowUp) + ' if nobody answers.'}) : null,
           h('p', {class:'c4-small c4-next', text:NEXT_WORDS[stage] || NEXT_WORDS.sent}),
           options ? h('button', {type:'button', class:'btn small ghost', text:'Record the result',
             onclick:() => { panel.close(); K.prospectEditor(project, current, options, refresh); }}) : null);
@@ -223,10 +224,13 @@
       }
       drawStrip();
       const how = h('details', {class:'c4-info'}, h('summary', {'aria-label':'How sending works', title:'How sending works', text:'?'}),
-        h('p', {class:'muted', text:'You approve and send every email. Each one needs two yeses from you: approve the exact text, then send it from your own mail. Citebase never sends by itself.'}));
+        h('p', {class:'muted', text:'You approve the exact text of every email. Then there are two ways it goes out. You press Send here. Or, if you set up the weekly task, your assistant sends the approved emails from your own mail without asking again. So your approval is the last yes.'}));
       if (CB.replies) el.appendChild(repliesLine(prospects));
       el.appendChild(h('div', {class:'c4-out-tools'}, h('button', {type:'button', class:'btn small' + (prospects.length ? ' ghost' : ''), text:'Add a site to contact',
         onclick:() => K.prospectEditor(project, {}, data, refresh)}), how));
+      if (queue && queue.limits && queue.limits.settings && queue.limits.settings.mode === 'autopilot') {
+        el.appendChild(h('p', {class:'c4-reason', role:'note', text:'Autopilot is on. With the weekly task, your assistant can approve and send emails by itself, inside your daily limit.'}));
+      }
       el.appendChild(rows);
       drawRows();
       // Follow-ups and do-not-contact show only when the saved data has them.

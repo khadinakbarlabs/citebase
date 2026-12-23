@@ -546,15 +546,10 @@
     });
   }
 
-  // which: 'json' (every saved check) or 'csv' (the AI checks as a spreadsheet). Without it, both, as before.
-  function exportProject(slug, d, which) {
+  // which: 'json' (everything saved for the project) or 'csv' (the AI checks as a spreadsheet). Without it, both.
+  function exportProject(slug, d, which, btn) {
     var pctValue = function (v) { return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 10 : ''; };
-    if (which !== 'csv') {
-      var file = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
-      var url = URL.createObjectURL(file), a = h('a', { href: url, download: slug + '-citebase.json' });
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-      if (which === 'json') CB.toast('Downloaded ' + slug + '-citebase.json');
-    }
+    if (which !== 'csv') CB.projectFile.download(slug, d, btn);
     if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)'],
       (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts, pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high), pctValue(x.mentioned_rate), pctValue(x.cited_rate)]; }));
   }

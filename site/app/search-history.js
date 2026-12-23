@@ -74,12 +74,14 @@
       series.push({ name: 'Brand', cls: 'e2', vals: list.map(function (x) { return x.brand_clicks; }) });
       series.push({ name: 'Everything else', cls: 'e3', vals: list.map(function (x) { return x.other_clicks; }) });
     }
-    c.append(kpis(list), split ? splitBar(list[list.length - 1]) : null, CB.lineChart({ labels: list.map(function (x) { return CB.short(x.month); }), width: 640, height: 220,
+    // append prints the word "null" for a missing part, so empty parts are left out.
+    c.append.apply(c, [kpis(list), split ? splitBar(list[list.length - 1]) : null, CB.lineChart({ labels: list.map(function (x) { return CB.short(x.month); }), width: 640, height: 220,
       max: niceMax(series[0].vals), fmt: function (v) { return v == null ? '–' : num(v); }, aria: 'Google Search clicks per month', series: series,
       endLabels: split, tipTitle: function (i) { return CB.short(list[i].month); },
-      tipExtra: function (i) { var x = list[i]; return [num(x.impressions) + ' impressions', 'Average position ' + (isNum(x.position) ? x.position.toFixed(1) : '–')]; } }));
+      tipExtra: function (i) { var x = list[i]; return [num(x.impressions) + ' impressions', 'Average position ' + (isNum(x.position) ? x.position.toFixed(1) : '–')]; } })].filter(Boolean));
     if (split) c.append(h('details', { class: 'sr-fold' }, h('summary', { text: 'What these mean' }), h('p', { class: 'note', text: hist.brand_note })));
-    if (hist) c.append(topsBlock(hist.tops));
+    var tops = hist && topsBlock(hist.tops);
+    if (tops) c.append(tops);
     return c;
   }
   function hiddenCard(report) {

@@ -1180,7 +1180,7 @@
     const who = select(assistants,'claude'), day = select(weekdays.map((name,i)=>[String(i),name]),'0');
     const time = h('input',{type:'time','aria-label':'Time'}); time.value = '09:00';
     who.setAttribute('aria-label','Assistant'); day.setAttribute('aria-label','Day');
-    box.append(note('Your assistant can do the outreach for this project once a week: log replies, send the emails you approved from your mail app and tell you about alerts. Citebase never sends email itself.'),
+    box.append(note('Your assistant can do the outreach for this project once a week: log replies, send the emails you approved and tell you about alerts. It sends every approved email from your own mail without asking again, so approve only what you want sent.'),
       h('div',{class:'record-toolbar'},field('Assistant',who),field('Day',day),field('Time',time)));
     const refresh = reader(box,() => {
       if (!/^\d{2}:\d{2}$/.test(time.value)) throw new Error('Choose a time, such as 09:00.');

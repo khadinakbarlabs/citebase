@@ -2,11 +2,12 @@
 (function () {
   'use strict';
   const CB = window.CB, h = CB.h;
-  CB.citationOutreach = {open, review:(project,p) => open(project,{url:p.sourceUrl,term:p.readerFit},p)};
-  function open(project, citation, saved) {
+  CB.citationOutreach = {open, review:(project,p,changed) => open(project,{url:p.sourceUrl,term:p.readerFit},p,changed)};
+  // `changed` runs after an email is recorded as sent, so the page behind this window shows it under Sent.
+  function open(project, citation, saved, changed) {
     const {url, term} = citation;
     const account = CB.sessionId();
-    const dialog = h('dialog', {class:'dlg card'}), main = h('div'), status = h('p', {role:'status'});
+    const dialog = h('dialog', {class:'dlg card send-dlg'}), main = h('div'), status = h('p', {role:'status'});
     const active = () => account === CB.sessionId() && dialog.isConnected && dialog.open;
     async function guarded(fn) {
       if (!active()) throw Error('Session closed.');
@@ -15,8 +16,8 @@
       return result;
     }
     const call = (operation, data) => guarded(() => CB.work(project, operation, data));
-    function action(label, fn) {
-      const b = h('button', {type:'button', class:'btn small', text:label, onclick:async () => {
+    function action(label, fn, quiet) {
+      const b = h('button', {type:'button', class:'btn small' + (quiet ? ' ghost' : ''), text:label, onclick:async () => {
         if (!active()) return;
         b.disabled = true;
         try { status.textContent = ''; await fn(); }
@@ -27,8 +28,8 @@
     }
     const field = (label, node) => h('label', {class:'field'}, h('span',{text:label}), node);
     const source = link => h('a', {href:CB.safeUrl(link), rel:'noopener noreferrer',target:'_blank',text:link});
-    dialog.append(h('h3',{text:'Contact the cited publisher'}), h('p',{text:term}), source(url), main, status,
-      action('Close', () => dialog.close()));
+    dialog.append(h('h3',{text:saved ? 'Review and send' : 'Contact the cited publisher'}), h('p',{text:term}), source(url), main, status,
+      action('Close', () => dialog.close(), true));
     document.body.append(dialog);
     dialog.addEventListener('close', () => dialog.remove(), {once:true});
     dialog.showModal();
@@ -36,18 +37,44 @@
       const selector = {prospectId:p.id,version:draft.version};
       const preview = h('section',{},h('p',{text:'To ' + draft.to}),h('strong',{text:draft.subject}),
         h('p',{class:'work-preview',text:draft.body}));
-      const controls = h('div');
+      const controls = h('div',{class:'send-act',role:'status'});
       main.replaceChildren(preview,controls);
-      function accepted(result) {
-        controls.replaceChildren(h('p',{text:'Your email account accepted this message. Message ID ' + result.messageId +
-          (result.receiptSaved === false ? '. Save this ID because the project receipt could not be stored.' : '.')}));
+      function accepted(result, provider) {
+        const lines = [h('p',{text:(provider || 'Your email account') + ' accepted this message. Message ID ' + result.messageId +
+          (result.receiptSaved === false ? '. Save this ID because the project receipt could not be stored.' : '.')})];
+        if (result.recorded === false) lines.push(h('p',{text:'The email went out, but it is not marked Sent here yet.'}),
+          action('Mark it as sent',async () => {
+            const state = await call('outreach_status',selector);
+            await record({claimId:state.claimId,messageId:result.messageId});
+          }));
+        else lines.push(h('p',{text:'It is marked Sent.'}));
+        controls.replaceChildren(...lines);
+        if (result.recorded !== false && changed) changed();
+      }
+      // Marks this version Sent and sets the follow-up date. It never sends anything.
+      async function record(proof) {
+        const done = await call('outreach_finish',{...selector,...proof});
+        controls.replaceChildren(h('p',{text:'Marked as sent.' + (done.nextFollowUp ? ' Follow up on ' + (CB.day ? CB.day(done.nextFollowUp) : done.nextFollowUp) + ' if nobody answers.' : '')}));
+        if (changed) changed();
       }
       async function reconcile() {
         const state = await call('outreach_status',selector);
-        if (state.status === 'provider_accepted') { accepted(state); return true; }
+        if (state.status === 'provider_accepted') {
+          // Sent earlier, but the record was cut short: finish it now.
+          if (state.recorded === false) await record({claimId:state.claimId,messageId:state.messageId});
+          else accepted(state);
+          return true;
+        }
+        if (state.status === 'sent_by_person') {
+          if (state.recorded === false) await record({claimId:state.claimId,sentByMe:true});
+          else controls.replaceChildren(h('p',{text:'You marked this email as sent.'}));
+          return true;
+        }
         if (state.status === 'claimed') {
-          controls.replaceChildren(h('p',{text:'This draft already has a handoff. Check your Sent folder in Gmail or Outlook before following up.'}),
-            action('Check for a receipt',reconcile));
+          controls.replaceChildren(h('p',{text:'This email was handed to your mail app. Look in your Sent folder. Did it go out?'}),
+            action('Yes, it was sent',() => record({claimId:state.claimId,sentByMe:true})),
+            action('Check again',reconcile,true),
+            h('p',{text:'Just pressed Send? Wait a few minutes and check again first. If it did not go out, copy the email above and send it yourself, then press Yes. Citebase will not send this version again.'}));
           return true;
         }
         return false;
@@ -68,6 +95,12 @@
         catch { outlookState = null; }
       }
       if (!active()) return;
+      // The window may be closed before the answer arrives. The page behind it is still brought up to date.
+      async function sent(answer) {
+        const result = await answer;
+        if (!active() && account === CB.sessionId() && result.status === 'provider_accepted' && result.recorded !== false && changed) changed();
+        return result;
+      }
       async function attempt(send, provider = 'Gmail') {
         controls.replaceChildren(h('p',{text:'Preparing your ' + provider + ' handoff…'}));
         try { await send(); }
@@ -81,19 +114,18 @@
       }
       if (state?.connected) {
         controls.append(action('Send this email to ' + prepared.to,() => attempt(async () => {
-          const result = await guarded(() => gmail.send(project,exact));
+          const result = await guarded(() => sent(gmail.send(project,exact)));
           if (result.status !== 'provider_accepted' || !result.messageId) throw Error('Gmail acceptance could not be verified.');
-          accepted(result);
+          accepted(result,'Gmail');
         })));
       } else if (state?.configured) {
         controls.append(action('Connect Gmail for this project',() => gmail.connect(project,active)));
       }
       if (outlookState?.connected) {
         controls.append(action('Send from Outlook to ' + prepared.to,() => attempt(async () => {
-          const result = await guarded(() => outlook.send(project,exact));
+          const result = await guarded(() => sent(outlook.send(project,exact)));
           if (result.status !== 'provider_accepted' || !result.messageId) throw Error('Outlook acceptance could not be verified.');
-          controls.replaceChildren(h('p',{text:'Outlook accepted this message. You can find it in your Sent Items.' +
-            (result.receiptSaved === false ? ' Save this ID because the project receipt could not be stored: ' + result.messageId + '.' : '')}));
+          accepted(result,'Outlook');
         },'Outlook')));
       } else if (outlookState?.configured) {
         controls.append(action('Connect Outlook for this project',() => outlook.connect(project,active,'outreach')));
@@ -102,12 +134,12 @@
         const message = await call('outreach_claim',exact);
         const params = new URLSearchParams({view:'cm',fs:'1',to:message.to,su:message.subject,body:message.body});
         location.assign('https://mail.google.com/mail/?' + params);
-      })),h('p',{text:'Opening Gmail compose uses the one-time handoff. Review the sender and send there.'}));
+      }), !!(state?.connected || outlookState?.connected)),h('p',{text:'Gmail compose opens this email for you to send there. It works once. Afterwards, come back here to mark it as sent.'}));
     }
     async function approve(p, draft) {
       if (draft.approved) return reviewApproved(p,draft);
       main.replaceChildren(h('p',{text:'To ' + draft.to}), h('strong',{text:draft.subject}),
-        h('p',{class:'work-preview',text:draft.body}), action('Approve this exact draft', async () => {
+        h('p',{class:'work-preview',text:draft.body}), h('p',{text:CB.pageModels.lastYes}), action('Approve this exact draft', async () => {
           const result = await call('draft_approve',{prospectId:p.id,version:draft.version,expected_revision:draft.revision});
           await reviewApproved(p,result.draft);
         }));

@@ -328,48 +328,48 @@ def check_share_report(page, base):
         expect(page.get_by_role("dialog")).to_have_count(0)
         expect(page.get_by_role("heading", name="Reports", exact=True)).to_be_visible()
 
-    page.evaluate("""() => { window.CB.demo = false;
-      window.CB.tool = (name) => { window.__calls.push(name); return Promise.resolve({ share_url: 'https://example.com/r/sample', note: '' }); }; }""")
+    # The signed-in windows, with a stand-in for the service. share_journey.py runs them against the real one.
+    page.evaluate("""() => { window.CB.demo = false; window.CB.hasProjectWork = true; let links = [];
+      window.CB.work = (project, op) => Promise.resolve(op === 'share_get' ? { links, default: ['ai'], prospects_checked: true,
+        parts: [{ key: 'ai', label: 'AI results', saved: true }, { key: 'visits', label: 'Visits and AI bots', saved: true }],
+        html: '<style>:root{--a:1}</style><main><section data-part="ai">AI part</section><section data-part="visits">Visits part</section></main>' } : {});
+      window.CB.tool = (name, args) => { window.__calls.push(name); window.__show = args.show || null;
+        links = [{ id: 'x', kind: 'report', url: 'https://example.com/r/sample', shows: args.show || ['ai'], older: false }];
+        return Promise.resolve({ share_url: 'https://example.com/r/sample', note: '' }); }; }""")
 
     def open_window(opener):
         opener()
         dialog = page.get_by_role("dialog", name=re.compile("Share a report|Report for a prospect"))
-        expect(dialog).to_contain_text("Anyone with the link can open it")
+        expect(dialog).to_contain_text("Anyone with the link can open")
         expect(dialog).to_contain_text("Acme Payroll")
-        expect(dialog).to_contain_text("You can make it again later")
-        expect(dialog.get_by_role("button", name="Create public link")).to_be_visible()
+        expect(dialog.get_by_role("button", name="Create public link")).to_be_enabled()
         assert calls() == [], "make_report was called before the confirm button: %r" % calls()
         return dialog
 
     reports_button = lambda: page.get_by_role("button", name="Make a share link")
-    # Escape, the X and Cancel all make nothing.
+    # Escape, the X and Close all make nothing.
     open_window(lambda: reports_button().click())
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
-    open_window(lambda: reports_button().click()).get_by_role("button", name="Close", exact=True).first.click()
-    expect(page.get_by_role("dialog")).to_have_count(0)
-    open_window(lambda: reports_button().click()).get_by_role("button", name="Cancel").click()
-    expect(page.get_by_role("dialog")).to_have_count(0)
+    for button in (0, 1):
+        open_window(lambda: reports_button().click()).get_by_role("button", name="Close", exact=True).nth(button).click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
     assert calls() == [], calls()
 
-    # Only the named button creates the link, once.
+    # Only the named button creates the link, once, and only AI results are switched on.
     dialog = open_window(lambda: reports_button().click())
     dialog.get_by_role("button", name="Create public link").click()
     expect(dialog).to_contain_text("https://example.com/r/sample")
-    assert calls() == ["make_report"], calls()
+    assert calls() == ["make_report"] and page.evaluate("() => window.__show") == ["ai"], calls()
     dialog.get_by_role("button", name="Close", exact=True).first.click()
 
-    # The Project tools menu item and the prospect report follow the same rule.
+    # The prospect report in the Project tools menu follows the same rule.
     page.evaluate("() => { window.__calls.length = 0; }")
-    tools = page.locator("details.project-tools")
-    for label, title in (("Share report", "Share a report"), ("Report for a prospect", "Report for a prospect")):
-        if page.get_by_role("button", name=label, exact=True).count() == 0:
-            tools.locator("summary").click()
-        if page.get_by_role("button", name=label, exact=True).count() == 0:
-            assert label == "Report for a prospect", "missing menu item " + label
-            continue
-        dialog = open_window(lambda: page.get_by_role("button", name=label, exact=True).click())
-        expect(dialog).to_have_accessible_name(title)
+    page.locator("details.project-tools summary").click()
+    prospect = page.get_by_role("button", name="Report for a prospect", exact=True)
+    if prospect.count():
+        dialog = open_window(prospect.click)
+        expect(dialog).to_have_accessible_name("Report for a prospect")
         page.keyboard.press("Escape")
         expect(page.get_by_role("dialog")).to_have_count(0)
         assert calls() == [], calls()

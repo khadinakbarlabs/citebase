@@ -673,8 +673,8 @@ def schedule_plan(project: str, url: str | None, frequency: str | None = "weekly
     plan = {"frequency": frequency, "cron": cron, "when": when,
             "free_site_check": {"actor": "khadinakbar/citebase", "input": site_input,
                                 "cost": "No Citebase fee. Apify bills its own small running cost for the run to your account.",
-                                "what_it_does": "Checks the site, saves the score to your project history and refreshes "
-                                                "the report page."},
+                                "what_it_does": "Checks the site, saves the score to your project history and updates "
+                                                "the report page if you share one."},
             "before_you_set_it_up": "Recurring checks run until they are turned off. Get the user's clear yes "
                                     "first, tell them the AI checks are paid runs on their own Apify account, show the "
                                     "most a month can cost (max_cost_per_month_usd), and set each run's max cost so "

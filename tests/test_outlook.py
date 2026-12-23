@@ -106,10 +106,11 @@ class OutlookReceiptTests(unittest.IsolatedAsyncioTestCase):
                    "status": "provider_accepted", "conversationId": "AAQk="}
         record = storage.key("alpha", "outlook-receipt", claim["claimId"])
         await self.backend.set(record, {**receipt, "provider": "gmail"})
-        self.assertEqual(await citation.execute("alpha", "outreach_status", query), {"status": "claimed"})
+        self.assertEqual((await citation.execute("alpha", "outreach_status", query))["status"], "claimed")
         await self.backend.set(record, receipt)
         self.assertEqual(await citation.execute("alpha", "outreach_status", query),
-                         {"status": "provider_accepted", "messageId": "a" * 40})
+                         {"status": "provider_accepted", "messageId": "a" * 40, "claimId": claim["claimId"],
+                          "recorded": False})
 
 
 class OperationRegistrationTests(unittest.TestCase):

@@ -16,6 +16,35 @@ class Forbidden(Exception):
 
 
 class StoreScopeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_public_prospect_pages_are_looked_for_in_both_stores_of_the_account(self):
+        self.configure("key_value_store", storage.STORE_NAME, "project01")
+        plain = Mock(get=AsyncMock(return_value=Obj(id="plain0001", user_id="account1", general_access="ANYONE_WITH_ID_CAN_READ")))
+        other = Mock(get=AsyncMock(return_value=Obj(id="other0001", user_id="account1", general_access="RESTRICTED")))
+        known = self.caller.key_value_store.side_effect
+        stores = {"plain0001": plain, "other0001": other}
+
+        def find(name):
+            if name in stores:
+                return stores[name]
+            if name.endswith("~" + storage.PROSPECT_STORE):
+                return plain
+            return other if storage.PROSPECT_STORE in name else (known(name) if known else self.caller.key_value_store.return_value)
+
+        with patch.object(ws, "runtime_identity", return_value=("account1", self.runtime)), \
+                patch.object(storage, "actor_owned_store_name", side_effect=lambda name: name + "-v2-actor1"):
+            async with ws.for_caller(self.caller) as backend:
+                self.caller.key_value_store.side_effect = find
+                self.assertEqual([s.project_store_id for s in await backend.existing_prospect_stores()], ["plain0001", "other0001"])
+                other.get.return_value = None
+                self.assertEqual([s.project_store_id for s in await backend.existing_prospect_stores()], ["plain0001"])
+                other.get.side_effect = Forbidden()
+                with self.assertRaises(Forbidden):
+                    await backend.existing_prospect_stores()
+                other.get.side_effect = None
+                other.get.return_value = Obj(id="other0001", user_id="someone-else")
+                with self.assertRaisesRegex(ValueError, "does not belong"):
+                    await backend.existing_prospect_stores()
+
     async def test_existing_private_answer_sharing_is_checked_before_writes(self):
         self.configure("key_value_store", storage.STORE_NAME, "project01")
         _, answer = self.configure("key_value_store", storage.PRIVATE_STORE, "answer001")

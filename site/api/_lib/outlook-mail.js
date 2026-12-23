@@ -61,11 +61,11 @@ async function dispatch(input,{work,graph,save,now=()=>new Date()}){
  const receipt={provider:'outlook',prospectId:input.prospectId,version:input.version,claimId:claim.claimId,messageId,
   status:'provider_accepted',to:prepared.to,sentAt:now().toISOString(),conversationId:made.conversationId,
   internetMessageId:INTERNET_ID.test(made.internetMessageId||'')?made.internetMessageId:null};
- let receiptSaved=true;
+ let receiptSaved=true,recorded=true;
  try{await save(receipt);}catch{receiptSaved=false;}
  // Records the send against limits and follow-up timing. Best effort: the receipt above is the source of truth.
- try{await work('outreach_finish',{prospectId:input.prospectId,version:input.version,claimId:claim.claimId,messageId});}catch{}
- return {status:receipt.status,messageId,receiptSaved};
+ try{await work('outreach_finish',{prospectId:input.prospectId,version:input.version,claimId:claim.claimId,messageId});}catch{recorded=false;}
+ return {status:receipt.status,messageId,receiptSaved,recorded};
 }
 
 const clean=(value,limit)=>String(value||'').replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]+/g,' ').replace(/\s+/g,' ').trim().slice(0,limit);
