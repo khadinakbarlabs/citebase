@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.13
+- A shared report shows AI results only, unless you choose more. `make_report` takes `show` with any of `ai`, `rivals`, `questions`, `site`, `positions`, `visits`, `changes` and `steps`, and returns `shows`. Making the report again keeps its link and its choice.
+- Stop sharing: `share_get` lists a project's live public links and what each one shows, and `share_stop` takes one down. A later link gets a new address.
+- Automatic checks no longer make a report page public. They update a page you already share, with the same parts. A link made before this version still shows everything until you make the report again or stop it.
+- Deleting a project also removes its public report and prospect pages (`share_links_removed`).
+- Emails sent from Gmail are marked contacted with a follow-up date, as Outlook sends already were. `outreach_status` returns `claimId` and `recorded`, and `outreach_finish` accepts `sentByMe: true` for an email the person sent from their own mail.
+- New read-only operation `project_export`: every record a project saved, in pages. App sign-ins are never included.
+- Dashboard: a Share window with switches and a preview, a list of live links, a full "Everything" download, and plain wording that approving an email is the last yes when the weekly task is on.
+
 ## 0.5.12
 - An AI answer that clearly picks the brand now counts as a recommendation. Imports read the saved wording of each answer, not only the check's own label, and find the brand the way people write it ("Mail Otter" for mailotter.com). Only a plain, unconditional pick counts; anything unclear stays in `needs_review`. English wording only.
 - Correcting the brand name or its other names scores the saved answers again, with no new paid check. Results a person recorded are never changed. `save_results` returns `rescored` with the counts before and after. The first save on an older project also reads its imported answers again, so past scores can change.

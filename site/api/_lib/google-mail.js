@@ -15,7 +15,8 @@ function mime(draft,claimId){
   'Content-Transfer-Encoding: base64','',Buffer.from(draft.body.replace(/\r\n|\r|\n/g,'\r\n')).toString('base64').match(/.{1,76}/g).join('\r\n')];
  return Buffer.from(lines.join('\r\n')).toString('base64url');
 }
-async function dispatch(input,{work,send,save}){
+/** Send one approved draft, then record it like Outlook does: contact marked, draft closed, follow-up date set. */
+async function dispatch(input,{work,send,save,now=()=>new Date()}){
  if(!input||Object.keys(input).some(k=>!['prospectId','confirm',...fields].includes(k))||
   input.confirm!==true||typeof input.prospectId!=='string'||!input.prospectId||input.prospectId.length>128||
   !/^[a-f0-9]{32}$/.test(input.version)||typeof input.to!=='string'||input.to.length>254||
@@ -32,8 +33,11 @@ async function dispatch(input,{work,send,save}){
   if(typeof reply?.id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(reply.id))throw Error('Missing receipt');
   messageId=reply.id;
  }catch{return {status:'outcome_unknown',error:'Gmail delivery is unconfirmed. Check your Sent folder. This draft version is closed.'};}
- const receipt={provider:'gmail',prospectId:input.prospectId,version:input.version,claimId:claim.claimId,messageId,status:'provider_accepted'};
- try{await save(receipt);return {status:receipt.status,messageId,receiptSaved:true};}
- catch{return {status:receipt.status,messageId,receiptSaved:false};}
+ const receipt={provider:'gmail',prospectId:input.prospectId,version:input.version,claimId:claim.claimId,messageId,status:'provider_accepted',sentAt:now().toISOString()};
+ let receiptSaved=true,recorded=true;
+ try{await save(receipt);}catch{receiptSaved=false;}
+ // The email is already out, so a failure here is reported and can be completed later. It never sends again.
+ try{await work('outreach_finish',{prospectId:input.prospectId,version:input.version,claimId:claim.claimId,messageId});}catch{recorded=false;}
+ return {status:receipt.status,messageId,receiptSaved,recorded};
 }
 module.exports={dispatch};

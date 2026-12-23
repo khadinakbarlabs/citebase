@@ -78,13 +78,14 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await read(), {'status': 'unclaimed'})
         await self.private.set(self.evidence_key, {'email': self.args['to']})
         claim = await outreach.execute('alpha', 'outreach_claim', self.args)
-        self.assertEqual(await read(), {'status': 'claimed'})
+        self.assertEqual((await read())['status'], 'claimed')
         receipt = {**query, 'provider': 'gmail', 'claimId': claim['claimId'],
                    'messageId': 'gmail1', 'status': 'provider_accepted'}
         await self.backend.set(key('other', 'gmail-receipt', claim['claimId']), receipt)
         record = key('alpha', 'gmail-receipt', claim['claimId'])
         for field in ('claimId', 'prospectId', 'version', 'provider', 'status'):
             await self.backend.set(record, {**receipt, field: 'different'})
-            self.assertEqual(await read(), {'status': 'claimed'})
+            self.assertEqual((await read())['status'], 'claimed')
         await self.backend.set(record, receipt)
-        self.assertEqual(await read(), {'status': 'provider_accepted', 'messageId': 'gmail1'})
+        self.assertEqual(await read(), {'status': 'provider_accepted', 'messageId': 'gmail1',
+                                        'claimId': claim['claimId'], 'recorded': False})

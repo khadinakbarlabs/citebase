@@ -54,7 +54,7 @@ Menu names and file names can differ a little by app version. Apps that cannot s
 
 ## How to update
 
-- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.12.
+- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.13.
 - **ChatGPT, Claude app, Cursor, Codex, Gemini and other apps (and Claude Code connector only):** remove the Citebase connector, then add it again with the setup address above and sign in. Your assistant then sees the newest tool text.
 
 Your saved projects stay in your Apify account when you update.
@@ -142,7 +142,7 @@ The MCP server in `connector/` is published as the Apify Actor `khadinakbar/cite
 | `check_ai_content` | AI-writing pattern density for a draft (local lint, not a commercial detector) |
 | `save_results` | Saves rounds, question lists, brand, settings, to-dos, server logs, analytics and Search Console exports |
 | `get_history` | Every project and what is due; per project: rounds, results per engine and per question, site checks, signals, to-dos |
-| `make_report` | A one-page shareable report with a trend chart |
+| `make_report` | A one-page shareable report. It shows AI results only, unless you choose more, and you can stop sharing at any time |
 | `import_ai_results` | Turns finished AI-check runs (by dataset id) into a saved round |
 | `schedule_checks` | The plan for automatic re-checks in Apify Schedules |
 | `project_setup` | Setup stage: priorities, competitors, tracked questions and the search plan |

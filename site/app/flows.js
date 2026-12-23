@@ -866,40 +866,7 @@
     load(0);
   };
 
-  // Nothing is made until the person presses the one clear button. Cancel, Close, X and Esc make nothing.
-  F.report = function (project, prospect, brand) {
-    var body = h('div', {});
-    var name = brand || project;
-    var title = prospect ? 'Report for a prospect' : 'Share a report';
-    function create(btn) {
-      busy(btn, true, 'Creating…');
-      CB.clear(body).appendChild(h('p', { class: 'muted', text: 'Building the report page…' }));
-      var args = prospect ? { project: project, prospect: true } : { project: project };
-      CB.tool('make_report', args).then(function (r) {
-        CB.clear(body);
-        var shareUrl = CB.safeUrl(r.share_url);
-        if (shareUrl) {
-          body.appendChild(h('p', { text: 'Your public link is ready. Anyone with this link can open the report.' }));
-          body.appendChild(F.copyBox(shareUrl));
-          body.appendChild(h('p', {}, h('a', { class: 'btn', href: shareUrl, target: '_blank',
-            rel: 'noopener noreferrer', text: 'Open the report ↗' })));
-        } else body.appendChild(h('p', { text: 'The report was saved, but no link could be made.' }));
-        if (r.note) body.appendChild(h('p', { class: 'muted', text: r.note }));
-        if (btn) btn.remove();
-      }, function (e) { busy(btn, false, 'Create public link'); errorIn(body, e); });
-    }
-    if (CB.demo) {
-      body.appendChild(h('p', { text: 'This is a sample. Sign in with Apify to make a link anyone can open.' }));
-      F.dialog(title, body, [{ label: 'Close', ghost: true }]);
-      return;
-    }
-    body.appendChild(h('p', { text: 'This makes a web page for ' + name + '. It will show:' }));
-    body.appendChild(h('ul', {},
-      h('li', { text: 'The brand name: ' + name }),
-      h('li', { text: prospect ? 'Your latest AI results, as totals only. No questions, answers or to-dos.' : 'Your latest AI results' })));
-    body.appendChild(h('p', { text: 'Anyone with the link can open it. You can make it again later.' }));
-    F.dialog(title, body, [{ label: 'Cancel', ghost: true }, { label: 'Create public link', onclick: function (close, btn) { create(btn); } }]);
-  };
+  // F.report (share a report, report for a prospect) lives in share.js.
   /* ---------- rename and delete a project ---------- */
   // The name in the address (the slug) never changes. Rename edits only the name people see.
   F.renameProject = function (project, current, done) {
@@ -931,7 +898,7 @@
     var body = h('div', { class: 'form del-form' },
       h('p', {}, 'This deletes ', h('b', { text: name || project }), ' for good.'),
       h('ul', { class: 'del-list' }, ['Results and history', 'Questions and rivals', 'To-dos and outreach drafts',
-        'Automatic checks are stopped', 'App connections are removed'].map(function (t) { return h('li', { text: t }); })),
+        'Public report links stop working', 'Automatic checks are stopped', 'App connections are removed'].map(function (t) { return h('li', { text: t }); })),
       h('p', { class: 'muted', text: 'Connected apps stay authorised on their side until you remove Citebase there.' }),
       h('p', { class: 'del-warn', text: 'This cannot be undone.' }),
       h('label', { class: 'field' }, h('span', {}, 'Type ', h('code', { text: project }), ' to confirm'), input), status);

@@ -265,10 +265,14 @@ class HistoryResult(BaseModel):
     markdown: str = Field(description="Ready-to-show history tables in Markdown.")
 
 
+SharePart = Literal["ai", "rivals", "questions", "site", "positions", "visits", "changes", "steps"]
+
+
 class ReportLinkResult(BaseModel):
     project: str = Field(description="Project name.")
     share_url: Optional[str] = Field(None, description="Link to the one-page report. Anyone with the link can open it. Null if the store cannot make a link; then the report is still saved under stored_key.")
     stored_key: str = Field(description="Record name of the report inside the key-value store 'citebase-projects'.")
+    shows: list[str] = Field(default_factory=list, description="The parts anyone with the link can see, for example ['ai'].")
     bytes: int = Field(description="Size of the report page.")
     snapshots: int = Field(description="Rounds of AI-answer results included.")
     site_checks: int = Field(description="Site checks included.")

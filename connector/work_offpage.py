@@ -279,10 +279,22 @@ async def reserve_send(store, base, row, today=None):
     return follow_up
 
 
-async def record_sent(store, base, pid, version, follow_up, today=None):
-    """After the mail app accepted the message: mark contacted, close this draft, set the next follow-up date."""
+async def send_date(store, base, pid):
+    """The day this contact's latest send was counted, from the send log. None when it is older than the log."""
+    days = [s["date"] for s in await recent_sends(store, base, outreach.today_utc()) if s["prospectId"] == pid]
+    return dt.date.fromisoformat(max(days)) if days else None
+
+
+async def record_sent(store, base, pid, version, follow_up, today=None, *, close_only=False):
+    """After the mail app accepted the message: mark contacted, close this draft, set the next follow-up date.
+    `today` is the day it went out, which can be earlier when the record is completed later. `close_only` keeps the
+    contact's newer answer or newer contact, and only takes this draft off the list."""
     today = today or outreach.today_utc()
     row = await outreach.require_prospect(store, base, pid)
+    if close_only:
+        last = max(row.get("lastContact") or "", today.isoformat())
+        return await outreach.save_prospect(store, base, {"id": pid, "lastContact": last, "expected_revision": row["revision"]},
+                                            system={"closedDraftVersion": version})
     settings = await read_settings(store, base)
     gap = FOLLOW_UP_GAPS[min(follow_up, len(FOLLOW_UP_GAPS) - 1)]
     next_date = (today + dt.timedelta(days=gap)).isoformat() if follow_up < settings["followUps"] else None

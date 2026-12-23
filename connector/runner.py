@@ -42,7 +42,7 @@ ALLOWED_ARGS = {
     "save_results": {"project", "runs", "panel", "experiments", "brand", "audit", "replace", "append", "settings",
                      "todo", "server_log", "traffic", "traffic_csv", "ranks", "check_only", "gsc_csv", "fact_checks", "create_only"},
     "get_history": {"project", "answer_review"},
-    "make_report": {"project", "prospect"},
+    "make_report": {"project", "prospect", "show"},
     "import_ai_results": {"project", "items", "dataset_ids", "snapshot", "save", "append", "replace", "panel", "brand",
                           "context"},
     "schedule_checks": {"project", "url", "frequency", "max_pages", "platforms", "repeats"},  # panel and brand come from the project
@@ -139,12 +139,12 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
     return priced
 
 
-async def make_report(project: str, prospect: bool = False) -> dict:
-    out = await report.make_report(project, prospect)
+async def make_report(project: str, prospect: bool = False, show: list[str] | None = None) -> dict:
+    out = await report.make_report(project, prospect, show)
     if prospect:
         out["next"] = "Preview the audit, then share the link with the prospect if you choose."
         return out
-    out["next"] = "Give the user the link and say anyone with it can open it. " + tools.RECHECK_OFFER
+    out["next"] = "Give the user the link, say what the page shows and that anyone with it can open it. " + tools.RECHECK_OFFER
     return out
 
 
@@ -696,11 +696,12 @@ async def scheduled_check(project: str, url: str, max_pages: int = 15, ai_import
         return {"site": result["site"], "health_score": None, "trend": None, "changes": None,
                 "top_problems": [p["check"] for p in result["problems"][:5]], "report_url": None,
                 "project": stg.clean_slug(project), "note": result.get("headline"), **imported}
-    rep = await report.make_report(project)
+    # Updates a page the person already shares. A check never makes anything public by itself.
+    report_url = await report.refresh(project)
     return {"site": result["site"], "health_score": result["health_score"], "trend": saved["trend"],
             "changes": saved.get("changes"),
-            "top_problems": [p["check"] for p in result["problems"][:5]], "report_url": rep["share_url"],
-            "project": rep["project"], "note": result.get("headline"), **imported}
+            "top_problems": [p["check"] for p in result["problems"][:5]], "report_url": report_url,
+            "project": stg.clean_slug(project), "note": result.get("headline"), **imported}
 
 
 async def guarded_check(args: dict) -> dict:
@@ -780,7 +781,7 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
         if tool == "quote_cost" and (str(args.get("project") or "").strip() or args.get("platforms")):
             return await quote(args.get("items") or [], args.get("pack"), args.get("project"), args.get("platforms"))
         if tool == "make_report":
-            return await make_report(args.get("project", ""), flag(args, "prospect"))
+            return await make_report(args.get("project", ""), flag(args, "prospect"), args.get("show"))
         if tool == "save_results":
             return await save(args.get("project", ""), args.get("runs"), args.get("panel"), args.get("experiments"),
                               args.get("brand"), args.get("audit"), flag(args, "replace"), flag(args, "append"),

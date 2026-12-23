@@ -225,6 +225,23 @@ class CallerBackend(storage.ApifyBackend):
         private = await self.private_store()
         return private if private.resource is not None else None
 
+    async def existing_prospect_stores(self):
+        """Every store of this account that can hold public prospect pages: the original and its Limited-permissions
+        replacement. Read with the caller's own access, whatever the store's sharing setting is. A store that cannot be
+        checked raises, because pages in it could still be public."""
+        found = []
+        for name in dict.fromkeys((storage.PROSPECT_STORE, storage.actor_owned_store_name(storage.PROSPECT_STORE))):
+            if not name:
+                continue
+            grant = (self.selection.batch or {}).get("grants", {}).get(name)
+            resource = self.client.key_value_store(grant or self.selection.username + "~" + name)
+            info = await resource.get()
+            if info is not None:
+                info = self.selection.owned(info, expected_id=grant)
+                found.append(CallerBackend(self.selection, self.client.key_value_store(info.id), info.id, signed=True,
+                                           read_only=self.read_only))
+        return found
+
     async def revision_queue(self, name):
         fallback = storage.actor_owned_store_name(name)
         grant = (self.selection.batch or {}).get("grants", {}).get(name)

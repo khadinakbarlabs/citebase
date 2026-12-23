@@ -17,13 +17,13 @@ import tools
 # A new project_work operation must be added to one of these lists to be reachable from a stage tool.
 STAGES: dict[str, tuple[str, ...]] = {
     "project_setup": ("project_focus", "onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update",
-                      "seo_plan", "names_preview", "project_rename", "project_delete"),
+                      "seo_plan", "names_preview", "project_rename", "project_delete", "project_export"),
     "project_research": ("research_get", "research_plan", "research_import", "plays_plan", "plays_import",
                          "opportunities_list", "drop_diagnosis", "speed_plan", "speed_import", "speed_get"),
     "project_tracking": ("alerts_list", "schedule_preview", "schedule_apply", "schedule_list", "schedule_pause",
                          "schedule_resume", "runs_list", "changes_list", "assistant_tasks", "digest_get", "digest_save",
                          "digest_handoff", "indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit",
-                         "check_job_get", "check_job_save", "check_job_clear"),
+                         "check_job_get", "check_job_save", "check_job_clear", "share_get", "share_stop"),
     "project_content": ("actions_list", "action_save", "action_recheck", "brief_get", "brief_save", "page_inspect",
                         "content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save",
                         "doc_import_save", "offers_list", "offer_dismiss", "offer_measure_record"),

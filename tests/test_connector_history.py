@@ -291,7 +291,7 @@ class AuditHistory(Base):
 
 class ReportTests(Base):
     def page(self, project="acme-site"):
-        return self.backend.data[run(report.make_report(project))["stored_key"]]
+        return self.backend.data[run(report.make_report(project, show=["ai", "site"]))["stored_key"]]
 
     def test_report_escapes_html_in_brand_name(self):
         run(hist.save_results("acme-site", runs("baseline", {"p1"}), PANEL, brand={"name": "<script>alert(1)</script>"}))
@@ -449,7 +449,7 @@ class RunnerTests(Base):
         plan = run(runner.run_tool("schedule_checks", {"project": "acme-site", "url": "acme.com"}))
         self.assertEqual(plan["ai_checks"]["runs"][0]["input"]["brandName"], "Acme")
 
-    def test_scheduled_check_saves_audit_and_report(self):
+    def test_scheduled_check_saves_audit_and_shares_nothing(self):
         fake = {"site": "https://acme.com", "health_score": 66, "subscores": {}, "counts": {}, "pages_checked": 3,
                 "problems": [{"check": "Sitemap", "detail": "missing", "level": "fail", "area": "technical", "example_urls": []}],
                 "passed": [], "limits": ""}
@@ -457,7 +457,8 @@ class RunnerTests(Base):
             out = run(runner.run_tool("scheduled_check", {"project": "acme-site", "url": "acme.com"}))
         self.assertEqual(out["health_score"], 66)
         self.assertEqual(out["top_problems"], ["Sitemap"])
-        self.assertTrue(any(k.endswith("report.html") for k in self.backend.data))
+        self.assertIsNone(out["report_url"])
+        self.assertFalse(any(".report." in k for k in self.backend.data))
 
 
 if __name__ == "__main__":

@@ -327,3 +327,10 @@ div.c4-email-body p { margin: 0 0 8px; }
 .plan-group .plan-item { margin: 0; padding: 10px 0; border: 0; border-top: 1px solid var(--grid); border-radius: 0; background: none; }
 .plan-group .plan-item::before, .plan-group .plan-item .plan-priority { display: none; }
 .plan-group .plan-item h4 { margin: 0 0 .2rem; font-size: var(--fs-md); font-weight: 500; }
+
+/* The review-and-send window: one main button, the rest quiet. */
+dialog.dlg.send-dlg { padding: 20px; overflow-wrap: anywhere; }
+.send-dlg h3 { margin: 0 0 8px; }
+.send-dlg p { margin: 8px 0; }
+.send-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.send-act p { flex: 1 0 100%; margin: 0; }

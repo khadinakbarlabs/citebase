@@ -35,7 +35,7 @@ import work_auth
 import runner  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.12"
+VERSION = "0.5.13"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -183,10 +183,10 @@ TOOL_TEXT = {
         "measurements. Reads only. Returns tables, numbers and a next step. No Citebase fee."),
     "make_report": (
         "Make a shareable report",
-        "Build a one-page report from a saved project (trend chart, rounds, what worked, top problems, next steps) "
-        "and save it in the user's Apify account with a link. Use when the user wants something to show a boss, client "
-        "or teammate. Use prospect=true for a prospect audit with aggregate results. Anyone with the link can open it. "
-        "Not for new measurements. Returns share_url. No Citebase fee."),
+        "Build a one-page report from a saved project and save it in the user's Apify account with a link. Use when the "
+        "user wants something to show a boss, client or teammate. It shows AI results only, unless the user picks more in "
+        "show. Use prospect=true for a prospect audit with aggregate results. Anyone with the link can open it. "
+        "Not for new measurements. Returns share_url and shows. No Citebase fee."),
     "import_ai_results": (
         "Import AI check results",
         "Bring the results of a paid or scheduled AI-answer check (AI Brand Monitor, Google AI Overviews, Google AI "
@@ -504,9 +504,13 @@ def build_server() -> MCPServer:
             "Name of a saved project, for example 'acme-site'. NOT a URL."))],
             prospect: Annotated[bool, Field(description=(
                 "True for a shareable snapshot of how AI sees a prospect, using aggregate results only. "
-                "Create it when the user asks for a prospect link. Defaults to false."))] = False
+                "Create it when the user asks for a prospect link. Defaults to false."))] = False,
+            show: Annotated[Optional[list[m.SharePart]], Field(max_length=8, description=(
+                "What the public page shows, for example ['ai', 'site']. Private parts (questions, visits, positions, "
+                "changes, rivals, site, steps) only after the user picks them. Defaults to the live link's choice, or "
+                "['ai'] for a new link."))] = None
     ) -> m.ReportLinkResult:
-        return m.ReportLinkResult(**await runner.make_report(project, prospect))
+        return m.ReportLinkResult(**await runner.make_report(project, prospect, show))
 
     @tool("import_ai_results", SAVE)
     @friendly

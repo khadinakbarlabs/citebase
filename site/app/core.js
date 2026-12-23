@@ -483,7 +483,7 @@
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
     'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check', 'indexnow_status', 'content_drafts_list',
-    'check_job_get', 'names_preview']);
+    'check_job_get', 'names_preview', 'share_get', 'project_export']);
   // Everything that changes a project: afterwards its saved reads are loaded again. tests/work-operations.test.cjs
   // fails when an operation of the service is in neither list.
   var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',
@@ -492,7 +492,7 @@
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
     'content_draft_save', 'project_rename', 'project_delete', 'check_job_save', 'check_job_clear',
     'plays_import', 'outreach_settings', 'outreach_finish', 'dnc_save', 'doc_link_save', 'doc_import_save',
-    'outlook_replies_save', 'people_message']);
+    'outlook_replies_save', 'people_message', 'share_stop']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))
       || (tool === 'save_results' && args.check_only === true);

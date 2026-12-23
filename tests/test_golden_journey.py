@@ -282,7 +282,11 @@ class GoldenJourney(ServerCase):
         self.assertTrue({s["based_on"] for s in combined[:-1]} <= problem_checks | {"experiment log"})
 
         # 9. the shareable report repeats the headline number, the verdict wording and the site problems
-        report = await web.call("make_report", project=PROJECT)
+        private = await web.call("make_report", project=PROJECT)
+        self.assertEqual(private["shows"], ["ai"])
+        self.assertNotIn("Top problems to fix", self.backend.data[private["stored_key"]])
+        report = await web.call("make_report", project=PROJECT, show=["ai", "changes", "site", "steps"])
+        self.assertEqual(report["stored_key"], private["stored_key"])
         self.assertEqual((report["snapshots"], report["site_checks"]), (2, 1))
         self.assertIn("stop sharing", report["note"])
         self.assertIsNone(report["share_url"])  # the memory backend cannot make links, and the note says so

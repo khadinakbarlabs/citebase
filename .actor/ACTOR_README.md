@@ -151,7 +151,7 @@ Open tools need one call: `get_playbook`, `audit_site` without a project, `quote
 | `check_ai_content` | AI-writing pattern density for a draft, plus a pre-publish page check | No Citebase fee |
 | `save_results` | Saves AI-answer rounds and site checks under a project name in your Apify account | No Citebase fee |
 | `get_history` | Every saved project and what is due; per project the trend, results per engine and logged changes | No Citebase fee |
-| `make_report` | A one-page report with a trend chart and a link you can share | No Citebase fee |
+| `make_report` | A one-page report with a trend chart and a link you can share. You choose what it shows and can stop sharing | No Citebase fee |
 | `import_ai_results` | Turns finished AI-check runs into a saved round and flags close calls | No Citebase fee |
 | `schedule_checks` | Cron text, the runs to add and the worst-case monthly cost for automatic re-checks | No Citebase fee |
 | `get_account_usage` | Your monthly Apify usage, credits left and spending limit (signed-in server and dashboard) | No Citebase fee |

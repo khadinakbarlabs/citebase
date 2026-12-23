@@ -64,7 +64,7 @@
     if (strip) body.appendChild(strip);
     var grid = h('div', { class: 'report-grid' });
     // One main button on the page: the share link. Every other tile is quiet.
-    grid.appendChild(tile('share', 'Share a report', 'Make a public page with your latest results. Anyone with the link can open it. You see a summary first, and you see the page right after it is made.', null,
+    grid.appendChild(tile('share', 'Share a report', 'Make a public page with your latest results. You choose what it shows and see it first. Anyone with the link can open it.', null,
       button('Make a share link', function () { F.report(slug, false, brandName); })));
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
       grid.appendChild(tile('users', 'Report for a prospect', 'Make a short public page with your brand name and your AI result totals. Good to send before a first sales call.', null,
@@ -81,11 +81,12 @@
         weekly.hidden = false;
       }, function () {});
     }
-    grid.appendChild(tile('down', 'Download the project', 'Get everything saved for this project as one file (JSON), or just the AI checks as a spreadsheet (CSV) with percent values.', null,
-      button('Everything (JSON)', function () { tools.exportProject(slug, d, 'json'); }, true),
+    grid.appendChild(tile('down', 'Download the project', 'Get everything saved for this project as one file (JSON): results, questions, keywords, sites to contact, email drafts and settings. App sign-ins are left out. Or get just the AI checks as a spreadsheet (CSV) with percent values.', null,
+      button('Everything (JSON)', function (e) { tools.exportProject(slug, d, 'json', e.currentTarget); }, true),
       button('AI checks (CSV)', function () { tools.exportProject(slug, d, 'csv'); }, true)));
     if (CB.hasProjectWork && CB.sheetsUI) grid.appendChild(CB.sheetsUI.overview(slug));
     body.appendChild(grid);
+    if (CB.hasProjectWork && !CB.demo && CB.share) body.appendChild(CB.share.linksCard(slug, brandName));
   }
 
   // Settings › Schedules: when the next checks run, what is due, and the project brief.

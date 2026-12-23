@@ -164,6 +164,9 @@ class MemoryBackend:
             self._prospects = MemoryBackend()
         return self._prospects
 
+    async def existing_prospect_stores(self):
+        return [self._prospects] if self._prospects is not None else []
+
     async def dataset_source(self, dataset_id: str) -> str | None:
         # '' = hand-made dataset (no Actor made it); None = set on purpose in tests to mean "could not be read"
         return self.dataset_sources.get(dataset_id, "")

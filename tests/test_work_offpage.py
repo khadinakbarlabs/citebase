@@ -247,6 +247,83 @@ class SendFlowTests(unittest.IsolatedAsyncioTestCase):
         state = await offpage.execute("alpha", "outreach_settings", {})
         self.assertEqual((state["sent_today"], state["left_today"]), (1, 4))
 
+    async def claimed(self, address="ali@example.org"):
+        pid = await self.ready(address)
+        draft = await self.approve(pid)
+        args = {"prospectId": pid, "version": draft["version"]}
+        claim = await citation.execute("alpha", "outreach_claim", {
+            **args, "confirm": True, **{k: draft[k] for k in ("to", "subject", "body")}})
+        return pid, args, claim["claimId"]
+
+    async def test_status_says_whether_a_sent_email_was_recorded(self):
+        pid, args, claim = await self.claimed()
+        self.assertEqual(await citation.execute("alpha", "outreach_status", args),
+                         {"status": "claimed", "claimId": claim, "recorded": False})
+        await self.backend.set(storage.key("alpha", "gmail-receipt", claim), {
+            "provider": "gmail", "prospectId": pid, "claimId": claim, "version": args["version"],
+            "status": "provider_accepted", "messageId": "gm1", "sentAt": "2026-12-07T09:00:00.000Z"})
+        found = await citation.execute("alpha", "outreach_status", args)
+        self.assertEqual(found, {"status": "provider_accepted", "messageId": "gm1", "claimId": claim, "recorded": False})
+        self.day = dt.date(2026, 12, 9)  # recorded two days late: the follow-up still counts from the day it went out
+        await citation.execute("alpha", "outreach_finish", {**args, "claimId": claim, "messageId": "gm1"})
+        row = await self.row(pid)
+        self.assertEqual((row["outcome"], row["lastContact"], row["nextFollowUp"]), ("contacted", "2026-12-07", "2026-12-11"))
+        self.assertTrue((await citation.execute("alpha", "outreach_status", args))["recorded"])
+
+    async def test_a_person_can_say_the_email_went_out_from_their_own_mail(self):
+        pid, args, claim = await self.claimed()
+        for bad in ({}, {"sentByMe": False}, {"sentByMe": "yes"}):
+            with self.subTest(data=bad), self.assertRaisesRegex(ValueError, "receipt"):
+                await citation.execute("alpha", "outreach_finish", {**args, "claimId": claim, **bad})
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            await citation.execute("alpha", "outreach_finish", {**args, "claimId": "f" * 32, "sentByMe": True})
+        done = await citation.execute("alpha", "outreach_finish", {**args, "claimId": claim, "sentByMe": True})
+        self.assertEqual((done["status"], done["nextFollowUp"]), ("sent_by_person", "2026-12-11"))
+        self.assertEqual((await self.row(pid))["outcome"], "contacted")
+        again = await citation.execute("alpha", "outreach_finish", {**args, "claimId": claim, "sentByMe": True})
+        self.assertEqual(done, again)
+        self.assertEqual((await offpage.execute("alpha", "outreach_settings", {}))["sent_today"], 1)
+
+    async def test_a_late_record_never_undoes_a_reply(self):
+        pid, args, claim = await self.claimed()
+        self.day = dt.date(2026, 12, 9)
+        await self.work("prospect_save", {"id": pid, "outcome": "replied", "expected_revision": (await self.row(pid))["revision"]})
+        await citation.execute("alpha", "outreach_finish", {**args, "claimId": claim, "messageId": "gm1"})
+        row = await self.row(pid)
+        self.assertEqual((row["outcome"], row["lastContact"], row["closedDraftVersion"]), ("replied", "2026-12-07", args["version"]))
+
+    async def test_a_reply_on_the_same_day_is_kept_too(self):
+        for outcome in ("replied", "later"):
+            with self.subTest(outcome=outcome):
+                pid, args, claim = await self.claimed({"replied": "ali@example.org", "later": "bo@other.org"}[outcome])
+                await self.work("prospect_save", {"id": pid, "outcome": outcome, "expected_revision": (await self.row(pid))["revision"]})
+                await citation.execute("alpha", "outreach_finish", {**args, "claimId": claim, "messageId": "gm1"})
+                row = await self.row(pid)
+                self.assertEqual((row["outcome"], row["closedDraftVersion"]), (outcome, args["version"]))
+
+    async def test_an_answer_to_a_reply_is_recorded_as_a_new_contact(self):
+        pid = await self.ready()
+        await self.work("prospect_save", {"id": pid, "outcome": "replied", "expected_revision": (await self.row(pid))["revision"]})
+        await self.send(pid, await self.approve(pid))
+        self.assertEqual((await self.row(pid))["outcome"], "contacted")
+
+    async def test_recording_an_old_version_again_changes_nothing(self):
+        pid = await self.ready()
+        first = await self.approve(pid)
+        await self.send(pid, first)
+        self.day = dt.date(2026, 12, 11)
+        await self.send(pid, await self.approve(pid, body("A new screenshot of the fix.")))
+        before = await self.row(pid)
+        status = await citation.execute("alpha", "outreach_status", {"prospectId": pid, "version": first["version"]})
+        await citation.execute("alpha", "outreach_finish", {"prospectId": pid, "version": first["version"],
+                                                            "claimId": status["claimId"], "messageId": status["messageId"]})
+        self.assertEqual(await self.row(pid), before)
+
+    async def test_a_receipt_date_in_the_future_or_unreadable_is_ignored(self):
+        for sent in ("2027-01-01T00:00:00Z", "soon", None, 5):
+            self.assertIsNone(citation.sent_day({"sentAt": sent}, dt.date(2026, 12, 9)))
+        self.assertEqual(citation.sent_day({"sentAt": "2026-12-07T09:00:00Z"}, dt.date(2026, 12, 9)), dt.date(2026, 12, 7))
+
     async def test_daily_cap_and_same_site_guard(self):
         await offpage.execute("alpha", "outreach_settings", {"dailyCap": 1, "ramp": False})
         first = await self.ready("ali@example.org")

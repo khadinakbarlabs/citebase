@@ -74,13 +74,14 @@
       var s = summary(saved, F.marketFields().name);
       var edit = CB.demo ? h('span', { class: 'pill', title: 'This is the sample project. Sign in to change your own brand details.', text: 'Sample: sign in to edit' })
         : h('button', { type: 'button', class: 'btn small ghost bd-edit', onclick: function () { editing = true; draw(); } }, CB.icon('edit', 'ic'), 'Edit');
-      root.replaceChildren(
+      // append and replaceChildren print the word "null" for a missing part, so empty parts are taken out first.
+      root.replaceChildren.apply(root, [
         h('div', { class: 'bd-top' }, CB.journey ? CB.journey.badge(s.name || slug) : null,
           h('div', { class: 'bd-id' }, h('h3', { text: s.name || slug }), s.site ? h('p', { class: 'bd-site', text: CB.host(s.site) || s.site }) : null), edit),
         h('dl', { class: 'bd-facts' }, fact('globe', 'Country', s.countryLabel), fact('chat', 'Language', s.languageLabel)),
         s.aliases.length ? h('div', { class: 'bd-also' }, h('span', { class: 'bd-k', text: 'Also called' }),
           h('ul', { class: 'chips', 'aria-label': 'Other names for the brand' }, s.aliases.map(function (n) { return h('li', { text: n }); }))) : null,
-        note);
+        note].filter(Boolean));
     }
     function form() {
       var s = summary(saved, F.marketFields().name), names = s.aliases.slice(), busy = false;
