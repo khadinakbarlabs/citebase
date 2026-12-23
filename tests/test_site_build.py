@@ -55,6 +55,47 @@ class SiteBuildTests(unittest.TestCase):
         self.assertEqual(hosting["functions"]["api/actor.js"]["maxDuration"], 300)
         self.assertEqual(config["api"], "https://khadinakbar--citebase.apify.actor")
 
+    def test_old_addresses_forward_pages_and_keep_answering_sign_in_calls(self):
+        build_site.build("https://citebase.example/", self.out, moved_from=["old.example", "www.citebase.example"])
+        rules = json.loads((self.out / "vercel.json").read_text())["redirects"]
+        for host in ("old.example", "www.citebase.example"):
+            answer = next(r for r in rules if r.get("has") == [{"type": "host", "value": host}, {"type": "query", "key": "state"}])
+            self.assertEqual((answer["source"], answer["destination"], answer["permanent"]),
+                             ("/api/:service(google|bing|github)/", "https://citebase.example/api/:service/", False))
+            rule = next(r for r in rules if r.get("has") == [{"type": "host", "value": host}])
+            self.assertEqual(rule["destination"], "https://citebase.example/$1")
+            self.assertIs(rule["permanent"], False)  # a browser must not remember it before the move has proved itself
+            path = re.compile(rule["source"])
+            for page in ("/", "/app/", "/privacy/", "/apis"):
+                self.assertTrue(path.fullmatch(page), page)
+            for kept in ("/api/google/", "/oauth-client.json"):
+                self.assertFalse(path.fullmatch(kept), kept)
+
+    def test_the_assistant_link_names_apify_as_the_sign_in_service(self):
+        resource = json.loads((self.out / "mcp-resource.json").read_text())
+        self.assertEqual(resource["resource"], "https://citebase.example/mcp")
+        self.assertEqual(resource["authorization_servers"], ["https://console-backend.apify.com"])
+        hosting = json.loads((self.out / "vercel.json").read_text())
+        routes = {r["source"]: r["destination"] for r in hosting["rewrites"]}
+        self.assertEqual(routes["/mcp"], "/api/mcp")
+        self.assertEqual(routes["/.well-known/oauth-protected-resource/mcp"], "/mcp-resource.json")
+        self.assertEqual(hosting["functions"]["api/mcp.js"]["maxDuration"], 300)
+        self.assertIn({"source": "/.well-known/oauth-authorization-server", "permanent": False,
+                       "destination": "https://console-backend.apify.com/.well-known/oauth-authorization-server"},
+                      hosting["redirects"])
+        self.assertTrue(all(r["destination"].startswith("/") for r in hosting["rewrites"]))  # cookies stay here
+        self.assertNotIn("trailingSlash", hosting)  # it would move /mcp to /mcp/
+        add_slash = next(r for r in hosting["redirects"] if r["destination"] == "/$1/")
+        for page, moves in (("/app", True), ("/privacy", True), ("/api/google", True), ("/mcp", False), ("/app/", False),
+                            ("/app/core.js", False), ("/.well-known/oauth-protected-resource/mcp", False)):
+            self.assertEqual(bool(re.fullmatch(add_slash["source"], page)), moves, page)
+        self.assertIn("const SITE = 'https://citebase.example';", (self.out / "api/mcp.js").read_text())
+
+    def test_an_address_cannot_forward_to_itself(self):
+        for bad in ("citebase.example", "https://old.example", "old.example/app", ""):
+            with self.assertRaises(SystemExit):
+                build_site.build("https://citebase.example/", self.out, moved_from=[bad])
+
     def test_build_for_published_history_api_keeps_the_production_oauth_identity(self):
         build_site.build("https://citebase.example", self.out, history_only=True)
         config = json.loads((self.out / "app/config.js").read_text().split("=", 1)[1].rstrip(";\n"))
@@ -83,6 +124,34 @@ class SiteBuildTests(unittest.TestCase):
         landing = (self.out / "index.html").read_text()
         self.assertIn('href="privacy/"', landing)
         self.assertIn('href="terms/"', landing)
+
+    def test_privacy_page_names_every_google_permission_the_code_asks_for(self):
+        # Google compares the privacy page with the permissions on its consent screen.
+        names = {"gmail.send": "Gmail (send only)", "webmasters.readonly": "Google Search Console (read only)",
+                 "analytics.readonly": "Google Analytics (read only)", "business.manage": "Google Business Profile",
+                 "drive.file": "Google Docs and Google Sheets"}
+        code = "".join(path.read_text() for path in (self.out / "api").rglob("*.js"))
+        self.assertEqual(set(re.findall(r"https://www\.googleapis\.com/auth/([a-z.]+)", code)), set(names))
+        privacy = (self.out / "privacy/index.html").read_text()
+        for name in names.values():
+            self.assertIn(name, privacy)
+        for promise in ("When you share something", "Search Console indexing results",  # Slack alerts
+                        "that text is sent to them",  # Search Console terms the user chooses to track
+                        "This does not delete reports already imported"):
+            self.assertIn(promise, privacy)
+
+    def test_privacy_and_terms_pages_keep_their_own_styles(self):
+        css = (self.out / "landing.css").read_text()
+        for rel in ("privacy/index.html", "terms/index.html"):
+            self.assertIn('class="wrap legal"', (self.out / rel).read_text())
+        for rule in (".legal h2 {", ".legal p {", ".legal ul {"):
+            self.assertIn(rule, css)
+
+    def test_landing_says_what_connecting_google_allows(self):
+        landing = (self.out / "index.html").read_text()
+        answer = landing.split("What can Citebase do with my Google account?")[1].split("</details>")[0]
+        for word in ("Search Console", "Analytics", "Business Profile", "Gmail", 'href="privacy/"'):
+            self.assertIn(word, answer)
 
     def test_pages_carry_a_strict_policy_and_no_inline_script(self):
         for rel in ("index.html", "app/index.html", "privacy/index.html", "terms/index.html"):
@@ -115,7 +184,7 @@ class SiteBuildTests(unittest.TestCase):
         clients = [attrs for attrs in page.attributes("details") if "client" in attrs.get("class", "")]
         self.assertEqual(len(clients), 5)
         self.assertEqual(["open" in attrs for attrs in clients], [True, False, False, False, False])
-        self.assertIn('<code id="connector-address">https://mcp.apify.com/?actors=khadinakbar/citebase&amp;tools=',
+        self.assertIn('<code id="connector-address">https://citebase.example/mcp</code>',
                       (self.out / "index.html").read_text())
         self.assertIn("claude plugin install citebase@citebase", (self.out / "index.html").read_text())
 

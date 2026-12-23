@@ -63,7 +63,7 @@ def check_public_journey(page, base):
     expect(page.get_by_role("button", name="Dark appearance")).to_have_count(0)
     page.evaluate("localStorage.setItem('citebase.appearance', 'dark')")
     # The connector link is always visible; Claude's steps are open, the other assistants closed.
-    expect(page.locator("#connector-address")).to_contain_text("https://mcp.apify.com/?actors=khadinakbar/citebase")
+    expect(page.locator("#connector-address")).to_contain_text("/mcp")
     clients = page.locator("#connect details.client")
     expect(clients).to_have_count(5)
     expect(clients.first).to_have_attribute("open", "")

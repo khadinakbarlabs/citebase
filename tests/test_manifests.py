@@ -4,7 +4,6 @@ import os
 import re
 import sys
 import unittest
-from urllib.parse import parse_qs, urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRIVATE_ACTORS = ("ai-visibility-checker", "ai-rank-tracker", "google-business-profile-audit",
@@ -37,11 +36,11 @@ class ManifestTests(unittest.TestCase):
 
     def test_mcp_exposes_only_generic_apify_tools(self):
         # Plugin MCP server must stay named "apify" so approval_gate.OWN_APIFY_PREFIX matches.
-        url = load(".mcp.json")["mcpServers"]["apify"]["url"]
-        tools = parse_qs(urlparse(url).query)["tools"][0].split(",")
-        self.assertEqual(sorted(tools), sorted(
-            ["fetch-actor-details", "call-actor", "get-actor-run", "get-dataset-items",
-             "get-key-value-store-record", "abort-actor-run"]))
+        # The tools behind the address are checked in test_gate_scope.py.
+        for name in (".mcp.json", "mcp.json"):
+            servers = load(name)["mcpServers"]
+            self.assertEqual([server["url"] for server in servers.values()], ["https://citebase.dev/mcp"], name)
+        self.assertEqual(list(load(".mcp.json")["mcpServers"]), ["apify"])
 
     def test_hook_matchers_are_anchored_and_precise(self):
         hooks = load("hooks", "hooks.json")["hooks"]

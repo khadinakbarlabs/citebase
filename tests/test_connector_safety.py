@@ -12,8 +12,7 @@ sys.path.insert(0, os.path.join(ROOT, "connector"))
 import runner  # noqa: E402
 import tools  # noqa: E402
 
-SETUP_URL = ("https://mcp.apify.com/?actors=khadinakbar/citebase&tools=fetch-actor-details,call-actor,"
-             "get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run")
+SETUP_URL = "https://citebase.dev/mcp"
 SIGNED = "\n\nAlex Rivera\nAcme Payroll Data\nacme.example"
 OPT = " If this isn't relevant, just tell me and I won't write again."
 BODY = ("Hi Sam, I read your piece on small-business payroll and liked the point about hidden fees. We published a "

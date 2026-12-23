@@ -22,12 +22,17 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "site"
 API = "https://khadinakbar--citebase.apify.actor"
 AUTHORIZE = "https://console.apify.com/authorize/oauth"
-TOKEN = "https://console-backend.apify.com/oauth/apps/token"
+APIFY_SIGN_IN = "https://console-backend.apify.com"
+TOKEN = APIFY_SIGN_IN + "/oauth/apps/token"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
        "connect-src 'self' {api} {token_source}https://api.apify.com; base-uri 'none'; form-action 'none'")
 GITHUB_FILES = ("api/github.js", "api/_lib/github-auth.js", "api/_lib/github-changes.js", "api/_lib/github-publish.js")
 SHOPIFY_API = ("api/shopify.js", "api/_lib/shopify-auth.js", "api/_lib/shopify-admin.js")
-HEADERS = {"trailingSlash": True, "headers": [{"source": "/(.*)", "headers": [
+# Pages open at an address that ends in a slash, because their own links are relative. Vercel's `trailingSlash` would
+# also turn /mcp into /mcp/, which AI assistants treat as another address, so the same two rules are written here.
+SLASHES = [{"source": r"/((?!mcp$|\.well-known/)(?:[^/]+/)*[^/.]+)", "destination": "/$1/", "permanent": True},
+           {"source": r"/((?!\.well-known/)(?:[^/]+/)*[^/]+\.\w+)/", "destination": "/$1", "permanent": True}]
+HEADERS = {"headers": [{"source": "/(.*)", "headers": [
     {"key": "X-Content-Type-Options", "value": "nosniff"}, {"key": "Referrer-Policy", "value": "no-referrer"},
     {"key": "X-Frame-Options", "value": "DENY"},
     {"key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()"}]}]}
@@ -89,8 +94,49 @@ def bundle_dashboard(page: str, app_dir: Path) -> tuple[str, dict[str, str]]:
     return page, names
 
 
+def assistant_link(site: str) -> tuple[dict, list[dict], list[dict]]:
+    """What an AI assistant needs to connect to <site>/mcp: who signs people in, and the routes around it.
+
+    Apify signs people in, so its own sign-in service is named here and assistants work with it directly.
+    """
+    resource = {"resource": f"{site}/mcp", "authorization_servers": [APIFY_SIGN_IN], "resource_name": "Citebase",
+                "scopes_supported": ["full_api_access"], "bearer_methods_supported": ["header"],
+                "resource_documentation": f"{site}/#connect"}
+    known = "/.well-known/oauth-"
+    rewrites = [{"source": "/mcp", "destination": "/api/mcp"}, {"source": "/mcp/", "destination": "/api/mcp"},
+                {"source": known + "protected-resource", "destination": "/mcp-resource.json"},
+                {"source": known + "protected-resource/mcp", "destination": "/mcp-resource.json"}]
+    headers = [{"source": known + "(.*)", "headers": [{"key": "Access-Control-Allow-Origin", "value": "*"}]}]
+    return resource, rewrites, headers
+
+
+def sign_in_service() -> dict:
+    """Older assistants look for the sign-in service on the link's own address. A redirect, so no cookie goes along."""
+    path = "/.well-known/oauth-authorization-server"
+    return {"source": path, "destination": APIFY_SIGN_IN + path, "permanent": False}
+
+
+def forwards(hosts: list[str], site: str) -> list[dict]:
+    """Send pages opened on an earlier address to the same page on this one.
+
+    Google, Bing and GitHub still send people back to the address registered with them, so a sign-in answer (it
+    carries `state`) moves on too. Other /api/ calls and the sign-in identity stay where they are. The forward is
+    temporary: browsers remember a permanent one, which would make going back very hard.
+    """
+    rules = []
+    for host in hosts:
+        if not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", host) or host == urlsplit(site).hostname:
+            raise SystemExit("--moved-from must be another plain host name, e.g. old.example")
+        old = {"type": "host", "value": host}
+        rules.append({"source": "/api/:service(google|bing|github)/", "has": [old, {"type": "query", "key": "state"}],
+                      "destination": site + "/api/:service/", "permanent": False})
+        rules.append({"source": r"/((?!api/|oauth-client\.json).*)", "has": [old],
+                      "destination": site + "/$1", "permanent": False})
+    return rules
+
+
 def build(site: str, out: Path, client_id: str | None = None, api: str = API, *, history_only: bool = False,
-          local_static: bool = False) -> list[str]:
+          local_static: bool = False, moved_from: list[str] | tuple[str, ...] = ()) -> list[str]:
     site = site.rstrip("/")
     address = urlsplit(site)
     loopback = address.hostname in ("127.0.0.1", "localhost", "::1")
@@ -100,6 +146,7 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
         raise SystemExit("--site must be an https origin (or a loopback http origin for local tests)")
     if local_static and not loopback:
         raise SystemExit("--local-static is limited to loopback development sites")
+    forwarding = forwards(list(moved_from), site)
     redirect = site + "/app/"
     client = {
         "client_id": f"{site}/oauth-client.json",
@@ -173,16 +220,24 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
         (out / "api/session.js").unlink()
     hosting = dict(HEADERS)
     hosting["headers"] = [*HEADERS["headers"], BUNDLE_CACHE]
-    hosting["redirects"] = [{"source": "/landing.html", "destination": "/", "permanent": True}]
+    hosting["redirects"] = [*forwarding, *SLASHES, {"source": "/landing.html", "destination": "/", "permanent": True}]
     if not local_static and not history_only:
         (out / "api" / "_lib").mkdir(parents=True, exist_ok=True)
         for name in ("api/_lib/balance.js", "api/_lib/settings.js", "api/_lib/google-reporting.js", "api/_lib/google-indexing.js", "api/_lib/google-mail.js",
                      "api/_lib/google-months.js", "api/_lib/google-sheets.js", "api/_lib/google-docs.js", "api/_lib/google-business.js", "api/_lib/outlook-mail.js", "api/actor.js", "api/google.js", "api/microsoft.js", "api/bing.js", "api/_lib/bing-webmaster.js", "api/_lib/slack-alerts.js", "api/slack.js",
                      "api/webflow.js", "api/_lib/webflow-content.js", *GITHUB_FILES, *SHOPIFY_API, "api/wordpress.js", "api/_lib/wordpress-publish.js", "api/_lib/wordpress-site.js"):
             copy(name)
-        hosting["functions"] = {name: {"maxDuration": 300} for name in ("api/actor.js", "api/google.js", "api/microsoft.js", "api/bing.js", "api/slack.js", "api/webflow.js", "api/github.js", "api/shopify.js", "api/wordpress.js")}
+        relay = (SRC / "api" / "mcp.js").read_text()
+        if "const SITE = 'https://citebase.dev';" not in relay:
+            raise SystemExit("site/api/mcp.js lost its SITE line")
+        write("api/mcp.js", relay.replace("const SITE = 'https://citebase.dev';", f"const SITE = '{site}';"))
+        resource, hosting["rewrites"], known_headers = assistant_link(site)
+        hosting["headers"] = [*hosting["headers"], *known_headers]
+        hosting["redirects"] = [*hosting["redirects"], sign_in_service()]
+        write("mcp-resource.json", json.dumps(resource, indent=1) + "\n")
+        hosting["functions"] = {name: {"maxDuration": 300} for name in ("api/mcp.js", "api/actor.js", "api/google.js", "api/microsoft.js", "api/bing.js", "api/slack.js", "api/webflow.js", "api/github.js", "api/shopify.js", "api/wordpress.js")}
     else:
-        for name in ("api/actor.js", "api/google.js", "api/microsoft.js", "api/_lib/balance.js", "api/_lib/settings.js", "api/_lib/google-reporting.js",
+        for name in ("api/mcp.js", "mcp-resource.json", "api/actor.js", "api/google.js", "api/microsoft.js", "api/_lib/balance.js", "api/_lib/settings.js", "api/_lib/google-reporting.js",
                      "api/_lib/google-indexing.js", "api/_lib/google-mail.js", "api/_lib/google-months.js", "api/_lib/google-sheets.js", "api/_lib/google-docs.js", "api/_lib/google-business.js", "api/_lib/outlook-mail.js", "api/bing.js", "api/_lib/bing-webmaster.js", "api/_lib/slack-alerts.js", "api/slack.js",
                      "api/webflow.js", "api/_lib/webflow-content.js", *GITHUB_FILES, *SHOPIFY_API, "api/wordpress.js", "api/_lib/wordpress-publish.js", "api/_lib/wordpress-site.js"):
             (out / name).unlink(missing_ok=True)
@@ -199,6 +254,9 @@ if __name__ == "__main__":
     ap.add_argument("--api", default=API)
     ap.add_argument("--local-static", action="store_true", help="Use tab-only OAuth on a loopback static file server.")
     ap.add_argument("--history-only", action="store_true", help="Use the published project history API for signed-in accounts until the Actor supports project_work.")
+    ap.add_argument("--moved-from", action="append", default=[], metavar="HOST",
+                    help="Earlier host name that forwards its pages to --site. Repeat for more than one.")
     a = ap.parse_args()
-    made = build(a.site, Path(a.out), a.client_id, a.api, history_only=a.history_only, local_static=a.local_static)
+    made = build(a.site, Path(a.out), a.client_id, a.api, history_only=a.history_only, local_static=a.local_static,
+                 moved_from=a.moved_from)
     print("wrote", ", ".join(made), "to", a.out)

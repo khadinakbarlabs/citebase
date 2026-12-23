@@ -43,14 +43,14 @@ class ProjectWorkTransport(unittest.IsolatedAsyncioTestCase):
     def test_dashboard_preflight_permits_application_header(self):
         from server import build_app
         from starlette.testclient import TestClient
-        origin = "https://citebase-iota.vercel.app"
-        headers = {"Origin": origin, "Access-Control-Request-Method": "POST",
+        headers = {"Access-Control-Request-Method": "POST",
                    "Access-Control-Request-Headers": "Content-Type, X-Citebase-Authorization, X-Apify-Authorization"}
         with TestClient(build_app()) as client:
-            approved = client.options("/run", headers=headers)
-            self.assertEqual(approved.status_code, 200)
-            self.assertEqual(approved.headers.get("Access-Control-Allow-Origin"), origin)
-            self.assertNotIn("Access-Control-Allow-Credentials", approved.headers)
+            for origin in ("https://citebase.dev", "https://citebase-iota.vercel.app"):  # the address before the move
+                approved = client.options("/run", headers={**headers, "Origin": origin})
+                self.assertEqual(approved.status_code, 200)
+                self.assertEqual(approved.headers.get("Access-Control-Allow-Origin"), origin)
+                self.assertNotIn("Access-Control-Allow-Credentials", approved.headers)
             denied = client.options("/run", headers={**headers, "Origin":"https://unrelated.example"})
             self.assertNotIn("Access-Control-Allow-Origin", denied.headers)
     async def test_work_requires_caller_even_for_reads(self):

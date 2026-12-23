@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.14
+- The dashboard accepts its new web address. Links to review a schedule open there, and the earlier address keeps working while people switch.
+- One short address for every assistant: citebase.dev/mcp. It leads to the same Apify sign-in and the same tools. The longer address keeps working, so nobody has to reconnect.
+- The privacy page names every Google permission, what each one reads, and what leaves Citebase when you share or connect other tools.
+
 ## 0.5.13
 - A shared report shows AI results only, unless you choose more. `make_report` takes `show` with any of `ai`, `rivals`, `questions`, `site`, `positions`, `visits`, `changes` and `steps`, and returns `shows`. Making the report again keeps its link and its choice.
 - Stop sharing: `share_get` lists a project's live public links and what each one shows, and `share_stop` takes one down. A later link gets a new address.

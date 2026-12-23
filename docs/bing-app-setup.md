@@ -9,7 +9,7 @@ Customers never paste a key. They click **Connect Bing**, sign in with Microsoft
 ## What you need
 
 - A Microsoft, Google or Facebook login you can use for Bing Webmaster Tools.
-- Your Citebase web address. Below it is written as `https://citebase-iota.vercel.app`. If you use your own domain, use that instead everywhere.
+- Your Citebase web address. Below it is written as `https://citebase.dev`. If you use your own domain, use that instead everywhere.
 - Access to the `citebase` project in Vercel.
 
 ## Part 1: Register Citebase in Bing Webmaster Tools
@@ -21,8 +21,8 @@ Customers never paste a key. They click **Connect Bing**, sign in with Microsoft
 5. Click **OAuth Client**.
 6. Fill in the two boxes:
    - **Client name:** `Citebase` (customers see this name when they approve access).
-   - **Redirect URI:** `https://citebase-iota.vercel.app/api/bing/`
-     Type it exactly like this, with `https`, and with the `/` at the end. Bing rejects sign-ins if even one character is different.
+   - **Redirect URI:** `https://citebase.dev/api/bing/`
+     Type it exactly like this, with `https`, and with the `/` at the end. Bing rejects sign-ins if even one character is different. Bing cannot change this address later. Citebase's own live app was registered with the earlier address (`citebase-iota.vercel.app`), which forwards here, so its variable in Part 3 keeps that value.
 7. Save. Then click the client name **Citebase** in the list.
 8. You now see a **Client ID** and a **Client secret**. Keep this page open. You copy both in Part 3.
 
@@ -52,7 +52,7 @@ Make it once and keep it. If you change it later, every customer has to connect 
 | --- | --- |
 | `CITEBASE_BING_CLIENT_ID` | The Client ID from Part 1 |
 | `CITEBASE_BING_CLIENT_SECRET` | The Client secret from Part 1 |
-| `CITEBASE_BING_REDIRECT_URI` | `https://citebase-iota.vercel.app/api/bing/` (exactly the same as in Part 1) |
+| `CITEBASE_BING_REDIRECT_URI` | `https://citebase.dev/api/bing/` (exactly the same as in Part 1) |
 | `CITEBASE_BING_TOKEN_KEY` | The token key from Part 2 |
 
 4. Click **Deployments**, open the newest one, click the **⋯** menu and choose **Redeploy**. New settings only work after a redeploy.

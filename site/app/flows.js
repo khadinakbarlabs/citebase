@@ -5,7 +5,7 @@
   'use strict';
   var CB = window.CB, h = CB.h;
   var F = CB.flows = {};
-  F.setupAddress = 'https://mcp.apify.com/?actors=khadinakbar/citebase&tools=fetch-actor-details,call-actor,get-actor-run,get-dataset-items,get-key-value-store-record,abort-actor-run';
+  F.setupAddress = 'https://citebase.dev/mcp';
 
   /* ---------- dialog and small helpers ---------- */
   F.dialog = function (title, body, buttons, opts) {
