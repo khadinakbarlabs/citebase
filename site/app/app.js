@@ -198,7 +198,7 @@
     return Number.isFinite(score) && score >= 0 && score <= 100 ? score : null;
   }
   function hasSiteAudit(project) { return !!project.last_site_check || projectHealth(project) !== null; }
-  function projectNameOrder(a, b) { return String(a.brand || a.project).localeCompare(String(b.brand || b.project)); }
+  function projectNameOrder(a, b) { return String(a.label || a.brand || a.project).localeCompare(String(b.label || b.brand || b.project)); }
   var portfolioFilters = [
     ['all', 'All projects', function () { return true; }],
     ['due', 'Due for a check', function (p) { return !!(p.due || []).length; }],
@@ -212,7 +212,7 @@
     name: projectNameOrder
   };
   function projectRow(p) {
-    var name = p.brand || p.project, due = p.due || [], score = projectHealth(p);
+    var name = p.label || p.brand || p.project, due = p.due || [], score = projectHealth(p);
     function section(tab, label) { return h('a', { href: projectUrl(p.project, tab), text: label }); }
     function cell(label, content) {
       return h('td', {}, h('span', { class: 'portfolio-cell-label', 'aria-hidden': 'true', text: label }), content);
@@ -223,6 +223,7 @@
         due.length ? h('span', { class: 'portfolio-due', title: due.join(' '), text: due.length + (due.length === 1 ? ' check due' : ' checks due') }) : null),
       cell('Site health', score === null ? h('span', { class: 'portfolio-missing', text: hasSiteAudit(p) ? 'Unavailable' : 'Not audited' }) :
         h('span', { class: 'portfolio-score' }, h('b', { text: String(score) }), h('span', { text: '/100' }),
+          Number.isInteger(p.pages_checked) ? h('small', { class: 'portfolio-pages', text: CB.pagesRead(p.pages_checked) }) : null,
           h('meter', { min: '0', max: '100', low: '60', high: '80', optimum: '100', value: String(score), 'aria-hidden': 'true' }))),
       cell('Last site audit', p.last_site_check ? h('time', { datetime: p.last_site_check, text: day(p.last_site_check) }) :
         h('span', { class: 'portfolio-missing', text: score === null ? 'None saved' : 'Date unavailable' })),
@@ -263,7 +264,7 @@
     function draw() {
       var term = state.search.trim().toLowerCase(), match = portfolioFilters.find(function (item) { return item[0] === state.filter; })[2];
       var rows = list.filter(function (p) {
-        return match(p) && [p.project, p.brand, p.site].join(' ').toLowerCase().includes(term);
+        return match(p) && [p.project, p.label, p.brand, p.site].join(' ').toLowerCase().includes(term);
       }).sort(function (a, b) { return portfolioOrders[state.sort](a, b) || projectNameOrder(a, b); });
       CB.clear(body); rows.forEach(function (p) { body.appendChild(projectRow(p)); });
       CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : openNew, CB.demo || !CB.hasProjectWork ? null : cardTools));
@@ -394,7 +395,7 @@
     // "All projects" comes first and the project you are in is marked, so the invisible picker covers nothing that was clickable.
     var select = h('select', { class: 'project-switch', 'aria-label': 'Switch project' },
       h('option', { value: '', text: 'All projects' }),
-      projects.map(function (p) { return h('option', { value: p.project, selected: p.project === shell.slug, text: (p.brand || p.project) + (p.project === shell.slug ? ' (you are here)' : '') }); }));
+      projects.map(function (p) { return h('option', { value: p.project, selected: p.project === shell.slug, text: (p.label || p.brand || p.project) + (p.project === shell.slug ? ' (you are here)' : '') }); }));
     select.addEventListener('change', function () {
       var target = select.value;
       if (target === shell.slug) return;
@@ -424,7 +425,7 @@
     action('Delete project', function () { CB.flows.deleteProject(slug, name, deleted); }).classList.add('tool-danger');
   }
   function cardTools(p) {
-    var name = p.brand || p.project, current = currentRequest(), again = function () { if (current()) route(); };
+    var name = p.label || p.brand || p.project, current = currentRequest(), again = function () { if (current()) route(); };
     var tools = toolMenu(h('summary', { class: 'pc-tools-trigger', 'aria-label': 'Rename or delete ' + name, title: 'Rename or delete' }, CB.journey.icon('more')), 'pc-tools');
     manageActions(tools.action, p.project, name, again, again);
     return tools.menu;
@@ -441,7 +442,7 @@
       action('Report for a prospect', function () { F.report(slug, true, (d.brand && d.brand.name) || slug); });
     }
     action('Export', function () { exportProject(slug, d); });
-    if (CB.demo || CB.hasProjectWork) manageActions(action, slug, (d.brand && d.brand.name) || slug, reload);
+    if (CB.demo || CB.hasProjectWork) manageActions(action, slug, d.label || (d.brand && d.brand.name) || slug, reload);
     return tools.menu;
   }
   document.addEventListener('pointerdown', function (event) {
@@ -451,7 +452,7 @@
 
   function projectShell(slug, d) {
     var brand = d.brand || {}, site = CB.safeUrl(brand.site || (brand.domain ? 'https://' + brand.domain : ''));
-    var name = brand.name || slug;
+    var name = d.label || brand.name || slug;
     var navigation = CB.shell.project(slug, name, site ? CB.host(site) : ''), switcher = navigation.switcher;
     function reload() { CB.refresh(); route(); }
     main.classList.add('project-page');
@@ -1233,8 +1234,14 @@
     } else body.appendChild(searchEmpty = CB.journey.emptyState({ compact: true, icon: 'search', title: 'What people search on Google',
       text: 'The searches that show your site, with views and clicks. Comes from Search Console.', actions: googleAction.length ? googleAction : connectLink('gsc', 'See how to connect') }));
     var rk = d.ranks;
+    // The same Google count as Home. Bing, when it is checked, is counted on its own.
+    function topTen(r) {
+      var g = CB.homeData.scores({ ranks: r })[1], bing = r.positions.filter(function (m) { return m.engine === 'bing'; });
+      var inTop = bing.filter(function (m) { return m.now != null && m.now <= 10; }).length;
+      return [g.has ? 'Google top 10: ' + g.value + ' of ' + g.total + ' tracked searches' : '', bing.length ? 'Bing top 10: ' + inTop + ' of ' + bing.length : ''].filter(Boolean).join(' · ');
+    }
     if (rk && rk.positions && rk.positions.length) {
-      body.appendChild(card('Search positions', rk.top_10 + ' of ' + rk.keywords + ' keywords in the top 10 · ' + day(rk.saved_on) + (rk.previous_date ? ' vs ' + day(rk.previous_date) : ''),
+      body.appendChild(card('Search positions', topTen(rk) + ' · ' + day(rk.saved_on) + (rk.previous_date ? ' vs ' + day(rk.previous_date) : ''),
         h('div', {}, rankBuckets(rk), CB.table([{ key: 'keyword', label: 'Keyword' }, { key: 'engine', label: 'Where', render: function (m) { return m.engine === 'bing' ? 'Bing' : m.engine === 'google' ? 'Google' : m.engine; } },
           { key: 'now', label: 'Now', num: true, render: function (m) { return m.now == null ? 'not found' : String(m.now); } },
           { key: 'before', label: 'Before', num: true, render: function (m) { return m.checked_before ? (m.before == null ? 'not found' : String(m.before)) : 'new'; } },

@@ -209,7 +209,7 @@ def check_interrupted_creation(page, base, ops):
     finish_steps(dialog)
     dialog.get_by_role("button", name="Create and check the site").click()
     dialog.get_by_role("link", name="Open existing project").click()
-    expect(page.get_by_role("heading", name="saved-once.example", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Saved Once", exact=True)).to_be_visible()
     writes = [r["tool"] for r in ops[offset:] if r["tool"] in {"save_results", "audit_site"}]
     assert writes == ["save_results"], writes
     # The route stays: it only touches this one save. Removing a page's last route while its reads are still in
@@ -253,7 +253,7 @@ def check_older_actor(page, base, ops):
     expect(dialog.get_by_role("heading", name="Site audit saved")).to_be_visible()
     dialog.get_by_role("button", name="Close", exact=True).last.click()
     directory = page.get_by_role("region", name="Project directory")
-    expect(directory.get_by_role("link", name="older-contract.example")).to_be_visible()
+    expect(directory.get_by_role("link", name=re.compile("Older Contract"))).to_be_visible()
     saves = [r["arguments"] for r in ops[offset:] if r["tool"] == "save_results"]
     assert len(saves) == 1 and "create_only" not in saves[0]
     page.unroute(api_url, old_history)

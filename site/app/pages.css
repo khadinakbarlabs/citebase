@@ -100,6 +100,7 @@ dialog.dlg.side-panel[open] { display: flex; flex-direction: column; animation: 
 .dlg-head .x { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 .dlg-head .x .ic { width: 16px; height: 16px; }
 .c4-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.c4-because { margin: 12px 0 0; font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; }
 .c4-also { font-size: var(--fs-sm); color: var(--muted); }
 .c4-answer { margin: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--card-2); font-size: var(--fs-md); line-height: 1.55;
   color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -900,7 +900,7 @@
       main.appendChild(h('a',{class:'ext',href:'#/schedules',text:'View all automatic checks'}));
       return;
     }
-    const selector = select(projects.map(p=>[p.project,p.brand || p.project]), selected ? offeredProject : projects[0].project);
+    const selector = select(projects.map(p=>[p.project,p.label || p.brand || p.project]), selected ? offeredProject : projects[0].project);
     const results = h('div',{});
     main.append(field('Project',selector), results);
     function show() {

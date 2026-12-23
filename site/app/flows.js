@@ -181,28 +181,31 @@
     function hostNow() {
       try { return projectWebsite(site.value).hostname.replace(/^www\./i,''); } catch (_) { return ''; /* Still entering an address. */ }
     }
-    // What the address alone tells us: the site and the brand name it is saved under. Nothing is looked up here.
+    // What the address alone tells us: the site and a first guess at the brand name. Nothing is looked up here.
     var siteCard = h('div', { class: 'wiz-found', 'aria-live': 'polite' });
+    // Asked, not assumed: "mailotter.com" would miss every answer that says "Mail Otter".
+    var brandField = field('Brand name', name, 'Write it as people say it, such as Mail Otter, not mailotter.com. Citebase looks for this name in AI answers.');
+    brandField.hidden = true;
     function drawFound() {
       var brand = W.brandFrom(hostNow());
       CB.clear(siteCard);
       if (!brand) return;
       var shown = name.value.trim() || brand.name;
+      brandField.hidden = false;
       siteCard.append(CB.journey.badge(shown, 'lg'), h('div', {}, h('p', { class: 'wiz-found-k', text: 'Your site' }),
-        h('p', { class: 'wiz-found-v', text: brand.host }),
-        h('p', { class: 'wiz-found-s', text: 'Saved under the brand name "' + shown + '". Change it under More options.' })));
+        h('p', { class: 'wiz-found-v', text: brand.host })));
     }
     name.addEventListener('input', function () { named = true; drawFound(); });
     slug.addEventListener('input', function () { touched = true; });
     site.addEventListener('input', function () {
       var host = hostNow();
-      if (!named) name.value = host;
+      if (!named) name.value = (W.brandFrom(host) || {}).name || '';
       if (!touched) slug.value = slugify(host);
       drawFound();
     });
     var err = h('div', { class: 'form-err', role: 'alert' });
-    // One question per screen (CB.setupWizard). Only the website is required. Country, language and names wait
-    // under "More options" so the first screen is one field.
+    // One question per screen (CB.setupWizard). Only the website is required; the brand name shows once there is an
+    // address to guess it from. Country, language and the project's short name wait under "More options".
     var W = CB.setupWizard, at = 0, google = 'skip', fromReview = false;
     function countryName() {
       var code = country.value === 'other' ? customCountry.value.trim() : country.value;
@@ -213,7 +216,7 @@
     var picker = W.topicPicker(function () { return { country: countryName(), rivals: rivalNames() }; });
     var options = h('details', { class: 'work-details project-options' }, h('summary', { text: 'More options' }),
       h('div', { class: 'project-options-fields' },
-        h('div', { class: 'two' }, field('Brand name', name), field('Project name', slug, '3 to 40 letters, numbers or dashes.')),
+        field('Project name', slug, '3 to 40 letters, numbers or dashes.'),
         h('div', { class: 'two' }, field('Country', country, 'AI answers change by country. Leave it empty for any market.'),
           field('Language code', language, 'For example, en or fr.')), otherMarket));
     var money = h('p', { class: 'wiz-money', id: 'wiz-money-' + Date.now().toString(36) },
@@ -243,7 +246,7 @@
       });
     }
     var content = {
-      website: [field('Website', site), siteCard, options],
+      website: [field('Website', site), siteCard, brandField, options],
       topics: [picker.el, h('details', { class: 'work-details project-options' }, h('summary', { text: 'Write your own questions' }),
         h('div', { class: 'project-options-fields' }, field('Buying questions', qs, 'One per line, as a customer would ask an AI.')))],
       rivals: [field('Competitors', rivals, 'Optional. Separate brand names with commas. You can add rivals later.')],
@@ -438,7 +441,7 @@
       var url = parsed.href, p = slugify(slug.value).replace(/-$/, '');
       var market = country.value === 'other' ? customCountry.value.trim().toLowerCase() : country.value;
       if (country.value === 'other' && !/^[a-z]{2}$/.test(market)) { invalid(customCountry, 'Enter the two-letter country code or choose a market.'); return; }
-      if (!name.value.trim()) name.value = CB.host(url);
+      if (!name.value.trim()) name.value = (W.brandFrom(CB.host(url)) || {}).name || CB.host(url);
       if (language.value.trim() && !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(language.value.trim())) { invalid(language, 'Use a language code such as en or fr.'); return; }
       if (p.length < 3) { invalid(slug, 'The project name needs at least 3 letters or numbers.'); return; }
       var competitors = rivalNames();
@@ -789,7 +792,7 @@
   F.watch = J.watch;
   F.importRuns = function (runs, projects, done) {
     if (sampleOnly()) return;
-    var sel = h('select', {}, projects.map(function (p) { return h('option', { value: p.project, text: p.brand || p.project }); }));
+    var sel = h('select', {}, projects.map(function (p) { return h('option', { value: p.project, text: p.label || p.brand || p.project }); }));
     var round = h('input', { type: 'text', value: new Date().toISOString().slice(0, 7) });
     var add = h('input', { type: 'checkbox' });
     var err = h('p', { class: 'form-err', role: 'alert' });
@@ -913,7 +916,7 @@
       }, function (e) { busy(btn, false, 'Save'); err.textContent = e.message; });
     }
     var d = F.dialog('Rename project', h('div', { class: 'form' },
-      field('Project name', input, 'Only the name changes. Your links stay the same.'), err),
+      field('Project name', input, 'Only you see this name. Your links and the brand name Citebase looks for stay the same.'), err),
       [{ label: 'Cancel', ghost: true }, { label: 'Save', onclick: save }]);
     input.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' || event.isComposing) return;

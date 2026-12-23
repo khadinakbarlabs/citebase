@@ -8,6 +8,7 @@ from collections import Counter
 from urllib.parse import urlsplit
 
 import storage as stg
+import wording
 
 PAGE_SIZE = 8
 MAX_CLAIMS = 100
@@ -130,9 +131,12 @@ async def review_page(be, data: dict, snapshot: str, offset: int) -> dict:
     questions = {q["prompt_id"]: q["prompt"] for q in data["panel"]}
     claims = await read_claims(be, data["slug"], snapshot, displayed)
     missing = len(rows) - len(answers) + len(page) - len(displayed)
+    brand = data["meta"].get("brand")
     return {"snapshot": snapshot, "missing_text": missing, "answers_with_text": len(rows) - missing,
             "answers": [{"answer_id": ref, "question": questions.get(r["prompt_id"]), "engine": r["platform"],
-                         "text": text[ref], "truncated": bool(r.get("answer_truncated"))}
+                         "text": text[ref], "truncated": bool(r.get("answer_truncated")),
+                         "counted_as": wording.counted_as(r),
+                         "because": wording.read(text[ref], brand)["quote"] if r.get("recommended") else ""}
                         for ref, r in displayed.items()],
             "claims": claims, "next_offset": offset + PAGE_SIZE if offset + PAGE_SIZE < len(answers) else None,
             "note": REVIEW_NOTE}

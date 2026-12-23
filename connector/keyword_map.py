@@ -60,7 +60,9 @@ def _tracked_terms(panel: list[dict], buying_types: set[str]) -> list[str]:
         if p.get("type") not in buying_types:
             continue
         text = p.get("topic") or p.get("prompt") or ""
-        if isinstance(text, str) and text.strip() and text.strip().lower() not in (t.lower() for t in out):
+        # A one-word topic ("cost") is a label for grouping questions, not something buyers type into Google.
+        if (isinstance(text, str) and len(text.split()) > 1
+                and text.strip().lower() not in (t.lower() for t in out)):
             out.append(text.strip())
     return out
 
@@ -71,7 +73,8 @@ def build(pairs: list[dict], panel: list[dict], buying_types: set[str], brand_te
     rows.sort(key=lambda r: (not r["buying"], -r["impressions"]))
     ranking_words = [_words(r["term"]) for r in rows]
     to_build = []
-    for term in _tracked_terms(panel, buying_types):
+    # Without Search Console data nobody knows which searches lack a page, so nothing is claimed.
+    for term in _tracked_terms(panel, buying_types) if pairs else []:
         want = _words(term)
         if not want:
             continue

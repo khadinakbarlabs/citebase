@@ -187,6 +187,11 @@
 .bd-form .field select { height: var(--h-lg); padding-block: 0; }
 .bd-fixed { margin: 0; font-weight: 400; color: var(--ink-2); font-size: var(--fs-md); overflow-wrap: anywhere; }
 .bd-foot { display: flex; gap: .5rem; flex-wrap: wrap; }
+.bd-idea { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.bd-idea p { margin: 0; flex: 1 1 16rem; overflow-wrap: anywhere; }
+.bd-trybox { display: grid; gap: 8px; justify-items: start; }
+.bd-tried { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.bd-tried:empty { display: none; }
 .bd-note { margin: 0; color: var(--good); font-size: var(--fs-sm); font-weight: 500; }
 .bd-note.bad { color: var(--bad); }
 .bd-note:empty { display: none; }

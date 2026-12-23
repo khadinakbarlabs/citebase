@@ -508,7 +508,7 @@ async def import_results(project: str, items: list[dict] | None, snapshot: str, 
         if len(saved_sources) != len(source_ids):
             converted["notes"].append("Only datasets with a matching answer are linked to the saved round.")
         converted["saved"] = await hist.save_results(slug, converted["runs"], panel or None, None, brand or None,
-                                                     replace, append, None, None, saved_sources or None)
+                                                     replace, append, None, None, saved_sources or None, imported=True)
         if source_ids:
             # The rows are stored and Citebase read them itself, so they are not sent back through the chat.
             converted["runs"] = []

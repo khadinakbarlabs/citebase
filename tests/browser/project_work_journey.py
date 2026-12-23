@@ -641,7 +641,7 @@ def main():
             assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[new_project_op:])
             label("Website").fill("weblog.example")
             page.get_by_text("More options", exact=True).click()
-            expect(label("Brand name")).to_have_value("weblog.example")
+            expect(page.get_by_role("textbox", name=re.compile("^Brand name"))).to_have_value("Weblog")
             expect(page.get_by_placeholder("yourbrand-com")).to_have_value(
                 "weblog-example"
             )
@@ -667,7 +667,7 @@ def main():
             expect(new_project.locator(".cb-wait-first")).to_contain_text("4 buying questions saved.")
             btn("Open the project").click()
             expect(
-                page.get_by_role("heading", name="weblog.example", exact=True)
+                page.get_by_role("heading", name="Weblog", exact=True)
             ).to_be_visible()
             created = call("get_history", {"project": "weblog-example"})
             panels = [req["arguments"]["panel"] for req in ops[new_project_op:]

@@ -113,6 +113,7 @@
     return [
       h('div', { class: 'c4-verdict' }, h('span', { class: 'c4-pill ' + (model.namesYou ? 'ok' : 'wait'), text: model.verdict }),
         model.rivals.length ? h('span', { class: 'c4-also', text: 'Also names ' + model.rivals.join(', ') }) : null),
+      model.because ? h('p', { class: 'c4-because' }, 'Counted because it says: ', h('q', { text: model.because })) : null,
       h('h3', { class: 'c4-h', text: 'What it said, word for word' }),
       h('blockquote', { class: 'c4-answer', text: model.text || 'No wording was saved for this answer.' }),
       model.truncated ? h('p', { class: 'note', text: 'Only part of this answer was saved.' }) : null,
@@ -146,19 +147,20 @@
         draw();
       } });
     }));
+    function counted(a) { return M.countedAs(a, CB.sources.checkAnswer(a.text, ctx)); }
     function keep(a) {
       if (view.engines && view.engines.indexOf(a.engine) < 0) return false;
-      return state.filter === 'all' || (CB.sources.checkAnswer(a.text, ctx).namesYou === (state.filter === 'yes'));
+      return state.filter === 'all' || ((counted(a) !== 'not named') === (state.filter === 'yes'));
     }
     function row(a) {
-      var names = CB.sources.checkAnswer(a.text, ctx).namesYou, tool = CB.engine(a.engine), question = String(a.question || '').trim() || 'Saved question';
+      var how = counted(a), names = how !== 'not named', says = how === 'recommended' ? 'recommends you' : names ? 'names you' : 'leaves you out', tool = CB.engine(a.engine), question = String(a.question || '').trim() || 'Saved question';
       return h('li', {}, h('button', { type: 'button', class: 'c4-ans-row ans-row', 'aria-haspopup': 'dialog',
-        'aria-label': tool + ', ' + (names ? 'names you' : 'leaves you out') + ': ' + question + '. Read the full answer.',
+        'aria-label': tool + ', ' + says + ': ' + question + '. Read the full answer.',
         onclick: function () { openAnswer(a, ctx); } },
         toolMark(a.engine),
         h('span', { class: 'c4-ans-text' }, h('span', { class: 'c4-ans-q', text: question }),
-          h('span', { class: 'sr-only', text: tool + ' · ' + (names ? 'names you' : 'leaves you out') })),
-        h('span', { class: 'c4-pill ' + (names ? 'ok' : 'wait'), text: names ? 'Named' : 'Not named' }),
+          h('span', { class: 'sr-only', text: tool + ' · ' + says })),
+        h('span', { class: 'c4-pill ' + (names ? 'ok' : 'wait'), text: how === 'recommended' ? 'Recommended' : names ? 'Named' : 'Not named' }),
         CB.icon('chev', 'ic c4-chev')));
     }
     function draw() {

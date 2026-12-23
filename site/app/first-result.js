@@ -20,7 +20,7 @@
   }
   // What the panel says, or null when the one saved check has no usable number.
   function model(d) {
-    var ai = CB.homeData.scores(d || {})[0];
+    var ai = CB.homeData.scores(d || {})[0], looked = String((d && d.brand && d.brand.name) || '').trim();
     if (!ai || !ai.has) return null;
     var brands = list(d.rivals && d.rivals.brands).filter(function (b) {
       return b && b.name && typeof b.share === 'number' && b.share >= 0 && b.share <= 1;
@@ -37,7 +37,8 @@
     return { value: ai.value, place: ranked ? mine + 1 : null, total: ranked ? brands.length : 0, rows: rows, line: line,
       headline: ai.value > 0 ? ['AI tools recommend you in ', ai.value + '%', ' of buying questions.']
         : ['AI tools do not recommend you yet.', '', ''],
-      note: ai.value > 0 ? '' : 'That is common on a first check. Your to-do list shows what to fix first.' };
+      note: ai.value > 0 ? '' : 'That is common on a first check. ' + (looked ? 'Citebase looked for “' + looked + '”. If people write it another way, correct it in Settings and these answers are counted again.'
+        : 'Your to-do list shows what to fix first.') };
   }
 
   /* ---------- seen, per project ---------- */

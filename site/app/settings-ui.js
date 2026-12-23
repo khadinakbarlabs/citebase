@@ -25,7 +25,7 @@
     if (CB.hasProjectWork) rows.push({ label: 'Rivals', icon: 'users', text: 'The rivals you compare against (in AI answers).', href: CB.nav.href(slug, 'competitors') });
     if (CB.hasProjectWork) rows.push({ label: 'Keywords', icon: 'search', text: 'The searches you want to show up for (in Google).', href: CB.nav.href(slug, 'keywords') });
     rows.push({ label: 'Account and spend', icon: 'user', text: 'Your Apify account, what you spent this month and your limit.', href: '#/account' });
-    body.appendChild(head('All settings', 'Everything you can set up for ' + ((d.brand && d.brand.name) || slug) + ', in one place.'));
+    body.appendChild(head('All settings', 'Everything you can set up for ' + (d.label || (d.brand && d.brand.name) || slug) + ', in one place.'));
     body.appendChild(h('ul', { class: 'c6-list card', 'aria-label': 'Settings sections' }, rows.map(function (r) {
       return h('li', {}, h('a', { class: 'c6-row', href: r.href }, tile(r.icon),
         h('span', { class: 'c6-row-t', title: r.text }, h('b', { text: r.label }), h('small', { class: 'sr-only', text: r.text })), CB.icon('chev', 'ic c6-chev')));

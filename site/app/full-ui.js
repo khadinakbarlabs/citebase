@@ -49,7 +49,7 @@
   }
   function entry(p) {
     var hit = cache.rows[p.project];
-    return { slug: p.project, name: p.brand || p.project, site: CB.host(p.site || '') || p.project,
+    return { slug: p.project, name: p.label || p.brand || p.project, site: CB.host(p.site || '') || p.project,
       queue: hit && hit.ok ? hit.q : null, failed: !!hit && !hit.ok };
   }
   function updateBadge(list) {
@@ -143,7 +143,8 @@
         td('AI recommends you', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : dash(r)),
         td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
         td('Place among rivals', r.place ? h('span', { class: 'num', text: r.place.text }) : dash(r)),
-        td('Site health', r.health == null ? dash(r, 'No site check saved') : h('span', {}, h('b', { class: 'num', text: String(r.health) }), h('span', { class: 'muted', text: '/100' }))),
+        td('Site health', r.health == null ? dash(r, 'No site check saved') : h('span', {}, h('b', { class: 'num', text: String(r.health) }), h('span', { class: 'muted', text: '/100' }),
+          r.pages == null ? null : h('small', { class: 'portfolio-pages', text: CB.pagesRead(r.pages) }))),
         td('Needs your yes', needs),
         td('Last check', r.last ? h('time', { datetime: r.last, text: CB.short(r.last), title: CB.day(r.last) }) : dash(r, 'No check saved')),
         h('td', { class: 'fv-act' }, h('button', { type: 'button', class: 'btn tiny ghost fv-share', 'aria-label': 'Share report for ' + r.name,

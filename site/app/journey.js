@@ -53,7 +53,8 @@
     var steps = [site, rounds > 0, rounds > 0 && site && (open === 0 || rounds >= 2), rounds >= 2];
     var next = !site ? 'Check the website' : !rounds ? 'Run the first AI check' : due.length ? due[0]
       : open ? plural(open, 'open to-do', 'open to-dos') + ' to work on' : rounds < 2 ? 'Check again to see progress' : 'On track';
-    return { health: health, rounds: rounds, open: open, steps: steps, next: next, due: due.length };
+    var pages = health !== null && Number.isInteger(item.pages_checked) ? item.pages_checked : null;
+    return { health: health, pages: pages, rounds: rounds, open: open, steps: steps, next: next, due: due.length };
   }
   function ring(score) {
     var r = 20, c = 2 * Math.PI * r, v = score == null ? 0 : score;
@@ -65,17 +66,18 @@
   }
   // tools(item): a small menu for this one project, or null.
   function projectCard(item, url, tools) {
-    var name = item.brand || item.project, sm = summary(item), host = item.site ? CB.host(item.site) : item.project;
+    var name = item.label || item.brand || item.project, sm = summary(item), host = item.site ? CB.host(item.site) : item.project;
     var stepsDone = sm.steps.filter(Boolean).length;
     var dots = h('span', { class: 'jr-dots', 'aria-hidden': 'true' }, sm.steps.map(function (on) { return h('i', { class: on ? 'on' : '' }); }));
-    var label = 'Open ' + name + '. ' + (sm.health === null ? 'Site not checked.' : 'Site health ' + sm.health + ' of 100.') + ' ' +
+    var label = 'Open ' + name + '. ' + (sm.health === null ? 'Site not checked.' : 'Site health ' + sm.health + ' of 100' + (sm.pages === null ? '' : ', from ' + plural(sm.pages, 'page', 'pages')) + '.') + ' ' +
       plural(sm.rounds, 'AI check', 'AI checks') + '. Next: ' + sm.next + '.';
     return h('li', { class: 'pc' + (sm.due ? ' is-due' : '') },
       h('a', { class: 'pc-link', href: url(item.project, 'overview'), 'aria-label': label }),
       h('div', { class: 'pc-top' }, badge(name), h('div', { class: 'pc-name' }, h('h3', { text: name }), h('span', { text: host })),
         sm.due ? h('span', { class: 'pc-flag', text: plural(sm.due, 'check due', 'checks due') }) : null, tools ? tools(item) : null),
       h('div', { class: 'pc-stats' },
-        h('div', { class: 'pc-stat' }, ring(sm.health), h('span', { class: 'pc-k', text: 'Site health' })),
+        h('div', { class: 'pc-stat' }, ring(sm.health), h('span', { class: 'pc-k', text: 'Site health' }),
+          sm.pages === null ? null : h('small', { class: 'pc-pages', text: CB.pagesRead(sm.pages) })),
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.rounds) }), h('span', { class: 'pc-k', text: sm.rounds === 1 ? 'AI check' : 'AI checks' })),
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.open) }), h('span', { class: 'pc-k', text: 'Open to-dos' }))),
       // Dots show the steps; the count in words is the dots' text alternative. The next move keeps its words and an arrow.

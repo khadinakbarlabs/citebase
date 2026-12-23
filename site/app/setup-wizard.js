@@ -10,7 +10,7 @@
   var steps = [
     { key: 'website', rail: 'Website', title: 'What is your website?',
       lead: 'Citebase reads it to learn what you sell.',
-      tip: 'Citebase reads up to 15 public pages of your site. The brand name comes from the address; change it under More options.' },
+      tip: 'Citebase reads up to 15 public pages of your site. Check the brand name: Citebase looks for it in AI answers.' },
     { key: 'topics', rail: 'What buyers ask', title: 'What do you sell?',
       lead: 'Each topic becomes real buying questions for AI tools.',
       tip: 'Add a few topics, such as your main products or services. Each topic gives about 5 buying questions, so 5 topics give about 25. Short topics work best. The questions never name you, so they show whether AI tools find you on their own.' },
@@ -30,11 +30,12 @@
     return i >= asked ? 'Last step' : 'Step ' + (i + 1) + ' of ' + asked + (steps[i].optional ? ' · Optional' : '');
   }
   function percent(i) { return Math.round((Math.max(0, Math.min(steps.length - 1, i)) + 1) / steps.length * 100); }
-  // What the address alone tells us: the host, the brand name saved by default (the host) and a letter for the badge.
+  // What the address alone tells us: the host, a first guess at the brand name (its main word) and a letter for the badge.
   function brandFrom(host) {
     var clean = String(host || '').trim().toLowerCase().replace(/^www\./, '');
     if (!clean || clean.indexOf('.') < 0) return null;
-    return { host: clean, name: clean, letter: clean.charAt(0).toUpperCase() };
+    var words = clean.split('.')[0].split('-').filter(Boolean);
+    return { host: clean, name: words.map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' '), letter: clean.charAt(0).toUpperCase() };
   }
   // The review list. info: {host, name, topics: [], questions: n, rivals: [], google: 'after' | 'skip'}.
   function reviewRows(info) {
@@ -60,7 +61,11 @@
 
   // Returns a new list; the given one is never changed.
   function addTopic(topics, text) {
-    var t = cleanTopic(text);
+    var t = cleanTopic(text), raw = String(text || '').trim();
+    // "What is the best What is the best CRM?" helps nobody, so a whole question goes to the questions box instead.
+    if (/^(?:what|which|who|how|why|when|where|is|are|can|do|does|should)\b.*\s/i.test(raw) || /\?$/.test(raw)) {
+      return { topics: topics.slice(), error: 'That is a full question. Add it under "Write your own questions", or type just the topic, such as "payroll software".' };
+    }
     if (!t) return { topics: topics.slice(), error: 'Write a topic of 2 to 60 characters, such as "payroll software".' };
     if (topics.some(function (x) { return x.toLowerCase() === t.toLowerCase(); })) {
       return { topics: topics.slice(), error: '"' + t + '" is already in the list.' };

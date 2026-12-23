@@ -71,6 +71,7 @@
 .portfolio-score b { font-size: var(--fs-lg); }
 .portfolio-score > span, .portfolio-rounds small, .portfolio-missing { color: var(--muted); font-size: var(--fs-sm); }
 .portfolio-rounds small { display: block; }
+.portfolio-pages { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .portfolio-score meter { display: block; width: 3.7rem; height: .4rem; margin-top: .2rem; }
 .portfolio-score meter, .audit-areas meter { appearance: none; border: 0; border-radius: var(--r-md); background: var(--grid); }
 :is(.portfolio-score, .audit-areas) meter::-webkit-meter-bar { border: 0; border-radius: var(--r-md); background: var(--grid); height: 100%; }
