@@ -113,7 +113,7 @@ test('without the four settings the card is Not available and nothing is called'
   assert.equal(status.statusCode, 200);
   assert.equal(status.data.configured, false);
   assert.equal((await post('connect', {shop: 'a.myshopify.com'})).statusCode, 503);
-  assert.equal((await run('GET', '/api/shopify/?shop=a.myshopify.com')).statusCode, 503);
+  assert.equal((await run('GET', '/api/shopify/?shop=a.myshopify.com')).headers.Location, '/app/#/connections?card=shopify&problem=failed');
   assert.equal((await run('POST', '/api/shopify/', '{}', {'x-shopify-hmac-sha256': hook(Buffer.from('{}'))})).statusCode, 401);
   assert.deepEqual(calls, []);
 });
@@ -186,10 +186,23 @@ test('connect, callback, send an approved fix, draft and publish an approved art
   assert.match(started.headers['Set-Cookie'], /HttpOnly; Secure; SameSite=Lax/);
   const back = {code: 'code-1', shop: 'my-store.myshopify.com', state: url.searchParams.get('state'), timestamp: '1700000000'};
 
-  assert.equal((await run('GET', '/api/shopify/?' + signed({...back, state: 'wrong'}), null, {cookie})).statusCode, 400);
-  assert.equal((await run('GET', '/api/shopify/?' + signed({...back, shop: 'other.myshopify.com'}), null, {cookie})).statusCode, 400);
+  // A refused return is a page visit: back to Connections with one word, nothing saved, nobody signed in.
+  const before = JSON.stringify([...records]);
+  const refused = async (query, location, why) => {
+    const res = await run('GET', '/api/shopify/?' + query, null, {cookie});
+    assert.deepEqual([res.statusCode, res.headers.Location, res.data], [303, location, null], why);
+    assert.equal(JSON.stringify([...records]), before, 'nothing is saved');
+    for (const line of [].concat(res.headers['Set-Cookie'] || [])) {
+      assert.equal(line.split('=')[0], cookie.split('=')[0], 'only its own sign-in cookie may go');
+      assert.match(line, /=; .*Max-Age=0$/);
+    }
+  };
+  const {code, ...noCode} = back;
+  await refused(signed({...back, state: 'wrong'}), '/app/#/connections?card=shopify&problem=expired');
+  await refused(signed({...back, shop: 'other.myshopify.com'}), '/app/#/p/site-one/connections?card=shopify&problem=failed', 'another store');
+  await refused(signed({...noCode, error: 'access_denied'}), '/app/#/p/site-one/connections?card=shopify&problem=cancelled');
   const unsigned = new URLSearchParams(signed(back)); unsigned.set('code', 'swapped');
-  assert.equal((await run('GET', '/api/shopify/?' + unsigned, null, {cookie})).statusCode, 400);
+  await refused(unsigned, '/app/#/p/site-one/connections?card=shopify&problem=failed', 'a changed reply does not match its signature');
   assert.equal(state.grants.length, 0, 'no code exchange before every check passes');
 
   const done = await run('GET', '/api/shopify/?' + signed(back), null, {cookie});

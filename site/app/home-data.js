@@ -14,7 +14,19 @@
     // Ranking score for "Do this next". Higher shows first.
     score: { setup: 100, approve: 90, alert: 85, overdue: 75, siteFail: 70, due: 60, review: 55, open: 50,
       siteWarn: 40, opportunity: 35, again: 10 },
-    nextCount: 3
+    nextCount: 3,
+    // A big fall goes first on Home and stops "All done". Every number moves a little by itself, so each rule asks for a
+    // fall that normal movement does not explain, and small samples need a bigger one.
+    // AI: with about 20 questions, two checks of the same business can differ by 10 to 14 points by chance. The fall must
+    // also be worth 3 questions, so 5 questions need about 60 points and 10 about 30: one changed answer is never an alarm.
+    aiFallPts: 15, aiFallQuestions: 3,
+    // Site health: one serious check failing costs about 5 points, so 15 is several of them or a site that stopped answering.
+    siteFallPts: 15,
+    // Google page one: a search often slips a place or two past 10. Count 3 searches or more, and 3 in 10 of those that were there.
+    googleFallSearches: 3, googleFallShare: 0.3,
+    // Google clicks against the same number of days before: under 10% is normal (drop_diagnosis.py). Count 3 in 10 or more,
+    // and at least 30 clicks, because a site with 10 clicks can lose half of them in any quiet week.
+    clicksFallShare: 0.3, clicksFallMin: 30
   };
   var REPLIED = ['replied', 'declined', 'paid_offer', 'placement_verified'];
 
@@ -22,21 +34,23 @@
   function rate(v) { return finite(v) && v >= 0 && v <= 1; }
   function last(list) { return list && list.length ? list[list.length - 1] : null; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function sameEngines(a, b) { return (a.engines || []).slice().sort().join() === (b.engines || []).slice().sort().join(); }
 
   /* ---------- the three scores ---------- */
+  // The number is the newest check's own. The change compares only the AI tools both checks have (compare.js).
   function aiScore(d) {
-    var rounds = (d.snapshots || []).filter(function (s) { return s.prompts !== 0 && !s.older_metric && rate(s.recommendation_share); });
-    var cur = last(rounds), base = { key: 'ai', label: 'AI recommends you', unit: '%' };
-    if (!cur) return Object.assign(base, { has: false, help: 'How often AI tools name you as the answer when buyers ask them for a recommendation.',
-      empty: 'Shows up after your first AI check: how often AI tools recommend you.' });
-    var prev = rounds.length > 1 ? rounds[rounds.length - 2] : null;
-    var change = prev && sameEngines(prev, cur) ? Math.round((cur.recommendation_share - prev.recommendation_share) * 100) : null;
-    var word = change == null ? ['First check', 'none'] : change >= HOME_RULES.aiGrowingPts ? ['Growing', 'good']
+    var C = CB.compare, blank = C.unjudged(d.snapshots), rounds = C.scored(d.snapshots), cur = blank ? null : last(rounds);
+    var base = { key: 'ai', label: 'AI recommends you', unit: '%' }, help = 'How often AI tools name you as the answer when buyers ask them for a recommendation.';
+    if (blank) return Object.assign(base, { has: false, none: 'Not judged', help: help, empty: C.unjudgedText(blank) });
+    if (!cur) return Object.assign(base, { has: false, help: help, empty: 'Shows up after your first AI check: how often AI tools recommend you.' });
+    var moved = C.since(d.snapshots), change = moved ? moved.change : null;
+    var word = !moved ? ['First check', 'none'] : change == null ? ['New check', 'none'] : change >= HOME_RULES.aiGrowingPts ? ['Growing', 'good']
       : change <= HOME_RULES.aiDroppingPts ? ['Dropping', 'bad'] : ['Steady', 'warn'];
-    return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), word: word[0], tone: word[1],
-      change: change, changeText: change == null ? 'First AI check, nothing to compare yet' : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
-      trend: rounds.map(function (s) { return s.recommendation_share; }), max: 1, date: cur.saved_on,
+    return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), word: word[0], tone: word[1], change: change,
+      from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur)].filter(Boolean).join(' '),
+      changeText: !moved ? 'First AI check, nothing to compare yet' : change == null ? 'Not compared with the last check'
+        : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
+      // The line joins only checks that asked the same AI tools as the newest one, or it would move for that reason alone.
+      trend: rounds.filter(function (s) { return C.sameTools(s, cur); }).map(function (s) { return s.recommendation_share; }), max: 1, date: cur.saved_on,
       help: 'Out of ' + (finite(cur.prompts) ? cur.prompts + ' ' : 'the ') + 'buying questions you track, how often AI tools recommended you.' });
   }
   function googleRows(ranks) {
@@ -96,6 +110,7 @@
     var ai = list[0], google = list[1], site = list[2], parts = [];
     if (ai.has) parts.push('AI tools recommend you in ' + ai.value + '% of buying questions' +
       (ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') : '') + '.');
+    else if (ai.none) parts.push('Your last AI check has no score, because Citebase cannot judge the language of its answers yet.');
     if (site.has) parts.push('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100' + (site.pages ? ', from ' + site.pages : '') + ').');
     if (google.has) {
       var now = ' (' + google.value + ' of ' + google.total + ' now)';
@@ -105,6 +120,42 @@
     }
     return parts.length ? parts.join(' ') : 'Your first checks are not in yet. Start with the steps below and your numbers will show here.';
   }
+
+  /* ---------- a big fall: first on Home, and never "All done" beside it (thresholds in HOME_RULES) ---------- */
+  function aiFall(d) {
+    var ai = aiScore(d), drop = finite(ai.change) ? -ai.change : 0;
+    if (!ai.has || drop < HOME_RULES.aiFallPts) return null;
+    var round = last(CB.compare.scored(d.snapshots)), asked = round.since_last && finite(round.since_last.questions) ? round.since_last.questions : round.prompts;
+    if (finite(asked) && Math.round(drop / 100 * asked) < HOME_RULES.aiFallQuestions) return null;
+    return { key: 'ai', title: 'AI recommendations fell from ' + ai.from + '% to ' + ai.to + '%',
+      text: 'That is ' + drop + ' points lower than the AI check before.' + (ai.note ? ' ' + ai.note : ''), date: ai.date, action: { label: 'See AI answers', section: 'answers' } };
+  }
+  // gsc: the saved Search Console report Home already reads, with the same number of days before it.
+  function clicksFall(gsc) {
+    if (!gsc || !CB.searchData) return null;
+    var m = CB.searchData.prepare(gsc), now = m.totals.clicks, before = m.previous && m.previous.totals ? m.previous.totals.clicks : null;
+    if (!finite(now) || !finite(before) || before - now < HOME_RULES.clicksFallMin || (before - now) / before < HOME_RULES.clicksFallShare) return null;
+    return { key: 'clicks', title: 'Google clicks fell from ' + before.toLocaleString('en-US') + ' to ' + now.toLocaleString('en-US'),
+      text: 'That is ' + Math.round((before - now) / before * 100) + '% fewer than in the ' + (m.daily.length || 28) + ' days before.', date: gsc.end_date, dated: 'Counted up to',
+      action: { label: 'See Google clicks', section: 'search' } };
+  }
+  function siteFall(d) {
+    var site = siteScore(d), drop = finite(site.change) ? -site.change : 0;
+    if (!site.has || drop < HOME_RULES.siteFallPts) return null;
+    return { key: 'site', title: 'Site health fell from ' + (site.value + drop) + ' to ' + site.value,
+      text: 'That is ' + drop + ' points lower than the site check before.', date: site.date, action: { label: 'See site fixes', section: 'site' } };
+  }
+  // The same searches in both checks: a search added since then is not a fall.
+  function googleFall(d) {
+    var rows = googleRows(d.ranks).filter(function (r) { return r.checked_before; });
+    var before = rows.filter(function (r) { return inTop(r.before); }).length, now = rows.filter(function (r) { return inTop(r.now); }).length;
+    if (before - now < HOME_RULES.googleFallSearches || (before - now) / before < HOME_RULES.googleFallShare) return null;
+    return { key: 'google', title: 'Searches on Google page one fell from ' + before + ' to ' + now,
+      text: 'Counted over the ' + plural(rows.length, 'search', 'searches') + ' in both position checks.', date: d.ranks.saved_on,
+      action: { label: 'See positions', section: 'traffic' } };
+  }
+  // Each fall: {key, title, text, date, dated (the words before the date, "Checked" when missing), action}.
+  function bigFalls(d, gsc) { return [aiFall(d), clicksFall(gsc), siteFall(d), googleFall(d)].filter(Boolean); }
 
   /* ---------- "Do this next": one ranked list from every next-step source ---------- */
   function item(o) { return o; }
@@ -129,8 +180,13 @@
       action: { label: n === 1 ? 'Review email' : 'Review emails', section: 'outreach' } })];
   }
   var ALERT_SECTIONS = [[/rank|position/, 'search'], [/backlink|link/, 'traffic'], [/ai|recommend|answer/, 'evidence']];
-  function alertItems(alerts) {
-    return ((alerts && alerts.alerts) || []).filter(function (a) { return a && a.severity === 'high' && a.title; }).map(function (a, i) {
+  // The alert about the same number as a big fall that already leads the page.
+  var FALL_ALERTS = { ai: /^ai/, google: /^rank/ };
+  function alertItems(alerts, falls) {
+    var told = (falls || []).map(function (f) { return FALL_ALERTS[f.key]; }).filter(Boolean);
+    return ((alerts && alerts.alerts) || []).filter(function (a) {
+      return a && a.severity === 'high' && a.title && !told.some(function (kind) { return kind.test(String(a.kind || '')); });
+    }).map(function (a, i) {
       var kind = String(a.kind || ''), match = ALERT_SECTIONS.find(function (m) { return m[0].test(kind); });
       var first = (a.items || [])[0];
       return item({ id: 'alert-' + i, score: HOME_RULES.score.alert - i, title: a.title,
@@ -179,12 +235,12 @@
       text: 'A schedule checks again on its own, so changes show up here without you starting them.',
       help: 'Some help', time: '2 min', action: { label: 'Plan checks', section: 'schedules' } });
   }
-  // sources: {projectWork, focus, queue, alerts, queued, queuedRecords}. Returns {top, total}.
+  // sources: {projectWork, focus, queue, alerts, falls, queued, queuedRecords}. Returns {top, total}.
   // queued: the "Needs your yes" queue (home-queue.js) already lists the emails to approve, so they are left out here,
   // and so are the to-dos whose record ids are in queuedRecords.
   function nextSteps(d, sources) {
     sources = sources || {};
-    var all = [].concat(setupItems(d, sources.projectWork), sources.queued ? [] : approvalItems(sources.queue), alertItems(sources.alerts), siteItems(d),
+    var all = [].concat(setupItems(d, sources.projectWork), sources.queued ? [] : approvalItems(sources.queue), alertItems(sources.alerts, sources.falls), siteItems(d),
       sources.projectWork ? focusItems(sources.focus, sources.queued ? sources.queuedRecords : null) : todoItems(d), dueItems(d));
     if (!all.length) all.push(againItem(d));
     var seen = {};
@@ -218,7 +274,7 @@
   function copyText(name, d, list, next, waiting) {
     var lines = ['Citebase update for ' + name + (latestDate(d) ? ' (last check ' + latestDate(d) + ')' : ''), '', weekSentence(d, list), ''];
     list.forEach(function (sc) {
-      lines.push('- ' + sc.label + ': ' + (sc.has ? sc.value + (sc.unit || '') + ' (' + sc.word + '). ' + sc.changeText + '.' : 'not measured yet.'));
+      lines.push('- ' + sc.label + ': ' + (sc.has ? sc.value + (sc.unit || '') + ' (' + sc.word + '). ' + sc.changeText + '.' : sc.none ? 'not judged. ' + sc.empty : 'not measured yet.'));
     });
     if (waiting && waiting.total) {
       lines.push('', 'Needs my yes (' + waiting.total + '):');
@@ -231,6 +287,6 @@
     return lines.join('\n');
   }
 
-  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, latestDate: latestDate, nextSteps: nextSteps,
+  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, latestDate: latestDate, bigFalls: bigFalls, nextSteps: nextSteps,
     rivals: rivals, pipeline: pipeline, copyText: copyText, siteProblems: siteProblems };
 })();

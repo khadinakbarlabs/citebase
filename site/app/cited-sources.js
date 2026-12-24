@@ -197,7 +197,7 @@
       check.links.map(l => h('a', {class: 'ans-link', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.host})));
     return h('article', {class: 'ans-card' + (check.namesYou ? ' yes' : ' no')},
       h('div', {class: 'ans-top'}, (CB.logoTile && CB.logoTile(answer.engine, 'sm')) || h('i', {class: 'dot ' + CB.ecls(answer.engine)}), h('span', {class: 'ans-engine', text: CB.engine(answer.engine)}),
-        h('span', {class: 'ans-badge', text: answer.counted_as === 'recommended' ? 'Recommends you' : check.namesYou ? 'Names you' : 'Leaves you out'})),
+        h('span', {class: 'ans-badge', text: (answer.counted_as && CB.pageModels.VERDICTS[answer.counted_as]) || (check.namesYou ? 'Names you' : 'Leaves you out')})),
       h('p', {class: 'ans-qn', text: clean(answer.question) || 'Saved question'}),
       quote, more,
       answer.truncated ? h('p', {class: 'note', text: 'Only part of this answer was saved.'}) : null,

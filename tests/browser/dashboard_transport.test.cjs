@@ -502,6 +502,7 @@ test('a confirmed check keeps all accepted run IDs across a valid session refres
 
 const receipt = id => ({project:'coffee', round:'baseline', at:'fixture-'+id, runs:[id]});
 function runFixtures(env) {
+  vm.runInContext(source('compare.js'), env.context);
   vm.runInContext(source('check-job.js'), env.context);
   vm.runInContext(source('flows.js'), env.context);
   env.values.set('cb.pending', JSON.stringify([receipt('child-1')]));
@@ -576,6 +577,7 @@ test('an interrupted import is finished after a reload by repeating exactly the 
     const kept = jobs.answer(body);
     return kept ? toolReply(kept) : url === runUrl ? toolReply({saved:true}) : finished('dataset-1');
   }, {values:Object.fromEntries(env.values)});
+  vm.runInContext(source('compare.js'), reopened.context);
   vm.runInContext(source('check-job.js'), reopened.context);
   vm.runInContext(source('flows.js'), reopened.context);
   assert.equal((await reopened.cb.flows.watch('coffee')).imported.saved, true);
@@ -621,6 +623,7 @@ function checkDialog(env) {
   env.cb.clear = el => { el.children = []; el.textContent = ''; return el; };
   env.cb.toast = () => {};
   vm.runInContext(source('usage.js'), env.context);
+  vm.runInContext(source('compare.js'), env.context);
   vm.runInContext(source('check-job.js'), env.context);
   vm.runInContext(source('flows.js'), env.context);
   env.cb.flows.dialog = () => ({foot:env.cb.h('div'),el:{open:true},close() {}});
@@ -855,4 +858,12 @@ test('a paid AI reading is sent again only after a refusal at the door, never wh
   const refusedOnce = await tab((r, all) => all.length < 2 ? refused() : toolReply({status: 'ok'}), justSignedIn);
   await refusedOnce.cb.tool('audit_site', paid);
   assert.deepEqual(audits(refusedOnce).map(r => r.body.arguments), [paid, paid], 'Apify turned the first one away before Citebase saw it');
+});
+
+test('signing out forgets which app this tab was connecting, so the next person never sees it', async () => {
+  const env = await tab(() => response({data: {}})), notes = ['cb.connect.return', 'cb.connect.page', 'cb.connect.problem'];
+  notes.forEach(k => env.values.set(k, '{"project":"coffee"}'));
+  env.cb.onSignedOut = () => {};
+  await env.cb.signOut();
+  assert.deepEqual(notes.filter(k => env.values.has(k)), []);
 });

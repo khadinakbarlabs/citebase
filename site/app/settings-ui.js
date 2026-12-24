@@ -96,7 +96,7 @@
   function assistants(body, d, slug) {
     var site = d && d.brand && (d.brand.domain || d.brand.name);
     var asks = M.asks(slug, site);
-    body.appendChild(head('AI assistants', 'Use Citebase from the assistant you already use. It reads your saved results and prepares drafts. Only emails you approved can be sent.', 'It can send only emails you approved.'));
+    body.appendChild(head('AI assistants', 'Use Citebase from the assistant you already use. It reads your saved results and prepares drafts. Every outreach email needs your yes, unless you turned on autopilot.', 'An outreach email needs your yes, unless you turned on autopilot.'));
     body.appendChild(h('p', { class: 'muted c6-same', text: 'Every assistant signs in with the same Apify account as this dashboard.' }));
     body.appendChild(h('div', { class: 'c6-grid c6-assist' }, M.assistantCards(CB.guide.clients, CB.guide.address).map(function (c) {
       return h('article', { class: 'c6-card', 'data-assistant': c.name, 'aria-label': c.name },

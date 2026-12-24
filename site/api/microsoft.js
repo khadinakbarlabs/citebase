@@ -7,11 +7,11 @@ const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
 const {projectStorage,apifyStorage}=require('./actor');
 const outlook=require('./_lib/outlook-mail');
+const signIn=require('./_lib/connect-return');
 const SERVICES={
  outlook:{scope:'offline_access Mail.Send Mail.Read User.Read',need:['Mail.Send','Mail.Read'],back:'/outreach'}
 };
 const LOGIN='https://login.microsoftonline.com/common/oauth2/v2.0/';
-const cookie='__Host-cbmicrosoft';
 const MAX_RECEIPTS=200;
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 function crypt(key,binding,value,open=false){
@@ -25,7 +25,7 @@ function crypt(key,binding,value,open=false){
 }
 async function request(url,options){
  const res=await fetch(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
- if(!res.ok){await res.body?.cancel();throw Error('Upstream unavailable');}
+ if(!res.ok){await res.body?.cancel();throw Object.assign(Error('Upstream unavailable'),{status:res.status});}
  const chunks=[];let size=0;
  for await(const chunk of res.body){size+=chunk.byteLength;if(size>1024*1024)throw Error('Reply too large');chunks.push(chunk);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -50,53 +50,47 @@ module.exports=async function(req,res){
  res.setHeader('Cache-Control','private, no-store');
  res.setHeader('Referrer-Policy','no-referrer');
  const json=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
- const back=(origin,path)=>{res.statusCode=303;res.setHeader('Location',origin+'/app/#'+path);return res.end();};
+ // A GET is the browser coming back from Microsoft. It always gets a page: stop() sends it to Connections with one word.
+ const callback=req.method==='GET';
+ const visit=callback?signIn.finish(req,res,{app:'microsoft',card:'outlook',key:Buffer.from(process.env.CITEBASE_MS_TOKEN_KEY||'','base64')}):null;
+ const stop=(reason,status,data)=>callback?visit.back(reason):json(status,data);
  try{
-  const callback=req.method==='GET';
   if(!callback&&(req.method!=='POST'||!trustedPost(req)))return json(403,{error:'Open your Citebase dashboard.'});
+  if(callback&&!visit.flow)return visit.back(visit.reason);
   const access=callback?googleCallbackCredential(req):actorCredential(req);
-  if(!access)return json(401,{error:'Sign in again.'});
+  if(!access)return stop('signed-out',401,{error:'Sign in again.'});
   if(!callback&&(Number(req.headers['content-length'])>262144||Buffer.byteLength(typeof req.body==='string'?req.body:JSON.stringify(req.body||{}))>262144))return json(413,{error:'Request too large.'});
   const body=callback?{}:typeof req.body==='string'?JSON.parse(req.body):req.body||{};
   const config=settings();
-  if(!config)return json(body.action==='status'?200:503,{configured:false,error:'Microsoft connections are unavailable on this deployment.'});
+  if(!config)return stop('failed',body.action==='status'?200:503,{configured:false,error:'Microsoft connections are unavailable on this deployment.'});
   const {client_id,client_secret,redirect_uri,redirect,key}=config;
-  const setFlow=(value,seconds)=>res.setHeader('Set-Cookie',cookie+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+seconds);
-  let flow;
-  const query=callback?new URL(req.url,redirect.origin).searchParams:null;
-  if(callback){
-   const raw=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1);
-   setFlow('',0);
-   flow=crypt(key,'oauth-flow',raw,true);
-   if(flow.expires<Date.now()||flow.state!==query.get('state'))return json(400,{error:'Microsoft connection cancelled or expired.'});
-   // The person chose Cancel on Microsoft's page: go back quietly.
-   if(query.get('error'))return back(redirect.origin,'/p/'+flow.project+'/'+(flow.back||'connections'));
-   if(!query.get('code')||query.get('code').length>4096)return json(400,{error:'Microsoft connection cancelled or expired.'});
-  }
+  const flow=visit?.flow,code=visit?.query.get('code');
+  if(callback&&(!code||code.length>4096))return visit.back('failed');
   const {project,service}=flow||body;
   const svc=Object.hasOwn(SERVICES,service)?SERVICES[service]:null;
-  if(!svc||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))return json(400,{error:'Choose a saved project and service.'});
+  if(!svc||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))return stop('failed',400,{error:'Choose a saved project and service.'});
   const api=(path,opts)=>apifyStorage(access,path,opts);
   const store=await projectStorage('dashboard_storage_review',{project},api);
-  if(store.access!=='RESTRICTED')return json(409,{error:'Set this project store to Restricted in Apify before connecting Microsoft.'});
+  if(store.access!=='RESTRICTED')return stop('failed',409,{error:'Set this project store to Restricted in Apify before connecting Microsoft.'});
   const base='key-value-stores/'+store.id+'/records/';
   const binding=store.id+'|'+project+'|microsoft.'+service;
   const record=base+'oauth.microsoft.'+project+'.'+service;
   const grant=params=>request(LOGIN+'token',{method:'POST',body:new URLSearchParams({client_id,client_secret,scope:svc.scope,...params})});
   const save=async value=>{const ciphertext=crypt(key,binding,value);await api(record,{method:'PUT',body:{ciphertext}});return ciphertext;};
   if(callback){
-   if(binding!==flow.binding)return json(403,{error:'The signed-in project changed.'});
-   const reply=await grant({grant_type:'authorization_code',code:query.get('code'),redirect_uri,code_verifier:flow.verifier});
-   if(!reply.refresh_token||!reply.access_token||!hasAll(reply.scope,svc.need))throw Error('Missing grant');
-   const me=await request('https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName',{headers:{Authorization:'Bearer '+reply.access_token}});
+   if(binding!==flow.binding)return visit.back('account');
+   const reply=await grant({grant_type:'authorization_code',code,redirect_uri,code_verifier:flow.verifier}).catch(signIn.fromProvider);
+   if(!hasAll(reply.scope,svc.need))return visit.back('access');
+   if(!reply.refresh_token||!reply.access_token)return visit.back('failed');
+   const me=await request('https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName',{headers:{Authorization:'Bearer '+reply.access_token}}).catch(signIn.fromProvider);
    const address=[me?.mail,me?.userPrincipalName].find(a=>typeof a==='string'&&ADDRESS.test(a))||null;
    await save({refresh:reply.refresh_token,address});
-   return back(redirect.origin,'/p/'+project+(flow.back==='connections'?'/connections':svc.back));
+   res.statusCode=303;res.setHeader('Location',redirect.origin+'/app/#/p/'+project+(flow.back==='connections'?'/connections':svc.back));return res.end();
   }
   if(body.action==='connect'){
-   const state=nonce(),verifier=nonce();
+   const verifier=nonce();
    const returnTo=['connections','outreach'].includes(body.return_to)?body.return_to:null;
-   setFlow(crypt(key,'oauth-flow',{binding,service,project,state,verifier,back:returnTo,expires:Date.now()+600000}),600);
+   const state=signIn.start(req,res,{app:'microsoft',card:service,key,flow:{binding,service,project,verifier,back:returnTo}});
    const params=new URLSearchParams({client_id,redirect_uri,response_type:'code',response_mode:'query',scope:svc.scope,state,
     code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
    return json(200,{url:LOGIN+'authorize?'+params});
@@ -148,6 +142,7 @@ module.exports=async function(req,res){
   }
   return json(400,{error:'Unknown action.'});
  }catch(error){
+  if(callback)return visit.fail(error);
   if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});
   return json(400,{error:'Could not confirm this Microsoft operation. Check project activity before retrying, or reconnect Outlook.'});
  }

@@ -478,7 +478,7 @@ class DashboardBreakdownTests(Base):
                            last["by_engine"]["perplexity"]["recommendation_share"])
         q = {x["prompt_id"]: x for x in h["questions"]}
         self.assertEqual(q["p2"]["recommended"], 3)
-        self.assertEqual(q["p2"]["before"], {"answers": 6, "recommended": 0})
+        self.assertEqual(q["p2"]["before"], {"answers": 6, "recommended": 0, "now_answers": 6, "now_recommended": 3})
         self.assertEqual(q["p1"]["engines"]["perplexity"]["recommended"], 3)
 
     def test_a_single_round_has_no_before(self):

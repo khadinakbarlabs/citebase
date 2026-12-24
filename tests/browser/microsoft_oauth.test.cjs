@@ -71,14 +71,23 @@ test('Microsoft sign-in, rotation, one send and reply lookup stay bound to the r
  assert.equal(url.searchParams.get('code_challenge_method'),'S256');
  assert.equal(url.searchParams.get('redirect_uri'),'https://citebase.test/api/microsoft/');
  const state=url.searchParams.get('state'),cookie=flow.headers['Set-Cookie'].split(';')[0];
- assert.match(cookie,/^__Host-cbmicrosoft=/);
+ assert.match(cookie,/^__Host-cbflow_microsoft_[\w-]{16}=/);
  const callback=q=>run('GET','/api/microsoft/?'+q,null,{cookie});
- assert.equal((await callback('code=x&state=wrong')).statusCode,400);
- const cancelled=await callback('error=access_denied&state='+state);
- assert.equal(cancelled.statusCode,303);assert.equal(cancelled.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
- store='wrong-store';assert.equal((await callback('code=x&state='+state)).statusCode,403);store='store1';
- scope='Mail.Read User.Read';assert.equal((await callback('code=x&state='+state)).statusCode,400,'a grant without sending is refused');
- assert.equal(records.has(RECORD),false);
+ // A refused return is a page visit: back to Connections with one word, nothing saved, nobody signed in.
+ const before=JSON.stringify([...records]);
+ const refused=(res,location)=>{
+  assert.deepEqual([res.statusCode,res.headers.Location,res.data],[303,location,null]);
+  assert.equal(JSON.stringify([...records]),before,'nothing is saved');
+  for(const line of [].concat(res.headers['Set-Cookie']||[])){
+   assert.equal(line.split('=')[0],cookie.split('=')[0],'only its own sign-in cookie may go');assert.match(line,/=; .*Max-Age=0$/);
+  }
+ };
+ refused(await callback('code=x&state=wrong'),'/app/#/connections?card=outlook&problem=expired');
+ refused(await callback('error=access_denied&state='+state),'/app/#/p/site-one/connections?card=outlook&problem=cancelled');
+ store='wrong-store';refused(await callback('code=x&state='+state),'/app/#/p/site-one/connections?card=outlook&problem=account');store='store1';
+ assert.deepEqual(calls,[],'no code exchange before state and binding pass');
+ scope='Mail.Read User.Read';refused(await callback('code=x&state='+state),'/app/#/p/site-one/connections?card=outlook&problem=access');
+ assert.equal(records.has(RECORD),false,'a grant without sending is refused');
  scope='https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Mail.Read User.Read';
  const done=await callback('code=x&state='+state);
  assert.equal(done.statusCode,303);assert.equal(done.headers.Location,'https://citebase.test/app/#/p/site-one/connections');

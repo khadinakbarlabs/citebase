@@ -22,19 +22,17 @@
   function model(d) {
     var ai = CB.homeData.scores(d || {})[0], looked = String((d && d.brand && d.brand.name) || '').trim();
     if (!ai || !ai.has) return null;
-    var brands = list(d.rivals && d.rivals.brands).filter(function (b) {
-      return b && b.name && typeof b.share === 'number' && b.share >= 0 && b.share <= 1;
-    }).sort(function (a, b) { return b.share - a.share; });
-    var mine = brands.findIndex(function (b) { return b.you; }), ranked = mine >= 0 && brands.length > 1;
+    var spot = CB.compare.place(d.rivals), brands = spot ? spot.brands : [], ranked = !!spot;
+    var mine = brands.findIndex(function (b) { return b.you; });
     var shown = brands.slice(0, ROWS);
     if (ranked && mine >= ROWS) shown[ROWS - 1] = brands[mine];
     var rows = ranked ? shown.map(function (b) {
-      return { place: brands.indexOf(b) + 1, name: b.name, share: Math.round(b.share * 100), you: !!b.you };
+      return { place: b.you ? spot.rank : b.rank || brands.indexOf(b) + 1, name: b.name, share: Math.round(b.share * 100), you: !!b.you };
     }) : [];
     var line = !ranked ? 'This is your starting point. Every later check is compared with it.'
-      : mine === 0 ? 'You are 1st of ' + brands.length + ' brands. Great start.'
-      : brands[0].name + ' is 1st. You are ' + ordinal(mine + 1) + ' of ' + brands.length + ' brands.';
-    return { value: ai.value, place: ranked ? mine + 1 : null, total: ranked ? brands.length : 0, rows: rows, line: line,
+      : spot.rank === 1 ? 'You are 1st of ' + spot.of + ' brands. Great start.'
+      : brands[0].name + ' is 1st. You are ' + ordinal(spot.rank) + ' of ' + spot.of + ' brands.';
+    return { value: ai.value, place: ranked ? spot.rank : null, total: ranked ? spot.of : 0, rows: rows, line: line,
       headline: ai.value > 0 ? ['AI tools recommend you in ', ai.value + '%', ' of buying questions.']
         : ['AI tools do not recommend you yet.', '', ''],
       note: ai.value > 0 ? '' : 'That is common on a first check. ' + (looked ? 'Citebase looked for “' + looked + '”. If people write it another way, correct it in Settings and these answers are counted again.'

@@ -11,6 +11,9 @@ import re
 from collections import Counter, defaultdict
 from typing import Any
 
+import brand_scope
+import like_for_like
+
 BUYING = ("awareness", "consideration")
 MIN_BUYING, MIN_CONTROL = 20, 5
 TOPIC_MIN, TOPIC_MAX = 8, 10
@@ -34,6 +37,12 @@ def _items(value: Any) -> list[str]:
 def _host(domain: str) -> str:
     domain = re.sub(r"^https?://", "", domain.strip().lower()).split("/")[0]
     return domain[4:] if domain.startswith("www.") else domain
+
+
+def own_host(brand: dict | None) -> str:
+    """The brand's own website, or '' when its page sits on a website many businesses share."""
+    host, folder = brand_scope.own(brand)
+    return host if folder == "" else ""
 
 
 def _same_site(domain: str, own: str) -> bool:
@@ -60,7 +69,7 @@ def citation_gap(runs: list[dict], panel: list[dict], brand: dict | None, snapsh
         return None
     types = {p["prompt_id"]: p.get("type") for p in panel}
     prompts = {p["prompt_id"]: p.get("prompt", "") for p in panel}
-    own = _host(str((brand or {}).get("domain") or (brand or {}).get("site") or ""))
+    own = own_host(brand)
     rows = [r for r in runs if r["snapshot"] == snapshot and types.get(r["prompt_id"]) in BUYING]
     if not rows:
         return None
@@ -110,7 +119,7 @@ def question_breakdown(runs: list[dict], panel: list[dict], snapshot: str | None
     if not snapshot:
         return []
     by_question: dict[str, dict[str, dict[str, int]]] = defaultdict(lambda: defaultdict(
-        lambda: {"answers": 0, "recommended": 0, "named": 0, "linked": 0}))
+        lambda: {"answers": 0, "recommended": 0, "named": 0, "linked": 0, "unjudged": 0}))
     for row in runs:
         if row["snapshot"] != snapshot:
             continue
@@ -119,6 +128,7 @@ def question_breakdown(runs: list[dict], panel: list[dict], snapshot: str | None
         cell["recommended"] += _truthy(row.get("recommended"))
         cell["named"] += _truthy(row.get("mentioned"))
         cell["linked"] += _truthy(row.get("cited"))
+        cell["unjudged"] += _truthy(row.get("unjudged"))
     out = []
     for prompt in panel:
         engines = by_question.get(prompt["prompt_id"])
@@ -127,6 +137,7 @@ def question_breakdown(runs: list[dict], panel: list[dict], snapshot: str | None
         out.append({"prompt_id": prompt["prompt_id"], "question": prompt.get("prompt", ""), "type": prompt.get("type"),
                     "topic": prompt.get("topic") or "", "answers": sum(c["answers"] for c in engines.values()),
                     "recommended": sum(c["recommended"] for c in engines.values()),
+                    "unjudged": sum(c["unjudged"] for c in engines.values()),
                     "engines": {name: dict(cell) for name, cell in sorted(engines.items())}})
     return out
 
@@ -258,8 +269,8 @@ def rank_changes(records: list[dict]) -> list[dict]:
 MAX_RIVALS = 12
 
 
-def _round_board(runs: list[dict], types: dict, snapshot: str) -> dict | None:
-    rows = [r for r in runs if r["snapshot"] == snapshot and types.get(r["prompt_id"]) in BUYING]
+def _round_board(rows: list[dict], mine: set[str]) -> dict | None:
+    """Who one round's buying answers name. `mine` are the brand's own names, which are never a rival."""
     if not rows:
         return None
     names: dict[str, list] = {}  # lower-case name -> [display name, answers]
@@ -281,45 +292,54 @@ def _round_board(runs: list[dict], types: dict, snapshot: str) -> dict | None:
         raw = row.get("competitors")
         parts = [str(v) for v in raw] if isinstance(raw, (list, tuple)) else re.split(r"[;,|]", str(raw or ""))
         for name in dict.fromkeys(n.strip()[:80] for n in parts if n.strip()):
+            if brand_scope.key(name) in mine:
+                continue
             entry = names.setdefault(name.lower(), [name, 0])
             entry[1] += 1
-    return {"answers": len(rows), "you": you, "rivals": {k: v for k, v in names.items()},
+    return {"answers": len(rows), "you": you, "rivals": names,
             "avg_position": round(sum(positions) / len(positions), 1) if positions else None, "sentiment": dict(feeling)}
 
 
+def _place(board: dict) -> int:
+    """Your place among everyone the answers name. Level with a rival counts as ahead of it."""
+    return 1 + sum(1 for _name, count in board["rivals"].values() if count > board["you"])
+
+
 def rivals(runs: list[dict], panel: list[dict], brand: dict | None, order: list[str]) -> dict | None:
-    """Share of voice in the latest round: of the buying answers, how many named you and how many named each rival,
-    with the round before for comparison. Also your average position when named (lower is better) and how the answers
-    spoke about you. None when there is no round. Rival names come from what the checks reported."""
+    """Share of voice in the latest round: of the buying answers, how many named you and how many named each rival.
+
+    Your place counts every name in the answers, also the ones too far down to be listed. The move since the round
+    before (`now` against `before`) is read only from the AI tools and questions both rounds have. Also your average
+    position when named (lower is better) and how the answers spoke about you. None when there is no round. Rival
+    names come from what the checks reported."""
     if not order:
         return None
     types = {p["prompt_id"]: p.get("type") for p in panel}
-    now = _round_board(runs, types, order[-1])
+    buying = [[r for r in runs if r["snapshot"] == label and types.get(r["prompt_id"]) in BUYING] for label in order[-2:]]
+    mine = {brand_scope.key(n) for n in ((brand or {}).get("name"), *((brand or {}).get("aliases") or [])) if n}
+    now = _round_board(buying[-1], mine)
     if not now:
         return None
-    before = _round_board(runs, types, order[-2]) if len(order) > 1 else None
-    me = str((brand or {}).get("name") or "You")
-    total = now["answers"]
+    old, new = like_for_like.shared_rows(buying[0], buying[1]) if len(buying) > 1 else ([], [])
+    before, again = _round_board(old, mine), _round_board(new, mine)
 
-    def share(n: int, of: int) -> float:
-        return round(n / of, 4) if of else 0.0
-    board = [{"name": me, "answers": now["you"], "share": share(now["you"], total), "you": True,
-              "before": share(before["you"], before["answers"]) if before else None}]
-    ranked = sorted(now["rivals"].items(), key=lambda kv: (-kv[1][1], kv[0]))[:MAX_RIVALS]
-    for key, (name, count) in ranked:
-        if key == me.lower():
-            continue
-        old = before["rivals"].get(key) if before else None
-        board.append({"name": name, "answers": count, "share": share(count, total), "you": False,
-                      "before": share(old[1], before["answers"]) if before and old else (0.0 if before else None)})
-    board.sort(key=lambda b: (-b["share"], not b["you"], b["name"].lower()))
+    def moved(count) -> dict:
+        if not (before and again):
+            return {"before": None, "now": None}
+        return {"before": round(count(before) / before["answers"], 4), "now": round(count(again) / again["answers"], 4)}
+    total, place = now["answers"], _place(now)
+    ranked = sorted(now["rivals"].items(), key=lambda kv: (-kv[1][1], kv[0]))
+    board = [{"name": name, "answers": count, "share": round(count / total, 4), "you": False,
+              "rank": at + (at >= place), **moved(lambda b, key=key: b["rivals"].get(key, [name, 0])[1])}
+             for at, (key, (name, count)) in enumerate(ranked[:MAX_RIVALS], 1)]
+    you = {"name": str((brand or {}).get("name") or "You"), "answers": now["you"], "share": round(now["you"] / total, 4),
+           "you": True, "rank": place, **moved(lambda b: b["you"])}
+    board = sorted([you, *board], key=lambda b: b["rank"])
     leader = next((b for b in board if not b["you"]), None)
-    note = (f"{leader['name']} is named in more buying answers than you." if leader and leader["share"] > board_you(board)
+    note = (f"{leader['name']} is named in more buying answers than you." if leader and leader["answers"] > now["you"]
             else "You are named in more buying answers than any rival." if leader else
             "No rival was named in these answers, so there is nothing to compare.")
     return {"round": order[-1], "answers": total, "brands": board, "avg_position": now["avg_position"],
-            "sentiment": now["sentiment"], "previous_round": order[-2] if before else None, "note": note}
-
-
-def board_you(board: list[dict]) -> float:
-    return next((b["share"] for b in board if b["you"]), 0.0)
+            "sentiment": now["sentiment"], "previous_round": order[-2] if before else None, "note": note,
+            "place": {"rank": place, "of": len(ranked) + 1, "before": _place(before) if before else None,
+                      "now": _place(again) if again else None}}

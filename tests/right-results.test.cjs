@@ -16,7 +16,7 @@ function load(...files) {
 const plain = value => JSON.parse(JSON.stringify(value));
 
 test('a site score says how many pages it read', () => {
-  const HD = load('home-data.js').homeData;
+  const HD = load('compare.js', 'home-data.js').homeData;
   const site = pages => HD.scores({audits: [{date: '2026-12-22', health_score: 100, pages_checked: pages}]})[2];
   assert.equal(site(1).changeText, 'First site check · from 1 page');
   assert.match(site(1).help, /1 page says little about a whole site/);
@@ -26,7 +26,7 @@ test('a site score says how many pages it read', () => {
 });
 
 test('the projects table keeps the page count and the project’s own name', () => {
-  const FD = load('home-data.js', 'full-data.js').fullData;
+  const FD = load('compare.js', 'home-data.js', 'full-data.js').fullData;
   const row = FD.row({project: 'acme', brand: 'Acme', label: 'Client: Acme', site: 'https://acme.example', health_score: 90, pages_checked: 1}, null, null);
   assert.equal(row.name, 'Client: Acme');
   assert.equal(row.pages, 1);
@@ -54,7 +54,7 @@ test('correcting a name says in plain words what it changed', () => {
 });
 
 test('the first result says which name was looked for when nothing was found', () => {
-  const FR = load('home-data.js', 'first-result.js').firstResult;
+  const FR = load('compare.js', 'home-data.js', 'first-result.js').firstResult;
   const d = share => ({brand: {name: 'acme.example'}, snapshots: [{prompts: 1, recommendation_share: share, saved_on: '2026-12-22'}]});
   assert.match(FR.model(d(0)).note, /looked for “acme\.example”/);
   assert.equal(FR.model(d(0.5)).note, '');

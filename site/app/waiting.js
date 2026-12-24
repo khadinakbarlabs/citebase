@@ -9,9 +9,9 @@
     'AI tools often quote review sites, lists and guides. Being named on those pages helps AI tools name you.',
     'Clear page titles and a short answer near the top of a page make your site easier for AI tools to read.',
     'Each topic gives about 5 buying questions. 5 topics are plenty to start.',
-    'Your rivals show next to you, so you can see who AI tools pick instead of you.',
+    'Your rivals show next to you, so you can see who AI tools name, and how often.',
     'After you fix something, check again. The change shows on Home after your next check.',
-    'Nothing is sent or published without your yes.'
+    'Your fixes, drafts and emails wait for your yes, unless you turned on autopilot for emails.'
   ];
 
   function tipAt(i) { var n = TIPS.length; return TIPS[((i % n) + n) % n]; }

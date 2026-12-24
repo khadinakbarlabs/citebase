@@ -13,8 +13,8 @@ const gbpEnabled=()=>process.env.CITEBASE_GOOGLE_GBP_ENABLED==='1';
 const {indexReport}=require('./_lib/google-indexing');
 const sheets=require('./_lib/google-sheets');
 const {docsAction}=require('./_lib/google-docs');
+const signIn=require('./_lib/connect-return');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
-const cookie='__Host-cbgoogle';
 const tokenUrl='https://oauth2.googleapis.com/token';
 function crypt(key,binding,value,open=false){
  const buf=open?Buffer.from(value,'base64url'):null;
@@ -42,55 +42,52 @@ module.exports=async function(req,res){
  res.setHeader('Cache-Control','private, no-store');
  res.setHeader('Referrer-Policy','no-referrer');
  const json=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
+ const key=Buffer.from(process.env.CITEBASE_GOOGLE_TOKEN_KEY||'','base64');
+ // A GET is the browser coming back from Google. It always gets a page: stop() sends it to Connections with one word.
+ const callback=req.method==='GET',visit=callback?signIn.finish(req,res,{app:'google',key}):null;
+ const stop=(reason,status,data)=>callback?visit.back(reason):json(status,data);
  try{
-  const callback=req.method==='GET';
   if(!callback && (req.method!=='POST'||!trustedPost(req)))return json(403,{error:'Open your Citebase dashboard.'});
+  if(callback&&!visit.flow)return visit.back(visit.reason);
   const access=callback?googleCallbackCredential(req):actorCredential(req);
-  if(!access)return json(401,{error:'Sign in again.'});
+  if(!access)return stop('signed-out',401,{error:'Sign in again.'});
   const client_id=process.env.CITEBASE_GOOGLE_CLIENT_ID, client_secret=process.env.CITEBASE_GOOGLE_CLIENT_SECRET;
   const redirect_uri=process.env.CITEBASE_GOOGLE_REDIRECT_URI;
-  const key=Buffer.from(process.env.CITEBASE_GOOGLE_TOKEN_KEY||'','base64');
   if(!callback && (Number(req.headers['content-length'])>262144||Buffer.byteLength(typeof req.body==='string'?req.body:JSON.stringify(req.body||{}))>262144))return json(413,{error:'Request too large.'});
   const body=callback?{}:typeof req.body==='string'?JSON.parse(req.body):req.body||{};
   const disabled=!client_id||!client_secret||key.length!==32||!redirect_uri;
-  if(disabled)return json(body.action==='status'?200:503,{configured:false,error:'Google connections are unavailable on this deployment.'});
+  if(disabled)return stop('failed',body.action==='status'?200:503,{configured:false,error:'Google connections are unavailable on this deployment.'});
   const redirect=new URL(redirect_uri);
   if(redirect.protocol!=='https:'||!['/api/google','/api/google/'].includes(redirect.pathname)||redirect.href!==redirect.origin+redirect.pathname)throw Error('Configuration');
-  const setFlow=(value,seconds)=>res.setHeader('Set-Cookie',cookie+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+seconds);
-  let flow;
-  if(callback){
-   const query=new URL(req.url,redirect.origin).searchParams;
-   const raw=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1);
-   setFlow('',0);
-   flow=crypt(key,'oauth-flow',raw,true);
-   if(flow.expires<Date.now()||flow.state!==query.get('state')||!query.get('code')||query.get('code').length>4096)return json(400,{error:'Google connection cancelled or expired.'});
-  }
+  const flow=visit?.flow,code=visit?.query.get('code');
+  if(callback&&(!code||code.length>4096))return visit.back('failed');
   const {project,service}=flow||body;
-  if(!Object.hasOwn(scopes,service)||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))return json(400,{error:'Choose a saved project and service.'});
-  if(service==='gbp'&&!gbpEnabled())return json(body.action==='status'?200:503,{configured:false,error:'Google Business Profile is not switched on for this Citebase website yet.'});
+  if(!Object.hasOwn(scopes,service)||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))return stop('failed',400,{error:'Choose a saved project and service.'});
+  if(service==='gbp'&&!gbpEnabled())return stop('failed',body.action==='status'?200:503,{configured:false,error:'Google Business Profile is not switched on for this Citebase website yet.'});
   const api=(path,opts)=>apifyStorage(access,path,opts);
   const store=await projectStorage('dashboard_storage_review',{project},api);
-  if(store.access!=='RESTRICTED')return json(409,{error:'Set this project store to Restricted in Apify before connecting Google.'});
+  if(store.access!=='RESTRICTED')return stop('failed',409,{error:'Set this project store to Restricted in Apify before connecting Google.'});
   const base='key-value-stores/'+store.id+'/records/';
   const meta=await api(base+'p.'+project+'.meta');
   const site=meta?.brand?.site||meta?.brand?.domain;
-  if(!site) return json(409,{error:'Save the project website first.'});
+  if(!site) return stop('failed',409,{error:'Save the project website first.'});
   const binding=store.id+'|'+project+'|'+service;
   const record=base+'oauth.google.'+project+'.'+service;
   const grant=params=>request(tokenUrl,{method:'POST',body:new URLSearchParams({client_id,client_secret,...params})});
   const save=value=>api(record,{method:'PUT',body:{ciphertext:crypt(key,binding,value)}});
   if(callback){
-   if(binding!==flow.binding)return json(403,{error:'The signed-in project changed.'});
-   const reply=await grant({grant_type:'authorization_code',code:new URL(req.url,redirect.origin).searchParams.get('code'),redirect_uri,code_verifier:flow.verifier});
-   if(!reply.refresh_token||!reply.scope?.split(' ').includes(scopes[service]))throw Error('Missing grant');
+   if(binding!==flow.binding)return visit.back('account');
+   const reply=await grant({grant_type:'authorization_code',code,redirect_uri,code_verifier:flow.verifier}).catch(signIn.fromProvider);
+   if(!reply.scope?.split(' ').includes(scopes[service]))return visit.back('access');
+   if(!reply.refresh_token)return visit.back('failed');
    await save({refresh:reply.refresh_token,property:null});
    const back=['connections','search','overview'].includes(flow.back)?'/'+flow.back:service==='gmail'?'/outreach':service==='docs'?'/connections':'/setup';
    res.statusCode=303;res.setHeader('Location',redirect.origin+'/app/#/p/'+project+back);return res.end();
   }
   if(body.action==='connect'){
-   const state=nonce(),verifier=nonce();
+   const verifier=nonce();
    const back=['connections','search','overview'].includes(body.return_to)?body.return_to:null;
-   setFlow(crypt(key,'oauth-flow',{binding,service,project,state,verifier,back,expires:Date.now()+600000}),600);
+   const state=signIn.start(req,res,{app:'google',card:service,key,flow:{binding,service,project,verifier,back}});
    const params=new URLSearchParams({client_id,redirect_uri,response_type:'code',scope:scopes[service],state,code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',access_type:'offline',prompt:'consent'});
    return json(200,{url:'https://accounts.google.com/o/oauth2/v2/auth?'+params});
   }
@@ -220,5 +217,7 @@ module.exports=async function(req,res){
    }catch(error){if(error?.code==='GRANT_CHANGED')throw error;months=null;}
   }
   return json(200,{...summary,property,saved:summary.count>0,...(months?{months_kept:months.kept,months_saved:months.saved}:{})});
- }catch(error){if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});return json(400,{error:'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.'});}
+ }catch(error){
+  if(callback)return visit.fail(error);
+  if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});return json(400,{error:'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.'});}
 };

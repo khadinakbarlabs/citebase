@@ -196,7 +196,8 @@ test('connects, picks the repo, and publishes approved fixes only as a pull requ
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
   const cookie = flow.headers['Set-Cookie'].split(';')[0];
   const state = authorize.searchParams.get('state');
-  assert.equal((await run('GET', '/api/github/?code=c&state=wrong', null, {cookie})).statusCode, 400);
+  const wrong = await run('GET', '/api/github/?code=c&state=wrong', null, {cookie});
+  assert.deepEqual([wrong.statusCode, wrong.headers.Location], [303, '/app/#/connections?card=github&problem=expired']);
   assert.equal(tokenCalls, 0);
   const back = await run('GET', '/api/github/?code=c&state=' + state, null, {cookie});
   assert.equal(back.statusCode, 303);

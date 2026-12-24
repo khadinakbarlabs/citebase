@@ -52,5 +52,14 @@
       h('p',{text:started ? 'Apify started ' + started + ' of ' + total + ' runs, then stopped. Open your Apify account to see why.' : message}),
       h('p',{text:started ? 'Nothing else will start.' : 'Nothing was started.'}), openLink());
   }
-  CB.usage = {read,decision,verify,refusal,errorDetails,openLink};
+  // Apify answered with a clear no, so no run exists. A lost answer, a timeout or a fault on its side leaves that open.
+  function saidNo(error) {
+    return !!error && (error.refused === true || Number.isInteger(error.status) && error.status >= 400 && error.status < 500 && error.status !== 408);
+  }
+  // What to tell the person after a clear no for a reason other than their plan or card.
+  function noText(error) {
+    if (error.status === 429) return 'Apify is busy right now, so nothing was started. Try again in a minute.';
+    return 'Apify did not accept this check, so nothing was started. ' + (error.raw || 'Try again. If it happens again, open your Apify account.');
+  }
+  CB.usage = {read,decision,verify,refusal,errorDetails,openLink,saidNo,noText};
 })();

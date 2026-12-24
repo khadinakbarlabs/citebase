@@ -55,3 +55,21 @@ test('the Connections page lists a Webflow card and the dashboard loads webflow.
   assert.ok(page.indexOf('src="webflow.js"') > 0 && page.indexOf('src="webflow.js"') < page.indexOf('src="connections.js"'));
   assert.match(readFileSync(join(__dirname, '../../site/app/connections.js'), 'utf8'), /key: 'webflow'/);
 });
+
+test('a click right after the question opens is the second half of a double-click and never confirms', () => {
+  const {tooSoon, SETTLE_MS} = CB.webflowUI;
+  assert.ok(SETTLE_MS > 500, 'a system double-click may take half a second');
+  assert.equal(tooSoon(1000, 1150), true);
+  assert.equal(tooSoon(1000, 1000 + SETTLE_MS), false);
+  // A click made before the window was drawn, delivered late by a busy page.
+  assert.equal(tooSoon(1000, 990), true);
+});
+
+test('no Webflow button turns into its own confirmation', () => {
+  const code = readFileSync(join(__dirname, '../../site/app/webflow.js'), 'utf8');
+  assert.doesNotMatch(code, /confirmButton|armed/);
+  // Every change goes through the asking window, except publishing, which has its own box to tick.
+  const changes = [...code.matchAll(/call\(project, '(send_fix|article_approve|article_send|article_publish)'/g)];
+  assert.equal(changes.length, 5);
+  assert.equal([...code.matchAll(/\bask\('/g)].length, 4);
+});

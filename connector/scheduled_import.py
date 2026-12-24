@@ -116,7 +116,7 @@ def latest_alert(data: dict, snapshots: list[dict], discovery_types: tuple[str, 
         return None
     questions = {q["prompt_id"]: q["prompt"] for q in data["panel"] if q["type"] in discovery_types}
     coverage = {old: Counter(), new: Counter()}
-    winners = {old: set(), new: set()}
+    winners, unread = {old: set(), new: set()}, set()
     for row in data["runs"]:
         label, prompt_id = row["snapshot"], row["prompt_id"]
         if label in coverage and prompt_id in questions:
@@ -125,9 +125,11 @@ def latest_alert(data: dict, snapshots: list[dict], discovery_types: tuple[str, 
             coverage[label][key] += 1
             if row["recommended"]:
                 winners[label].add(prompt_id)
+            elif label == new and row.get("unjudged"):
+                unread.add(prompt_id)
     if coverage[old] != coverage[new]:
         return None
-    lost = winners[old] - winners[new]
+    lost = winners[old] - winners[new] - unread  # an answer nobody could judge is not a lost recommendation
     if not lost:
         return None
     return {"snapshot": new, "previous_snapshot": old, "lost_questions": len(lost),

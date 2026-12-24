@@ -126,22 +126,19 @@
   }
 
   /* ---------- "What worked": dated changes that sit between the last two AI checks ---------- */
-  function sameEngines(a, b) { return list(a.engines).slice().sort().join() === list(b.engines).slice().sort().join(); }
   function worked(d, actions) {
     if (!CB.proof || !d) return null;
-    var rounds = list(d.snapshots).filter(function (s) { return s && s.prompts !== 0 && !s.older_metric && rate(s.recommendation_share); });
-    if (rounds.length < 2) return null;
-    var gap = rounds.length - 2, before = rounds[gap], after = rounds[gap + 1];
-    if (!sameEngines(before, after)) return null;
+    var rounds = CB.compare.scored(d.snapshots), gap = rounds.length - 2, moved = CB.compare.since(d.snapshots);
+    if (!moved || moved.change == null || CB.compare.unjudged(d.snapshots)) return null;
     var placed = CB.proof.place(CB.proof.changes(d, actions), rounds.map(function (s) { return s.saved_on; }));
     var marks = placed.filter(function (m) { return m.where === 'chart' && m.gap === gap; });
     if (!marks.length) return null;
-    var from = Math.round(before.recommendation_share * 100), to = Math.round(after.recommendation_share * 100), delta = to - from;
+    var from = moved.from, to = moved.to, delta = moved.change;
     var what = marks.length === 1 ? '“' + marks[0].text + '”' : marks.length + ' changes you logged';
-    var moved = delta ? (delta > 0 ? 'rose ' : 'fell ') + plural(Math.abs(delta), 'point', 'points') + ' by the next check (' + from + '% → ' + to + '%)'
+    var said = delta ? (delta > 0 ? 'rose ' : 'fell ') + plural(Math.abs(delta), 'point', 'points') + ' by the next check (' + from + '% → ' + to + '%)'
       : 'did not move by the next check (' + to + '%)';
     return { tone: delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat', label: delta > 0 ? 'What worked' : 'What changed', delta: delta, from: from, to: to,
-      text: 'After ' + what + ', AI recommendations ' + moved + '.', caution: CAUTION,
+      text: 'After ' + what + ', AI recommendations ' + said + '.' + (moved.text ? ' ' + moved.text : ''), caution: CAUTION,
       marks: marks.map(function (m) { return { text: m.text, date: m.date }; }) };
   }
 
@@ -172,8 +169,10 @@
       add(r.finishedAt || r.startedAt, (r.actorTitle || 'A check') + ' run ' + (RUN_WORDS[r.status] || 'ran'),
         (r.meta || {}).origin === 'SCHEDULER' ? 'Citebase' : '', /FAILED|TIMED-OUT|ABORTED/.test(r.status) ? 'bad' : '');
     });
-    list(d.snapshots).forEach(function (s) {
-      if (s && rate(s.recommendation_share)) add(s.saved_on, 'AI check saved: recommended in ' + Math.round(s.recommendation_share * 100) + '% of buying questions');
+    // Newest first, so of two checks saved on one day the later one stays on top.
+    list(d.snapshots).slice().reverse().forEach(function (s) {
+      if (s && s.judged === 0) add(s.saved_on, 'AI check saved, without a score');
+      else if (s && rate(s.recommendation_share)) add(s.saved_on, 'AI check saved: recommended in ' + Math.round(s.recommendation_share * 100) + '% of buying questions');
     });
     list(d.audits).forEach(function (a) { if (a && finite(a.health_score)) add(a.date, 'Site check saved: ' + a.health_score + ' of 100'); });
     if (CB.proof) CB.proof.changes(d, src.actions).forEach(function (c) { add(c.date, 'Change logged: ' + c.text); });
@@ -234,13 +233,28 @@
   }
 
   /* What the queue card says when nothing waits for a yes. setup: the 5 setup steps from CB.setupCard.state().
-     'setup' wins: a project that cannot run an AI check yet must never read "All done". */
-  function emptyState(d, setup) {
+     'setup' wins: a project that cannot run an AI check yet must never read "All done".
+     trouble: {missed, falls}. 'unread': a read failed, so nobody knows that nothing waits. 'fell': a big fall leads the page. */
+  function emptyState(d, setup, trouble) {
     if (setup && !setup.complete && setup.next) return 'setup';
+    if (trouble && list(trouble.missed).length) return 'unread';
+    if (trouble && list(trouble.falls).length) return 'fell';
     var has = function (list) { return Array.isArray(list) && list.length > 0; };
     return !has((d || {}).snapshots) && !has((d || {}).audits) ? 'fresh' : 'done';
   }
 
-  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
+  /* ---------- reads that failed ---------- */
+  // Every read behind the queue and the next steps, in the order they are named, with the words used on screen.
+  var READS = { outreach_queue: 'outreach emails', prospects_list: 'email details', actions_list: 'to-dos', research_get: 'Google numbers',
+    project_focus: 'suggested steps', alerts_list: 'alerts' };
+  var MOST_NAMED = 3; // more than this and the list says less than "your saved work"
+  function unreadText(missed) {
+    var names = Object.keys(READS).filter(function (op) { return list(missed).indexOf(op) >= 0; }).map(function (op) { return READS[op]; });
+    var what = !names.length || names.length > MOST_NAMED ? 'saved work'
+      : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+    return 'Couldn’t load your ' + what + '. Something may be waiting for you.';
+  }
+
+  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
     prompts: prompts, runBelongs: runBelongs, hostOf: hostOf };
 })();

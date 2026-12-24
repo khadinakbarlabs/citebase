@@ -139,10 +139,22 @@ test('One Bing sign-in per project: state, binding, encrypted token, site choice
   const state = url.searchParams.get('state'), cookie = flow.headers['Set-Cookie'].split(';')[0];
   assert.match(flow.headers['Set-Cookie'], /HttpOnly; Secure; SameSite=Lax/);
   const callback = (s, c = cookie) => run('GET', '/api/bing/?code=fixture-code&state=' + s, null, {cookie: c});
-  assert.equal((await callback('wrong')).statusCode, 400);
-  assert.equal((await callback(state, '')).statusCode, 400);
-  store = 'other-store'; assert.equal((await callback(state)).statusCode, 403);
+  // A refused return is a page visit: back to Connections with one word, nothing saved, nobody signed in.
+  const before = JSON.stringify([...records]);
+  const refused = (res, location) => {
+    assert.deepEqual([res.statusCode, res.headers.Location, res.data], [303, location, null]);
+    assert.equal(JSON.stringify([...records]), before, 'Nothing is saved');
+    for (const line of [].concat(res.headers['Set-Cookie'] || [])) {
+      assert.equal(line.split('=')[0], cookie.split('=')[0], 'Only its own sign-in cookie may go');
+      assert.match(line, /=; .*Max-Age=0$/);
+    }
+  };
+  refused(await callback('wrong'), '/app/#/connections?card=bing&problem=expired');
+  refused(await callback(state, ''), '/app/#/connections?card=bing&problem=expired');
+  refused(await run('GET', '/api/bing/?error=access_denied&state=' + state, null, {cookie}), '/app/#/p/site-one/connections?card=bing&problem=cancelled');
+  store = 'other-store'; refused(await callback(state), '/app/#/p/site-one/connections?card=bing&problem=account');
   assert.equal(calls.length, 0, 'No code exchange before state and binding pass');
+  assert.equal((await post('status')).data.connected, false);
   store = 'store1';
   const done = await callback(state);
   assert.equal(done.statusCode, 303);

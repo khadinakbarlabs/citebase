@@ -26,7 +26,9 @@
   }
   async function connect(project, active, returnTo) {
     var account = CB.sessionId(), result = await call(project, 'connect', { return_to: returnTo });
-    if (account === CB.sessionId() && (!active || active())) location.assign(result.url);
+    if (account !== CB.sessionId() || (active && !active())) return;
+    if (CB.connectSteps) CB.connectSteps.leave('outlook', project);
+    location.assign(result.url);
   }
 
   // Connections card: status, connect and disconnect.

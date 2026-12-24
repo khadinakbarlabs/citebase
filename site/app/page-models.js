@@ -46,42 +46,41 @@
   function points(a, b) { return Math.round(a * 100) - Math.round(b * 100); }
 
   /* ---------- AI answers: the lead number and one bar per AI tool ---------- */
-  function usable(round) { return !!round && round.prompts !== 0 && !round.older_metric && rate(round.recommendation_share); }
   // The latest AI check that has a current score, and the change since the check before it (null when not comparable).
+  // pct is null when the newest check has answers nobody could judge. note says what was left out, in one or two sentences.
   function lead(snapshots) {
-    var rounds = list(snapshots).filter(usable);
-    if (!rounds.length) return null;
-    var last = rounds[rounds.length - 1], before = rounds.length > 1 ? rounds[rounds.length - 2] : null;
-    return { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), saved_on: last.saved_on || '',
-      snapshot: last.snapshot || '', change: before ? points(last.recommendation_share, before.recommendation_share) : null,
-      low: rate(last.rs_low) ? last.rs_low : null, high: rate(last.rs_high) ? last.rs_high : null };
+    var C = CB.compare, blank = C.unjudged(snapshots), rounds = C.scored(snapshots), last = blank || rounds[rounds.length - 1];
+    if (!last) return null;
+    var moved = blank ? null : C.since(snapshots), base = { saved_on: last.saved_on || '', snapshot: last.snapshot || '' };
+    if (blank) return Object.assign(base, { value: null, pct: null, change: null, low: null, high: null, note: C.unjudgedText(last) });
+    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null,
+      low: rate(last.rs_low) ? last.rs_low : null, high: rate(last.rs_high) ? last.rs_high : null,
+      note: [moved && moved.text, C.unjudgedText(last)].filter(Boolean).join(' ') });
   }
   function toolBars(snapshots) {
-    var rounds = list(snapshots).filter(usable);
-    if (!rounds.length) return [];
-    var last = rounds[rounds.length - 1], before = rounds.length > 1 ? rounds[rounds.length - 2] : null;
-    var by = last.by_engine || {}, prev = (before && before.by_engine) || {};
-    return Object.keys(by).filter(function (k) { return by[k] && by[k].prompts !== 0 && rate(by[k].recommendation_share); }).map(function (k) {
-      var was = prev[k] && prev[k].prompts !== 0 && rate(prev[k].recommendation_share) ? prev[k].recommendation_share : null;
-      return { key: k, value: by[k].recommendation_share, pct: Math.round(by[k].recommendation_share * 100),
-        change: was == null ? null : points(by[k].recommendation_share, was) };
-    }).sort(function (a, b) { return b.value - a.value || (a.key < b.key ? -1 : 1); });
+    var rounds = CB.compare.scored(snapshots), last = rounds[rounds.length - 1];
+    if (!last || CB.compare.unjudged(snapshots)) return [];
+    var by = last.by_engine || {}, moved = CB.compare.since(snapshots), changes = moved ? moved.byTool : {};
+    return Object.keys(by).filter(function (k) { return by[k] && by[k].prompts !== 0 && (by[k].judged === 0 || rate(by[k].recommendation_share)); }).map(function (k) {
+      var judged = by[k].judged !== 0;
+      return { key: k, value: judged ? by[k].recommendation_share : null, pct: judged ? Math.round(by[k].recommendation_share * 100) : null,
+        change: judged && finite(changes[k]) ? changes[k] : null };
+    }).sort(function (a, b) { return (b.value == null ? -1 : b.value) - (a.value == null ? -1 : a.value) || (a.key < b.key ? -1 : 1); });
   }
 
   /* ---------- AI answers: "You are 2nd of 5" ---------- */
+  // The place counts every brand the answers name. The rows are the most named ones, and you.
   function place(rivals) {
-    var brands = list(rivals && rivals.brands).filter(function (b) { return b && b.name && rate(b.share); });
-    var sorted = brands.slice().sort(function (a, b) { return b.share - a.share || (a.you ? -1 : 1); });
-    var at = sorted.findIndex(function (b) { return b.you; });
-    if (at < 0 || sorted.length < 2) return null;
-    var me = sorted[at], other = at === 0 ? sorted[1] : sorted[0];
+    var spot = CB.compare.place(rivals);
+    if (!spot) return null;
+    var sorted = spot.brands, me = sorted.find(function (b) { return b.you; }), other = sorted.find(function (b) { return !b.you; });
     var pct = function (b) { return Math.round(b.share * 100) + '%'; };
-    var head = 'You are ' + ordinal(at + 1) + ' of ' + sorted.length + '.';
-    var tail = at === 0 ? other.name + ' is next, named in ' + pct(other) + ' of answers.' : other.name + ' is 1st, named in ' + pct(other) + ' of answers.';
-    return { rank: at + 1, of: sorted.length, you: me.name, text: head + ' ' + tail, head: head,
+    var head = 'You are ' + ordinal(spot.rank) + ' of ' + spot.of + '.';
+    var tail = spot.rank === 1 ? other.name + ' is next, named in ' + pct(other) + ' of answers.' : other.name + ' is 1st, named in ' + pct(other) + ' of answers.';
+    return { rank: spot.rank, of: spot.of, you: me.name, text: head + ' ' + tail, head: head,
       rows: sorted.map(function (b, i) {
-        return { rank: i + 1, name: b.name, you: !!b.you, share: b.share, answers: finite(b.answers) ? b.answers : null,
-          change: rate(b.before) ? points(b.share, b.before) : null };
+        return { rank: b.you ? spot.rank : finite(b.rank) ? b.rank : i + 1, name: b.name, you: !!b.you, share: b.share, answers: finite(b.answers) ? b.answers : null,
+          change: CB.compare.shareMove(b) };
       }) };
   }
 
@@ -100,7 +99,7 @@
   function countedAs(answer, check) {
     return (answer && answer.counted_as) || (check && check.namesYou ? 'named' : 'not named');
   }
-  var VERDICTS = { recommended: 'Recommends you', named: 'Names you', 'not named': 'Leaves you out' };
+  var VERDICTS = { recommended: 'Recommends you', named: 'Names you', 'not judged': 'Names you, not judged', 'not named': 'Leaves you out' };
   function answerPanel(answer, check, ctx) {
     answer = answer || {}; check = check || {}; ctx = ctx || {};
     var gap = list(ctx.gapSites), counted = countedAs(answer, check), namesYou = counted !== 'not named';
@@ -236,8 +235,8 @@
   function reportSummary(d) {
     d = d || {};
     var out = [], top = lead(d.snapshots), spot = place(d.rivals);
-    if (top) out.push({ key: 'ai', label: 'Recommended by AI', value: top.pct + '%', change: top.change, unit: ' pts',
-      note: top.change == null ? 'First saved AI check' : 'since the check before' });
+    if (top) out.push({ key: 'ai', label: 'Recommended by AI', value: top.pct == null ? 'Not judged' : top.pct + '%', change: top.change, unit: ' pts',
+      note: top.note || (top.change == null ? 'First saved AI check' : 'since the check before') });
     if (spot) out.push({ key: 'place', label: 'Place among rivals', value: ordinal(spot.rank) + ' of ' + spot.of, change: null, unit: '', note: 'by share of AI answers' });
     var audits = list(d.audits).filter(function (a) { return a && finite(a.health_score); });
     if (audits.length) {
@@ -265,7 +264,7 @@
       text: total && left != null ? left + ' of ' + total + ' checks left this month' : '' };
   }
 
-  CB.pageModels = { RULES: PAGE_RULES, STAGES: STAGES, WHO: WHO, ordinal: ordinal, lead: lead, toolBars: toolBars, place: place,
+  CB.pageModels = { RULES: PAGE_RULES, VERDICTS: VERDICTS, STAGES: STAGES, WHO: WHO, ordinal: ordinal, lead: lead, toolBars: toolBars, place: place,
     answerPanel: answerPanel, countedAs: countedAs, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep, lastYes: LAST_YES,
     followUps: followUps, doNotContact: doNotContact, whoCanDo: whoCanDo, whoGroups: whoGroups, whoLabel: whoLabel, fixAction: fixAction, openTodoCount: openTodoCount, todoTally: todoTally, queueSplit: queueSplit,
     reportSummary: reportSummary, scheduleGlance: scheduleGlance };

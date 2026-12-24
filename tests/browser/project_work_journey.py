@@ -408,6 +408,12 @@ def check_account_billing(browser, base, errors):
     window = page.get_by_role("dialog", name="AI check")
     start = window.get_by_role("button", name="Start the AI check")
     expect(window).to_contain_text(re.compile(r"Up to \d+ answers from \d+ AI tools"))
+    # This older project never chose a country, so the check asks for it before it can start.
+    expect(start).to_have_count(0)
+    fits_viewport(page)
+    window.get_by_label("Country").select_option(label="Ireland")
+    window.get_by_role("button", name="Save", exact=True).click()
+    expect(window).to_contain_text("Asked from")
     about = window.get_by_role("link", name="About this check")
     expect(about).to_have_attribute("href", "../glossary/#checks")
     expect(about).to_have_attribute("target", "_blank")

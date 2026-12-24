@@ -21,6 +21,7 @@ from typing import Any
 import engine_report
 import fact_checks
 import insights
+import like_for_like
 import rescore
 import scheduled_import
 import storage as stg
@@ -739,14 +740,27 @@ async def load_project(project: str) -> dict[str, Any]:
             "experiments": exps or [], "audits": [a for a in fetched[len(labels):] if a]}
 
 
+def _share_text(snap: dict) -> str:
+    if snap["recommendation_share"] is None:
+        return "not judged (a language Citebase cannot judge yet)"
+    return f"{100 * snap['recommendation_share']:.1f}% ({100 * snap['rs_low']:.1f} to {100 * snap['rs_high']:.1f})"
+
+
 def snapshot_trend(data: dict) -> list[dict]:
     panel = _by_id(data["panel"])
-    out = []
+    rounds: dict[str, list[dict]] = {}
+    for row in data["runs"]:
+        rounds.setdefault(row["snapshot"], []).append(row)
+    out, last = [], {}  # last: the newest earlier round of each way of counting
     # oldest first by first-save date; rounds first saved on the same day keep the order they were saved in
     for label, saved_on in sorted(data["meta"].get("snapshots", {}).items(), key=lambda kv: kv[1]):
-        s = cl.snapshot_summary(data["runs"], panel, label, None)
+        rows = rounds.get(label, [])
+        s = cl.snapshot_summary(rows, panel, label, None)
         if s:
-            context = cl.compact_context(cl.round_context(data["runs"], label))
+            earlier = last.get(s["metric_version"])
+            if s["judged"] or not earlier:
+                last[s["metric_version"]] = label  # a round without a share is nothing to compare the next one with
+            context = cl.compact_context(cl.round_context(rows, label))
             recorded = any(len(entry) > 1 for entry in context.values())
             out.append({"snapshot": label, "saved_on": saved_on, "prompts": s["prompts"],
                         "engines": sorted(context), "context": context if recorded else {},
@@ -754,7 +768,9 @@ def snapshot_trend(data: dict) -> list[dict]:
                         "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
                         "reputation_share": s["reputation_share"], "reputation_prompts": s["reputation_prompts"],
                         "metric_version": s["metric_version"], "older_metric": s["older_metric"],
-                        "by_engine": _by_engine(data["runs"], panel, label, sorted(context))})
+                        "judged": s["judged"], "unjudged": s["unjudged"],
+                        "since_last": like_for_like.since(rounds[earlier], rows, panel, (earlier, label)) if earlier else None,
+                        "by_engine": _by_engine(rows, panel, label, sorted(context))})
     return out
 
 
@@ -765,22 +781,30 @@ def _by_engine(runs: list[dict], panel: dict, label: str, engines: list[str]) ->
         s = cl.snapshot_summary(runs, panel, label, name)
         if s:
             out[name] = {"prompts": s["prompts"], "recommendation_share": s["recommendation_share"], "rs_low": s["rs_low"],
-                         "rs_high": s["rs_high"], "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"]}
+                         "rs_high": s["rs_high"], "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
+                         "judged": s["judged"], "unjudged": s["unjudged"]}
     return out
 
 
 def question_view(data: dict, snaps: list[dict]) -> list[dict]:
     """Each test question in the latest round, with how many answers recommended the brand there and in the round
-    before. Lets a page show which questions were won, lost or never won."""
+    before. Lets a page show which questions were won, lost or never won. `before` counts only the AI tools both rounds
+    asked, with the matching numbers of the latest round as now_answers and now_recommended."""
     if not snaps:
         return []
-    now = insights.question_breakdown(data["runs"], data["panel"], snaps[-1]["snapshot"])
-    before = {q["prompt_id"]: q for q in insights.question_breakdown(data["runs"], data["panel"], snaps[-2]["snapshot"])} \
-        if len(snaps) > 1 else {}
+    latest = snaps[-1]["snapshot"]
+    now = insights.question_breakdown(data["runs"], data["panel"], latest)
+    previous = (snaps[-1].get("since_last") or {}).get("previous")
+    judged = [[r for r in data["runs"] if r["snapshot"] == label and not cl.not_judged(r)] for label in (previous, latest)]
+    old, new = like_for_like.shared_rows(*judged)
+    before, again = ({q["prompt_id"]: q for q in insights.question_breakdown(rows, data["panel"], label)}
+                     for rows, label in ((old, previous), (new, latest)))
     out = []
     for q in now[:MAX_QUESTION_VIEW]:
-        prev = before.get(q["prompt_id"])
-        out.append({**q, "before": {"answers": prev["answers"], "recommended": prev["recommended"]} if prev else None})
+        prev, same = before.get(q["prompt_id"]), again.get(q["prompt_id"])
+        out.append({**q, "before": {"answers": prev["answers"], "recommended": prev["recommended"],
+                                    "now_answers": same["answers"], "now_recommended": same["recommended"]}
+                    if prev and same else None})
     return out
 
 
@@ -877,7 +901,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         lines += ["", "| Round | Saved | Recommendation Share, buying questions (95% range) | Brand-name questions | Answered by |",
                   "|---|---|---|---|---|"]
         lines += [f"| {s['snapshot']}{' (older counting)' if s['older_metric'] else ''} | {s['saved_on']} | "
-                  f"{100 * s['recommendation_share']:.1f}% ({100 * s['rs_low']:.1f} to {100 * s['rs_high']:.1f}) | "
+                  f"{_share_text(s)} | "
                   f"{'n/a' if s['reputation_share'] is None else format(100 * s['reputation_share'], '.1f') + '%'} | "
                   f"{cl.describe_context(s['context']) if s['context'] else ', '.join(cl.engine_name(e) for e in s['engines'])} |"
                   for s in snaps]
@@ -920,6 +944,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
             "snapshots": snaps, "audits": audits, "latest_audit": latest_audit, "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
+            "recount_due": rescore.is_due(meta, meta.get("brand")),
             "ai_bot_visits": signals["bots"][-1] if signals["bots"] else None,
             "ai_traffic": signals["traffic"][-1] if signals["traffic"] else None,
             "search_demand": signals["search"][-1] if signals["search"] else None,

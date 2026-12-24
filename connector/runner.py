@@ -7,6 +7,7 @@ the same way as the MCP tools.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 import math
 from collections import Counter
@@ -68,6 +69,14 @@ def flag(args: dict, name: str) -> bool:
 AI_PACK_REPEATS = {"ai_check": tools.DEFAULT_REPEATS, "ai_check_pilot": 1}
 
 
+TOP_UP_DAYS = 7  # an older first look is its own round: adding today's answers to it would mix two dates
+
+
+def _is_recent(saved_on: str | None) -> bool:
+    day = tools.cl.parse_date(saved_on or "")
+    return bool(day) and (dt.date.today() - day).days <= TOP_UP_DAYS
+
+
 async def quote(items: list[dict] | None, pack: str | None, project: str | None = None,
                 platforms: list[str] | None = None) -> dict:
     """Prices jobs. For the AI check of a saved project it prices that project's own question list and returns the
@@ -101,7 +110,7 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
         asked = [int(r["repeat"]) for r in data["runs"]
                  if r["snapshot"] == last and r["platform"] in tools.ASSISTANT_ENGINES]
         have = max(asked) if asked else 0
-        if 0 < have < tools.DEFAULT_REPEATS:
+        if 0 < have < tools.DEFAULT_REPEATS and _is_recent(rounds[-1]["saved_on"]):
             repeats, round_name = tools.DEFAULT_REPEATS - have, last
             skipped = [tools.cl.engine_name(e) for e in engines if e not in tools.ASSISTANT_ENGINES]
             engines = assistants_chosen
@@ -119,6 +128,7 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
     priced["pack_about"] = (f"{len(data['panel'])} saved questions on {engine_names}; the assistants are asked "
                             f"{plan['repeats']} time(s) each.")
     priced["project"] = data["slug"]
+    priced["asked_from"] = tools.asked_from(data["meta"].get("settings"), plan["engines"])
     # Only runs that can start now are offered, each with the same cap quote_cost worked out for it.
     blocked = {ln["job"] for ln in priced["lines"] if ln.get("not_before")}
     caps = iter(priced["run_caps"])
@@ -131,7 +141,8 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
                       "input": planned["input"], "max_cost_per_run_usd": next(caps)["max_cost_per_run_usd"]})
     priced["ready_runs"] = ready
     where = (f"round name '{round_name}' and append=true (it adds to the saved first look)" if round_name else
-             "one new round name (use append=true only when adding to a round that already exists)")
+             f"one new round name, for example '{dt.date.today().isoformat()}' (every check gets its own round; use "
+             "append=true only to finish a round whose runs partly failed)")
     priced["after_the_runs"] = (f"When every run has finished, call import_ai_results with project='{data['slug']}', "
                                 f"the runs' dataset ids as dataset_ids, save=true, and {where}. "
                                 + tools.IMPORT_ROUTE)
@@ -598,10 +609,14 @@ def managed_schedule_checks(managed: dict, config: dict, data: dict) -> list[dic
         if not isinstance(selected, list) or any(not isinstance(i,str) for i in selected):
             raise ValueError("The approved question group changed.")
         panel = [p for p in panel if p["prompt_id"] in selected]
-    plan = tools._ai_check_plan(panel, data["meta"]["brand"], engines, [],
-                                tools.clean_repeats(managed.get("repeats")), "monthly", context)
-    actions = [action for action in plan["runs"] for _ in range(action["times"])]
-    fingerprints = [scheduled_import.fingerprint([a["actor"], a["input"]]) for a in actions]
+    # A schedule approved before the assistants were asked from the project's country keeps running as approved.
+    for send_country in (True, False):
+        plan = tools._ai_check_plan(panel, data["meta"]["brand"], engines, [], tools.clean_repeats(managed.get("repeats")),
+                                    "monthly", context, send_country=send_country)
+        actions = [action for action in plan["runs"] for _ in range(action["times"])]
+        fingerprints = [scheduled_import.fingerprint([a["actor"], a["input"]]) for a in actions]
+        if fingerprints == config["input_fingerprints"]:
+            break
     caps = managed.get("caps")
     if (fingerprints != config["input_fingerprints"] or not isinstance(caps, list) or len(caps) != len(actions)
             or any(type(c) not in (float, int) or not math.isfinite(c) or c <= 0 for c in caps)):

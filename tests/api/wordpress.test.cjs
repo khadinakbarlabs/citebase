@@ -111,6 +111,7 @@ function fakeWordPress(t,opts={}){
  });
  return {calls,state};
 }
+const EXPIRED='/app/#/connections?card=wordpress&problem=expired';
 const QUERY='&site_url=https%3A%2F%2Fwww.example.com&user_login=editor&password='+encodeURIComponent(PASSWORD);
 // Starts Connect, then comes back from WordPress the way its approval screen does.
 async function approve(query=QUERY){
@@ -153,7 +154,7 @@ test('connect finds the approval screen and sends Citebase identity, return addr
  assert.equal(success.origin+success.pathname,'https://citebase.test/api/wordpress/');
  assert.match(success.searchParams.get('state'),/^[\w-]{43}$/);
  assert.equal(url.searchParams.get('reject_url'),url.searchParams.get('success_url'));
- assert.match(r.headers['Set-Cookie'],/^__Host-cbwp=.*HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
+ assert.match(r.headers['Set-Cookie'],/^__Host-cbflow_wordpress_[\w-]{16}=.*HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
  assert.doesNotMatch(r.headers['Set-Cookie'],/example/,'the flow cookie is sealed');
 });
 
@@ -178,18 +179,17 @@ test('a forged, missing or broken state never reaches WordPress or saves anythin
  const flow=await post('connect');
  const cookie=flow.headers['Set-Cookie'].split(';')[0];
  const calls=fake.calls.length;
- assert.equal((await run('GET','/api/wordpress/?state=forged'+QUERY,null,{cookie})).statusCode,400);
- assert.equal((await run('GET','/api/wordpress/?state=x'+QUERY,null,{})).statusCode,400);
- assert.equal((await run('GET','/api/wordpress/?state=x'+QUERY,null,{cookie:'__Host-cbwp=garbage'})).statusCode,400);
+ for(const [state,jar] of [['forged',{cookie}],['x',{}],['x',{cookie:'__Host-cbwp=garbage'}]])
+  assert.equal((await run('GET','/api/wordpress/?state='+state+QUERY,null,jar)).headers.Location,EXPIRED);
  assert.equal(fake.calls.length,calls);
  assert.equal(records.get(RECORD),undefined);
 });
 
-test('a rejected approval goes straight back to Connections with nothing saved',async t=>{
+test('a rejected approval goes back to Connections, says so and saves nothing',async t=>{
  records.clear();
  const {back}=await connect(t,{query:'&success=false'});
  assert.equal(back.statusCode,303);
- assert.equal(back.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
+ assert.equal(back.headers.Location,'/app/#/p/site-one/connections?card=wordpress&problem=cancelled');
  assert.equal(records.get(RECORD),undefined);
  assert.equal(records.get(NOTICE),undefined,'no error message for a plain no');
 });
@@ -198,6 +198,7 @@ test('a site_url that is not the chosen site is refused and nothing is saved',as
  records.clear();
  const {back,fake}=await connect(t,{query:'&site_url=https%3A%2F%2Fevil.test&user_login=editor&password='+encodeURIComponent(PASSWORD)});
  assert.equal(back.statusCode,303);
+ assert.equal(back.headers.Location,'/app/#/p/site-one/connections?card=wordpress','the card shows the saved explanation');
  assert.equal(records.get(RECORD),undefined);
  assert.match(records.get(NOTICE).message,/evil\.test.*example\.com/);
  assert.ok(!fake.calls.some(c=>c.url.includes('evil.test')),'Citebase never calls the other site');
@@ -225,7 +226,7 @@ test('connects, stores the password encrypted, sends a draft once and publishes 
  const {fake,back}=await connect(t);
  assert.equal(back.statusCode,303);
  assert.equal(back.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
- assert.match(back.headers['Set-Cookie'],/^__Host-cbwp=; .*Max-Age=0$/,'the one-time flow cookie is cleared');
+ assert.match(back.headers['Set-Cookie'],/^__Host-cbflow_wordpress_[\w-]{16}=; .*Max-Age=0$/,'the one-time flow cookie is cleared');
  assert.ok(records.get(RECORD).ciphertext);
  assert.doesNotMatch(JSON.stringify([...records]),/abcd EFGH|editor/,'password and login are encrypted');
  let s=(await post('status')).data;
@@ -341,7 +342,7 @@ test('nothing logs the callback URL or credentials',async t=>{
  for(const level of ['error','log','warn','info','debug'])t.mock.method(console,level,(...a)=>lines.push(a.join(' ')));
  t.mock.method(global,'fetch',async()=>{throw Object.assign(new Error('boom '+PASSWORD),{code:'ECONNRESET'});});
  const r=await run('GET','/api/wordpress/?state='+state+QUERY,null,{cookie:flow.headers['Set-Cookie'].split(';')[0]});
- assert.equal(r.statusCode,400);
+ assert.equal(r.headers.Location,'/app/#/p/site-one/connections?card=wordpress&problem=provider');
  assert.deepEqual(lines,['wordpress: ECONNRESET']);
  const source=fs.readFileSync(require.resolve('../../site/api/wordpress.js'),'utf8')+fs.readFileSync(require.resolve('../../site/api/_lib/wordpress-site.js'),'utf8');
  assert.doesNotMatch(source,/console\.(log|info|warn|debug)/);
@@ -437,7 +438,7 @@ test('copy code: other sites, unsafe addresses, a changed project website and st
  const normal=(await post('connect')).headers['Set-Cookie'].split(';')[0];
  assert.equal((await finish(normal,'editor',PASSWORD)).statusCode,400,'a normal Connect flow cannot finish with a code');
  const {cookie}=await startCode();
- assert.equal((await run('GET','/api/wordpress/?state=x'+QUERY,null,{cookie})).statusCode,400,'a code flow cannot finish through the callback');
+ assert.equal((await run('GET','/api/wordpress/?state=x'+QUERY,null,{cookie})).headers.Location,EXPIRED,'a code flow cannot finish through the callback');
  website='another.com';
  try{
   const r=await finish(cookie,'editor',PASSWORD);

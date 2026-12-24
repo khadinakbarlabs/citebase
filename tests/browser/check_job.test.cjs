@@ -53,7 +53,7 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
     async tool(name, args) {
       calls.push(name);
       await turn();
-      if (name === 'quote_cost') return {ready_runs: world.quote || [{name: 'ChatGPT', actor: 'owner/check', times: 2, max_cost_per_run_usd: 1, input: {}}]};
+      if (name === 'quote_cost') return {asked_from: world.askedFrom, ready_runs: world.quote || [{name: 'ChatGPT', actor: 'owner/check', times: 2, max_cost_per_run_usd: 1, input: {}}]};
       const save = () => {
         const again = args.dataset_ids.filter(id => world.held.has(id));
         if (again.length) throw refusal(`These results are already in this round: ${again.join(', ')}. Nothing was added. To load them again from scratch, pass replace=true with the user's yes.`);
@@ -65,6 +65,7 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
       const how = fail && (typeof fail === 'function' ? fail : fail.shift());
       return how ? how(save) : save();
     },
+    async history() { if (world.fail.history) throw new Error('no answer'); return {snapshots: world.savedElsewhere || []}; },
     async apify(method, url) {
       calls.push(method + ' ' + url.split('?')[0]);
       await turn();
@@ -85,6 +86,7 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [world.clock.now])); } static now() { return world.clock.now; } },
     sessionStorage: {getItem: k => values.get(k) ?? null, setItem(k, v) { if (storageFails) throw new Error('blocked'); values.set(k, String(v)); }, removeItem: k => values.delete(k)}});
   vm.runInContext(source('usage.js'), context);
+  vm.runInContext(source('compare.js'), context);
   vm.runInContext(source('check-job.js'), context);
   vm.runInContext(source('flows.js'), context);
   const flows = CB.flows;
@@ -320,6 +322,86 @@ test('a check that was refused before any run leaves no receipt', async () => {
   await one.start();
   assert.equal(world.jobs.record('coffee').job, null);
   assert.deepEqual(one.local(), []);
+});
+
+test('a clear no for any other reason clears the lock, says nothing started and lets the person try again', async () => {
+  for (const [status, says] of [[429, /Apify is busy right now, so nothing was started\. Try again in a minute\./], [400, /did not accept this check, so nothing was started/]]) {
+    const world = account(), one = tab(world);
+    world.fail.start = {after: 0, error: Object.assign(new Error('no'), {status})};
+    await one.start();
+    assert.equal(world.jobs.record('coffee').job, null, String(status));
+    assert.deepEqual(one.local(), []);
+    assert.match(text(one.dialogs.at(-1).body), says);
+    delete world.fail.start;
+    world.clock.now += 1000;
+    await tab(world).start();
+    assert.equal(world.started.length, 2, 'the next try starts');
+  }
+});
+
+test('a fault on the side of Apify keeps the lock, because the run may exist', async () => {
+  for (const status of [500, 502, 408]) {
+    const world = account(), one = tab(world);
+    world.fail.start = {after: 0, error: Object.assign(new Error('fault'), {status})};
+    await one.start();
+    assert.equal(world.jobs.record('coffee').job.start_state, 'uncertain', String(status));
+  }
+});
+
+test('while a check starts, its country and its AI tools are fixed; while a country is saved, the AI tools are', async () => {
+  const world = account(), one = tab(world), locks = [];
+  let place = null;
+  world.askedFrom = {country: 'de', language: 'de', chosen: true, assistants: 'de'};
+  one.CB.checkPlace = {view(options) { place = options; return {node: one.CB.h('div'), ready: true, focus() {}, lock: on => locks.push(on)}; }};
+  world.account = {limits: {maxMonthlyUsageUsd: 1}, current: {monthlyUsageUsd: 1}};
+  const go = await one.open(), tools = one.dialogs.at(-1).body.children[0];
+  place.saving(true);
+  assert.equal(tools.disabled, true);
+  place.saving(false);
+  assert.equal(tools.disabled, false);
+  await go.listeners.click();   // the account has no room: nothing starts and everything can be changed again
+  assert.deepEqual([locks, tools.disabled, world.started.length], [[true, false], false, 0]);
+  world.account = {limits: {maxMonthlyUsageUsd: 100}, current: {monthlyUsageUsd: 1}};
+  await go.listeners.click();
+  assert.deepEqual([locks, world.started.length], [[true, false, true], 2]);
+});
+
+test('a no from Citebase after Apify accepted a run is not taken for a no from Apify', async () => {
+  const world = account(), one = tab(world);
+  const busy = () => { throw Object.assign(new Error('busy'), {status: 429}); };
+  world.fail.check_job_save = [null, busy, busy, busy, busy];
+  world.fail.check_job_get = busy;
+  await one.start();
+  assert.equal(world.started.length, 1);
+  assert.doesNotMatch(text(one.dialogs.at(-1).body), /Apify started 1 of|nothing was started/);
+  assert.equal(one.local()[0].startState, 'uncertain');
+});
+
+test('a note that could not be cleared after a clear no is told to the person', async () => {
+  const world = account(), one = tab(world);
+  world.fail.start = {after: 0, error: Object.assign(new Error('no'), {status: 429})};
+  world.fail.check_job_clear = () => lost();
+  await one.start();
+  assert.match(text(one.dialogs.at(-1).body), /nothing was started\. Try again in a minute\..*could not clear its note of this start/);
+});
+
+test('a check saved somewhere else since this page opened never gets the same name', async () => {
+  const world = account(), one = tab(world), go = await one.open();
+  world.savedElsewhere = [{snapshot: 'baseline'}, {snapshot: '2026-12-22'}];
+  await go.listeners.click();
+  assert.equal(world.recordedAtStart.round, '2026-12-22-2');
+  const offline = account(), two = tab(offline);
+  offline.fail.history = true;
+  await two.start();
+  assert.equal(offline.recordedAtStart.round, 'baseline', 'without an answer the list of this page counts');
+});
+
+test('a second check is saved on its own, never added to an earlier one', async () => {
+  const world = account(), one = tab(world);
+  one.flows.aiCheck('coffee', {snapshots: [{snapshot: 'baseline'}, {snapshot: '2026-12'}, {snapshot: '2026-12-22'}]});
+  for (let i = 0; i < 6; i++) await turn();
+  await one.buttons.get('Start the AI check').listeners.click();
+  assert.deepEqual([world.recordedAtStart.round, world.recordedAtStart.append], ['2026-12-22-2', false]);
 });
 
 test('a start that is still being recorded shows as progress elsewhere, and as a notice when it was abandoned', async () => {

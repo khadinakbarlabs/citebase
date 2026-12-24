@@ -9,11 +9,13 @@ import asyncio
 
 import fact_checks
 import storage as stg
-import wording
+import wording  # puts scripts/ on the path
+import brand_scope
 
-RULE = 1  # raise when wording.read changes, so older rounds are read the same way before a new one is compared
+RULE = 2  # raise when wording.read changes, so older rounds are read the same way before a new one is compared
 MAX_CHANGES = 20
 FIELDS = ("mentioned", "recommended", "sentiment")
+STORED = (*FIELDS, "unjudged", "cited", "check")
 
 
 def signature(brand: dict | None) -> dict:
@@ -33,12 +35,27 @@ def _by_citebase(row: dict) -> bool:
 def _again(row: dict, text: str, brand: dict, checked_as: list[str]) -> tuple[dict, bool]:
     check = row.get("check") or {**{f: row.get(f) for f in FIELDS}, "names": checked_as}
     result = wording.verdict(check, check["names"], text, wording.is_cut(row, text), brand)
+    was_cited = check.get("cited", row.get("cited"))
     scored = {"mentioned": int(result["mentioned"]), "recommended": int(result["recommended"]),
-              "sentiment": result["sentiment"]}
+              "sentiment": result["sentiment"], "unjudged": int(result["unjudged"]), "cited": _cited(row, was_cited, brand)}
+    if scored["cited"] != (row.get("cited") or 0):
+        check = {**check, "cited": was_cited}
     if "check" not in row and set(checked_as) == set(wording.names(brand)) and all(
-            (row.get(f) or 0) == (scored[f] or 0) for f in FIELDS):
+            (row.get(f) or 0) == (scored[f] or 0) for f in scored):
         return row, result["unread"]  # same names, same score: nothing to store
-    return {**row, **scored, "check": check}, result["unread"]
+    return _tidy({**row, **scored, "check": check}), result["unread"]
+
+
+def _cited(row: dict, was_cited, brand: dict) -> int:
+    """A link to a shared website (Etsy, Apify) is the brand's only when it leads to the brand's own page there."""
+    links = row.get("cited_urls")
+    if was_cited and links and brand_scope.own(brand)[1] != "":
+        return int(any(brand_scope.is_own_link(link, brand) for link in links))
+    return int(bool(was_cited))
+
+
+def _tidy(row: dict) -> dict:
+    return row if row.get("unjudged") else {k: v for k, v in row.items() if k != "unjudged"}
 
 
 async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
@@ -80,9 +97,9 @@ async def apply(be, slug: str, meta: dict, brand: dict) -> dict | None:
     for label, rows in planned["rounds"].items():
         # Read again right before writing: a scheduled check may have added answers to this round meanwhile.
         key = stg.key(slug, "runs", label)
-        scored = {row["answer_ref"]: {f: row.get(f) for f in (*FIELDS, "check")} for row in rows if row.get("check")}
+        scored = {row["answer_ref"]: {f: row.get(f) for f in STORED} for row in rows if row.get("check")}
         current = await be.get(key) or []
-        await be.set(key, [{**row, **scored.get(row.get("answer_ref"), {})} for row in current])
+        await be.set(key, [_tidy({**row, **scored.get(row.get("answer_ref"), {})}) for row in current])
     return totals(planned) if planned["pairs"] else None
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.16
+- A brand whose address is one page on a shared website (an app store, a marketplace, a code host) is scored on that page only. The shared site's own name and links no longer count for it, so scores of such projects can fall.
+- The change since the round before compares only the questions and AI tools both rounds have. Each round in `get_history` returns `since_last` with what was compared, what had no answers and what was added. Alerts and shared reports use the same rule.
+- `rivals` ranks every brand the answers name before the list is cut to twelve, so your place is right with many rivals. It returns `place` with your rank now and in the round before.
+- Answers in German, Spanish, French and Arabic count as a recommendation when they plainly pick the brand. An answer in another language that cannot be judged is left out of the share and reported in `judged` and `unjudged`. It is never counted as a no, and a round with nothing to judge has no share.
+- AI assistants are asked from the project's country when they can be; before, only Google was. `quote_cost` returns `asked_from`. A schedule approved earlier keeps running as it was approved until you save it again.
+- Saved answers are counted again once with these rules, with no new check. `get_history` returns `recount_due` until then.
+- A first look is only topped up within seven days. Later checks get their own round, so answers from two dates never mix.
+- Dashboard: every AI check is saved on its own, also two on one day. A check asks for a country first when the project has none. When a check could not start, the page says so and lets you try again.
+- Dashboard: Home says when something could not be read instead of "All done", and shows a big fall first.
+- Dashboard: connecting an app that you cancel, or that fails, brings you back to the Connections page with one plain sentence and a way to try again.
+- The privacy page names every app you can connect and what stays after you disconnect it.
+
 ## 0.5.15
 - `audit_site` now says what the website is about: `business` lists what it sells with the prices on its pages, what kind of business it is, its customers, places, languages, competitors, search topics and the questions buyers ask. Facts from the website name the page they came from, and a competitor that only the AI suggested says so.
 - New option `ai_reading` for `audit_site`: an AI model reads the same pages for better offers, competitors and questions, in the website's own language. It is a small paid step on your own Apify account, off unless you ask for it, and `quote_cost` prices it as `website_ai_reading`. The page rules stay as the backup when it cannot run.

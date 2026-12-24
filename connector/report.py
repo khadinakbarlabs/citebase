@@ -86,7 +86,11 @@ def questions_part(proof: dict) -> str:
     """The raw answers stay out: they open only in the owner's Apify account, so a public page has no use for them."""
     if not proof.get("questions"):
         return ""
-    rows = [[q["question"], q["type"], f"{q['recommended']} of {q['answers']}"] for q in proof["questions"][:60]]
+    def said(q: dict) -> str:
+        counted = q["answers"] - (q.get("unjudged") or 0)
+        return f"{q['recommended']} of {counted}" if counted or not q["answers"] else "Not judged"
+
+    rows = [[q["question"], q["type"], said(q)] for q in proof["questions"][:60]]
     return (f"<h2>Each question, round {esc(proof.get('round'))}</h2>"
             + table(["Question", "Kind", "Recommended"], rows))
 
@@ -126,17 +130,31 @@ def positions_part(ranks: dict) -> str:
          for p in ranks["positions"][:30]])
 
 
+def judged(snap: dict) -> bool:
+    """False when every answer of a round is in a language Citebase cannot judge: then there is no share, not 0%."""
+    return snap.get("judged") != 0
+
+
+def share_cell(snap: dict) -> str:
+    return pct(snap["recommendation_share"]) if judged(snap) else "Not judged"
+
+
 def ai_part(name: str, snaps: list[dict], measure: dict | None, private_warnings: list[str]) -> str:
     out = ""
     if snaps:
         last = snaps[-1]
-        out += (f'<div class="card"><div class="big">{pct(last["recommendation_share"])}</div>'
-                f'<p>of the time, AI assistants recommended {esc(name)} in the latest round '
-                f'({esc(last["snapshot"])}). Likely range {pct(last["rs_low"])} to {pct(last["rs_high"])}.</p>'
-                f'{spark([(s["snapshot"], s["recommendation_share"], s["rs_low"], s["rs_high"]) for s in snaps], True)}</div>')
+        says = (f'of the time, AI assistants recommended {esc(name)} in the latest round '
+                f'({esc(last["snapshot"])}). Likely range {pct(last["rs_low"])} to {pct(last["rs_high"])}.'
+                if judged(last) else f'The latest round ({esc(last["snapshot"])}) is in a language Citebase cannot judge yet.')
+        left_out = last.get("unjudged") if judged(last) else 0
+        if left_out:
+            says += f' {left_out} answer{"" if left_out == 1 else "s"} in a language Citebase cannot judge yet left out.'
+        measured = [s for s in snaps if judged(s)]
+        out += (f'<div class="card"><div class="big">{share_cell(last)}</div><p>{says}</p>'
+                f'{spark([(s["snapshot"], s["recommendation_share"], s["rs_low"], s["rs_high"]) for s in measured], True)}</div>')
         out += "<h2>Every round</h2>" + table(
             ["Round", "Saved", "Recommended", "Named", "Linked"],
-            [[s["snapshot"], s["saved_on"], pct(s["recommendation_share"]), pct(s["mentioned_rate"]), pct(s["cited_rate"])]
+            [[s["snapshot"], s["saved_on"], share_cell(s), pct(s["mentioned_rate"]), pct(s["cited_rate"])]
              for s in snaps])
     rows = [(k, v) for k, v in (measure or {}).get("change", {}).items() if v]
     if rows:
@@ -198,9 +216,9 @@ def draw(ready: dict, show: tuple[str, ...], mark: str = "") -> str:
 
 def render_prospect(name: str, snap: dict, dates: str, answers: int) -> str:
     title = f"How AI sees {name}"
-    engines = [[hist.cl.engine_name(engine), metrics["prompts"], pct(metrics["recommendation_share"])]
+    engines = [[hist.cl.engine_name(engine), metrics["prompts"], share_cell(metrics)]
                for engine, metrics in snap["by_engine"].items()]
-    share = pct(snap["recommendation_share"])
+    share = share_cell(snap)
     small_sample = ('<p><strong>Early snapshot.</strong> This check used a small question set.</p>'
                     if snap["prompts"] < hist.cl.MIN_PROMPTS else '')
     return (
@@ -212,7 +230,8 @@ def render_prospect(name: str, snap: dict, dates: str, answers: int) -> str:
         f'<p class="sub">AI visibility audit · Checked {esc(dates)}</p>'
         f'<div class="card"><div class="big">{share}</div>'
         f'<p>Recommendation share across {snap["prompts"]} buying questions and {answers} AI answers.</p>'
-        f'<p>Likely range {pct(snap["rs_low"])} to {pct(snap["rs_high"])}.</p>{small_sample}</div>'
+        + (f'<p>Likely range {pct(snap["rs_low"])} to {pct(snap["rs_high"])}.</p>' if judged(snap)
+           else '<p>These answers are in a language Citebase cannot judge yet.</p>') + f'{small_sample}</div>'
         '<h2>Results by AI assistant</h2>' + table(["Assistant", "Questions answered", "Recommendation share"], engines)
         + '<h2>What to do next</h2><p>Start with the buying questions where your brand rarely appears. '
         'Make the relevant product facts easy to find on your site, then recheck the same questions.</p>'

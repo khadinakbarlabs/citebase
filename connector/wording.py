@@ -3,16 +3,24 @@
 Pure text rules, no AI and no network. The rules are strict on purpose: only wording that clearly picks the brand
 ("my top recommendation is X", "X is the best option", "X (Best overall)") counts. A place in a list, a budget pick or
 a plain mention does not, and neither does a pick with a condition attached or one next to a pick of another brand. A miss
-is cheap (the answer goes to the review list); a false recommendation is not. English wording only; other languages keep
-the verdict the check itself gave.
+is cheap (the answer goes to the review list); a false recommendation is not. Other languages have their own, stricter
+rules (wording_languages.py); an answer nobody could read is "not judged" and never counts as a no.
 """
 from __future__ import annotations
 
+import os
 import re
+import sys
+
+import wording_languages
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import brand_scope  # noqa: E402
 
 NAME_LIMIT = 200
 QUOTE_LIMIT = 240
-MIN_NAME, MIN_LABEL = 3, 4  # shorter address labels are skipped; a shorter name must match letter for letter
+MIN_NAME = 3  # a shorter name must match letter for letter
+MIN_LABEL = brand_scope.MIN_LABEL
 SUMMARY_CUT = range(950, 1006)  # older results were cut near 1,000 characters without saying so
 BRAND, OTHER = "\u00a7", "\u00b6"  # stand-ins for the brand, and for "X alternatives", while the rules are read
 
@@ -84,18 +92,16 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=\D)")
 
 
 # ---------------------------------------------------------------- the brand's names
+_key = brand_scope.key
+
+
 def _domain(value) -> str:
-    host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", str(value or "").strip().lower()).split("/")[0].split(":")[0]
-    host = host.removeprefix("www.")
-    return host if re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+", host) else ""
-
-
-def _key(name: str) -> str:
-    return re.sub(r"[\W_]+", "", name.lower())
+    return brand_scope.split_address(value)[0]
 
 
 def names(brand: dict | None) -> dict[str, tuple[str, str]]:
-    """{comparable key: (kind, name)}: the name, other names, web address and the address's main word."""
+    """{comparable key: (kind, name)}: the name, other names, web address and the address's main word. The address of a
+    page on a shared site counts in full only: the site's own name is never the brand's."""
     brand = brand if isinstance(brand, dict) else {}
     found: dict[str, tuple[str, str]] = {}
     aliases = brand.get("aliases") if isinstance(brand.get("aliases"), (list, tuple)) else []
@@ -103,12 +109,16 @@ def names(brand: dict | None) -> dict[str, tuple[str, str]]:
     for name in given:
         if len(name) >= 2 and _key(name) and not _domain(name):
             found.setdefault(_key(name), ("name" if len(name) >= MIN_NAME else "exact", name))
-    for host in filter(None, (_domain(v) for v in (*given, brand.get("domain"), brand.get("site")))):
-        found.setdefault(host, ("address", host))
-        label = _key(host.split(".")[0])
-        if len(label) >= MIN_LABEL:
-            found.setdefault(label, ("label", label))
+    for about in (*({"site": name} for name in given if _domain(name)), brand):
+        for term in brand_scope.address_terms(about):
+            found.setdefault(term, ("address" if "." in term else "label", term))
     return found
+
+
+def host_words(brand: dict | None) -> set[str]:
+    """Words of the address that older results may have counted as the brand, though they are not its name."""
+    host = brand_scope.own(brand)[0]
+    return {host, _key(host.split(".")[0]), brand_scope.label(host)} - {"", *names(brand)} if host else set()
 
 
 def _spaced(key: str) -> str:
@@ -150,7 +160,8 @@ def _finder(brand_names: dict[str, tuple[str, str]]):
 
 def name_on_page(texts: list[str], site: str) -> str:
     """The brand as the site itself writes it ("Mail Otter" for mailotter.com), or '' when the pages do not show it."""
-    label = _key(_domain(site).split(".")[0])
+    host, folder = brand_scope.own({"site": site})
+    label = _key(re.split(r"[/=]", folder)[-1]) if folder else brand_scope.label(host) or _key(host.split(".")[0])
     for key in dict.fromkeys((label, _SITE_PREFIX.sub("", label))):
         if len(key) < MIN_LABEL:
             continue
@@ -212,19 +223,32 @@ def _proof(lines: list[str], marked: list[str]) -> str:
 
 
 def read(text, brand: dict | None) -> dict:
-    """{named, recommended, quote}: `quote` is the wording that recommends the brand, '' when there is none."""
+    """{named, recommended, quote, judged}: `quote` is the wording that recommends the brand, '' when there is none.
+    `judged` is False when the answer is in a language whose wording could not be read either way."""
     mark = _finder(names(brand))
     lines = _plain_lines(text)
     marked = [re.sub(BRAND + r"(?=(?:'s)?\s+(?:alternatives?|competitors?|rivals?|replacements?)\b)", OTHER, mark(line),
                      flags=re.I) for line in lines]
     quote = "" if _disputed(marked) else _proof(lines, marked)
-    return {"named": any(BRAND in line or OTHER in line for line in marked), "recommended": bool(quote),
-            "quote": quote[:QUOTE_LIMIT]}
+    named = any(BRAND in line or OTHER in line for line in marked)
+    spoken = wording_languages.ENGLISH if quote else wording_languages.language(" ".join(lines))
+    if named and spoken != wording_languages.ENGLISH:
+        quote = wording_languages.pick(lines, marked, spoken)
+    return {"named": named, "recommended": bool(quote), "quote": quote[:QUOTE_LIMIT],
+            "judged": bool(quote) or spoken == wording_languages.ENGLISH}
 
 
 # ---------------------------------------------------------------- the verdict on a row
+NOT_JUDGED = "not judged"
+OWN_VERDICT = ("positive", "negative", "mixed")  # what a check can say about the wording that settles it
+
+
 def counted_as(row: dict) -> str:
-    return "recommended" if row.get("recommended") else "named" if row.get("mentioned") else "not named"
+    if row.get("recommended"):
+        return "recommended"
+    if not row.get("mentioned"):
+        return "not named"
+    return NOT_JUDGED if row.get("unjudged") else "named"
 
 
 def is_cut(row: dict, text: str) -> bool:
@@ -237,26 +261,38 @@ def _uses(key: str, text: str) -> bool:
 
 
 def verdict(check: dict, checked_as: list[str], text: str, cut: bool, brand: dict | None) -> dict:
-    """How one answer counts for `brand`: {mentioned, recommended, sentiment, unread}.
+    """How one answer counts for `brand`: {mentioned, recommended, sentiment, unread, unjudged}.
 
     `check` is what the check itself said, about the names in `checked_as`. What it said is kept while it is still
     about the same brand, so adding a name can never take a score away. When a name was removed and the answer uses it,
     what the check said may have been about that name, so only the wording counts. Clear wording can add a
-    recommendation, never against negative wording."""
-    now = names(brand)
-    said = {"mentioned": bool(check.get("mentioned")), "recommended": bool(check.get("recommended")),
-            "sentiment": check.get("sentiment") or "", "unread": False}
+    recommendation, never against negative wording. `unjudged`: the answer names the brand in a language Citebase
+    cannot judge and the check gave no verdict of its own, so it is left out of the share instead of counted as a no."""
     found = read(text, brand)
+    out = {"mentioned": False, "recommended": False, "sentiment": "", "unread": False,
+           **_decide(check, checked_as, text, cut, brand, found)}
+    out["unjudged"] = (out["mentioned"] and not out["recommended"] and not found["judged"]
+                       and out["sentiment"] not in OWN_VERDICT)
+    return out
+
+
+def _decide(check: dict, checked_as: list[str], text: str, cut: bool, brand: dict | None, found: dict) -> dict:
+    now, not_a_name = names(brand), host_words(brand)
+    said = {"mentioned": bool(check.get("mentioned")), "recommended": bool(check.get("recommended")),
+            "sentiment": check.get("sentiment") or ""}
     shared = {key: name for key, name in now.items() if key in checked_as}
-    removed = [key for key in checked_as if key not in now]
+    # A site's own name was once counted as the brand's. No check was ever asked about it, so what the check said still
+    # stands, unless a whole answer uses only the site's name.
+    hosts = [key for key in checked_as if key in not_a_name]
+    if hosts and not cut and not found["named"] and any(_uses(key, text) for key in hosts):
+        return {}
+    removed = [key for key in checked_as if key not in now and key not in not_a_name]
     still_about_us = not removed or bool(shared) and not any(_uses(key, text) for key in removed) and any(
         BRAND in line for line in map(_finder(shared), _plain_lines(text)))
     if found["recommended"] and not (still_about_us and said["sentiment"] == "negative"):
-        return {"mentioned": True, "recommended": True, "sentiment": "positive", "unread": False}
+        return {"mentioned": True, "recommended": True, "sentiment": "positive"}
     if still_about_us:
         return {**said, "mentioned": said["mentioned"] or found["named"]}
     if found["named"]:
-        return {"mentioned": True, "recommended": False, "sentiment": "", "unread": False}
-    if cut:
-        return {**said, "unread": True}
-    return {"mentioned": False, "recommended": False, "sentiment": "", "unread": False}
+        return {"mentioned": True}
+    return {**said, "unread": True} if cut else {}

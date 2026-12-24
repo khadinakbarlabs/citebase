@@ -135,12 +135,13 @@
     function tr(r) {
       var url = ctx.projectUrl(r.slug, 'home');
       var needs = r.waiting == null ? dash(r) : r.waiting ? h('a', { class: 'pill fv-need', href: '#/inbox?project=' + encodeURIComponent(r.slug), text: r.waiting + (r.waiting === 1 ? ' needs you' : ' need you') })
-        : h('span', { class: 'pill fv-done', text: 'All done' });
+        // Home shows the fall first, so this table never says "All done" over it.
+        : r.fell ? h('a', { class: 'pill fv-need', href: url, text: 'Big fall' }) : h('span', { class: 'pill fv-done', text: 'All done' });
       function td(label, content) { return h('td', { 'data-label': label }, h('span', { class: 'portfolio-cell-label', 'aria-hidden': 'true', text: label }), content); }
       return h('tr', { 'data-project': r.slug },
         h('th', { scope: 'row' }, h('span', { class: 'fv-name' }, CB.journey.badge(r.name, 'sm'),
           h('span', {}, h('a', { href: url, class: 'fv-open', text: r.name }), h('span', { class: 'portfolio-domain', text: r.site })))),
-        td('AI recommends you', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : dash(r)),
+        td('AI recommends you', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : r.aiNone ? h('span', { class: 'muted', title: 'The answers are in a language Citebase cannot judge yet', text: r.aiNone }) : dash(r)),
         td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
         td('Place among rivals', r.place ? h('span', { class: 'num', text: r.place.text }) : dash(r)),
         td('Site health', r.health == null ? dash(r, 'No site check saved') : h('span', {}, h('b', { class: 'num', text: String(r.health) }), h('span', { class: 'muted', text: '/100' }),

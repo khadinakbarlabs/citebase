@@ -31,15 +31,15 @@
   }
   // Your place when AI tools name brands: 1 is the most named. Only when your brand and one other are in the data.
   function place(d) {
-    var brands = brandsOf(d), me = brands.find(function (b) { return b.you; });
-    if (!me || brands.length < 2) return null;
-    var rank = 1 + brands.filter(function (b) { return b !== me && b.share > me.share; }).length;
-    return { rank: rank, total: brands.length, text: ordinal(rank) + ' of ' + brands.length };
+    var spot = CB.compare.place(d && d.rivals);
+    return spot ? { rank: spot.rank, total: spot.of, text: ordinal(spot.rank) + ' of ' + spot.of } : null;
   }
   function ai(d) {
     var HD = CB.homeData, sc = HD && d ? HD.scores(d)[0] : null;
     return sc && sc.has ? { value: sc.value, change: finite(sc.change) ? sc.change : null } : null;
   }
+  // Why a saved AI check has no number, in two words ('' when it has one or there is no check).
+  function aiNone(d) { var sc = CB.homeData && d ? CB.homeData.scores(d)[0] : null; return (sc && sc.none) || ''; }
   function health(p, d) {
     if (finite(p && p.health_score) && p.health_score >= 0 && p.health_score <= 100) return p.health_score;
     var HD = CB.homeData, sc = HD && d ? HD.scores(d)[2] : null;
@@ -58,7 +58,7 @@
   // p: the project's row in the projects list. d: its saved history, q: its queue (home-queue.js), both null until read.
   function row(p, d, q) {
     return { slug: p.project, name: p.label || p.brand || p.project, site: hostOf(p.site) || p.project, loaded: !!d,
-      ai: ai(d), place: d ? place(d) : null, health: health(p, d), pages: pages(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
+      ai: ai(d), aiNone: aiNone(d), fell: !!(d && CB.homeData) && CB.homeData.bigFalls(d).length > 0, place: d ? place(d) : null, health: health(p, d), pages: pages(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
   }
 
   /* ---------- sort, search, filter ---------- */
@@ -137,7 +137,7 @@
   function side(b, hadBefore) {
     var before = hadBefore && rate(b.before) ? b.before : null;
     return { name: b.name, share: b.share, pct: Math.round(b.share * 100), answers: finite(b.answers) ? b.answers : null,
-      before: before, change: before == null ? null : Math.round((b.share - before) * 100) };
+      before: before, change: before == null ? null : CB.compare.shareMove(b) };
   }
   function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + ' pts'; }
   // You against one named rival, from the latest saved AI check. Their share per AI tool is not saved, so there is none here.

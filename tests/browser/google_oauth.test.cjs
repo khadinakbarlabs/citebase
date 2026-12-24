@@ -39,8 +39,9 @@ test('binds one OAuth flow and its property to the owner’s restricted project'
  const flow=await post('connect'), state=new URL(flow.data.url).searchParams.get('state');
  const cookie=flow.headers['Set-Cookie'].split(';')[0];
  const callback=s=>run('GET','/api/google/?code=test&state='+s,null,{cookie});
- assert.equal((await callback('invalid')).statusCode,400);
- store='wrong-store';assert.equal((await callback(state)).statusCode,403);
+ assert.equal((await callback('invalid')).headers.Location,'/app/#/connections?card=google&problem=expired');
+ store='wrong-store';assert.equal((await callback(state)).headers.Location,'/app/#/p/site-one/connections?card=gsc&problem=account');
+ assert.equal(records.size,0,'nothing is saved for either');
  assert.equal(calls.length,0);
  store='store1';assert.equal((await callback(state)).statusCode,303);
  assert.doesNotMatch(JSON.stringify([...records]),/fixture-refresh/);

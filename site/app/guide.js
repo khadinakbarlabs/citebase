@@ -140,13 +140,18 @@
 
   const address = F.setupAddress;
   const apifyDocs = 'https://docs.apify.com/platform/integrations/mcp';
-  // Same steps and order as the "Set it up" table in README.md and the Store page.
+  // Same steps and order as the "Set it up" table in README.md, the Store page and the landing page (tests/true-words.test.cjs).
+  // ChatGPT and Claude follow the help pages linked under docs, read on 24 December 2026.
   const guides = {
-    ChatGPT:{steps:['Open Settings → Apps (Connectors in some versions) → Advanced settings and turn on Developer mode.',
-      'Create an app named Citebase. Paste the connector address and choose OAuth.','Sign in with the Apify account that owns your project, then pick the app in a chat.'],
-      docs:'https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-connectors-in-chatgpt'},
-    Claude:{steps:['Open Settings → Connectors (Customize → Connectors in newer apps) and add a custom connector named Citebase.',
-      'Paste the connector address, press Connect and sign in with Apify.','Turn Citebase on in a chat.'],
+    ChatGPT:{steps:['Use ChatGPT on the web. OpenAI lists this for Business, Enterprise and Edu plans: an admin or owner adds it, or gives you access.',
+      'Open Plugins, press the plus button and choose Add custom MCP server.','Name it Citebase, paste the connector address as the server URL and choose OAuth.',
+      'Read the warning, tick I understand and want to continue, then choose Create as a plugin. Sign in with the Apify account that owns your project when asked.',
+      'Install the plugin, start a new chat, type @ and pick Citebase.'],
+      docs:'https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt'},
+    Claude:{steps:['Open Customize → Connectors (Plugins in newer versions). Press + Add, then Add custom connector. Some plans allow only one.',
+      'Paste the connector address, press Continue, name it Citebase, keep OAuth as the sign-in method and press Add.',
+      'Sign in with Apify when asked. In a chat, press +, choose Connectors and turn Citebase on.',
+      'On a Team or Enterprise plan, an owner adds it first in Organization settings → Connectors. Then you press Connect.'],
       docs:'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp'},
     'Claude Code':{steps:['Recommended: install the plugin with claude plugin marketplace add khadinakbarlabs/citebase, then claude plugin install citebase@citebase. Connector only: run the command below.',
       'Enter /mcp in Claude Code, choose plugin:citebase:apify (or citebase), press Authenticate and sign in with Apify.','Ask Claude Code to read your saved audit.'],

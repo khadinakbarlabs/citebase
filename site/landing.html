@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f5f1ec">
   <title>Citebase — see who AI recommends</title>
-  <meta name="description" content="See who AI recommends, inspect its sources and turn a website audit into your next fix. Walk through a sample dashboard or open a project with Apify.">
+  <meta name="description" content="See if AI recommends your business, which rivals it names and what it reads, then turn a website audit into your next fix. Walk through a sample dashboard or open a project with Apify.">
   <link rel="canonical" href="__SITE__/">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -48,7 +48,7 @@
         <li><svg aria-hidden="true"><use href="#i-google"></use></svg>Google AI Overviews</li>
       </ul>
       <h1 id="hero-heading">Does AI recommend <span>your business?</span></h1>
-      <p class="lede">Add your website. Citebase asks the AI tools your buyers use, shows who they recommend, and gives you a short list of fixes.</p>
+      <p class="lede">Add your website. Citebase asks the AI tools your buyers use, shows if they recommend you and which rivals they name, and gives you a short list of fixes.</p>
       <div class="hero-actions">
         <a class="btn btn-dark btn-lg" data-account-link href="__AUTH_START__"><span data-account-label>Sign in with Apify</span> <span class="arrow" aria-hidden="true">→</span></a>
         <a class="btn btn-ghost btn-lg" href="app/?demo=1&amp;tour=1#/p/acme-payroll/overview"><span class="play" aria-hidden="true"></span>Try the sample tour</a>
@@ -99,9 +99,9 @@
           <h2 id="install-heading">Ask from your own AI chat</h2>
           <ul class="asks">
             <li><code>Does AI recommend me?</code><span>Your share in each AI tool.</span></li>
-            <li><code>Who gets picked instead?</code><span>Your rivals, ranked.</span></li>
+            <li><code>Who does AI name most?</code><span>You and your rivals, ranked.</span></li>
             <li><code>What should I fix first?</code><span>One short to-do list.</span></li>
-            <li><code>Draft the outreach email</code><span>Drafts wait for your yes.</span></li>
+            <li><code>Draft the outreach email</code><span>A draft you can read and change.</span></li>
           </ul>
           <p class="works">Works with Claude, ChatGPT or Cursor.</p>
           <a class="btn btn-dark setup-go" href="#connect">Connect your assistant <span class="arrow" aria-hidden="true">↓</span></a>
@@ -117,7 +117,7 @@
               <div><dt>Gemini</dt><dd>22%</dd></div>
               <div><dt>Google AI Overviews</dt><dd>20%</dd></div>
             </dl>
-            <p class="ok"><span aria-hidden="true">✓</span> Recommended in 31% of answers. 2nd of 5 rivals.</p>
+            <p class="ok"><span aria-hidden="true">✓</span> Recommended in 31% of answers. Named in 50%, 2nd of 5 brands.</p>
             <p class="next"><span aria-hidden="true">↳</span> Next: get listed on a payroll comparison page</p>
           </div>
         </figure>
@@ -139,13 +139,13 @@
           <details class="card client" name="client" open>
             <summary><svg class="client-ic" aria-hidden="true"><use href="#i-claude"></use></svg><b>Claude</b><span>claude.ai and desktop</span></summary>
             <div class="client-body">
-            <ol><li>Open <strong>Settings → Connectors</strong>.</li><li>Choose <strong>Add custom connector</strong> and name it Citebase.</li><li>Paste the connector link, press <strong>Connect</strong> and sign in with Apify.</li></ol>
+            <ol><li>Open <strong>Customize → Connectors</strong> (<strong>Plugins</strong> in newer versions). Press <strong>+ Add</strong>, then <strong>Add custom connector</strong>. The Free plan allows one.</li><li>Paste the connector link, press <strong>Continue</strong>, name it Citebase, keep <strong>OAuth</strong> as the sign-in method and press <strong>Add</strong>.</li><li>Sign in with Apify when asked. In a chat, press <strong>+</strong>, choose <strong>Connectors</strong> and turn Citebase on.</li><li>On a Team or Enterprise plan, an owner adds it first in <strong>Organization settings → Connectors</strong>. Then you press <strong>Connect</strong>.</li></ol>
             </div>
           </details>
           <details class="card client" name="client">
-            <summary><svg class="client-ic" aria-hidden="true"><use href="#i-chatgpt"></use></svg><b>ChatGPT</b><span>web and desktop</span></summary>
+            <summary><svg class="client-ic" aria-hidden="true"><use href="#i-chatgpt"></use></svg><b>ChatGPT</b><span>on the web</span></summary>
             <div class="client-body">
-            <ol><li>Open <strong>Settings → Apps → Advanced settings</strong> and turn on Developer mode.</li><li>Create an app named Citebase and paste the connector link.</li><li>Choose <strong>OAuth</strong> and sign in with Apify.</li></ol>
+            <ol><li>Use ChatGPT on the web. OpenAI lists this for Business, Enterprise and Edu plans: an admin or owner adds it, or gives you access.</li><li>Open <strong>Plugins</strong>, press the plus button and choose <strong>Add custom MCP server</strong>.</li><li>Name it Citebase, paste the connector link as the server URL and choose <strong>OAuth</strong>.</li><li>Read the warning, tick <strong>I understand and want to continue</strong>, then choose <strong>Create as a plugin</strong>. Sign in with Apify when asked.</li><li>Install the plugin, start a new chat, type <strong>@</strong> and pick Citebase.</li></ol>
             </div>
           </details>
           <details class="card client" name="client">
@@ -222,10 +222,10 @@ claude plugin install citebase@citebase</code></pre></div>
 
     <section class="wrap sect split rivals" aria-labelledby="rivals-heading">
       <div class="reveal">
-        <h2 id="rivals-heading">See who AI picks instead</h2>
-        <p class="sub">Your rivals, ranked by how often AI recommends them. Then the exact questions you lose.</p>
+        <h2 id="rivals-heading">See who AI names most</h2>
+        <p class="sub">Your rivals, ranked by how often AI names them.</p>
         <ul class="points">
-          <li>Every rival AI names, in one list</li>
+          <li>You and the rivals AI names, in one list</li>
           <li>The sites AI read before it answered</li>
           <li>What to change to move up</li>
         </ul>
@@ -250,11 +250,11 @@ claude plugin install citebase@citebase</code></pre></div>
         <ul class="feats">
           <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#answers"></use></svg><h3>AI answers</h3><p>How often each AI tool recommends you.</p></li>
           <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#questions"></use></svg><h3>Buyer questions</h3><p>Which questions you win and which you lose.</p></li>
-          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#target"></use></svg><h3>Rivals</h3><p>Who AI picks instead of you.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#target"></use></svg><h3>Rivals</h3><p>How often AI names them, next to you.</p></li>
           <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#sources"></use></svg><h3>Cited sources</h3><p>The sites AI reads before it answers.</p></li>
           <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#wrench"></use></svg><h3>Site fixes</h3><p>Problems on your site, biggest first.</p></li>
           <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#search"></use></svg><h3>Google Search</h3><p>Clicks and searches from Search Console.</p></li>
-          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#outreach"></use></svg><h3>Outreach</h3><p>Email drafts that wait for your yes.</p></li>
+          <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#outreach"></use></svg><h3>Outreach</h3><p>Email drafts that wait for your yes, unless you choose autopilot.</p></li>
           <li class="card feat reveal"><svg class="ic" aria-hidden="true"><use href="assets/icons.svg#results"></use></svg><h3>Reports</h3><p>A summary to share with a client or your team.</p></li>
         </ul>
       </div>

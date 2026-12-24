@@ -10,9 +10,60 @@
 
   // What to do once an email has gone out. Follow-up scheduling is not built yet, so the next step is said in words.
   const NEXT_WORDS = {
-    sent:'Next step: wait for a reply. If none comes in about a week, ask your AI assistant to write a follow-up. It shows up here as a draft for your yes.',
+    sent:'Next step: wait for a reply. If none comes in about a week, ask your AI assistant to write a follow-up.',
     replied:'Next step: read the reply in your own mail. Then press Record the result to say if they agreed, said no, or the link is live.',
     won:'The link is live. Nothing more to do here. Keep the page up to date.'};
+
+  /* ---------- who says yes to an email: you (approval) or your assistant, inside a daily limit (autopilot) ---------- */
+  // null while the setting is not known: then the page claims neither.
+  const modeOf = limits => (limits && limits.settings && limits.settings.mode) || null;
+  const HOW = {
+    approval:'You approve the exact text of every email. Then there are two ways it goes out. You press Send here. Or, if you set up the weekly task, your assistant sends the approved emails from your own mail without asking again. So your approval is the last yes.',
+    autopilot:'Autopilot is on, so your assistant can approve the text of an email and send it from your own mail without asking you. You can still read, change, approve and send a draft here yourself.',
+    unknown:'An email goes out only after its exact text is approved. You approve it, or your assistant does if you turned on autopilot.'};
+  const FOLLOW_UP = {approval:'It shows up here as a draft for your yes.', autopilot:'On autopilot, it can approve and send that too.'};
+  const EVERY = 'Every email needs your yes.', OFF_BUTTON = 'Turn autopilot off';
+  // Today's limit can be lower than the saved one: it grows during the first week of sending.
+  function limitWords(limits) {
+    const most = limits.settings.dailyCap, today = limits.cap_today;
+    if (most == null) return 'inside your daily limit';
+    return today != null && today < most ? 'up to ' + today + ' today, rising to ' + most + ' a day' : 'up to ' + most + ' a day';
+  }
+  function offWords(approved) {
+    return 'Autopilot is off. Every new email needs your yes.' + (!approved ? '' : approved === 1
+      ? ' 1 approved email can still go out. To stop it, change its draft.' : ' ' + approved + ' approved emails can still go out. To stop one, change its draft.');
+  }
+  const changedElsewhere = error => /revision has changed/i.test(String((error && (error.raw || error.message)) || ''));
+
+  // One line about the mode, and the way to turn autopilot off. Turning it on stays a talk with the assistant, never a button here.
+  // news: what the last press did ('off' or 'conflict'), said once. onNews(kind, limits) reads the page again.
+  function modeLine(project, limits, news, approved, onNews) {
+    const mode = modeOf(limits);
+    if (news && mode === 'approval') {
+      const done = h('p', {class:'c4-reason', role:'status', tabindex:'-1', text:offWords(approved)});
+      requestAnimationFrame(() => { if (done.isConnected) done.focus({preventScroll:true}); });   // the pressed button is gone
+      return done;
+    }
+    if (mode === 'approval') return h('p', {class:'c4-reason', text:EVERY});
+    if (mode !== 'autopilot') return null;
+    const problem = h('p', {class:'form-err', role:'alert', hidden:!news,
+      text:news ? 'Your sending settings changed somewhere else, so autopilot is still on. Press ' + OFF_BUTTON + ' again.' : ''});
+    const off = h('button', {type:'button', class:'btn small ghost', text:OFF_BUTTON, onclick:async () => {
+      off.disabled = true; problem.hidden = true;
+      try {
+        const saved = await K.write(project, 'outreach_settings', {mode:'approval', expected_revision:limits.settings.revision || 0});
+        CB.toast('Autopilot is off');
+        onNews('off', saved);
+      } catch (error) {
+        if (changedElsewhere(error)) { onNews('conflict', null); return; }
+        // The change may or may not have arrived. Pressing again is safe: the service answers the same change once.
+        problem.textContent = 'Autopilot may still be on. Check your connection, then press ' + OFF_BUTTON + ' again.';
+        problem.hidden = false; off.disabled = false;
+      }
+    }});
+    return h('div', {class:'c4-mode'}, h('div', {class:'read-failed', role:'note'},
+      K.note('Autopilot is on. Your assistant can approve and send emails without asking you, ' + limitWords(limits) + '.'), off), problem);
+  }
   const siteOf = p => (p.sourceUrl && CB.host(p.sourceUrl)) || p.email || 'this site';
   const icon = name => (CB.icon ? CB.icon(name, 'ic') : null);
   const avatar = name => (CB.journey && CB.journey.badge ? CB.journey.badge(name, 'xs') : null);
@@ -115,7 +166,7 @@
           CB.replies && CB.replies.label(current) ? h('p', {class:'c4-small', text:CB.replies.label(current)}) : null,
           current.proofUrl ? h('p', {class:'c4-small'}, 'They named you: ', K.source(current.proofUrl)) : null,
           stage === 'sent' && current.nextFollowUp ? h('p', {class:'c4-small', text:'Follow up on ' + CB.day(current.nextFollowUp) + ' if nobody answers.'}) : null,
-          h('p', {class:'c4-small c4-next', text:NEXT_WORDS[stage] || NEXT_WORDS.sent}),
+          h('p', {class:'c4-small c4-next', text:[NEXT_WORDS[stage] || NEXT_WORDS.sent, stage === 'sent' ? FOLLOW_UP[options && options.mode] : null].filter(Boolean).join(' ')}),
           options ? h('button', {type:'button', class:'btn small ghost', text:'Record the result',
             onclick:() => { panel.close(); K.prospectEditor(project, current, options, refresh); }}) : null);
       } else {
@@ -183,7 +234,7 @@
   /* ---------- the page ---------- */
   UI.outreach = function (body, d, project) {
     const strip = h('div', {class:'c4-pipe-host'}), box = K.card('Sites to contact'), extras = h('div', {class:'c4-pair c4-out-extras'});
-    let wanted = openRequest(project), adding = addRequest(project), filter = null;
+    let wanted = openRequest(project), adding = addRequest(project), filter = null, news = null;
     body.append(strip, box, extras, ...(CB.linkedinPeople ? [tuckNote(CB.linkedinPeople.card(project), 'How it works')] : []),
       ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project)] : []),
       h('div', {class:'c4-fold-row'}, foldCard(K.digestBox(project), 'Weekly client summary'), foldCard(UI.weeklyTask(project), 'Weekly task for your assistant')));
@@ -198,7 +249,9 @@
       return [data, queue, docs, missed];
     };
     K.reader(box, load, (el, [data, queue, docs, missed], refresh) => {
-      if (docs) data = {...data, docs:docs.outreach_docs || {}};
+      const pressed = news, limits = (queue && queue.limits) || (pressed && pressed.limits), mode = modeOf(limits);
+      news = null;
+      data = {...data, ...(docs ? {docs:docs.outreach_docs || {}} : {}), mode};
       if (missed.length) el.appendChild(h('div', {class:'read-failed', role:'alert'}, K.note('Couldn’t load your ' + missed.join(' or ') + '.'), K.button('Try again', refresh)));
       const prospects = data.prospects || [], pipe = M.pipeline(prospects), rows = h('div', {class:'c4-sites-list'});
       const head = box.children[0];
@@ -224,13 +277,13 @@
       }
       drawStrip();
       const how = h('details', {class:'c4-info'}, h('summary', {'aria-label':'How sending works', title:'How sending works', text:'?'}),
-        h('p', {class:'muted', text:'You approve the exact text of every email. Then there are two ways it goes out. You press Send here. Or, if you set up the weekly task, your assistant sends the approved emails from your own mail without asking again. So your approval is the last yes.'}));
+        h('p', {class:'muted', text:HOW[mode] || HOW.unknown}));
       if (CB.replies) el.appendChild(repliesLine(prospects));
       el.appendChild(h('div', {class:'c4-out-tools'}, h('button', {type:'button', class:'btn small' + (prospects.length ? ' ghost' : ''), text:'Add a site to contact',
         onclick:() => K.prospectEditor(project, {}, data, refresh)}), how));
-      if (queue && queue.limits && queue.limits.settings && queue.limits.settings.mode === 'autopilot') {
-        el.appendChild(h('p', {class:'c4-reason', role:'note', text:'Autopilot is on. With the weekly task, your assistant can approve and send emails by itself, inside your daily limit.'}));
-      }
+      const line = modeLine(project, limits, pressed && pressed.kind, prospects.filter(p => M.stageOf(p) === 'approved').length,
+        (kind, saved) => { news = {kind, limits:saved}; refresh(); });
+      if (line) el.appendChild(line);
       el.appendChild(rows);
       drawRows();
       // Follow-ups and do-not-contact show only when the saved data has them.
@@ -242,7 +295,7 @@
             text:f.due ? 'Due ' + CB.day(f.due) : 'Due'})),
           h('button', {type:'button', class:'btn ghost small', text:'Open', 'aria-label':'Open ' + f.site,
             onclick:() => { const p = prospects.find(x => x.id === f.id); if (p) openPanel(project, p, refresh, data); }})))),
-          h('details', {class:'c4-fold'}, h('summary', {text:'What next?'}), K.note('Ask your AI assistant to write the follow-up. It lands here as a draft for your yes.'))) : null,
+          h('details', {class:'c4-fold'}, h('summary', {text:'What next?'}), K.note(['Ask your AI assistant to write the follow-up.', FOLLOW_UP[mode]].filter(Boolean).join(' ')))) : null,
         stopped.length ? K.card('Do not contact', K.note('Citebase never drafts or sends to these.'), h('ul', {class:'c4-mini'}, stopped.map(s => h('li', {},
           h('div', {class:'c4-mini-text'}, h('b', {text:s.email || s.site}), h('small', {text:[s.site && s.email ? s.site : null, s.why].filter(Boolean).join(' · ')})))))) : null
       ].filter(Boolean));

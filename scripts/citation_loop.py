@@ -33,9 +33,11 @@ import re
 import sys
 from collections import defaultdict
 
+import brand_scope
+
 PANEL_COLS = ["prompt_id", "prompt", "type", "topic"]
 RUN_COLS = ["run_id", "snapshot", "date", "prompt_id", "platform", "repeat", "mentioned", "cited",
-            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment",
+            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment", "unjudged",
             "engine_version", "country", "language", "device", "source", "answered_at"]
 EXP_COLS = ["exp_id", "date", "action", "mechanism", "target_prompt_ids", "url", "status", "recheck_after", "notes"]
 TYPES = ("awareness", "consideration", "brand", "control")
@@ -177,18 +179,14 @@ def lock_info(d: str) -> dict | None:
 
 
 def brand_terms(brand: dict | None) -> list[str]:
-    """Lower-case words that would give the brand away in a question: name, aliases, domain and its main label.
-    Names shorter than 3 characters are skipped, because they would match ordinary words."""
+    """Lower-case words that would give the brand away in a question: name, aliases, web address and its main word (on a
+    shared site: the address of the brand's own page only). Names shorter than 3 characters are skipped, because they
+    would match ordinary words."""
     brand = brand or {}
-    terms = [brand.get("name")] + list(brand.get("aliases") or [])
-    domain = re.sub(r"^[a-z]+://", "", str(brand.get("domain") or "").strip().lower())
-    domain = domain.split("/")[0].removeprefix("www.")
-    if "." in domain:
-        terms += [domain, domain.split(".")[0]]
     seen: list[str] = []
-    for t in terms:
+    for t in (brand.get("name"), *(brand.get("aliases") or []), *brand_scope.address_terms(brand)):
         text = " ".join(str(t or "").lower().split())
-        if len(text) >= 3 and text not in seen and (text != domain.split(".")[0] or len(text) >= 4):
+        if len(text) >= 3 and text not in seen:
             seen.append(text)
     return seen
 
@@ -324,6 +322,8 @@ def normalise_run(raw: dict, panel: dict[str, dict], snapshot: str, n: int) -> d
            "metric_version": version, "sentiment": clean_sentiment(row.get("sentiment"))}
     out.update({field: clean_prov(field, row.get(field)) for field in PROVENANCE})
     out["answered_at"] = answered_at
+    if not_judged(row) and out["mentioned"] and not rec:
+        out["unjudged"] = 1
     text = row.get("answer_text")
     if isinstance(text, str) and text.strip():
         text = text.strip()
@@ -399,14 +399,20 @@ def on_platform(row: dict, platform) -> bool:
     return row["platform"] in platform if isinstance(platform, (set, frozenset, list, tuple)) else row["platform"] == platform
 
 
+def not_judged(row: dict) -> bool:
+    """True for an answer that names the brand in a language whose wording could not be read. It is not a "no"."""
+    return str(row.get("unjudged") or "").strip().lower() in TRUE
+
+
 def prompt_props(runs: list[dict], panel: dict, snapshot: str, platform, controls: bool,
                  group: str | None = None) -> dict[str, float]:
-    """Per-prompt recommendation rate (mean over engines x repeats) for one snapshot.
+    """Per-prompt recommendation rate (mean over engines x repeats) for one snapshot. Answers nobody could judge are
+    left out.
     Default group: buying questions (or controls when controls=True). Pass group='brand' for brand questions."""
     want = group or ("control" if controls else "discovery")
     acc: dict[str, list[int]] = defaultdict(list)
     for r in runs:
-        if r["snapshot"] != snapshot or not on_platform(r, platform):
+        if r["snapshot"] != snapshot or not on_platform(r, platform) or not_judged(r):
             continue
         if prompt_group(panel[r["prompt_id"]]["type"]) == want:
             acc[r["prompt_id"]].append(int(r["recommended"]))
@@ -432,12 +438,25 @@ def snapshot_version(runs: list[dict], snapshot: str) -> int:
     return min(versions) if versions else METRIC_VERSION
 
 
+def _headline(ci: tuple, judged: int, unjudged: int) -> str:
+    left_out = (f"{unjudged} answer{' names' if unjudged == 1 else 's name'} you in a language Citebase cannot judge "
+                "yet, so " + ("it is" if unjudged == 1 else "they are") + " left out.") if unjudged else ""
+    if not judged:
+        return f"No answer could be judged. {left_out}"
+    return (f"AI recommends you in {pct(ci[0])} of buying questions "
+            f"(likely range {pct(ci[1])} to {pct(ci[2])}). {left_out}").strip()
+
+
 def snapshot_summary(runs, panel, snapshot, platform) -> dict | None:
     """Headline Recommendation Share over buying questions, plus a separate brand-name 'reputation check'."""
-    props = prompt_props(runs, panel, snapshot, platform, controls=False)
+    buying = [r for r in runs if r["snapshot"] == snapshot and on_platform(r, platform)
+              and prompt_group(panel[r["prompt_id"]]["type"]) == "discovery"]
+    unjudged = [r for r in buying if not_judged(r)]
+    # When no answer could be judged there is no share (None, never 0). The round is still shown, with judged = 0.
+    props = prompt_props(runs, panel, snapshot, platform, controls=False) or {r["prompt_id"]: 0.0 for r in unjudged}
     if not props:
         return None
-    ci = boot_ci(list(props.values()))
+    ci = boot_ci(list(props.values())) if len(unjudged) < len(buying) else (None, None, None)
     ctrl = list(prompt_props(runs, panel, snapshot, platform, controls=True).values())
     brand = list(prompt_props(runs, panel, snapshot, platform, controls=False, group="brand").values())
     rep_ci = boot_ci(brand) if brand else None
@@ -447,8 +466,8 @@ def snapshot_summary(runs, panel, snapshot, platform) -> dict | None:
            "reputation_share": rep_ci[0] if rep_ci else None, "reputation_low": rep_ci[1] if rep_ci else None,
            "reputation_high": rep_ci[2] if rep_ci else None, "reputation_prompts": len(brand),
            "metric_version": version, "older_metric": version < METRIC_VERSION,
-           "headline": (f"AI recommends you in {pct(ci[0])} of buying questions "
-                        f"(likely range {pct(ci[1])} to {pct(ci[2])}).")}
+           "judged": len(buying) - len(unjudged), "unjudged": len(unjudged),
+           "headline": _headline(ci, len(buying) - len(unjudged), len(unjudged))}
     for field in ("mentioned", "cited"):
         k, n = pooled(runs, panel, snapshot, platform, field)
         out[f"{field}_rate"], out[f"{field}_low"], out[f"{field}_high"] = wilson(k, n)

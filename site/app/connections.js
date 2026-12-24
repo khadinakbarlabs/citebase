@@ -94,8 +94,24 @@
     decorate();
   }
 
+  // A sign-in this tab came back from without a connection. Read once; kept while this same address is open, because the
+  // page can be drawn again (a finished import, new look settings) before anyone has read it.
+  var cameBack = null;
+  function returned(slug) {
+    var fresh = CB.connectSteps.problem(slug);
+    if (fresh) cameBack = { problem: fresh, address: location.hash };
+    return cameBack && cameBack.problem.project === slug && cameBack.address === location.hash ? cameBack.problem : null;
+  }
+  // Shopify needs a store address and WordPress its own window; every other app goes straight back to its sign-in page.
+  function startAgain(problem, slug) {
+    if (problem.card === 'shopify') return CB.shopifyUI.again(slug, problem.detail);
+    if (problem.card === 'wordpress') return CB.wordpressUI.again(slug);
+    return CB.connectSteps.start(problem.card, slug);
+  }
+
   function render(body, d, slug) {
     var h = CB.h, icon = CB.journey.icon, live = Boolean(CB.googleUI && CB.hasProjectWork && !CB.demo);
+    if (live) CB.connectSteps.here(slug);
     var cards = [], total = h('p', { class: 'cn-summary', 'aria-live': 'polite' });
     // One short line: how many are ready, need action or are not set up.
     function refreshSummary() { total.textContent = summary(cards.map(function (c) { return c.tone; })); }
@@ -114,7 +130,7 @@
         h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')),
           h('h3', { id: 'cn-' + opts.key, class: 'cn-name', title: opts.short || opts.text, text: opts.name }), badge),
         h('div', { class: 'cn-act' }, toggle), more);
-      var entry = { node: node, tone: 'checking', slot: null, open: false };
+      var entry = { key: opts.key, node: node, tone: 'checking', slot: null, open: false, told: null };
       // What shows: problems and the connect button stay in view; a working connection folds into one Manage button.
       function layout() {
         var calm = entry.tone === 'good' || entry.tone === 'idle';
@@ -132,7 +148,19 @@
       toggle.addEventListener('click', function () { entry.open = !entry.open; layout(); });
       entry.openUp = function () { if (!toggle.hidden) { entry.open = true; layout(); } };
       entry.layout = layout;
+      // Right under the name, whatever state the card is in: what happened, and the way to start again.
+      entry.tell = function (text, again) {
+        var line = h('p', { text: text }), retry = h('button', { type: 'button', class: 'btn tiny', text: 'Try again' });
+        retry.addEventListener('click', async function () {
+          retry.disabled = true;
+          try { await again(); } catch (e) { line.textContent = CB.plainMessage(e.message); } finally { retry.disabled = false; }
+        });
+        entry.told = h('div', { class: 'cn-detail' }, h('div', { class: 'read-failed', role: 'alert' }, line, retry));
+        node.insertBefore(entry.told, node.children[1]);
+      };
       entry.set = function (s) {
+        // Connected after all, without leaving the page (WordPress with a code): the old news goes.
+        if (entry.told && s.tone === 'good' && (entry.tone === 'off' || entry.tone === 'action')) { entry.told.remove(); entry.told = null; cameBack = null; }
         // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.
         entry.tone = s.label === 'Not used yet' ? 'idle' : s.tone; node.dataset.tone = s.tone;
         badge.setAttribute('aria-label', s.label); badge.title = s.label;
@@ -269,6 +297,9 @@
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
+    var problem = live ? returned(slug) : null, told = problem && cards.find(function (c) { return c.key === problem.card; });
+    if (told) told.tell(CB.connectSteps.sentence(problem), function () { return startAgain(problem, slug); });
+    else if (problem) { cameBack = null; CB.toast(CB.connectSteps.sentence(problem), true); }
     landOnCard(body);
   }
   // "?card=gmail" in the address (from the Inbox "Connect" buttons): scroll to that card, mark it and put focus on its name.

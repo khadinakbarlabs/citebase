@@ -7,8 +7,8 @@ const actor = require('./actor');
 const auth = require('./_lib/github-auth');
 const changes = require('./_lib/github-changes');
 const repoSteps = require('./_lib/github-publish');
+const signIn = require('./_lib/connect-return');
 
-const COOKIE = '__Host-cbgithub';
 const MAX_BODY = 1536 * 1024;
 const RUN = 'https://khadinakbar--citebase.apify.actor/run';
 const BACK = ['connections', 'todo'];
@@ -35,35 +35,29 @@ module.exports = async function githubHandler(req, res) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const json = (status, data) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); };
+  // A GET is the browser coming back from GitHub. It always gets a page: stop() sends it to Connections with one word.
+  const callback = req.method === 'GET', cfg = auth.config();
+  const visit = callback ? signIn.finish(req, res, {app: 'github', key: cfg?.key}) : null;
+  const stop = (reason, status, data) => callback ? visit.back(reason) : json(status, data);
   try {
-    const callback = req.method === 'GET';
     if (!callback && (req.method !== 'POST' || !session.trustedPost(req))) return json(403, {error: 'Open your Citebase dashboard.'});
+    if (callback && !visit.flow) return visit.back(visit.reason);
     const access = callback ? session.googleCallbackCredential(req) : session.actorCredential(req);
-    if (!access) return json(401, {error: 'Sign in again.'});
+    if (!access) return stop('signed-out', 401, {error: 'Sign in again.'});
     const body = callback ? {} : bodyOf(req);
     if (!body) return json(413, {error: 'This change set is too large. Publish fewer files at a time.'});
-    const cfg = auth.config();
-    if (!cfg) return json(body.action === 'status' ? 200 : 503, {configured: false, error: OFF});
-    const setFlow = (value, seconds) => res.setHeader('Set-Cookie', COOKIE + '=' + value + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + seconds);
-    let flow, query;
-    if (callback) {
-      query = new URL(req.url, cfg.origin).searchParams;
-      const raw = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
-      setFlow('', 0);
-      try { flow = auth.crypt(cfg.key, 'github-flow', raw, true); } catch { flow = null; }
-      if (!flow || flow.expires < Date.now() || flow.state !== query.get('state') || !query.get('code') || query.get('code').length > 512) {
-        return json(400, {error: 'GitHub connection cancelled or expired. Start again from Connections.'});
-      }
-    }
+    if (!cfg) return stop('failed', body.action === 'status' ? 200 : 503, {configured: false, error: OFF});
+    const flow = visit?.flow, code = visit?.query.get('code');
+    if (callback && (!code || code.length > 512)) return visit.back('failed');
     const project = (flow || body).project;
-    if (typeof project !== 'string' || !(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project)) return json(400, {error: 'Choose a saved project.'});
+    if (typeof project !== 'string' || !(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project)) return stop('failed', 400, {error: 'Choose a saved project.'});
     const api = (path, opts) => actor.apifyStorage(access, path, opts);
     const store = await actor.projectStorage('dashboard_storage_review', {project}, api);
-    if (store.access !== 'RESTRICTED') return json(409, {error: 'Set this project store to Restricted in Apify before connecting GitHub.'});
+    if (store.access !== 'RESTRICTED') return stop('failed', 409, {error: 'Set this project store to Restricted in Apify before connecting GitHub.'});
     const base = 'key-value-stores/' + store.id + '/records/';
     const meta = await api(base + 'p.' + project + '.meta');
     const site = meta?.brand?.site || meta?.brand?.domain;
-    if (!site) return json(409, {error: 'Save the project website first.'});
+    if (!site) return stop('failed', 409, {error: 'Save the project website first.'});
     const binding = store.id + '|' + project + '|github';
     const record = base + 'oauth.github.' + project + '.repo';
     const prIndex = base + 'p.' + project + '.github-prs';
@@ -71,18 +65,18 @@ module.exports = async function githubHandler(req, res) {
     const save = value => api(record, {method: 'PUT', body: {ciphertext: auth.crypt(cfg.key, binding, value)}});
 
     if (callback) {
-      if (flow.binding !== binding) return json(403, {error: 'The signed-in project changed.'});
-      const tokens = await auth.grant(cfg, {code: query.get('code'), redirect_uri: cfg.redirectUri, code_verifier: flow.verifier});
-      const me = await auth.client(tokens.access)('/user');
-      if (typeof me?.login !== 'string') throw new auth.GitHubError('Account unavailable', 401);
+      if (flow.binding !== binding) return visit.back('account');
+      const tokens = await auth.grant(cfg, {code, redirect_uri: cfg.redirectUri, code_verifier: flow.verifier}).catch(signIn.fromProvider);
+      const me = await auth.client(tokens.access)('/user').catch(signIn.fromProvider);
+      if (typeof me?.login !== 'string') return visit.back('failed');
       await save({...tokens, login: me.login, repo: null});
       res.statusCode = 303; res.setHeader('Location', cfg.origin + '/app/#/p/' + project + '/' + (BACK.includes(flow.back) ? flow.back : 'connections'));
       return res.end();
     }
     if (body.action === 'connect') {
-      const state = nonce(), verifier = nonce();
-      setFlow(auth.crypt(cfg.key, 'github-flow', {binding, project, state, verifier, back: BACK.includes(body.return_to) ? body.return_to : null,
-        expires: Date.now() + 600000}), 600);
+      const verifier = nonce();
+      const state = signIn.start(req, res, {app: 'github', key: cfg.key,
+        flow: {binding, project, verifier, back: BACK.includes(body.return_to) ? body.return_to : null}});
       const params = new URLSearchParams({client_id: cfg.clientId, redirect_uri: cfg.redirectUri, state, allow_signup: 'false',
         code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'});
       return json(200, {url: auth.OAUTH + 'authorize?' + params});
@@ -166,6 +160,7 @@ module.exports = async function githubHandler(req, res) {
     }
     return json(200, {status: 'opened', url: pr.url, number: pr.number, branch: branchName, saved});
   } catch (error) {
+    if (callback) return visit.fail(error);
     if (error instanceof auth.GitHubError && error.status === 401) return json(401, {error: 'Reconnect GitHub to continue.', reconnect: true});
     if (error instanceof repoSteps.PlanError) return json(error.status, {error: error.message});
     if (error instanceof SyntaxError) return json(400, {error: 'Send the request as JSON.'});

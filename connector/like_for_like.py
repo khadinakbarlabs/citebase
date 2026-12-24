@@ -1,0 +1,60 @@
+"""One rule for "what changed since the check before", used by every page, alert and report.
+
+Two checks are compared only on the AI tools and the questions both of them have. When a tool gave no answers this
+time, a question was added or nobody could judge an answer, the headline numbers are not about the same thing, and their difference says nothing.
+Pure functions over saved rows: no network, no storage.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import citation_loop as cl  # noqa: E402
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values)
+
+
+def shared_rows(before: list[dict], now: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The rows of both checks that ask the same question of the same AI tool."""
+    pairs = {(r["prompt_id"], r["platform"]) for r in before} & {(r["prompt_id"], r["platform"]) for r in now}
+    return tuple([r for r in rows if (r["prompt_id"], r["platform"]) in pairs] for rows in (before, now))
+
+
+def _share(rows: list[dict], panel: dict, label: str, platform=None) -> dict[str, float]:
+    return cl.prompt_props(rows, panel, label, platform, controls=False)
+
+
+def _moved(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, str], platform=None) -> dict | None:
+    before, now = shared_rows(*([r for r in rows if not cl.not_judged(r)] for rows in (before, now)))
+    b, n = _share(before, panel, labels[0], platform), _share(now, panel, labels[1], platform)
+    both = sorted(set(b) & set(n))
+    if not both:
+        return None
+    was, is_now = _mean([b[p] for p in both]), _mean([n[p] for p in both])
+    return {"before": round(was, 4), "now": round(is_now, 4), "change": round(is_now - was, 4), "questions": len(both)}
+
+
+def _rate(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, str], field: str) -> dict | None:
+    counts = [cl.pooled(rows, panel, label, None, field) for rows, label in zip((before, now), labels)]
+    if not all(total for _k, total in counts):
+        return None
+    was, is_now = (k / total for k, total in counts)
+    return {"before": round(was, 4), "now": round(is_now, 4)}
+
+
+def since(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, str]) -> dict:
+    """What moved between two checks. `before` and `now` are their rows, `labels` their names, oldest first.
+
+    {previous, engines (in both), engines_gone (only before), engines_new (only now), before, now, change, questions,
+    by_engine: {engine: change}, mentioned, cited}. The numbers are None when the checks share nothing to compare."""
+    tools = [{r["platform"] for r in rows} for rows in (before, now)]
+    old, new = shared_rows(before, now)
+    moved = _moved(old, new, panel, labels) or {"before": None, "now": None, "change": None, "questions": 0}
+    each = {name: _moved(old, new, panel, labels, name) for name in sorted(tools[0] & tools[1])}
+    return {"previous": labels[0], "engines": sorted(each), "engines_gone": sorted(tools[0] - tools[1]),
+            "engines_new": sorted(tools[1] - tools[0]), **moved,
+            "by_engine": {name: m["change"] for name, m in each.items() if m},
+            "mentioned": _rate(old, new, panel, labels, "mentioned"), "cited": _rate(old, new, panel, labels, "cited")}

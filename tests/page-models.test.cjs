@@ -6,7 +6,7 @@ const {join} = require('node:path');
 
 function load(proof) {
   const window = {CB: proof ? {proof} : {}};
-  runInNewContext(readFileSync(join(__dirname, '../site/app/page-models.js'), 'utf8'), {window});
+  for (const file of ['compare.js', 'page-models.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window});
   return window.CB.pageModels;
 }
 const M = load();

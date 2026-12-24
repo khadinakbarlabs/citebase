@@ -233,6 +233,93 @@ test('outreach never shows an empty list when the sites cannot be read', async (
   assert(!body.children[1].textContent.includes('No sites yet'));
 });
 
+// Who says yes to an email: the person (approval), or their assistant inside the daily limit (autopilot).
+const APPROVED = {...draft, version: 'v2', approved: true};
+function modeWork(state) {
+  return (op, data) => {
+    if (op === 'outreach_settings') return state.save(data);
+    if (op === 'prospects_list') return {prospects: state.prospects || [{id: 'p1', email: 'editor@site.example', outcome: 'new', revision: 1, draft}], recipientTypes: [], outcomes: [], guidance: {}};
+    if (op === 'outreach_queue') { if (state.offline) throw new Error('offline'); return {to_approve: [], limits: state.limits}; }
+    return outreachWork([])(op);
+  };
+}
+const limits = (mode, revision, today = 25, cap = 25) => ({settings: {mode, dailyCap: cap, revision}, cap_today: today});
+async function outreachPage(state) {
+  const loaded = load(modeWork(state)), body = new El('div'), toasts = [];
+  loaded.CB.toast = message => toasts.push(message);
+  loaded.UI.outreach(body, {}, 'cafe');
+  await settle();
+  return {...loaded, body, sites: body.children[1], toasts, saves: () => loaded.calls.filter(([op]) => op === 'outreach_settings')};
+}
+
+test('with approval on, outreach says every email needs your yes and offers no autopilot button', async () => {
+  const {sites, body} = await outreachPage({limits: limits('approval', 0)});
+  assert(byText(sites, 'Every email needs your yes.'));
+  assert(!/autopilot/i.test(all(sites).filter(n => n.tag === 'button').map(n => n.textContent).join(' ')));
+  assert.match(body.textContent, /So your approval is the last yes\./);
+});
+
+test('autopilot is explained with the current limit, and one press turns it off with the saved revision', async () => {
+  const state = {limits: limits('autopilot', 4, 5), prospects: [{id: 'p1', email: 'editor@site.example', outcome: 'new', revision: 1, draft: APPROVED}]};
+  state.save = () => { state.limits = limits('approval', 5, 5); return state.limits; };
+  const {sites, body, saves, toasts} = await outreachPage(state);
+  assert(byText(sites, 'Autopilot is on. Your assistant can approve and send emails without asking you, up to 5 today, rising to 25 a day.'));
+  assert(!body.textContent.includes('Every email needs your yes'));
+  assert(!body.textContent.includes('your approval is the last yes'));
+  await byText(sites, 'Turn autopilot off').fire('click');
+  await settle();
+  assert.deepEqual(saves(), [['outreach_settings', {mode: 'approval', expected_revision: 4}]]);
+  assert.deepEqual(toasts, ['Autopilot is off']);
+  assert(!byText(sites, 'Turn autopilot off'));
+  // An email the assistant approved earlier is still ready to go out, so the page says that too.
+  assert(byText(sites, 'Autopilot is off. Every new email needs your yes. 1 approved email can still go out. To stop it, change its draft.'));
+});
+
+test('the limit is one number once the first week is over', async () => {
+  const {sites} = await outreachPage({limits: limits('autopilot', 1, 10, 10)});
+  assert(byText(sites, 'Autopilot is on. Your assistant can approve and send emails without asking you, up to 10 a day.'));
+});
+
+test('settings changed somewhere else: the latest are shown and nothing is saved over them', async () => {
+  const state = {limits: limits('autopilot', 1)};
+  state.save = () => {
+    state.limits = limits('autopilot', 2, 10, 10);
+    throw Object.assign(new Error('Something changed.'), {raw: 'This revision has changed or was omitted. Reload the project and review the latest version.'});
+  };
+  const {sites, saves, toasts} = await outreachPage(state);
+  await byText(sites, 'Turn autopilot off').fire('click');
+  await settle();
+  assert(sites.textContent.includes('up to 10 a day'));
+  assert(sites.textContent.includes('Your sending settings changed somewhere else, so autopilot is still on. Press Turn autopilot off again.'));
+  assert.deepEqual(toasts, []);
+  state.save = () => { state.limits = limits('approval', 3); return state.limits; };
+  await byText(sites, 'Turn autopilot off').fire('click');
+  await settle();
+  assert.equal(saves()[1][1].expected_revision, 2);
+  assert(byText(sites, 'Autopilot is off. Every new email needs your yes.'));
+});
+
+test('a change that cannot be confirmed says autopilot may still be on and can be pressed again', async () => {
+  const state = {limits: limits('autopilot', 1), save: () => { throw new Error('Could not reach Citebase.'); }};
+  const {sites, saves} = await outreachPage(state);
+  const button = byText(sites, 'Turn autopilot off');
+  await button.fire('click');
+  await settle();
+  assert(byText(sites, 'Autopilot may still be on. Check your connection, then press Turn autopilot off again.'));
+  assert.equal(button.disabled, false);
+  assert(sites.textContent.includes('editor@site.example'), 'the list of sites stays');
+  await button.fire('click');
+  assert.equal(saves().length, 2);
+});
+
+test('when the setting cannot be read, outreach claims neither mode', async () => {
+  const {sites, body} = await outreachPage({offline: true});
+  assert(sites.textContent.includes('editor@site.example'));
+  assert(!body.textContent.includes('Every email needs your yes'));
+  assert(!byText(sites, 'Turn autopilot off'));
+  assert(!body.textContent.includes('Autopilot is on.'));
+});
+
 // What the service suggests after a page was fixed. Its first words once spoke about cost.
 const OFFER = {id: 'o1', title: 'Monitor this verified page', page: 'https://acme.example/pricing',
   detail: 'Preview a recurring recheck for this page. Review scope and cost before enabling it.', manual_alternative: 'Reopen the saved action and inspect the page yourself.'};
@@ -518,4 +605,47 @@ test('Connections: replies that cannot be read say so with a retry, never "not u
   assert.equal(failed(), undefined);
   assert.equal(badge(), 'Working');
   assert.deepEqual(calls.map(c => c[0]), ['prospects_list', 'prospects_list']);
+});
+
+test('content drafts: "New content draft" and "Edit" both open their window and save', async () => {
+  const saved = {id: 'c1', type: 'refresh', label: 'Page refresh', title: 'Menu page', body: 'Old text', status: 'in_progress', revision: 4};
+  const {CB, dialogs, calls} = load(op => op === 'content_drafts_list' ? {drafts: [saved]} : {});
+  runInNewContext(readFileSync(join(__dirname, '../site/app/google-docs.js'), 'utf8'), {window: {CB}});
+  const card = CB.googleDocs.contentCard('cafe');
+  await settle();
+  const field = (dialog, label) => byLabel({children: dialog.body.children, attrs: {}}, label);
+  await byText(card, 'New content draft').fire('click');
+  assert.equal(dialogs[0].title, 'New content draft');
+  field(dialogs[0], 'Title').value = 'Best brunch near the station';
+  field(dialogs[0], 'Draft text').value = 'Come early.';
+  await save(dialogs[0]);
+  await byText(card, 'Edit').fire('click');
+  assert.equal(dialogs[1].title, 'Edit content draft');
+  assert.equal(field(dialogs[1], 'Draft text').value, 'Old text');
+  await save(dialogs[1]);
+  const writes = calls.filter(c => c[0] === 'content_draft_save').map(c => c[1]);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0].title, 'Best brunch near the station');
+  assert.deepEqual([writes[1].id, writes[1].expected_revision], ['c1', 4]);
+});
+
+test('every helper another file takes from the shared kit is there, and nothing can replace the kit', () => {
+  const {UI} = load(() => ({}));
+  const app = file => readFileSync(join(__dirname, '../site/app', file), 'utf8');
+  for (const [file, name] of [['google-docs.js', 'kit'], ['linkedin-people.js', 'kit'], ['outreach-page.js', 'K']]) {
+    const used = [...new Set([...app(file).matchAll(new RegExp('\\b' + name + '\\.([a-zA-Z]+)', 'g'))].map(m => m[1]))];
+    assert.ok(used.length > 0, file);
+    assert.deepEqual(used.filter(key => typeof UI.kit[key] !== 'function'), [], file + ' needs helpers the kit does not have');
+  }
+  // Strict files (all of site/app) stop with an error here instead of wiping the kit.
+  assert.throws(() => { 'use strict'; UI.kit = {}; }, /read only/);
+  assert.equal(typeof UI.kit.fields, 'function');
+});
+
+test('the quiet alerts line does not deny a big fall that leads Home', async () => {
+  const quiet = {alerts: [], tracked: {ranks_saved_on: '2027-02-08', ai_rounds: 2}}, {UI, CB} = load(() => quiet);
+  const line = async falls => { CB.homeUI = {falls}; const box = UI.alerts('acme', null); await settle(); return box.textContent; };
+  assert.equal(await line(async () => []), 'No alerts.');
+  assert.equal(await line(async () => [{key: 'ai'}]), 'No other alerts.');
+  assert.equal(await line(async () => { throw new Error('offline'); }), 'No alerts.');
 });

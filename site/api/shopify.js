@@ -1,19 +1,17 @@
 'use strict';
 // Connect Shopify: sign-in (authorization code grant, expiring offline token), sending approved SEO
 // fixes, hidden article drafts and approved publishing, plus Shopify's mandatory privacy webhooks.
-const crypto = require('node:crypto');
 const {trustedPost, actorCredential, googleCallbackCredential} = require('./session');
 const {projectStorage, apifyStorage} = require('./actor');
 const auth = require('./_lib/shopify-auth');
 const admin = require('./_lib/shopify-admin');
+const signIn = require('./_lib/connect-return');
 
-const COOKIE = '__Host-cbshopify';
 const ACTOR = 'https://khadinakbar--citebase.apify.actor/run';
 const PROJECT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 const ACTION_ID = /^(?:act|legacy)-[0-9a-f]{32}$/;
 const ARTICLE = /^shopify-article\/(\d{1,20})$/;
 const MAX_BODY = 262144;
-const FLOW_MS = 600000;
 
 class Refusal extends Error { constructor(status, message) { super(message); this.status = status; } }
 const reconnect = () => new Refusal(409, 'Shopify asked to sign in again. Choose Reconnect Shopify.');
@@ -59,11 +57,6 @@ async function rawBody(req) {
   return raw;
 }
 
-function cookieValue(req) {
-  return (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1) || '';
-}
-const flowCookie = (value, seconds) => COOKIE + '=' + value + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + seconds;
-
 /** The project's restricted Apify store and its sealed Shopify record. */
 async function projectContext(access, project, env) {
   if (typeof project !== 'string' || !PROJECT.test(project)) throw new Refusal(400, 'Choose a saved project.');
@@ -105,28 +98,23 @@ async function webhook(req, res, env, send) {
   return send(200, {received: true, topic: auth.COMPLIANCE_TOPICS.includes(topic) ? topic : 'ignored', customer_data_held: false});
 }
 
-async function callback(req, res, env, send) {
-  const query = new URL(req.url, env.origin).searchParams;
-  const sealed = cookieValue(req);
-  res.setHeader('Set-Cookie', flowCookie('', 0));
-  if (!auth.verifyQuery(query, env.secret)) return send(400, {error: 'This Shopify reply could not be checked. Start again from Connections.'});
-  const shop = auth.normalShop(query.get('shop') || '');
-  if (!shop || shop !== query.get('shop')) return send(400, {error: 'This is not a Shopify store address.'});
-  let flow = null;
-  try { flow = sealed ? auth.crypt(env.key, 'shopify-flow', sealed, true) : null; } catch { flow = null; }
-  // Opening the app from Shopify admin (no code, no Citebase flow) leads to the dashboard.
-  if (!flow && !query.get('code')) { res.statusCode = 303; res.setHeader('Location', env.origin + '/app/'); return res.end(); }
-  const code = query.get('code');
-  if (!flow || flow.expires < Date.now() || !auth.sameText(flow.state, query.get('state') || '') || flow.shop !== shop || !code || code.length > 512) {
-    return send(400, {error: 'Shopify connection cancelled or expired. Start again from Connections.'});
-  }
+/** The browser coming back from Shopify. It always gets a page: the dashboard, or Connections with one word. */
+async function callback(req, res, env, visit) {
+  const {query, flow} = visit, code = query.get('code');
+  // Opening the app from Shopify admin (no code, no state, no Citebase flow) leads to the dashboard.
+  if (!code && !query.get('state') && !query.get('error')) { res.statusCode = 303; res.setHeader('Location', '/app/'); return res.end(); }
+  if (!flow) return visit.back(visit.reason);
+  // Shopify signs its reply. Nothing in it is used before the signature, the store and the code are checked.
+  const shop = auth.verifyQuery(query, env.secret) ? auth.normalShop(query.get('shop') || '') : null;
+  if (!shop || shop !== query.get('shop') || flow.shop !== shop || !code || code.length > 512) return visit.back('failed');
   const access = googleCallbackCredential(req);
-  if (!access) return send(401, {error: 'Sign in to Citebase again, then reconnect Shopify.'});
+  if (!access) return visit.back('signed-out');
   const ctx = await projectContext(access, flow.project, env);
-  if (ctx.binding !== flow.binding) return send(403, {error: 'The signed-in project changed.'});
-  const reply = await grant(shop, {client_id: env.clientId, client_secret: env.secret, code, expiring: '1'});
+  if (ctx.binding !== flow.binding) return visit.back('account');
+  const reply = await grant(shop, {client_id: env.clientId, client_secret: env.secret, code, expiring: '1'}).catch(signIn.fromProvider);
   const saved = auth.tokens(reply, Date.now());
-  if (!saved || !auth.grantedAll(reply.scope)) throw new Refusal(400, 'Shopify did not grant the access Citebase asked for. Try connecting again.');
+  if (!saved) return visit.back('failed');
+  if (!auth.grantedAll(reply.scope)) return visit.back('access');
   await ctx.save({shop, ...saved});
   res.statusCode = 303; res.setHeader('Location', env.origin + '/app/#/p/' + flow.project + '/connections');
   return res.end();
@@ -237,9 +225,7 @@ async function dashboard(req, res, env, send) {
   if (body.action === 'connect') {
     const shop = auth.normalShop(body.shop);
     if (!shop) return send(400, {error: 'Enter your store’s Shopify address. It ends in .myshopify.com.'});
-    const state = crypto.randomBytes(32).toString('base64url');
-    const flow = {binding: ctx.binding, project: ctx.project, shop, state, expires: Date.now() + FLOW_MS};
-    res.setHeader('Set-Cookie', flowCookie(auth.crypt(env.key, 'shopify-flow', flow), FLOW_MS / 1000));
+    const state = signIn.start(req, res, {app: 'shopify', key: env.key, flow: {binding: ctx.binding, project: ctx.project, shop}});
     return send(200, {url: auth.authorizeUrl({shop, clientId: env.clientId, redirectUri: env.redirectUri, state})});
   }
   const conn = await ctx.load();
@@ -264,12 +250,14 @@ module.exports = async function shopifyHandler(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const send = (status, data) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify(data)); };
   const env = settings();
+  const visit = req.method === 'GET' ? signIn.finish(req, res, {app: 'shopify', key: env?.key}) : null;
   try {
     if (req.method === 'POST' && req.headers['x-shopify-hmac-sha256'] !== undefined) return await webhook(req, res, env, send);
-    if (req.method === 'GET') return env ? await callback(req, res, env, send) : send(503, {error: 'Shopify connections are not switched on.'});
+    if (visit) return env ? await callback(req, res, env, visit) : visit.back('failed');
     if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return send(405, {error: 'Method unavailable.'}); }
     return await dashboard(req, res, env, send);
   } catch (error) {
+    if (visit) return visit.fail(error);
     if (error instanceof Refusal || error instanceof admin.ShopifyRefusal) return send(error.status || 409, {error: error.message});
     if (error?.shopify && (error.status === 401 || error.status === 403)) return send(409, {error: 'Shopify refused access. Choose Reconnect Shopify.'});
     return send(400, {error: 'Could not confirm this Shopify change. Check your store and the project’s Actions before trying again.'});

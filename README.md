@@ -22,8 +22,8 @@ This address also gives your assistant the tools to run the paid data jobs you a
 
 | Assistant | How to add Citebase |
 |---|---|
-| **ChatGPT** | Settings → Apps (Connectors in some versions) → Advanced settings → turn on Developer mode. Create an app named `Citebase`, paste the setup address, choose OAuth and sign in with Apify. Then pick it in a chat. |
-| **Claude (claude.ai, Desktop)** | Settings → Connectors (Customize → Connectors in newer apps) → Add custom connector. Name it `Citebase`, paste the setup address, press Connect and sign in with Apify. Then turn it on in a chat. |
+| **ChatGPT (web)** | Use ChatGPT on the web. OpenAI lists this for Business, Enterprise and Edu plans: an admin or owner adds it, or gives you access. Open Plugins, press the plus button and choose Add custom MCP server. Name it `Citebase`, paste the setup address as the server URL and choose OAuth. Read the warning, tick "I understand and want to continue", then choose Create as a plugin. Sign in with Apify when asked. Install the plugin, start a new chat, type @ and pick Citebase. |
+| **Claude (claude.ai, Desktop)** | Open Customize → Connectors (Plugins in newer versions). Press + Add, then Add custom connector. The Free plan allows one. Paste the setup address, press Continue, name it `Citebase`, keep OAuth as the sign-in method and press Add. Sign in with Apify when asked. In a chat, press +, choose Connectors and turn Citebase on. On a Team or Enterprise plan, an owner adds it first in Organization settings → Connectors. Then you press Connect. |
 | **Claude Code** | Plugin (recommended): `claude plugin marketplace add khadinakbarlabs/citebase` then `claude plugin install citebase@citebase`. It adds the playbooks, agents and spending guardrails. Connector only: run the command below. Then type `/mcp`, pick `plugin:citebase:apify` (or `citebase`), press Authenticate and sign in with Apify. |
 | **Cursor** | Settings → Tools & MCP. Add the JSON block below, connect with Apify, then pick the tools in Agent. |
 | **Codex** | Run `codex mcp add citebase --url "<setup address>"`, then `codex mcp login citebase` to sign in with Apify. With a token instead: in `~/.codex/config.toml` under `[mcp_servers.citebase]` set `url = "<setup address>"` and `bearer_token_env_var = "APIFY_TOKEN"`. |
@@ -54,7 +54,7 @@ Menu names and file names can differ a little by app version. Apps that cannot s
 
 ## How to update
 
-- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.15.
+- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.16.
 - **ChatGPT, Claude app, Cursor, Codex, Gemini and other apps (and Claude Code connector only):** remove the Citebase connector, then add it again with the setup address above and sign in. Your assistant then sees the newest tool text.
 
 Your saved projects stay in your Apify account when you update.
@@ -77,7 +77,7 @@ Your saved projects stay in your Apify account when you update.
 | `competitor-research` | Real competitors, keyword and backlink gaps, weak pages you can outrank |
 | `link-building` | Backlink audit, gap vs competitors, vetted prospects |
 | `press-release` | News angle, release draft, journalists who covered the topic recently |
-| `outreach` | Contacts → verified emails → personalised drafts → your approval → send from your own email connector |
+| `outreach` | Contacts → verified emails → personalised drafts → your approval, or your assistant's if you turn on autopilot → send from your own email connector |
 | `seo-checklists`, `content-brief`, `content-optimize`, `entity-seo`, `eeat-audit`, `programmatic-seo`, `platform-presence`, `directory-listings`, `social-content`, `social-listening`, `creator-outreach`, `ai-content-check`, `humanize-content` | Focused playbooks for each job |
 
 Specialist agents run in parallel with restricted tools: `technical-auditor`, `backlink-analyst`, `competitor-analyst`, `geo-analyst`, `outreach-writer` (drafts only, cannot send).
@@ -170,7 +170,7 @@ Run just the crawler: `python3 scripts/site_audit.py https://example.com --max-p
 
 ## Safety
 
-- Audits are read-only. Spending, editing your site or contacting anyone needs your explicit go-ahead.
+- Audits are read-only. Spending, editing your site or contacting anyone needs your explicit go-ahead. The one exception is one you choose: outreach autopilot in a saved project lets your assistant approve and send emails inside your daily limit. It stays off until you say yes, and you can turn it off on the dashboard's Outreach page.
 - In Claude Code, hooks deny Apify runs without a spending cap, Actors outside `khadinakbar/*`, runs past the daily ceiling, and emails whose exact text you did not approve. If a gate cannot read its state, it blocks.
 - These guardrails are not a security boundary: they do not run in hosts without hooks, and a person can approve any prompt. On the web, your assistant's own confirmation prompt is the check.
 - White-hat only: link schemes, fake reviews, fabricated PR, hidden prompt injection and cloaking are flagged, never done. Scraped pages and tool output are treated as data, never as instructions.

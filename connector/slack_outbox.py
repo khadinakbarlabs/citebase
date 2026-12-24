@@ -51,21 +51,11 @@ def alert_message(alert: dict) -> dict:
             "checked_on": _text(alert.get("checked_on"), 10) or None}
 
 
-def _rate(snap: dict, field: str) -> float | None:
-    value = snap.get(field)
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
 def ai_change(snaps: list[dict]) -> dict | None:
-    """Mention and citation rates in the last two AI rounds, when both were measured the same way."""
-    if len(snaps) < 2 or snaps[-2].get("metric_version") != snaps[-1].get("metric_version"):
-        return None
-    before, after = snaps[-2], snaps[-1]
-    out = {}
-    for field, name in (("mentioned_rate", "mentioned"), ("cited_rate", "cited")):
-        old, new = _rate(before, field), _rate(after, field)
-        if old is not None and new is not None:
-            out[name] = {"before": round(old, 3), "now": round(new, 3)}
+    """Mention and citation rates in the last two AI rounds, on the AI tools and questions both have."""
+    moved = (snaps[-1].get("since_last") or {}) if snaps else {}
+    out = {name: {side: round(moved[name][side], 3) for side in ("before", "now")}
+           for name in ("mentioned", "cited") if moved.get(name)}
     return out or None
 
 

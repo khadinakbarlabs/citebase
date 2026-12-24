@@ -18,6 +18,7 @@ def answers():
 
 def check_saved_check(new_page, base, call, ops, be, shots=None):
     call("save_results", {"project": PROJECT, "brand": {"name": "Tile Studio", "domain": "tiles.example"},
+                          "settings": {"country": "gb", "language": "en"},
                           "panel": [{"prompt_id": f"q{i}", "prompt": q, "type": "consideration"}
                                     for i, q in enumerate(QUESTIONS, start=1)]})
     started, status = [], ["RUNNING"]
