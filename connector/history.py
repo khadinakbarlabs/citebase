@@ -34,6 +34,7 @@ MAX_AUDIT_PROBLEMS = 40  # every problem a site check returns, so the next check
 MAX_AUDITS = 90
 SCHEDULE_NAMES = ("Automatic checks still use the old brand details, so their next results will not be saved. Open Automatic "
                   "checks and save them again with the new details.")
+SCORE_AGAIN = "The saved answers could not be scored again with these names yet. Save the brand once more to retry."
 MAX_TEXT = 300
 RECHECK_DAYS = 30
 BRAND_KEYS = ("name", "domain", "competitors", "aliases", "site")
@@ -176,7 +177,8 @@ def clean_audit(audit: Any) -> dict:
             problems.append({"check": _text(p.get("check"), 120), "detail": _text(p.get("detail")),
                              "level": _text(p.get("level"), 10), "area": _text(p.get("area"), 30),
                              "example_urls": fact_checks.safe_evidence_urls(p.get("example_urls"), limit=3),
-                             "money": p.get("money") is True})
+                             "money": p.get("money") is True,
+                             **({"how_to_fix": _text(p["how_to_fix"])} if p.get("how_to_fix") else {})})
     pages = audit.get("pages_checked")
     passed = audit.get("passed") if isinstance(audit.get("passed"), list) else []
     return {"site": _text(audit.get("site"), 200), "health_score": score, "subscores": numbers(audit.get("subscores"), 10),
@@ -414,7 +416,8 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
         # Two dashboard or agent instances can create the same name simultaneously.
         # Elect one set of validated details. An interrupted first write can resume with the same details.
         from work_actions import RevisionStore, prefix, tag
-        token = tag(json.dumps([new_brand, new_settings], sort_keys=True))
+        details = [new_brand, new_settings, *([list(panel_rows.values())] if panel_rows else [])]
+        token = tag(json.dumps(details, sort_keys=True))
         revisions = await RevisionStore.open(be, be, token)
         slot = tag(prefix(be, slug) + ".create")
         if await revisions.commit(slot, token) != token or await be.get(stg.key(slug, "meta")) is not None:
@@ -459,7 +462,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             meta["scored"] = rescore.signature(known_brand)
         except Exception as error:  # the results are saved already; the next save tries again, as `scored` is not set
             log.warning("Saved answers of a project could not be scored again: %s", type(error).__name__)
-            notes.append("The saved answers could not be scored again with these names yet. Save the brand once more to retry.")
+            notes.append(SCORE_AGAIN)
     elif not had_rounds:
         meta["scored"] = rescore.signature(known_brand)
     if new_brand and wording.names(known_brand).keys() != wording.names(meta.get("brand")).keys() \
@@ -489,6 +492,16 @@ def new_project_warnings(slug: str, created: bool, others: list[str]) -> list[st
         return []
     return [f"This started a NEW project called '{slug}'. You already have '{close[0]}'. If you meant that one, say so "
             "and save again under its name."]
+
+
+async def clear_settings(slug: str, keys: tuple[str, ...]) -> None:
+    """Take a country or language out of the project. A normal save only adds or changes them. Call inside lock_for(slug)."""
+    be = await stg.get_backend()
+    meta = await be.get(stg.key(slug, "meta"))
+    settings = (meta or {}).get("settings") or {}
+    if any(key in settings for key in keys):
+        kept = {key: value for key, value in settings.items() if key not in keys}
+        await be.set(stg.key(slug, "meta"), {**meta, "settings": kept, "updated": today()})
 
 
 def checked_audit(audit: Any) -> dict:

@@ -36,7 +36,7 @@
 
   /* type scale: every text size on the dashboard is one of these */
   --fs-micro: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 15px;
-  --fs-xl: 17px; --fs-2xl: 20px; --fs-3xl: 24px; --fs-display: 28px;
+  --fs-body: 16px; --fs-xl: 17px; --fs-2xl: 20px; --fs-3xl: 24px; --fs-display: 28px; --fs-4xl: 32px;
 
   /* control heights and card padding */
   --h-sm: 28px; --h-md: 34px; --h-lg: 42px; --h-pill: 32px;

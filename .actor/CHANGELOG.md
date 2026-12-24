@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.15
+- `audit_site` now says what the website is about: `business` lists what it sells with the prices on its pages, what kind of business it is, its customers, places, languages, competitors, search topics and the questions buyers ask. Facts from the website name the page they came from, and a competitor that only the AI suggested says so.
+- New option `ai_reading` for `audit_site`: an AI model reads the same pages for better offers, competitors and questions, in the website's own language. It is a small paid step on your own Apify account, off unless you ask for it, and `quote_cost` prices it as `website_ai_reading`. The page rules stay as the backup when it cannot run.
+- New operations `business_get` and `business_save` keep the corrected facts with a project.
+- Site checks read the pages that sell first, a few at a time. A health score can move a few points because other pages are read now, without a change on the website.
+- A robot check or a maintenance notice is no longer scored as if it were the website. The check says the website could not be read and gives no score.
+- Standard ports no longer appear in page addresses.
+- Dashboard: a new project starts with one address and one press, and shows a full report to correct before anything is saved. Nothing typed is lost when the tab closes.
+- Dashboard: what a check costs is explained on one page, the glossary, and no longer on each screen. Spending caps, limit checks and receipts work as before, and assistants still show `cost_line` and wait for a yes.
+- Dashboard: the first minutes after a new sign-in wait and try again when Apify is still opening the account.
+
 ## 0.5.14
 - The dashboard accepts its new web address. Links to review a schedule open there, and the earlier address keeps working while people switch.
 - One short address for every assistant: citebase.dev/mcp. It leads to the same Apify sign-in and the same tools. The longer address keeps working, so nobody has to reconnect.

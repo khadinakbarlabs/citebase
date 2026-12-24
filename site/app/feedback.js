@@ -78,11 +78,19 @@
         h('div', {}, stats, h('i', { class: 'bone-panel' }))));
     return h('div', { class: 'bones', 'aria-hidden': 'true' }, h('i', { class: 'bone-title' }), stats, rows);
   }
+  // "Apify is still opening your account. Trying again.": a line a screen can hold. It shows itself while requests wait
+  // for that (CB.accountWait in core.js).
+  function showWait(el, on) { el.classList.toggle('is-on', on); el.textContent = on ? CB.accountWait.text : ''; }
+  CB.waitNote = function () {
+    var el = h('p', { class: 'wait-note', role: 'status' });
+    showWait(el, CB.accountWait.active());
+    return el;
+  };
   var SLOW_MS = 6000, VERY_SLOW_MS = 16000;
   CB.loadingView = function (host, text, shape) {
     var note = h('span', { class: 'load-note' });
     var box = h('div', { class: 'loading2', role: 'status', 'aria-live': 'polite' },
-      h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note),
+      h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.waitNote(),
       bones(shape));
     host.appendChild(box);
     var t1 = setTimeout(function () {
@@ -108,17 +116,39 @@
       'Google didn\u2019t finish that', 'Look at this project\u2019s history before importing again. If it keeps happening, reconnect Google.'],
     [/Choose a saved person from people_list/i, 'other', 'Choose a saved person first', ''],
     [/not one of this project's outreach target sites/i, 'other', 'That site isn\u2019t on this project\u2019s outreach list', 'Add it to the list first.'],
-    [/Turn on track_\w+ to choose/i, 'other', 'Turn that tracking on first', 'Then choose what to track.']
+    [/Turn on track_\w+ to choose/i, 'other', 'Turn that tracking on first', 'Then choose what to track.'],
+    [/a month is below one run's limit/i, 'other', 'These checks are more than this schedule\u2019s saved monthly limit', 'Ask fewer questions, pick fewer AI tools or track less, then try again.'],
+    [/^Set a monthly allowance from/i, 'other', 'Choose a higher number of checks a month', 'It has to cover one full set of checks.'],
+    [/check allowance was reached/i, 'other', 'This schedule has used all its checks for this month', 'It starts again next month.'],
+    [/schedule allowance could not be verified/i, 'other', 'Citebase could not count this month\u2019s checks', 'Look at Activity, then try again.'],
+    [/tracking check has no price yet/i, 'other', 'That tracking cannot start yet', 'Turn it off for now, or try again later.'],
+    [/Select saved question IDs/i, 'other', 'Choose at least one saved question', '']
   ];
   var CODE_WORD = /\b[a-z]+(?:_[a-z0-9]+)+\b/;
+  // What a check costs is explained in the Glossary, not here, so sentences about it are left out of service messages.
+  var CHARGE_WORD = /\b(?:charge[sd]?|charging|costs?|paid|spending|billing|billed|credits?|prepaid|overages?|allowances?|(?:monthly|platform) usage)\b/i, AMOUNT = /\$\s?\d/;
+  // Words in quotes are the person's own, like a question they typed about a price. So is what follows the last colon,
+  // unless it ends like a sentence: then the service wrote it.
+  var QUOTED = /(?:^|[\s(:])(?:"[^"]*"|\u201c[^\u201d]*\u201d|'(?:[^']|'(?=\w))*')(?=[\s.,;:)]|$)/g, TYPED = /:\s[^:]*[^:.!\s]\s*$/;
+  function forPeople(sentence) {
+    var ours = sentence.replace(QUOTED, ' ');
+    return !CODE_WORD.test(sentence) && !AMOUNT.test(ours) && !CHARGE_WORD.test(ours.replace(TYPED, ''));
+  }
+  // Quoted words stay in one piece, also when they hold a question mark.
+  function sentences(text) {
+    var held = [];
+    return text.replace(QUOTED, function (own) { held.push(own); return '\u0001'; }).replace(/[.!?]\s+/g, function (stop) { return stop.charAt(0) + '\n'; })
+      .replace(/\u0001/g, function () { return held.shift(); }).split('\n');
+  }
+  // A tip or a reason from the service, without the sentences meant for AI assistants. '' when nothing is left.
+  CB.plainText = function (text) { return sentences(String(text || '')).filter(forPeople).join(' ').trim(); };
   CB.plainError = function (raw) {
     var msg = String(raw || '');
     for (var i = 0; i < PLAIN.length; i++) if (PLAIN[i][0].test(msg)) return { kind: PLAIN[i][1], title: PLAIN[i][2], hint: PLAIN[i][3] };
-    if (!CODE_WORD.test(msg)) return null;
-    // Keep the sentences a person can use; drop the ones that name tools or settings by their code names.
-    var kept = msg.replace(/[.!?]\s+/g, function (stop) { return stop.charAt(0) + '\n'; }).split('\n').filter(function (part) { return !CODE_WORD.test(part); }).join(' ').trim();
-    // Only when the opening sentence survives: without it the rest has lost its subject.
-    return !CODE_WORD.test(msg.split(/[.!?]\s/)[0]) && kept.split(' ').length > 3 ? { kind: 'other', title: kept.replace(/[.\s]+$/, ''), hint: '' }
+    if (forPeople(msg)) return null;
+    // Keep the sentences a person can use. Only when the opening one survives: without it the rest has lost its subject.
+    var kept = CB.plainText(msg);
+    return forPeople(sentences(msg)[0]) && kept.split(' ').length > 3 ? { kind: 'other', title: kept.replace(/[.\s]+$/, ''), hint: '' }
       : { kind: 'other', title: 'Citebase could not do that', hint: 'Try again. If it keeps happening, start it again from the project page.' };
   };
   CB.plainMessage = function (raw) {
@@ -137,11 +167,15 @@
   };
   CB.explainError = function (err) {
     var msg = String((err && err.message) || err || ''), status = err && (err.status || err.statusCode);
+    if (CB.usage && CB.usage.refusal(err))
+      return { kind: 'apify', title: 'Apify did not start Citebase', hint: 'Open your Apify account to see why. Your projects are safe.' };
     if (!navigator.onLine || /failed to fetch|networkerror|network request failed|load failed/i.test(msg))
       return { kind: 'offline', title: 'No connection to Citebase', hint: 'Check your internet connection, then try again.' };
     if (/timed? ?out|timeout/i.test(msg))
       return { kind: 'slow', title: 'Citebase took too long to answer', hint: 'Your Apify account may still be starting Citebase. Wait a moment and try again.' };
-    if (status === 401 || status === 403 || /unauthori[sz]ed|forbidden/i.test(msg))
+    if (status === 403)
+      return { kind: 'refused', title: 'Apify did not let Citebase read this account', hint: 'You are signed in. Wait a minute, then try again. If it keeps happening, check in Apify that this account can run Actors.' };
+    if (status === 401 || /unauthori[sz]ed|forbidden/i.test(msg))
       return { kind: 'auth', title: 'Your sign-in needs a refresh', hint: 'Sign in with Apify again to continue. Your projects are safe.' };
     if (status === 429 || /rate limit|too many requests/i.test(msg))
       return { kind: 'busy', title: 'Too many requests at once', hint: 'Wait about a minute, then try again.' };
@@ -153,11 +187,12 @@
     var e = CB.explainError(err), msg = String((err && err.message) || err || '');
     var actions = h('div', { class: 'err-actions' });
     if (retry) actions.appendChild(h('button', { class: 'btn', type: 'button', onclick: retry }, icon('refresh', 'fb-icon sm'), h('span', { text: 'Try again' })));
+    if (e.kind === 'apify') actions.appendChild(CB.usage.openLink());
     if (location.hash && location.hash !== '#/') actions.appendChild(h('a', { class: 'btn ghost', href: '#/', text: 'Back to projects' }));
     return h('section', { class: 'err2 is-' + e.kind },
       h('div', { class: 'err-mark' }, icon(e.kind === 'offline' ? 'wifi-off' : 'alert')),
       h('div', { class: 'err-body' }, h('h2', { text: e.title }), h('p', { text: e.hint }), actions,
-        msg && msg !== e.title ? h('details', { class: 'err-more' }, h('summary', { text: 'Technical details' }), h('code', { text: msg })) : null));
+        msg && msg !== e.title && e.kind !== 'apify' ? h('details', { class: 'err-more' }, h('summary', { text: 'Technical details' }), h('code', { text: msg })) : null));
   };
 
   /* ---------- offline notice ---------- */
@@ -171,6 +206,15 @@
   }
   addEventListener('online', net); addEventListener('offline', net); net();
 
+  /* ---------- waiting for Apify to open a new sign-in's account ---------- */
+  // A screen without a line of its own gets a strip at the top: on the front window, or on the page when none is open.
+  var opening = h('div', { class: 'offline', role: 'status', hidden: true }, icon('info', 'fb-icon sm'), h('span', { text: CB.accountWait.text }));
+  CB.accountWait.onChange(function (on) {
+    var front = Array.from(document.querySelectorAll('dialog[open]')).pop() || document.body;
+    document.querySelectorAll('.wait-note').forEach(function (el) { showWait(el, on); });
+    front.appendChild(opening);
+    opening.hidden = !on || !!front.querySelector('.wait-note');
+  });
   /* ---------- overview numbers count up once when they first appear ---------- */
   var COUNT_MS = 700;
   var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;

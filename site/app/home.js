@@ -172,7 +172,6 @@
   }
 
   /* ---------- "Suggested next": the other recommendations, kept quiet under the queue ---------- */
-  function chip(text, cls) { return h('span', { class: 'home-chip' + (cls ? ' ' + cls : ''), text: text }); }
   // How much it helps as three dots, and how long it takes as a clock chip. The words stay for screen readers and on hover.
   function impact(help) {
     var n = help === 'Big help' ? 3 : help === 'Some help' ? 2 : 1;
@@ -191,7 +190,7 @@
       h('span', { class: 'home-next-n', 'aria-hidden': 'true', text: String(i + 1) }),
       h('div', { class: 'home-next-body' },
         h('h3', { text: item.title }), item.text ? h('p', { text: item.text }) : null,
-        h('div', { class: 'home-chips' }, impact(item.help), timeChip(item.time), CB.money.isPaid(item.cost) ? chip(item.cost, 'paid') : null)),
+        h('div', { class: 'home-chips' }, impact(item.help), timeChip(item.time))),
       h('div', { class: 'home-next-go' }, main));
   }
   function nextCard(ctx) {

@@ -25,11 +25,15 @@ import urllib.parse
 import urllib.request
 import urllib.robotparser
 import zlib
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from html.parser import HTMLParser
 
 import site_blockers as sb
+import site_business as sz
 import site_deep as sd
+import site_standin
+from site_queue import ReadingOrder, explains_business, offered_links, translated
+from site_rounds import next_round, timed_alone, together
 
 UA_TEMPLATE = "Mozilla/5.0 (compatible; CitebaseAudit/{version}; +https://github.com/khadinakbarlabs/citebase)"
 FALLBACK_VERSION = "unknown"  # used when the plugin manifest is not next to this script (for example in the connector)
@@ -68,9 +72,8 @@ AI_CRAWLERS = ANSWER_BOTS + TRAINING_BOTS
 TITLE_RANGE = (15, 100)  # only flag titles that are clearly too short or absurdly long; longer is fine if it states the topic
 MONEY_PAGE = re.compile(r"/(pricing|prices?|plans|vs|versus|alternatives?|compare|comparison|best)(\b|[-_/])", re.I)
 MIN_PAGES_FOR_MONEY_CHECK = 10
-# Pages read before the rest of the queue: pricing and comparison pages only ("best" posts wait their turn), at most 10.
+# Pages read before the rest of the queue: pricing and comparison pages ("best" posts wait their turn). See site_queue.py.
 PRIORITY_PAGE = re.compile(r"/(pricing|prices?|plans|vs|versus|alternatives?|compare|comparison)(\b|[-_/])", re.I)
-MAX_PRIORITY_PAGES = 10
 MONEY_PAGE_MIN_INLINKS = 5
 DESC_RANGE = (70, 160)
 THIN_WORDS = 100  # near-empty only; word count is not a quality signal
@@ -398,7 +401,7 @@ def follow_detail(url: str, limit: int = 6) -> tuple[dict, list[str], list[int],
     res = fetch(url)
     while res.get("status") in (301, 302, 303, 307, 308) and len(chain) <= limit:
         try:
-            nxt = urllib.parse.urljoin(chain[-1], res["headers"].get("location", ""))
+            nxt = plain_port(urllib.parse.urljoin(chain[-1], res["headers"].get("location", "")))
         except ValueError:
             break
         codes.append(res["status"])
@@ -415,8 +418,13 @@ def follow(url: str, limit: int = 6) -> tuple[dict, list[str]]:
     return res, chain
 
 
+def plain_port(url: str) -> str:
+    """'https://shop.com:443/tea' -> 'https://shop.com/tea': some servers name the standard port when they redirect."""
+    return re.sub(r"^(https://[^/?#]+):443(?=[/?#]|$)|^(http://[^/?#]+):80(?=[/?#]|$)", r"\1\2", url, flags=re.I)
+
+
 def norm(url: str) -> str:
-    p = urllib.parse.urlsplit(url)
+    p = urllib.parse.urlsplit(plain_port(url))
     return urllib.parse.urlunsplit((p.scheme, p.netloc.lower(), p.path or "/", p.query, ""))
 
 
@@ -491,8 +499,14 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
         (internal if is_internal else external).add(absu)
     types, bad_schema = schema_types(p.jsonld)
     robots_meta = (p.meta.get("robots", "") + " " + res["headers"].get("x-robots-tag", "")).lower().strip()
+    text, title = " ".join(p.text), re.sub(r"\s+", " ", p.title).strip()
+    words = len(re.findall(r"\b\w+\b", text))
+    elsewhere = {safe_norm(link) for link in internal} - {safe_norm(url), safe_norm(chain[-1])}
+    stand_in = site_standin.kind_of(title, p.headings.get("h1", []), "\n".join(p.text), words, len(elsewhere))
+    if stand_in:  # not the owner's page, so it counts as one that was not read
+        return {**page, "stand_in": stand_in}
     page.update({
-        "title": re.sub(r"\s+", " ", p.title).strip(),
+        "title": title,
         "meta_description": p.meta.get("description", "").strip(),
         "meta_keywords": p.meta.get("keywords", "")[:500],
         "h1": p.headings.get("h1", []),
@@ -505,7 +519,7 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
         "og_title": p.meta.get("og:title", ""),
         "og_image": p.meta.get("og:image", ""),
         "viewport": bool(p.meta.get("viewport")),
-        "word_count": len(re.findall(r"\b\w+\b", " ".join(p.text))),
+        "word_count": words,
         "images": len(p.images),
         "images_missing_alt": sum(1 for i in p.images if i["alt"] is None),  # alt="" is valid for decorative images
         "scripts": p.scripts,
@@ -522,7 +536,33 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
     })
     page.update(sb.page_facts(p, chain[-1], host, html))
     page.update(sd.page_facts(p, chain[-1], host, html, res["headers"]))
+    try:
+        page.update(sz.page_facts(p, chain[-1], host, html))
+    except Exception as err:  # what the page says about the business is extra: it must never cost the page its checks
+        page["business_error"] = type(err).__name__
     return page
+
+
+def _sitemaps(origin: str, addresses: list[str], answers: list) -> tuple[list[dict], list[str]]:
+    """What each sitemap answered, and the page addresses they list. Child sitemaps are read side by side too."""
+    rows, children = [], []
+    for sm, (res, chain) in zip(addresses, answers):
+        body = decode(res["body"], res["headers"]) if res.get("status") == 200 else ""
+        is_index, locs = "<sitemapindex" in body, body.count("<loc>")
+        listed = sb.sitemap_locs(body, MAX_CHILD_SITEMAPS - len(children)) if is_index else []
+        rows.append(({"url": sm, "final_url": chain[-1], "status": res.get("status"), "index": is_index,
+                      "urls": 0 if is_index else locs, "children": locs if is_index else 0}, body, len(listed)))
+        children += listed
+    read = iter(together([lambda u=urllib.parse.urljoin(origin + "/", c): follow(u) for c in children]))
+    urls: list[str] = []
+    for row, body, below in rows:
+        if not row["index"]:
+            urls += sb.sitemap_locs(body, MAX_SITEMAP_URLS - len(urls))
+        for _ in range(below):
+            child, _ = next(read)
+            if child.get("status") == 200:
+                urls += sb.sitemap_locs(decode(child["body"], child["headers"]), MAX_SITEMAP_URLS - len(urls))
+    return [row for row, _, _ in rows], urls
 
 
 def site_signals(origin: str) -> tuple[dict, urllib.robotparser.RobotFileParser]:
@@ -536,43 +576,42 @@ def site_signals(origin: str) -> tuple[dict, urllib.robotparser.RobotFileParser]
         sig["ai_crawler_access"] = {bot: None for bot in AI_CRAWLERS}  # unknown: robots.txt unreachable
     else:
         sig["ai_crawler_access"] = {bot: rp.can_fetch(bot, origin + "/") for bot in AI_CRAWLERS}
-    sitemaps = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", txt) or [urllib.parse.urljoin(origin, "/sitemap.xml")]
-    sig["sitemaps"] = []
-    sitemap_urls: list[str] = []
-    child_reads = 0
-    for sm in sitemaps[:5]:
-        sm = urllib.parse.urljoin(origin + "/", sm)  # robots.txt may use relative paths
-        r, sm_chain = follow(sm)
-        body = decode(r["body"], r["headers"]) if r.get("status") == 200 else ""
-        is_index = "<sitemapindex" in body
-        locs = body.count("<loc>")
-        if not is_index:
-            sitemap_urls += sb.sitemap_locs(body, MAX_SITEMAP_URLS - len(sitemap_urls))
-        else:
-            for child in sb.sitemap_locs(body, MAX_CHILD_SITEMAPS - child_reads):
-                child_reads += 1
-                cr, _ = follow(urllib.parse.urljoin(origin + "/", child))
-                if cr.get("status") == 200:
-                    sitemap_urls += sb.sitemap_locs(decode(cr["body"], cr["headers"]),
-                                                    MAX_SITEMAP_URLS - len(sitemap_urls))
-        sig["sitemaps"].append({"url": sm, "final_url": sm_chain[-1], "status": r.get("status"), "index": is_index,
-                                "urls": 0 if is_index else locs, "children": locs if is_index else 0})
-    llms, _ = follow(urllib.parse.urljoin(origin, "/llms.txt"))
-    sig["llms_txt"] = llms.get("status") == 200 and "html" not in llms["headers"].get("content-type", "")
+    named = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", txt) or [urllib.parse.urljoin(origin, "/sitemap.xml")]
+    sitemaps = [urllib.parse.urljoin(origin + "/", sm) for sm in named[:5]]  # robots.txt may use relative paths
     host = urllib.parse.urlsplit(origin).netloc
-    _, http_chain = follow(f"http://{host}/")
+    alt_host = host[4:] if host.startswith("www.") else "www." + host
+    (llms, _), (_, http_chain), (alt_res, alt_chain), not_found, *answers = together([
+        lambda: follow(urllib.parse.urljoin(origin, "/llms.txt")), lambda: follow(f"http://{host}/"),
+        lambda: follow(f"https://{alt_host}/"), lambda: fetch(urllib.parse.urljoin(origin, NOT_FOUND_PROBE)),
+        *(lambda u=sm: follow(u) for sm in sitemaps)])
+    sig["sitemaps"], sitemap_urls = _sitemaps(origin, sitemaps, answers)
+    sig["llms_txt"] = llms.get("status") == 200 and "html" not in llms["headers"].get("content-type", "")
     sig["http_redirect_chain"] = http_chain
     sig["http_to_https"] = len(http_chain) > 1 and http_chain[-1].startswith("https://")
-    alt_host = host[4:] if host.startswith("www.") else "www." + host
-    alt_res, alt_chain = follow(f"https://{alt_host}/")
     if alt_res.get("status") == 0 and len(alt_chain) == 1:
         sig["www_consolidated"] = None  # alternate host does not resolve: fine
     else:
         sig["www_consolidated"] = urllib.parse.urlsplit(alt_chain[-1]).netloc == host
-    not_found = fetch(urllib.parse.urljoin(origin, NOT_FOUND_PROBE))
     sig["soft_404"] = not_found.get("status") == 200
     sig["_sitemap_urls"] = sitemap_urls  # removed by crawl(); too long to keep in the report
     return sig, rp
+
+
+def _read_page(url: str, answer: tuple, host: str, rp: urllib.robotparser.RobotFileParser) -> dict:
+    """One page of the report from what follow_detail() brought back."""
+    res, ch, codes, loop = answer
+    try:
+        page = analyse_page(url, res, ch, host)
+    except Exception as err:  # one hostile page must not abort the whole audit
+        page = {"url": url, "final_url": ch[-1], "status": res.get("status"), "ms": res.get("ms"),
+                "redirects": len(ch) - 1, "error": f"analyse: {type(err).__name__}"}
+    if codes:
+        page["redirect_codes"] = codes
+    if loop:
+        page["redirect_loop"] = True
+    if "word_count" in page:
+        page["blocked_for"] = sb.blocked_for(rp, url)
+    return page
 
 
 def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = None) -> dict:
@@ -581,62 +620,52 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
     first, chain = follow(start)
     if first.get("status") == 0:
         raise SystemExit(f"Cannot reach {start}: {first.get('error')}")
-    parts = urllib.parse.urlsplit(chain[-1])
+    parts = urllib.parse.urlsplit(plain_port(chain[-1]))
     origin, host = f"{parts.scheme}://{parts.netloc}", parts.netloc.lower()
     signals, rp = site_signals(origin)
     seen: set[str] = set()
     pages: list[dict] = []
     inlinks: Counter = Counter()
     start_url = norm(chain[-1])
-    # Pricing and comparison pages jump the queue, so a large site's money pages are read before the page limit.
-    queue, money_queue, queued = deque([start_url]), deque(), {start_url}
+    # Pages that sell and pages that explain the business jump the queue, so both are read before the page limit.
+    queue, queued = ReadingOrder(start_url), {start_url}
     depth_of = {start_url: 0}
     stopped_early = False
-    jumped = 0  # pages moved to the front of the queue
-    while (queue or money_queue) and len(pages) < max_pages:
+    known = {start_url: (first, [start_url], [], False)}  # read a moment ago to find the site: not asked for twice
+    while queue and len(pages) < max_pages:
         if time_budget is not None and time.monotonic() - began > time_budget:
             stopped_early = True  # reported to the caller: the result covers fewer pages than asked for
             break
-        priority = bool(money_queue)
-        url = (money_queue or queue).popleft()
-        if url in seen:
-            continue
-        seen.add(url)
-        depth = depth_of[url]
-        if not rp.can_fetch("*", url):
-            pages.append({"url": url, "status": "blocked_by_robots", "depth": depth})
-            continue
-        res, ch, codes, loop = follow_detail(url)
-        try:
-            page = analyse_page(url, res, ch, host)
-        except Exception as err:  # one hostile page must not abort the whole audit
-            page = {"url": url, "final_url": ch[-1], "status": res.get("status"), "ms": res.get("ms"),
-                    "redirects": len(ch) - 1, "error": f"analyse: {type(err).__name__}"}
-        page["depth"] = depth
-        if priority:
-            page["priority"] = True
-        if codes:
-            page["redirect_codes"] = codes
-        if loop:
-            page["redirect_loop"] = True
-        if "word_count" in page:
-            page["blocked_for"] = sb.blocked_for(rp, url)
-        pages.append(page)
-        for link in page.get("internal_links", []):
-            n = safe_norm(link)
-            if n is None:
+        batch = next_round(queue, seen, max_pages - len(pages))
+        allowed = [url for url, _ in batch if rp.can_fetch("*", url)]
+        asked = [url for url in allowed if url not in known]
+        answers = known | dict(zip(asked, together([lambda u=url: follow_detail(u) for url in asked])))
+        for url, priority in batch:
+            depth = depth_of[url]
+            if url not in allowed:
+                pages.append({"url": url, "status": "blocked_by_robots", "depth": depth})
                 continue
-            inlinks[n] += 1
-            if n in depth_of and n not in seen:
-                depth_of[n] = min(depth_of[n], depth + 1)  # a shorter path found before the page was read
-            if n not in seen and n not in queued and len(queued) < MAX_QUEUE \
-                    and not SKIP_EXT.search(urllib.parse.urlsplit(n).path):
-                queued.add(n)
-                depth_of[n] = depth + 1
-                jump = jumped < MAX_PRIORITY_PAGES and PRIORITY_PAGE.search(urllib.parse.urlsplit(n).path + "/")
-                jumped += bool(jump)
-                (money_queue if jump else queue).append(n)
+            page = {**_read_page(url, answers[url], host, rp), "depth": depth, **({"priority": True} if priority else {})}
+            pages.append(page)
+            offered = {safe_norm(link) for link in offered_links(page)}
+            for link in page.get("internal_links", []):
+                n = safe_norm(link)
+                if n is None:
+                    continue
+                inlinks[n] += 1
+                if n in depth_of and n not in seen:
+                    depth_of[n] = min(depth_of[n], depth + 1)  # a shorter path found before the page was read
+                if n not in seen and n not in queued and len(queued) < MAX_QUEUE \
+                        and not SKIP_EXT.search(urllib.parse.urlsplit(n).path):
+                    queued.add(n)
+                    depth_of[n] = depth + 1
+                    path = urllib.parse.urlsplit(n).path + "/"
+                    copy = translated(n, pages[0].get("lang") or "")  # the same pages in another language come last
+                    queue.add(n, money=bool(PRIORITY_PAGE.search(path)) and not copy, pricing=bool(sb.PRICING_PAGE.search(
+                        path)), explains=0 if copy else explains_business(n, start_url) or (3 if n in offered else 0))
         time.sleep(delay)
+    pages = timed_alone(pages, fetch, lambda p: (p.get("ms") or 0) > SLOW_MS or (p.get("ttfb_ms") or 0) > sd.TTFB_SLOW_MS,
+                        None if time_budget is None else began + time_budget)
     # Canonical checks run first with most of the extra time; the HEAD sample gets what is left.
     canonical_deadline = None if time_budget is None else began + time_budget + CANONICAL_EXTRA_S * 0.6
     extra_deadline = None if time_budget is None else began + time_budget + CANONICAL_EXTRA_S
@@ -650,7 +679,7 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
         p["inlinks"] = inlinks.get(norm(p["url"]), 0)
         p["internal_link_count"] = len(p.pop("internal_links", []))
     sitemap_urls = signals.pop("_sitemap_urls", [])
-    complete = not stopped_early and not queue and not money_queue and len(queued) < MAX_QUEUE
+    complete = not stopped_early and not queue and len(queued) < MAX_QUEUE
     return {"start": start, "origin": origin, "crawled": len(pages), "signals": signals, "pages": pages,
             "stopped_early": stopped_early,
             "canonical_targets": canonicals,
@@ -693,6 +722,8 @@ def unreadable_reason(audit: dict) -> str | None:
         return None
     if not pages:
         return "no page was read before the time limit"
+    if pages[0].get("stand_in"):
+        return site_standin.REASONS[pages[0]["stand_in"]]
     first = pages[0].get("status")
     if first == "blocked_by_robots":
         return "the site's robots file tells crawlers not to read it"
@@ -979,6 +1010,7 @@ def main() -> int:
     audit = crawl(url, max(1, min(args.max_pages, MAX_CLI_PAGES)), max(0.0, args.delay))
     audit["checks"] = score(audit)
     audit["summary"] = summarise(audit["checks"])
+    audit["pages"] = [{k: v for k, v in p.items() if k != "business"} for p in audit["pages"]]  # only the hosted check uses it
     status = 0
     if args.out:
         try:

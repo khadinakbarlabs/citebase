@@ -6,6 +6,7 @@ import re
 from playwright.sync_api import expect
 
 from public_ui_journey import fits_viewport
+from setup_journey import audit_website
 
 
 def check_portfolio(page, base, call, ops):
@@ -76,38 +77,20 @@ def check_portfolio(page, base, call, ops):
     page.get_by_role("button", name="+ New project", exact=True).click()
     form = page.get_by_role("dialog", name="New project")
     offset = len(ops)
-    form.get_by_label("Website", exact=True).fill("harbor.example")
-    form.get_by_label("Website", exact=True).press("Enter")
-    expect(form.get_by_text("Step 2 of 4", exact=True)).to_be_visible()
-    form.get_by_role("button", name="Next").click()
-    expect(form.get_by_text("Step 3 of 4 \u00b7 Optional", exact=True)).to_be_visible()
-    form.get_by_role("button", name="Next").click()
-    form.get_by_role("button", name="Skip this step").click()
-    expect(form.get_by_text("Last step", exact=True)).to_be_visible()
-    # "Save without checking" sits next to the paid button, and the money line is read with that button.
-    expect(form.get_by_role("button", name="Save without checking")).to_be_visible()
-    expect(form.get_by_role("button", name="Create and check the site")).to_have_accessible_description(
-        re.compile("Apify charges a small usage fee"))
-    form.get_by_role("button", name="Create and check the site").click()
-    existing = form.get_by_role("link", name="Open existing project")
-    expect(existing).to_have_attribute("href", "#/p/harbor-example/home")
+    form.get_by_label("Website address").fill("harbor.example")
+    form.get_by_label("Website address").press("Enter")
+    # The website is saved already: say so before anything is read, and open that project.
+    expect(form.get_by_text("harbor.example is already saved as Harbor Studio.", exact=True)).to_be_visible()
+    expect(form.get_by_role("button", name="Add it again")).to_be_visible()
     assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[offset:])
-    expect(form.get_by_placeholder("yourbrand-com")).to_be_focused()
-    existing.click()
+    form.get_by_role("button", name="Open it").click()
+    expect(page).to_have_url(base + "/app/#/p/harbor-example/home")
     expect(page.get_by_role("heading", name="Harbor Studio", exact=True)).to_be_visible()
     check_interrupted_creation(page, base, ops)
     check_rename_and_delete(page, base, call, ops)
     check_older_actor(page, base, ops)
     check_audit_billing(page.context, base)
     page.set_viewport_size({"width": 1366, "height": 900})
-
-
-def finish_steps(dialog):
-    """Website, topics, rivals, Google: move on until the review step shows the two finish buttons."""
-    for _ in range(3):
-        dialog.get_by_role("button", name="Next").click()
-    dialog.get_by_role("button", name="Skip this step").click()
-    expect(dialog.get_by_role("button", name="Save without checking")).to_be_visible()
 
 
 def check_rename_and_delete(page, base, call, ops):
@@ -205,13 +188,14 @@ def check_interrupted_creation(page, base, ops):
     offset = len(ops)
     page.goto(base + "/app/#/new")
     dialog = page.get_by_role("dialog", name="New project")
-    dialog.get_by_label("Website", exact=True).fill("saved-once.example")
-    finish_steps(dialog)
-    dialog.get_by_role("button", name="Create and check the site").click()
-    dialog.get_by_role("link", name="Open existing project").click()
-    expect(page.get_by_role("heading", name="Saved Once", exact=True)).to_be_visible()
-    writes = [r["tool"] for r in ops[offset:] if r["tool"] in {"save_results", "audit_site"}]
-    assert writes == ["save_results"], writes
+    audit_website(page, "saved-once.example")
+    # The project was saved but its confirmation got lost: it is found again and finished, never made twice.
+    dialog.get_by_role("button", name="Save project").click()
+    expect(page).to_have_url(base + f"/app/#/p/{slug}/home")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    writes = [r["arguments"].get("operation") or r["tool"] for r in ops[offset:]
+              if r["tool"] == "save_results" or r["arguments"].get("operation") == "business_save"]
+    assert writes[:2] == ["save_results", "business_save"] and writes.count("save_results") == 1, writes
     # The route stays: it only touches this one save. Removing a page's last route while its reads are still in
     # flight lets the browser answer them first, and the shared handler then fails with "Route is already handled".
 
@@ -247,13 +231,9 @@ def check_older_actor(page, base, ops):
     offset = len(ops)
     page.goto(base + "/app/#/new")
     dialog = page.get_by_role("dialog", name="New project")
-    dialog.get_by_label("Website", exact=True).fill("older-contract.example")
-    finish_steps(dialog)
-    dialog.get_by_role("button", name="Create and check the site").click()
-    expect(dialog.get_by_role("heading", name="Site audit saved")).to_be_visible()
-    dialog.get_by_role("button", name="Close", exact=True).last.click()
-    directory = page.get_by_role("region", name="Project directory")
-    expect(directory.get_by_role("link", name=re.compile("Older Contract"))).to_be_visible()
+    audit_website(page, "older-contract.example")
+    dialog.get_by_role("button", name="Save project").click()
+    expect(page).to_have_url(base + "/app/#/p/older-contract-example/home")
     saves = [r["arguments"] for r in ops[offset:] if r["tool"] == "save_results"]
     assert len(saves) == 1 and "create_only" not in saves[0]
     page.unroute(api_url, old_history)
@@ -262,7 +242,7 @@ def check_older_actor(page, base, ops):
 
 
 def check_audit_billing(context, base):
-    """Both entry points keep Apify's billing recovery link inside the active dialog."""
+    """Both entry points keep the plain refusal and its link to Apify inside the active dialog."""
     page = context.new_page()
     errors, declined = [], []
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -280,14 +260,14 @@ def check_audit_billing(context, base):
     page.get_by_role("button", name="Run site audit").click()
     dialog = page.get_by_role("dialog", name="Site audit")
     dialog.get_by_role("button", name="Start audit").click()
-    expect(dialog.get_by_role("link", name="Open Apify Billing")).to_have_attribute("href", "https://console.apify.com/billing")
+    expect(dialog.get_by_role("link", name="Open Apify", exact=True)).to_have_attribute("href", "https://console.apify.com/billing")
+    expect(dialog.get_by_text("Apify did not start this check. Open your Apify account to see why.", exact=True)).to_be_visible()
     dialog.press("Escape")
     page.goto(base + "/app/#/new")
     dialog = page.get_by_role("dialog", name="New project")
-    dialog.get_by_label("Website", exact=True).fill("billing-fixture.example")
-    finish_steps(dialog)
-    dialog.get_by_role("button", name="Create and check the site").click()
-    expect(dialog.get_by_role("link", name="Open Apify Billing")).to_have_attribute("href", "https://console.apify.com/billing")
-    expect(dialog.get_by_role("button", name="Create and check the site")).to_be_enabled()
-    assert declined == ["audit_site", "save_results"] and not errors, (declined, errors)
+    dialog.get_by_label("Website address").fill("billing-fixture.example")
+    dialog.get_by_role("button", name="Audit my website").click()
+    expect(dialog.get_by_role("link", name="Open Apify", exact=True)).to_have_attribute("href", "https://console.apify.com/billing")
+    expect(dialog.get_by_role("button", name="Try again")).to_be_enabled()
+    assert declined == ["audit_site"] * 3 and not errors, (declined, errors)
     page.close()

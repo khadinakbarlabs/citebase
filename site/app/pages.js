@@ -1,5 +1,5 @@
 /* Citebase dashboard pages built on Apify's API: Activity (runs), Schedules, Account, and the getting-started
-   checklist. Billing figures are read directly from the signed-in Apify account. */
+   checklist. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, F = CB.flows;
@@ -194,6 +194,6 @@
   };
 
   /* ---------- account ---------- */
-  // Drawn in settings-ui.js: spend bar, Apify account, sign out, credits and the assistant link.
+  // Drawn in settings-ui.js: who is signed in, sign out, where projects are saved and the assistant link.
   P.account = function (main) { return CB.settingsUI.account(main); };
 })();

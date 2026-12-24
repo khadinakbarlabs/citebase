@@ -4,12 +4,13 @@ import json
 import re
 import subprocess
 import tempfile
-from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
+
+from setup_journey import audit_website
 
 
 def expect_signed_in(page):
@@ -61,6 +62,36 @@ def check_second_browser(pw, base, rules, cookies):
     print("PASS look settings chosen in one browser appear in a second one, never in the sample or the landing page")
 
 
+def check_opening_account(page):
+    """Apify refuses a new sign-in's first requests for a while: the page says what it waits for, and goes on by itself."""
+    opening = page.get_by_text("Apify is still opening your account. Trying again.", exact=True)
+    expect(opening.filter(visible=True)).to_have_count(1)
+    if os.environ.get("CITEBASE_SCREENSHOTS"):
+        page.screenshot(path=str(Path(os.environ["CITEBASE_SCREENSHOTS"]) / "opening-account-projects.png"))
+    expect(page.get_by_role("heading", name="Add your first website")).to_be_visible(timeout=15_000)
+    expect(opening.filter(visible=True)).to_have_count(0)
+
+
+def check_first_audit(page, base):
+    """The first site audit of a new sign-in waits the same way, inside the New project window."""
+    opening = page.get_by_text("Apify is still opening your account. Trying again.", exact=True)
+    urlopen(base + "/fixture-refuse?tool=audit_site&times=2").read()
+    page.get_by_role("button", name="+ New project", exact=True).click()
+    form = page.get_by_role("dialog", name="New project")
+    form.get_by_label("Website address").fill("second-relay.example")
+    form.get_by_role("button", name="Audit my website").click()
+    expect(opening.filter(visible=True)).to_have_count(1)
+    if os.environ.get("CITEBASE_SCREENSHOTS"):
+        page.screenshot(path=str(Path(os.environ["CITEBASE_SCREENSHOTS"]) / "opening-account.png"))
+    expect(form.get_by_role("heading", name="What you sell")).to_be_visible(timeout=15_000)
+    form.get_by_role("button", name="Close", exact=True).click()
+    page.get_by_role("dialog", name="Leave this setup?").get_by_role("button", name="Discard it").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    # Closing the window steps back in the history; a reload in the same moment would be cancelled by that step.
+    page.wait_for_function("() => !(history.state && history.state.cbSetup)")
+    print("PASS a new sign-in that Apify refuses at first: the projects page and the first site audit wait, say so and go on")
+
+
 def main():
     script = Path(__file__).with_name("site_session_fixture.cjs")
     with tempfile.TemporaryDirectory() as output, tempfile.TemporaryDirectory() as profile:
@@ -109,25 +140,16 @@ def main():
                 expect(page.get_by_role("button", name="Copy first question")).to_be_visible()
                 page.get_by_role("link", name="Back to projects").click()
                 page.get_by_role("link", name="Account", exact=True).click()
-                credit = page.get_by_role("region", name="Remaining prepaid credits")
-                expect(credit).to_contain_text("No balance recorded")
-                credit.get_by_role("button", name="Record a balance").click()
-                credit.get_by_label("Remaining prepaid usage (USD)").fill("23.45")
-                credit.get_by_label("Billing period ends").fill(str(date.today() + timedelta(days=40)))
-                credit.get_by_role("button", name="Save checked balance").click()
-                expect(credit).to_contain_text("$23.45")
-                expect(page.locator(".account-usage")).to_contain_text("$23.45")
-                page.reload()
-                expect(credit).to_contain_text("$23.45")
-                credit.get_by_role("button", name="Update balance").click()
-                credit.get_by_label("Remaining prepaid usage (USD)").fill("0")
-                credit.get_by_role("button", name="Save checked balance").click()
-                expect(credit).to_contain_text("Prepaid balance was zero")
+                who = page.get_by_role("region", name="Apify account")
+                expect(who.get_by_text("fixture-owner-1", exact=True)).to_be_visible()
+                expect(who.get_by_role("button", name="Sign out")).to_be_visible()
+                expect(page.get_by_role("link", name="Open your Apify account")).to_have_attribute("href", "https://console.apify.com/")
+                expect(page.get_by_role("link", name="Glossary", exact=True)).to_have_attribute("href", "../glossary/")
                 page.get_by_role("link", name="Projects", exact=True).click()
                 desktop_size = page.viewport_size
                 page.set_viewport_size({"width": 800, "height": 850})
                 page.locator(".account-trigger").click()
-                expect(page.locator(".account-usage")).to_be_visible()
+                expect(page.locator(".account-list").get_by_role("link", name="Account", exact=True)).to_be_visible()
                 page.keyboard.press("Escape")
                 assert page.locator("#crumbs").evaluate("(nav) => nav.scrollWidth <= nav.clientWidth")
                 page.set_viewport_size(desktop_size)
@@ -146,18 +168,15 @@ def main():
                 expect(page.get_by_role("heading", name="Add your first website")).to_be_visible()
                 page.get_by_role("button", name="+ New project", exact=True).click()
                 form = page.get_by_role("dialog", name="New project")
-                form.get_by_label("Website", exact=True).fill("first-relay.example")
-                for _ in range(3):
-                    form.get_by_role("button", name="Next").click()
-                form.get_by_role("button", name="Skip this step").click()
-                form.get_by_role("button", name="Create and check the site").click()
-                expect(form.get_by_role("heading", name="Site audit saved")).to_be_visible()
-                form.get_by_role("button", name="Close", exact=True).last.click()
+                audit_website(page, "first-relay.example")
+                form.get_by_role("button", name="Save project").click()
+                expect(page).to_have_url(base + "/app/#/p/first-relay-example/home")
+                page.get_by_role("link", name="Projects", exact=True).first.click()
                 expect(page.get_by_role("region", name="Project directory").get_by_role(
                     "heading", name="First Relay", exact=True)).to_be_visible()
                 writes = [call for call in project_calls if call["tool"] in {"save_results", "audit_site"}]
-                assert [call["tool"] for call in writes] == ["save_results", "audit_site"]
-                assert writes[0]["arguments"]["project"] == "first-relay-example" and writes[0]["arguments"]["create_only"]
+                assert [call["tool"] for call in writes] == ["audit_site", "audit_site", "save_results"]
+                assert writes[2]["arguments"]["project"] == "first-relay-example" and writes[2]["arguments"]["create_only"]
                 assert any(call["tool"] == "get_history" for call in project_calls)
                 assert not remote_actor_calls
                 print("PASS signed-in first project and saved audit through the same-origin Actor function")
@@ -204,15 +223,18 @@ def main():
                 ctx, page = open_browser()
                 page.goto(base + "/app/")
                 expect(page.get_by_role("heading", name="Do AI tools recommend your business?")).to_be_visible()
-                expect(page.get_by_text("Apify is the service that runs your checks. Creating an account is free. Citebase charges no fee of its own.")).to_be_visible()
+                expect(page.get_by_text("Apify is the service that runs your checks.", exact=True)).to_be_visible()
                 expect(page.get_by_role("link", name="Try sample data")).to_have_attribute("href", "./?demo=1")
                 expect(page.get_by_role("status")).to_have_count(0)
                 page.wait_for_timeout(500)
                 expect(page).to_have_url(base + "/app/")
                 page.get_by_role("button", name="Sign in with Apify").click()
                 expect(page).to_have_url(re.compile(r"^https://console\.apify\.com/authorize/oauth\?"))
+                urlopen(base + "/fixture-refuse?tool=get_history&times=1").read()
                 page.get_by_role("link", name="Allow fixture").click()
+                check_opening_account(page)
                 expect(page.get_by_text("fixture-owner-3", exact=True)).to_be_visible()
+                check_first_audit(page, base)
                 # A sign-in that can no longer be used (here: its saved session removed) says so plainly
                 # on reload and stays on Citebase, instead of opening Apify's account picker.
                 ctx.clear_cookies(name=re.compile(r"_session_"))
@@ -226,7 +248,7 @@ def main():
                     # Three deliberate Apify visits (first sign-in, re-sign-in, sign-in after restart); signing out
                     # or losing a sign-in never bounces a tab to Apify. Only the fresh owner's write starts a run.
                     assert json.load(count) == {"consents": 3, "starts": 1}
-                print("PASS OAuth sign-in, dashboard CTA, browser restart, cross-tab sign-out without BroadcastChannel, stale paid request blocked, sign-in screen on restart and plain notice when a sign-in ended")
+                print("PASS OAuth sign-in, dashboard CTA, browser restart, cross-tab sign-out without BroadcastChannel, stale request blocked, sign-in screen on restart and plain notice when a sign-in ended")
         finally:
             server.terminate()
             server.wait(timeout=5)

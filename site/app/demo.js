@@ -333,9 +333,6 @@
     if (m && acts[m[1]]) return { id: m[1], username: 'khadinakbar', name: acts[m[1]][0], title: acts[m[1]][1] };
     if (/^schedules/.test(path)) return { items: [{ id: 'sc1', name: 'citebase-acme-payroll', title: 'Citebase: acme-payroll', cronExpression: '0 8 1 * *', timezone: 'Europe/London',
       isEnabled: true, nextRunAt: day(-12), lastRunAt: day(18), actions: [{}, {}, {}] }] };
-    if (path === 'users/me') return { username: 'sample-user', plan: { id: 'STARTER', monthlyUsageCreditsUsd: 20, dataRetentionDays: 14 } };
-    if (path === 'users/me/usage/monthly') return { usageCycle: { startAt: day(20), endAt: day(-10) }, totalUsageCreditsUsdAfterVolumeDiscount: 9 };
-    if (path === 'users/me/limits') return { monthlyUsageCycle: { startAt: day(20), endAt: day(-10) }, current: { monthlyUsageUsd: 9 }, limits: { maxMonthlyUsageUsd: 30 } };
     if (/^key-value-stores/.test(path)) return { id: 'sample-store' };
     throw new Error('Not in the sample.');
   } };

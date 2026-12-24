@@ -162,8 +162,6 @@
 .home-next-body p { margin: 3px 0 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .home-chips { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: 8px; }
 .home-chip { font-size: var(--fs-xs); font-weight: 500; padding: 2px 8px; border-radius: var(--r-pill); background: var(--card-2); color: var(--ink-2); }
-.home-chip.big { background: var(--good-soft); color: var(--good); }
-.home-chip.paid { background: var(--warn-soft); color: var(--warn); }
 .home-next-go { align-self: center; }
 .home-side { display: grid; gap: 1rem; min-width: 0; }
 .home-side > .card { margin-bottom: 0; }
@@ -202,10 +200,6 @@ body .report-grid > .report-tile { margin-bottom: 0; }
 .report-tile h2 { font-size: var(--fs-xl); }
 .report-tile p { margin: 0 0 .4rem; }
 .report-tile .btn { justify-self: start; }
-
-/* ---------- account menu in the header ---------- */
-
-.account-usage { font-weight:600; color: var(--ink) !important; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 900px) {
   .home-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "first" "side" "rest"; }

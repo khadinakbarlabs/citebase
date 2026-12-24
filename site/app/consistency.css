@@ -121,6 +121,7 @@ body .gr-table td { font-size: var(--fs-sm); }
 /* No text below the caption size. */
 body .flat { font-size: var(--fs-xs); }
 body .banner { margin-bottom: 20px; }
+body .form > .banner { margin: 0; }
 
 /* The key under a tone bar wears the bar's own colours. */
 body .legend i.m-positive { background: var(--good); }
@@ -130,12 +131,12 @@ body .legend i.m-negative { background: var(--bad); }
 
 /* Plain fold lines ("Details", "How it works"): one quiet arrow in place of the browser's triangle.
    A summary that is only a mark ("?", "i", an icon) has an aria-label and draws itself, so it gets no arrow. */
-body details:not(.audit-finding, .c6-fold, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class]) { list-style: none; cursor: pointer; }
-body details:not(.audit-finding, .c6-fold, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class])::-webkit-details-marker { display: none; }
-body details:not(.audit-finding, .c6-fold, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class], [aria-label])::before {
+body details:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class]) { list-style: none; cursor: pointer; }
+body details:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class])::-webkit-details-marker { display: none; }
+body details:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class], [aria-label])::before {
   content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 9px 2px 2px; border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor; opacity: .7; transform: rotate(-45deg); transition: transform .15s; }
-body details[open]:not(.audit-finding, .c6-fold, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class], [aria-label])::before { transform: rotate(45deg); }
+body details[open]:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class], [aria-label])::before { transform: rotate(45deg); }
 
 /* One help button: the quiet outline "?" used on every other page. */
 body .home-help { border: 0; background: transparent; color: var(--muted); }

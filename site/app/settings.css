@@ -31,7 +31,6 @@
 .c6-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.6rem .9rem;margin:.2rem 0}
 .c6-facts dt{font-size:var(--fs-xs);color:var(--muted)}
 .c6-facts dd{margin:.1rem 0 0;font-weight:600;font-size:var(--fs-md);font-variant-numeric:tabular-nums}
-.c6-money{margin:0;color:var(--muted);font-size:var(--fs-md);line-height:1.45}
 .c6-card-foot{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.2rem}
 .c6-head-card{margin-bottom:1rem}
 .c6-head-card .btn{justify-self:start;margin-top:.3rem}
@@ -54,36 +53,29 @@
 .c6-ask-t{display:flex;align-items:center;gap:.45rem;min-width:0;font-size:var(--fs-md)}
 .c6-ask-t .ic{flex:none;width:16px;height:16px;color:var(--muted)}
 
-/* Account spend */
-.c6-big{margin:.2rem 0 .5rem;font-size:var(--fs-lg);color:var(--muted)}
-.c6-big b{font:600 2rem/1.1 var(--display);color:var(--ink);font-variant-numeric:tabular-nums}
-.c6-meter{height:10px;border-radius:var(--r-pill);background:var(--fill-2);overflow:hidden;margin:0 0 .6rem}
-.c6-meter span{display:block;height:100%;border-radius:inherit;background:var(--solid)}
-.c6-meter[data-tone="warn"] span{background:var(--warn-dot)}
-.c6-meter[data-tone="over"] span{background:var(--bad)}
-.c6-spend{display:grid;gap:.4rem;align-content:start}
-.c6-spend .btn{justify-self:start;margin-top:.3rem}
+/* Account */
+.c6-who,.c6-card-plain{display:grid;gap:12px;align-content:start;justify-items:start}
+.c6-who .facts,.c6-who .c6-sub{width:100%}
+.c6-pair{display:grid;gap:16px;align-content:start}
+.c6-pair>.card{margin:0}
+.c6-foot{margin:16px 0 0}
+.c6-same{margin:0 0 16px}
 
 @media (max-width:600px){
   .c6-card{padding:.9rem}
   .c6-empty{flex-direction:column}
-  .c6-head-card .btn,.c6-spend .btn,.c6-empty .btn{width:100%;justify-content:center}
+  .c6-head-card .btn,.c6-empty .btn{width:100%;justify-content:center}
 }
 @media (prefers-reduced-motion:no-preference){
   .c6-row{transition:background var(--fast) var(--ease)}
 }
 
 .c6-head-card .c6-facts{margin:.7rem 0 .5rem}
-.c6-head-card .c6-money+.c6-money{margin-top:-.1rem}
-.c6-money{max-width:70ch}
-.c6-money:not(.c6-card .c6-money):not(.c6-head-card .c6-money):not(.c6-empty .c6-money):not(.c6-spend .c6-money){margin-bottom:1rem}
 .card>h3+.facts{margin-top:.6rem}
 .c6-grid.c6-assist{align-items:start}
 
 /* D-15: the button sits at the foot of every card, so cards in a row line up. */
 .c6-card-foot{margin-top:auto}
-.c6-card .c6-money{margin-top:auto}
-.c6-card .c6-card-foot{margin-top:.4rem}
 
 /* Reports tiles: icon beside the title */
 .report-tile h3{display:inline-flex;align-items:center;gap:.5rem}
@@ -96,11 +88,6 @@
 .rp-quiet{display:contents}
 .report-ic{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--r-sm);background:var(--brand-soft);color:var(--brand)}
 .report-ic .ic{width:16px;height:16px}
-
-/* One-tap folds for price and caution lines */
-.c6-fold summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
-.c6-fold p{margin:.2rem 0 0}
-.billing-more summary{cursor:pointer;color:var(--muted);font-size:var(--fs-md);min-height:40px;display:flex;align-items:center}
 
 /* Activity: a 14-day strip of squares (filled = done, striped = failed, ring = running) and a quieter runs table. */
 .act-strip-wrap{display:grid;gap:.35rem}
@@ -132,15 +119,8 @@ a.ext .ic{width:14px;height:14px;vertical-align:-2px}
 .sched-pip.on{background:var(--brand);border-color:var(--brand)}
 .sched-more>summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--muted);font-size:var(--fs-md)}
 
-.c6-left{margin:0;color:var(--ink-2);font-size:var(--fs-md);font-variant-numeric:tabular-nums}
-
 .act-stack{max-width:30px;margin-inline:auto}
 
 /* Busy days: one scaled bar per day, split by status, so the chart never spills out of its box. */
 .act-stack.is-dense{gap:1px;min-height:0}
 .act-stack.is-dense .act-cell{height:auto;min-height:3px;flex:1 1 0}
-/* The price fold is closed by default; a caret shows it opens. */
-.c6-fold summary{gap:.3rem;list-style:none}
-.c6-fold summary::-webkit-details-marker{display:none}
-.c6-fold summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform var(--fast)}
-.c6-fold[open] summary::after{transform:rotate(45deg)}

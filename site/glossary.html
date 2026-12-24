@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <title>Glossary — Citebase</title>
+  <meta name="description" content="What the words in Citebase mean, what each check costs and how to set a limit.">
+  <link rel="canonical" href="__SITE__/glossary/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/appearance.css">
+  <link rel="stylesheet" href="/landing.css">
+  <script src="/appearance.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="/"><img src="/favicon.svg" width="31" height="31" alt="">Citebase</a>
+    </div>
+  </header>
+  <main id="main" class="wrap legal">
+    <h1>Glossary</h1>
+    <p class="legal-date">Prices read on __READ_ON__, in US dollars</p>
+
+    <p>There is no Citebase subscription. Checks run in your own Apify account, and Apify charges that account for the checks you run.</p>
+
+    <h2 id="checks">What a check costs</h2>
+    <table>
+      <thead><tr><th scope="col">Check</th><th scope="col">Costs</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Website audit<small>up to 30 pages</small></th><td>Apify’s running cost<small>usually under a cent</small></td></tr>
+        <tr><th scope="row">AI reading<small>one website</small></th><td>Up to __READING__<small>up to __READING_FREE__ on Apify’s Free plan</small></td></tr>
+        <tr><th scope="row">First AI check<small>30 questions, 3 AI tools, asked once</small></th><td>About __PILOT__<small>never more than __PILOT_MOST__</small></td></tr>
+        <tr><th scope="row">Full AI check<small>30 questions, 3 AI tools, asked 3 times</small></th><td>About __FULL__<small>never more than __FULL_MOST__</small></td></tr>
+      </tbody>
+    </table>
+    <p>Your own AI check costs less with fewer questions or fewer AI tools. Count the answers: questions, times AI tools, times how often each is asked. Each answer costs up to __ANSWER__. Google’s AI Overview costs up to __OVERVIEW__ for each question.</p>
+    <p>Automatic checks cost the same again each time they run.</p>
+    <p>Apify’s running cost for Citebase itself comes on top of every check, also when an automatic check is skipped or stops early.</p>
+
+    <h2 id="limits">Set a limit</h2>
+    <p>Set a monthly limit in <a href="https://console.apify.com/billing" rel="noopener">Apify Billing</a>. Apify stops starting checks when you reach it. The same page shows what you have spent.</p>
+    <p>To stop automatic checks, open Automatic checks in your project’s settings and turn them off.</p>
+
+    <h2 id="words">Words</h2>
+    <dl>
+      <dt>Apify</dt><dd>The service that runs your checks and keeps your projects. You sign in with your Apify account.</dd>
+      <dt>Website audit</dt><dd>Citebase reads your pages, scores them and lists what to fix.</dd>
+      <dt>AI reading</dt><dd>An AI model reads the same pages to list what you sell, your competitors and what buyers ask.</dd>
+      <dt>AI check</dt><dd>Citebase asks AI tools such as ChatGPT your buyer questions and saves which companies they name.</dd>
+      <dt>Answer</dt><dd>One question asked to one AI tool once. AI tools answer differently each time, so a full check asks three times.</dd>
+      <dt>Automatic checks</dt><dd>The same checks again, on the days you picked, until you stop them.</dd>
+      <dt>Limit</dt><dd>The most one run may cost. Citebase sends it with every AI check and data search, and Apify stops the run there.</dd>
+      <dt>Running cost</dt><dd>What Apify charges for the computer time and storage a run uses.</dd>
+    </dl>
+
+    <h2 id="prices">Price list</h2>
+    <p>The most each job costs. Paying Apify plans often pay less. Starting a job can add up to __START__.</p>
+__PRICE_LIST__
+
+    <p class="legal-links"><a href="/app/">Open Citebase</a> · <a href="/terms/">Terms of service</a> · <a href="/privacy/">Privacy policy</a></p>
+  </main>
+</body>
+</html>

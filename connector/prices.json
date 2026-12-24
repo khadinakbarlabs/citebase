@@ -3,6 +3,24 @@
   "source": "Public pricing of the khadinakbar/* Actors on Apify. Prices change: re-check with fetch-actor-details before quoting.",
   "start_fee_usd": 5e-05,
   "usage_note": "usage_allowance_per_unit and usage_allowance_per_run are Apify compute billed to the caller on Actors where isPPEPlatformUsagePaidByUser is true, rounded up from sampled runs.",
+  "inside": {
+    "website_ai_reading": {
+      "actor": "apify/openrouter",
+      "unit": "website",
+      "per_unit": 0.005,
+      "per_request": 0.0,
+      "start_events": 1,
+      "start_fee_usd": 0.00001,
+      "usage_paid_by_caller": false,
+      "free_plan": {
+        "per_unit": 0.042,
+        "start_fee_usd": 0.001
+      },
+      "started_by": "audit_site with ai_reading=true",
+      "why": "Apify's own Actor for AI models, used by Citebase itself while it checks a website. The amount is the most one reading can cost under the limits in ai_model.py, not a sampled price.",
+      "verified_on": "2026-12-24"
+    }
+  },
   "jobs": {
     "broken_links": {
       "actor": "khadinakbar/broken-link-checker",

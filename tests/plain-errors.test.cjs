@@ -44,6 +44,52 @@ test('every refusal the service can send reaches a person without code words', (
   }
 });
 
+// What a check costs is explained in the Glossary. The dashboard never says it, not even in an error.
+const CHARGE_WORD = /\b(?:charge[sd]?|charging|costs?|paid|spending|billing|credits?|prepaid|allowances?|budget)\b|\$/i;
+test('every refusal the service can send reaches a person without a word about charges', () => {
+  const messages = [];
+  for (const file of fs.readdirSync(path.join(ROOT, 'connector')).filter(name => name.endsWith('.py'))) {
+    const text = fs.readFileSync(path.join(ROOT, 'connector', file), 'utf8');
+    for (const match of text.matchAll(/raise \w+\(\s*((?:f?"[^"]*"\s*)+)/g)) messages.push([...match[1].matchAll(/"([^"]*)"/g)].map(m => m[1]).join(''));
+  }
+  const about = messages.filter(message => CHARGE_WORD.test(message));
+  assert.ok(about.length > 8, 'some of them speak about charges');
+  for (const message of about) {
+    const shown = CB.plainMessage(message);
+    assert.ok(!CHARGE_WORD.test(shown), 'still speaks about charges: ' + shown + ' <= ' + message);
+    assert.ok(shown.length > 10, 'something is shown for: ' + message);
+  }
+});
+
+test('a schedule refusal says what to change, without amounts', () => {
+  assert.strictEqual(CB.plainMessage("A spending limit of $1.00 a month is below one run's limit of $2.50. Raise it or track less."),
+    'These checks are more than this schedule\u2019s saved monthly limit. Ask fewer questions, pick fewer AI tools or track less, then try again.');
+  assert.strictEqual(CB.plainMessage("This project's monthly check allowance was reached. No further checks started."),
+    'This schedule has used all its checks for this month. It starts again next month.');
+});
+
+test('words the person typed stay in a message, also when they are about a price', () => {
+  const raw = "The question 'How much does payroll cost?' is already on the list.";
+  assert.strictEqual(CB.plainMessage(raw), raw);
+  for (const own of ["Question 'What's the best app that costs less?' is already saved.", 'Question "Which app\u2019s plan costs less?" is already saved.',
+    'Question \u201cIs the \u2018free\u2019 plan really free?\u201d is already saved.', 'Search terms must be 80 characters or fewer: best credit union near me',
+    "Questions 'who's cheap' and 'what does it cost' are the same.", 'Write a shorter question: What does a credit check cost?'])
+    assert.strictEqual(CB.plainMessage(own), own);
+});
+
+test('quotes and colons do not let a sentence about our own charges through', () => {
+  for (const raw of ["The project's check is a paid one and isn't started.", "'Acme' costs more this month.", 'This is a paid check: ask first',
+    'Read this first: it is a paid check on your account.', "'One' and the paid 'two' are ready."])
+    assert.doesNotMatch(CB.plainMessage(raw), /paid|costs/, raw);
+  assert.strictEqual(CB.plainText("The question 'Is it free? What does it cost?' is saved. This is a paid check."), "The question 'Is it free? What does it cost?' is saved.");
+});
+
+test('a tip from the service keeps only the sentences a person can use', () => {
+  assert.strictEqual(CB.plainText('Look at your answers first. This is a paid check: call quote_cost and wait for a yes.'), 'Look at your answers first.');
+  assert.strictEqual(CB.plainText('Call quote_cost.'), '');
+  assert.strictEqual(CB.plainText(null), '');
+});
+
 test('a connection that could not be checked stays calm and shows no service wording', () => {
   const tile = CB.connectionTrouble({ error: 'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.', unchecked: true }, 'Reconnect');
   assert.strictEqual(tile.tone, 'off');

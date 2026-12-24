@@ -287,6 +287,25 @@
   var localHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   var session = 0, renewal = null, hosted = !(localHost && OA.session === false), broker = window.CitebaseSession;
   var remoteId = '', tokenVersion = 0, renewAfter = 0, canRefresh = false, verification = null, authReady = false;
+  // fresh-sign-in:start
+  // Apify can refuse an account's first requests for a short while right after it signs in. Only reads, and the site
+  // audit that saves nothing, are asked again, only then, and a little later each time. Returns the wait in
+  // milliseconds, or 0 to stop.
+  var REFUSED_WAITS_MS = [2000, 5000, 10000, 20000], FRESH_SIGN_IN_MS = 120000;
+  function refusalWait(at) {
+    var fresh = at.status === 403 && (at.readOnly || at.savesNothing) && at.sinceSignIn <= FRESH_SIGN_IN_MS;
+    return fresh ? REFUSED_WAITS_MS[at.tries] || 0 : 0;
+  }
+  // fresh-sign-in:end
+  var WANTED_CHECK_MS = 1000, signedInAt = -Infinity, accountWaits = 0, waitListeners = new Set();
+  // Any number of waiting requests is one wait for the page. feedback.js shows it.
+  function countWait(by) {
+    var before = accountWaits > 0;
+    accountWaits += by;
+    if ((accountWaits > 0) !== before) waitListeners.forEach(function (tell) { tell(accountWaits > 0); });
+  }
+  CB.accountWait = { text: 'Apify is still opening your account. Trying again.', active: function () { return accountWaits > 0; },
+    onChange: function (listener) { waitListeners.add(listener); return function () { waitListeners.delete(listener); }; } };
   function store(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) {} }
   function stored(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function resetSession() { session++; renewal = null; verification = null; projectReads.clear(); }
@@ -408,6 +427,7 @@
     if (result.signedIn) {
       setHostedSession(result);
       CB.justSignedIn = Boolean(code);
+      if (code) signedInAt = Date.now();
       var target = stored('cb.after');
       store('cb.after', null);
       if (code && target.startsWith('#/') && target.length <= 2048) history.replaceState(null, '', location.pathname + target);
@@ -478,12 +498,12 @@
 
   /* ---------- Citebase calls ---------- */
   var readTools = new Set(['get_history', 'quote_cost', 'next_steps', 'get_playbook', 'measure_recommendation_share',
-    'check_ai_content', 'check_outreach_draft', 'dashboard_storage_review', 'dashboard_balance_read', 'dashboard_settings_read']);
+    'check_ai_content', 'check_outreach_draft', 'dashboard_storage_review', 'dashboard_settings_read']);
   // Some list/get operations also create records or pause an expired schedule. Only replay known reads.
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
     'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check', 'indexnow_status', 'content_drafts_list',
-    'check_job_get', 'names_preview', 'share_get', 'project_export']);
+    'check_job_get', 'names_preview', 'share_get', 'project_export', 'business_get']);
   // Everything that changes a project: afterwards its saved reads are loaded again. tests/work-operations.test.cjs
   // fails when an operation of the service is in neither list.
   var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',
@@ -492,11 +512,14 @@
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
     'content_draft_save', 'project_rename', 'project_delete', 'check_job_save', 'check_job_clear',
     'plays_import', 'outreach_settings', 'outreach_finish', 'dnc_save', 'doc_link_save', 'doc_import_save',
-    'outlook_replies_save', 'people_message', 'share_stop']);
+    'outlook_replies_save', 'people_message', 'share_stop', 'business_save']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))
       || (tool === 'save_results' && args.check_only === true);
   }
+  // A site audit without a project only reads the website: nothing is saved, so a refused one may be asked again.
+  // It runs on the person's account, so it is never sent again when the connection was lost and it may be running.
+  function savesNothing(tool, args) { return tool === 'audit_site' && !args.project; }
   function changesProject(tool, args) {
     return args.project && ((tool === 'save_results' && args.check_only !== true) || tool === 'audit_site' || tool === 'scheduled_check'
       || (tool === 'import_ai_results' && args.save === true) || (tool === 'project_work' && workWrites.has(args.operation)));
@@ -511,6 +534,9 @@
     if (raw) error.raw = raw;
     if (plain) error.plain = plain;
     if (detail && typeof detail.type === 'string') error.type = detail.type;
+    // Apify's own reasons speak about the person's plan or limits. Every screen shows the one plain sentence instead.
+    const refused = CB.usage && CB.usage.refusal(error);
+    if (refused) error.message = refused;
     return error;
   }
   var canonicalActorRun = 'https://khadinakbar--citebase.apify.actor/run';
@@ -519,7 +545,13 @@
     var origin = location.origin;
     return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(origin) && url === origin + '/run';
   }
-  async function authenticatedJson(service, url, init, readOnly) {
+  async function authenticatedJson(service, url, init, readOnly, repeatable, wanted) {
+    var wait = { on: false };
+    try { return await sendSigned(service, url, init, readOnly, repeatable, wait, wanted); }
+    finally { if (wait.on) countWait(-1); }
+  }
+  // wanted(): whether somebody still waits for this answer. Once it says no, nothing is sent any more.
+  async function sendSigned(service, url, init, readOnly, repeatable, waiting, wanted) {
     var actor = service === 'Citebase';
     if (actor && !trustedActorRun(url)) throw new Error('The Citebase service address is not recognized.');
     var relay = actor && hosted && CB.hasProjectWork && url === canonicalActorRun;
@@ -535,8 +567,10 @@
     if (hosted && !readOnly) await verifyAccount(id);
     else if (hosted && renewAfter && Date.now() + 5000 >= renewAfter) await renew(id, CB.token);
     var advice = readOnly ? 'Check your connection and try again.' : 'Review the project or Activity to see whether the change went through.';
+    var refusals = 0;
     for (var attempt = 0; attempt < 2; attempt++) {
       requireSession(id);
+      if (wanted && !wanted()) throw new Error('Nobody waits for this any more, so it was not sent.');
       var token = CB.token;
       init.headers.Authorization = 'Bearer ' + token;
       if (actor && !relay && token && CB.hasProjectWork) {
@@ -561,6 +595,14 @@
         await renew(id, token);
         continue;
       }
+      var wait = refusalWait({ status: response.status, readOnly: readOnly, savesNothing: repeatable === true, tries: refusals, sinceSignIn: Date.now() - signedInAt });
+      if (wait) {
+        refusals++; attempt--;
+        if (!waiting.on) { waiting.on = true; countWait(1); }
+        var step = wanted ? WANTED_CHECK_MS : wait;
+        for (var left = wait; left > 0 && (!wanted || wanted()); left -= step) await new Promise(function (resolve) { setTimeout(resolve, Math.min(left, step)); });
+        continue;
+      }
       if (response.status === 204) return {response: response, json: null};
       var json = await response.json().catch(function () { return null; });
       requireSession(id);
@@ -569,13 +611,13 @@
       return {response: response, json: json};
     }
   }
-  async function call(tool, args = {}) {
+  async function call(tool, args = {}, wanted) {
     if (CB.demo) return window.CB_DEMO.call(tool, args);
     var id = session;
     var changedProject = changesProject(tool, args) ? args.project : null;
     try {
       var reply = await authenticatedJson('Citebase', API + '/run', { method: 'POST', redirect: 'error',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: tool, arguments: args }) }, safeRead(tool, args));
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: tool, arguments: args }) }, safeRead(tool, args), savesNothing(tool, args), wanted);
       var json = reply.json;
       if (!json || !json.ok) {
         // The reply is worded for AI assistants; the page shows the plain version and keeps the original for support.
@@ -594,7 +636,8 @@
       }
     }
   }
-  CB.tool = function (tool, args) { return call(tool, args || {}); };
+  // wanted: optional, see sendSigned. For a call whose screen can be left while it still waits to be sent.
+  CB.tool = function (tool, args, wanted) { return call(tool, args || {}, wanted); };
   function cachedRead(project, key, fresh, load) {
     var entries = projectReads.get(project);
     if (!entries) { entries = new Map(); projectReads.set(project, entries); }

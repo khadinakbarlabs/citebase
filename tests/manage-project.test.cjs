@@ -1,5 +1,5 @@
 'use strict';
-// Plain rules behind the tracked-question editor (questions-editor.js) and Brand details (brand-details.js),
+// Plain rules behind the tracked-question editor (questions-editor.js) and the names in Project setup,
 // and the checks that keep one editor on both pages and the AI tool choice tied to the price.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,7 +16,7 @@ function load(files) {
   return window.CB;
 }
 const Q = load(['questions-editor.js']).questionsEditor;
-const B = load(['brand-details.js']).brandDetails;
+const M = load(['business-model.js']).businessModel;
 const tracked = [{prompt_id: 'a', prompt: 'Which boots last longest?', type: 'awareness', topic: 'boots'},
   {prompt_id: 'b', prompt: 'Best boots for farmers?', type: 'consideration', topic: 'Best boots for farmers?'}];
 
@@ -93,47 +93,26 @@ test('practice in the sample changes a copy and never the saved state', () => {
   assert.equal(state.question_ideas.length, 2);
 });
 
-test('other brand names: commas split, repeats and the brand name itself are left out, 20 at most', () => {
-  assert.deepEqual(Array.from(B.addNames(['Shoppe'], ' The Shop ,shoppe, Shop, Shop Ltd ', 'Shop')), ['Shoppe', 'The Shop', 'Shop Ltd']);
-  const many = B.addNames([], Array.from({length: 30}, (_, i) => 'Name ' + i).join(','), 'Shop');
-  assert.equal(many.length, B.MAX_NAMES);
-  assert.equal(B.addNames([], 'x'.repeat(120), 'Shop')[0].length, 80);
-});
-
-test('brand details send only the name, other names, country and language', () => {
-  const saved = {brand: {name: 'Shop', competitors: ['Rival'], site: 'https://shop.example/'}, settings: {country: 'gb', language: 'en', device: 'mobile'}};
-  const out = B.payload('shop', saved, {name: '  Shop  Ltd ', aliases: ['Shoppe'], country: 'ie', language: 'ga'});
-  assert.deepEqual(JSON.parse(JSON.stringify(out.args)), {project: 'shop', brand: {name: 'Shop Ltd', aliases: ['Shoppe']}, settings: {country: 'ie', language: 'ga'}});
-  // Rivals, website and device are never sent, so the service keeps them as they are.
-  assert.equal('competitors' in out.args.brand || 'site' in out.args.brand || 'device' in out.args.settings, false);
-  assert.equal(B.payload('shop', saved, {name: ' ', aliases: [], country: 'ie', language: 'ga'}).problem, 'name');
-  // The service cannot empty a saved country or language, so the page asks for one instead of pretending.
-  assert.equal(B.payload('shop', saved, {name: 'Shop', aliases: [], country: '', language: 'en'}).problem, 'country');
-  assert.equal(B.payload('shop', saved, {name: 'Shop', aliases: [], country: 'gb', language: ''}).problem, 'language');
-  // A project with no market saved can stay that way: no settings are sent at all.
-  assert.equal('settings' in B.payload('shop', {brand: {name: 'Shop'}}, {name: 'Shop', aliases: [], country: '', language: ''}).args, false);
-});
-
-test('the brand summary reads saved values and says so when none are saved', () => {
-  const names = code => ({gb: 'United Kingdom'})[code] || '';
-  const full = B.summary({brand: {name: 'Shop', site: 'https://shop.example/', aliases: ['Shoppe']}, settings: {country: 'gb', language: 'en'}}, names);
-  assert.deepEqual([full.countryLabel, full.languageLabel, Array.from(full.aliases)], ['United Kingdom', 'en', ['Shoppe']]);
-  const bare = B.summary({brand: {name: 'Shop', domain: 'shop.example'}}, names);
-  assert.deepEqual([bare.site, bare.countryLabel, bare.languageLabel, bare.aliases.length], ['shop.example', 'Any country', 'Any language', 0]);
+test('other names: commas split, repeats and the brand name itself are left out, 20 at most', () => {
+  assert.deepEqual(Array.from(M.parseNames('Shoppe, The Shop ,shoppe, Shop, Shop Ltd ', 'Shop')), ['Shoppe', 'The Shop', 'Shop Ltd']);
+  assert.equal(M.parseNames(Array.from({length: 30}, (_, i) => 'Name ' + i).join(','), 'Shop').length, 20);
+  assert.equal(M.parseNames('x'.repeat(120), 'Shop')[0].length, 80);
 });
 
 test('Questions and Project setup share one editor, and a question save clears the saved reads', () => {
   const onboarding = read('onboarding.js'), app = read('app.js');
   assert.match(onboarding, /CB\.questionsEditor\.card\(/);
   assert.match(app, /CB\.questionsEditor\.mount\(/);
-  // The only place that sends a question change is the shared editor.
-  for (const file of fs.readdirSync(APP).filter(name => name.endsWith('.js') && name !== 'questions-editor.js' && name !== 'core.js')) {
+  // People change questions in the shared editor only. setup-save.js sends one more kind of change: it finishes a project
+  // whose first save lost its reply, with the questions picked since then (setup-save.test.cjs).
+  const senders = ['questions-editor.js', 'setup-save.js', 'core.js'];
+  for (const file of fs.readdirSync(APP).filter(name => name.endsWith('.js') && !senders.includes(name))) {
     assert.equal(read(file).includes("'questions_update'"), false, file + ' must use the shared question editor');
   }
   const writes = /var workWrites = new Set\(\[([^\]]+)\]/.exec(read('core.js'))[1];
   assert.match(writes, /'questions_update'/);
   const html = read('index.html');
-  assert.ok(html.indexOf('questions-editor.js') < html.indexOf('onboarding.js') && html.indexOf('brand-details.js') < html.indexOf('onboarding.js'));
+  assert.ok(html.indexOf('questions-editor.js') < html.indexOf('onboarding.js') && html.indexOf('brand-details.js') < html.indexOf('onboarding.js') && html.indexOf('about-website.js') < html.indexOf('onboarding.js'));
 });
 
 test('the AI check reads its tools from the priced runs and only the newest price can start', () => {

@@ -101,7 +101,7 @@ dialog.dlg::backdrop, .cz-panel::backdrop { background: rgb(17 17 24 / .45); bac
 .dlg-body { padding: 6px 20px 16px; }
 .dlg-foot { padding: 12px 20px 16px; gap: 8px; }
 @media (max-width: 600px) {
-  dialog.dlg { width: 100vw; max-width: 100vw; max-height: calc(100dvh - 24px); margin: auto 0 0; border-radius: 16px 16px 0 0; border-width: 1px 0 0; }
+  dialog.dlg, dialog.dlg.wide { width: 100vw; max-width: 100vw; max-height: calc(100dvh - 24px); margin: auto 0 0; border-radius: 16px 16px 0 0; border-width: 1px 0 0; }
 }
 
 /* ---------- toasts ---------- */

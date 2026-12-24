@@ -4,8 +4,8 @@
    turn on automatic checks). Every step ticks from saved project data, never from a click on the card.
    It shows in the project sidebar on wide screens and on Home after the "Needs your yes" queue on phones,
    until every step is done or the user hides it for that project. Each step opens in place (site check and
-   AI check open their own window with the price first) or links to the exact page.
-   state() and week() have no DOM, so Node tests can run them. Load after journey.js and money.js. */
+   AI check open their own window) or links to the exact page.
+   state() and week() have no DOM, so Node tests can run them. Load after journey.js. */
 (function () {
   'use strict';
   var CB = window.CB = window.CB || {};
@@ -14,8 +14,8 @@
     { key: 'website', label: 'Add your website' },
     { key: 'questions', label: 'Pick the questions buyers ask AI' },
     { key: 'rivals', label: 'Add your rivals' },
-    { key: 'site', label: 'Check your site', cost: 'usage' },
-    { key: 'ai', label: 'Run your first AI check', cost: 'priced' }
+    { key: 'site', label: 'Check your site', hint: 'A score out of 100 and what to fix first.' },
+    { key: 'ai', label: 'Run your first AI check', hint: 'See who AI tools recommend when buyers ask.' }
   ];
   // Follow-on steps. Each one shows only when the dashboard could read its state.
   var WEEK = [
@@ -98,10 +98,6 @@
     return { steps: steps, done: doneCount, total: steps.length, next: next, complete: !next,
       summary: doneCount + ' of ' + steps.length + ' done' };
   }
-  function costChip(st) {
-    if (!CB.money) return '';
-    return st.cost === 'priced' ? CB.money.PRICED : st.cost === 'usage' ? CB.money.USAGE_CHIP : '';
-  }
 
   /* ---------- hide per project ----------
      Saved with the other display choices (CitebasePrefs in appearance.js), which already copes with blocked
@@ -139,7 +135,6 @@
         h('s', { text: step.label }), h('span', { class: 'sr-only', text: ' (done)' }));
       return h('li', {}, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true' }), action(step, step.label, 'cb-setup-step'));
     }));
-    var chip = costChip(st.next);
     var card = h('section', { class: 'cb-setup is-' + where, 'aria-label': 'Your first week', 'data-project': slug },
       h('div', { class: 'cb-setup-top' }, h('span', { class: 'cb-setup-mark', 'aria-hidden': 'true' }, CB.icon('flag')),
         h('h2', { text: 'Your first week' }), hide),
@@ -148,7 +143,6 @@
         'aria-valuemax': String(st.total), 'aria-valuenow': String(st.done) }, fill),
       h('p', { class: 'cb-setup-next' }, h('span', { text: 'Next: ' }), h('b', { text: st.next.label })),
       st.next.hint ? h('p', { class: 'cb-setup-hint', text: st.next.hint }) : null,
-      chip ? h('p', { class: 'cb-setup-cost', text: chip }) : null,
       action(st.next, 'Continue', 'btn small cb-setup-go'),
       h('details', { class: 'cb-setup-more' }, h('summary', { text: 'See all ' + st.total + ' steps' }), list));
     hide.addEventListener('click', function () {

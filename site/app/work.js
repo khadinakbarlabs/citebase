@@ -7,6 +7,8 @@
   const words = value => String(value == null ? '' : value).replace(/_/g, ' ');
   const button = (label, run, primary) => h('button', {type: 'button', class: 'btn ' + (primary ? 'small' : 'tiny'), text: label, onclick: run});
   const note = message => h('p', {class: 'muted', text: message});
+  // A sentence the service wrote, without the parts meant for AI assistants or about cost. Nothing when nothing is left.
+  const serviceNote = message => CB.plainText(message) ? note(CB.plainText(message)) : null;
   const actions = (...items) => h('div', {class: 'work-buttons'}, ...items);
   const field = (label, control) => h('label', {class: 'field'}, h('span', {text: label}), control);
   const group = (title, ...content) => h('details', {class: 'work-details'}, h('summary', {text: title}), ...content);
@@ -144,7 +146,7 @@
     });
     controls.append(review);return box;
   }
-  function formDialog(title, nodes, saveLabel, submit, onSaved, usage, recoveryProject) {
+  function formDialog(title, nodes, saveLabel, submit, onSaved, recoveryProject) {
     const session = CB.sessionId();
     let submitting = false;
     const error = h('div', {class: 'form-err', role: 'alert'});
@@ -153,7 +155,6 @@
       {label: saveLabel, async onclick(close, btn) {
         if (submitting || btn.disabled) return;
         submitting = true;
-        if (usage) usage.bind(null);
         btn.disabled = true;
         error.textContent = '';
         try {
@@ -163,14 +164,14 @@
           if (onSaved) onSaved(result);
         } catch (e) {
           if (session === CB.sessionId()) {
-            const billing = CB.usage.errorDetails(e);
-            if (billing) CB.clear(error).appendChild(billing);
+            const refused = CB.usage.errorDetails(e);
+            if (refused) CB.clear(error).appendChild(refused);
             else if (recoveryProject && /needs a Restricted project store/i.test(e.message)) CB.clear(error).appendChild(storageRecovery(recoveryProject));
             else error.textContent = e.message;
           }
         } finally {
           submitting = false;
-          if (usage) usage.bind(btn); else btn.disabled = false;
+          btn.disabled = false;
         }
       }}
     ], {wide: true});
@@ -179,7 +180,6 @@
       if (e.key !== 'Enter' || e.isComposing || !e.target.matches || !e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=button])')) return;
       e.preventDefault(); dialog.foot.lastElementChild.click();
     });
-    if (usage) usage.bind(dialog.foot.lastElementChild);
     return dialog;
   }
   // A failed section can retry independently. Ignore late results after a newer filter request.
@@ -501,9 +501,8 @@
       plan.frequency === 'monthly' ? 'Day '+(plan.month_day || 1)+' of every month' : 'Every day';
     return day+' at '+(plan.local_time || '08:00');
   }
-  const usd = n => '$'+Number(n).toFixed(2);
   function planFacts(plan, questions) {
-    const paid = plan.scope === 'site_and_ai', count = plan.checks_per_occurrence;
+    const asksAi = plan.scope === 'site_and_ai', count = plan.checks_per_occurrence;
     const tracked = plan.tracking || {}, terms = tracked.search_terms || [], rivals = tracked.rivals || [];
     const engines = tracked.search_engines || (terms.length ? ['google'] : []);
     const engineNames = engines.map(e => e === 'bing' ? 'Bing' : 'Google').join(' and ');
@@ -514,37 +513,37 @@
     const allowance = plan.monthly_allowance || count;
     const rounds = count > 0 ? Math.floor(allowance / count) : null;
     return h('div',{}, details([
-      ['Checks',paid ? ['Website and paid AI questions',...extra].join(' · ') : extra.length ? ['Website',...extra].join(' · ') : 'Website only'],
+      ['Checks',asksAi ? ['Website and AI questions',...extra].join(' · ') : extra.length ? ['Website',...extra].join(' · ') : 'Website only'],
       ['Starting page',source(plan.site)],
       ['Website coverage','Up to '+plan.max_pages+' '+(plan.max_pages === 1 ? 'page' : 'pages')],
-      ['AI coverage',paid ? amountLabel(plan.question_count,'question')+' · '+(plan.engines || []).map(CB.engine).join(', ') : null],
-      ['Assistant repeats',paid ? plan.repeats : null],
+      ['AI coverage',asksAi ? amountLabel(plan.question_count,'question')+' · '+(plan.engines || []).map(CB.engine).join(', ') : null],
+      ['Assistant repeats',asksAi ? plan.repeats : null],
       [(engineNames || 'Google')+' positions',terms.length ? terms.join(', ') : null],
       ['Backlinks',tracked.linking_sites ? 'The strongest '+tracked.linking_sites+' linking sites' : null],
       ['Rival snapshot',rivals.length ? rivals.join(', ')+' · traffic and links for you and each rival, plus their top '+
-        (tracked.rival_searches || 10)+' searches · '+tracked.rivals_note : null],
-      ['Rival snapshot limit',rivals.length && tracked.rivals_cost_usd != null ? 'Up to '+usd(tracked.rivals_cost_usd)+' a month, once a month' : null],
+        (tracked.rival_searches || 10)+' searches. Runs with the first check of each month only. A part that fails shows as not measured until the next month.' : null],
       ['Schedule',calendarRule(plan)+' · '+plan.timezone],
       ['Next planned check',plan.planned_next_check && timestamp(plan.planned_next_check,plan.timezone)+' · '+plan.timezone],
       ['Same-day changes','One set of checks per local calendar day. If the schedule already ran today, the new time applies on the next eligible date.'],
-      ['Checks per set', count], ['Monthly allowance',amountLabel(allowance,'check')+' · '+rounds+' full '+(rounds === 1 ? 'set' : 'sets')+' of checks · UTC'],
-      ['Monthly spending limit',plan.monthly_budget_usd != null ? usd(plan.monthly_budget_usd) : null],
-      ['Most this can spend in a month',plan.max_month_usd != null ? usd(plan.max_month_usd)+' in data charges. Apify platform usage is separate.' : null],
+      ['Checks per set', count], ['Checks a month',amountLabel(allowance,'check')+' · '+rounds+' full '+(rounds === 1 ? 'set' : 'sets')+' of checks · UTC'],
       ['End date',plan.stop_date ? CB.day(plan.stop_date)+' (inclusive)' : 'Until paused'],
-      ['Platform usage',plan.platform_usage], ['After the allowance is used','Citebase skips checks until the next UTC month. An enabled Apify schedule can still incur a start charge.'],
-      ['End-date handling',plan.stop_policy]
-    ]), paid && ids.length ? group('Selected questions',h('ul',{},ids.map(id=>h('li',{text:qNames.get(id) || id})))) : null);
+      ['When this month’s checks are used up','Citebase skips checks until the next UTC month.'],
+      ['After the last date',plan.stop_policy ? 'Checks stop, and Citebase asks Apify to pause the schedule.' : null]
+    ]), asksAi && ids.length ? group('Selected questions',h('ul',{},ids.map(id=>h('li',{text:qNames.get(id) || id})))) : null);
   }
-  function confirmSchedule(title, label, plan, submit, done, questions) {
-    const paid = plan.scope === 'site_and_ai' || plan.cap_per_occurrence_usd > 0;
-    const usage = paid && !CB.demo ? CB.usage.guard(plan.cap_per_occurrence_usd,{
-      monthlyAllowance:plan.monthly_allowance, checksPerOccurrence:plan.checks_per_occurrence
-    }) : null;
-    const dialog = formDialog(title, [planFacts(plan,questions),usage && usage.node],label,async () => {
-      if (usage) await usage.verify();
+  const addAbout = dialog => dialog.foot.insertBefore(F.aboutLink(), dialog.foot.firstChild);
+  // The service takes a monthly limit only for a plan with AI or tracking checks. A limit that goes is said twice.
+  const LIMIT_LOST = 'This removes the monthly limit you saved for this schedule.';
+  const limitLost = (text = LIMIT_LOST) => h('p',{class:'banner',role:'status',text});
+  function confirmSchedule(title, label, plan, submit, done, questions, warning) {
+    // Anything beyond the website check needs its own cap and room in the Apify account. Checked quietly, right before the yes is sent.
+    const needsCap = plan.scope === 'site_and_ai' || plan.cap_per_occurrence_usd > 0;
+    const dialog = formDialog(title, [warning,planFacts(plan,questions)],label,async () => {
+      if (needsCap && !CB.demo) await CB.usage.verify(plan.cap_per_occurrence_usd);
       if (!dialog.el.open) throw new Error('Schedule confirmation closed.');
       return submit();
-    },done,usage);
+    },done);
+    addAbout(dialog);
     return dialog;
   }
   function scheduleSelection(title, defaultLabel, options, initial) {
@@ -571,7 +570,7 @@
   function trackingForm(initial) {
     const was = initial.tracking || {};
     const engines = was.search_engines || ((was.search_terms || []).length ? ['google'] : []);
-    // Every paid tracking part starts off; an existing schedule shows what it already tracks.
+    // Every tracking part starts off; an existing schedule shows what it already tracks.
     const track = fields([
       ['track_ranks','Track Google positions','checkbox'],
       ['track_bing','Track Bing positions','checkbox'],
@@ -580,28 +579,26 @@
       ['backlink_rows','Number of linking sites to track (10–100)','number'],
       ['track_rivals','Monthly rival snapshot (up to 3 rivals)','checkbox'],
       ['rival_domains','Rival websites (optional, up to 3, comma or one per line)','textarea'],
-      ['rival_rows','Top searches to keep per rival (5–25)','number'],
-      ['monthly_budget_usd','Monthly spending limit in $ (optional)','number']
+      ['rival_rows','Top searches to keep per rival (5–25)','number']
     ], {track_ranks:engines.includes('google'), track_bing:engines.includes('bing'), track_backlinks:!!was.linking_sites,
       backlink_rows:was.linking_sites || 25, track_rivals:(was.rivals || []).length > 0,
-      rival_domains:(was.rivals || []).join('\n'), rival_rows:was.rival_searches || 10,
-      monthly_budget_usd:initial.monthly_budget_usd == null ? '' : initial.monthly_budget_usd});
+      rival_domains:(was.rivals || []).join('\n'), rival_rows:was.rival_searches || 10});
     const c = track.controls;
     c.rank_terms.placeholder = 'Leave blank to use the project’s saved search terms';
     c.rival_domains.placeholder = 'Leave blank to use the project’s saved rivals';
     c.backlink_rows.min = 10; c.backlink_rows.max = 100; c.backlink_rows.step = 1;
     c.rival_rows.min = 5; c.rival_rows.max = 25; c.rival_rows.step = 1;
-    c.monthly_budget_usd.min = 0.01; c.monthly_budget_usd.step = 0.01;
     const terms = h('div',{class:'form'},track.nodes[2]), rows = h('div',{class:'form'},track.nodes[4]);
     const rivalFields = h('div',{class:'form'},track.nodes[6],track.nodes[7],
       note('Runs on the first check of each month only: estimated search traffic and linking sites for you and each rival, and each rival’s top searches and pages.'));
+    const boxes = [c.track_ranks,c.track_bing,c.track_backlinks,c.track_rivals];
     function toggle() {
       terms.hidden = !c.track_ranks.checked && !c.track_bing.checked; rows.hidden = !c.track_backlinks.checked;
       rivalFields.hidden = !c.track_rivals.checked;
     }
-    [c.track_ranks,c.track_bing,c.track_backlinks,c.track_rivals].forEach(box => { box.onchange = toggle; });
+    boxes.forEach(box => { box.onchange = toggle; });
     toggle();
-    return {controls:c, track:[track.nodes[0],track.nodes[1],terms,track.nodes[3],rows,track.nodes[5],rivalFields], budget:track.nodes[8], data() {
+    return {controls:c, boxes, on:() => boxes.some(box => box.checked), track:[track.nodes[0],track.nodes[1],terms,track.nodes[3],rows,track.nodes[5],rivalFields], data() {
       // Only send what the user turned on or filled in.
       const out = {};
       if (c.track_ranks.checked) out.track_ranks = true;
@@ -623,12 +620,6 @@
         out.track_rivals = true; out.rival_rows = count;
         if (sites.length) out.rival_domains = sites;
       }
-      const limit = String(c.monthly_budget_usd.value || '').trim();
-      if (limit) {
-        const amount = Number(limit);
-        if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a monthly spending limit greater than zero.');
-        out.monthly_budget_usd = amount;
-      }
       return out;
     }};
   }
@@ -649,8 +640,8 @@
       ['weekday','Day of the week','select',weekdays.map((day,i)=>[String(i),day])],
       ['month_day','Day of the month (1–28)','number'], ['local_time','Local start time','time'], ['timezone','Time zone','select',zoneList(initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')],
       ['url','Starting page (defaults to the project website)','url'], ['max_pages','Maximum pages per site check','number'],
-      ['include_ai','Include paid AI question checks','checkbox'],
-      ['monthly_allowance','Monthly allowance in checks','number'], ['stop_date','Last date for site and AI checks (optional)','date']
+      ['include_ai','Ask the AI tools each time','checkbox'],
+      ['monthly_allowance','Most checks a month (optional)','number'], ['stop_date','Last date for site and AI checks (optional)','date']
     ], {frequency:'monthly',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',month_day:1,local_time:'08:00',
       ...initial,url:targetPage || initial.site || '',weekday:String(initial.weekday || 0),
       max_pages:targetPage ? 1 : initial.max_pages || 15,include_ai:!targetPage && initial.scope === 'site_and_ai',
@@ -682,22 +673,24 @@
     const tc = tracking.controls, ticks = {ai:controls.include_ai,positions:tc.track_ranks,links:tc.track_backlinks,rivals:tc.track_rivals};
     if (turnOn && ticks[turnOn]) { ticks[turnOn].checked = true; if (ticks[turnOn].onchange) ticks[turnOn].onchange(); }
     toggle();
-    // A spending limit sets the number of checks, so the allowance is not used with it.
-    const limit = tracking.controls.monthly_budget_usd;
-    const allowanceUse = () => { controls.monthly_allowance.disabled = !!String(limit.value || '').trim(); };
-    limit.oninput = allowanceUse; allowanceUse();
-    const stopHelp = note('Leave the allowance blank for one full set of checks per UTC month. Each set includes one site check and any selected AI checks.');
+    // A monthly limit saved before stays as it is. It sets how many checks run, so the number of checks is not asked with it.
+    const hadLimit = initial.monthly_budget_usd != null, keepsLimit = () => hadLimit && (controls.include_ai.checked || tracking.on());
+    const counts = h('div',{class:'form'},form.nodes[8],
+      note('Leave this blank for one full set of checks a month (UTC). A set is one site check plus the AI and tracking checks you ticked.'));
+    const kept = note('This schedule keeps the monthly limit you saved before.');
+    const lost = limitLost(LIMIT_LOST+' Tick the AI tools or a tracking check to keep it.');
+    const showLimit = () => { counts.hidden = keepsLimit(); kept.hidden = !counts.hidden; lost.hidden = !hadLimit || counts.hidden; };
+    [controls.include_ai,...tracking.boxes].forEach(box => { box.addEventListener('change',showLimit); }); showLimit();
     const parts = [current && targetPage ? note('This project already has a schedule. Confirming the revision changes its starting page and coverage.') : null,
       heading('When to run'),form.nodes[0],dayFields.weekday,dayFields.month_day,
       h('div',{class:'record-form-pair'},form.nodes[3],form.nodes[4]),heading('What to check'),...form.nodes.slice(5,8),
-      aiFields,heading('Track over time'),...tracking.track,note('Each tracked check is a small paid check. You see the most it can cost before you confirm.'),
-      heading('Limits'),tracking.budget,note('With a spending limit, Citebase works out how many checks fit in it each month.'),
-      form.nodes[8],stopHelp,form.nodes[9]];
-    formDialog(TURN_ON_TITLES[turnOn] || (current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
+      aiFields,heading('Track over time'),...tracking.track,
+      heading('Limits'),lost,counts,kept,form.nodes[9]];
+    const editor = formDialog(TURN_ON_TITLES[turnOn] || (current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
       const data = form.data();
       for (const name of ['stop_date','url','monthly_allowance']) if (!controls[name].value.trim()) delete data[name];
       Object.assign(data, tracking.data());
-      if (data.monthly_budget_usd != null) delete data.monthly_allowance;
+      if (keepsLimit()) { delete data.monthly_allowance; data.monthly_budget_usd = initial.monthly_budget_usd; }
       if (data.frequency === 'weekly') data.weekday = Number(data.weekday); else delete data.weekday;
       if (data.frequency !== 'monthly') delete data.month_day;
       if (data.include_ai) {
@@ -715,8 +708,10 @@
       return preview;
     }, plan => {
       confirmSchedule('Confirm schedule', current ? 'Apply revised schedule' : 'Enable this schedule', plan,
-        () => write(project,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}), () => {CB.toast('Schedule saved'); if (done) done();},questions);
-    },null,project);
+        () => write(project,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}), () => {CB.toast('Schedule saved'); if (done) done();},questions,
+        hadLimit && plan.monthly_budget_usd == null ? limitLost() : null);
+    },project);
+    addAbout(editor);
   }
   // The same two confirmation windows are used by the schedule details and by Settings › Automatic checks.
   function pauseSchedule(project, entry, refresh, questions) {
@@ -729,14 +724,14 @@
   }
   function scheduleRow(project, entry, refresh, questions) {
     const label = entry.enabled ? 'Pause' : 'Resume';
-    const statuses = {active:'Active',paused:'Paused',ended:'End date reached',allowance_reached:'Monthly allowance reached',
-      allowance_unverified:'Monthly allowance unavailable'};
+    const statuses = {active:'Active',paused:'Paused',ended:'End date reached',allowance_reached:'Used up this month',
+      allowance_unverified:'Needs a look'};
     const checkStatus = entry.check_status || (entry.enabled ? 'active' : 'paused');
     const last = entry.last_occurrence;
     const check = entry.planned_next_check || (!entry.check_status ? entry.next_run : null);
     const next = check ? timestamp(check,entry.timezone)+' · '+entry.timezone :
       checkStatus === 'paused' ? 'Paused' : checkStatus === 'ended' ? 'End date reached' :
-      checkStatus === 'allowance_unverified' ? 'Allowance must be verified before a check can start' :
+      checkStatus === 'allowance_unverified' ? 'Citebase could not count this month’s checks' :
       'No eligible check date reported';
     const checks = entry.checks_remaining == null ? null : CB.num(entry.checks_remaining)+' of '+amountLabel(entry.monthly_allowance,'check')+' remaining';
     const runHistory = h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=runs',text:'Open project run history'});
@@ -747,15 +742,15 @@
         timestamp(entry.next_run,entry.timezone)+' · '+entry.timezone : null],
       ['Coverage',entry.scope === 'site_and_ai' ? 'Website and '+amountLabel(entry.question_count,'AI question')+' on '+(entry.engines || []).map(CB.engine).join(', ') :
         'Website · up to '+amountLabel(entry.max_pages,'page')],
-      ['This UTC month',checks], ['Allowance renews',checkStatus === 'allowance_reached' && entry.allowance_resets_at ?
+      ['This UTC month',checks], ['Starts again',checkStatus === 'allowance_reached' && entry.allowance_resets_at ?
         timestamp(entry.allowance_resets_at,'UTC')+' UTC' : null],
       ['Last check',last ? timestamp(last.scheduled_at,entry.timezone)+' · '+words(last.status) : words(entry.last_outcome) || 'No recorded check'],
       ['AI answers saved',last && last.snapshot ? (last.expected_answers != null ?
         (last.matched_answers == null ? last.saved_answers : last.matched_answers)+' of '+last.expected_answers+' planned' : last.saved_answers) : null],
       ['AI datasets with matching answers',last && last.expected_datasets != null ? last.saved_datasets+' of '+last.expected_datasets : null]
-    ]), entry.needs_manual_pause ? h('div',{role:'alert'},note('Apify still has this trigger enabled. Pause it to stop further platform starts.'),
+    ]), entry.needs_manual_pause ? h('div',{role:'alert'},note('Apify still has this trigger enabled. Pause it to stop further starts.'),
       source('https://console.apify.com/schedules/'+encodeURIComponent(entry.schedule_id),'Pause in Apify Console')) : null,
-      group('Scope and allowance',planFacts(entry,questions)),actions(runHistory,
+      group('What runs, and how often',planFacts(entry,questions)),actions(runHistory,
         last && last.run_id ? source('https://console.apify.com/view/runs/'+encodeURIComponent(last.run_id),'View last run in Apify') : null),
       CB.demo ? note('This is a sample schedule. Sign in to manage checks for your website.') :
       actions((entry.enabled || checkStatus !== 'ended') ? button(label+' schedule', () =>
@@ -803,8 +798,8 @@
       items.length ? h('ul',{},items.slice(0,5).map(item=>h('li',{text:String(item)}))) : null,
       items.length > 5 ? note('And '+(items.length-5)+' more.') : null,
       alert.detail || alert.next ? h('details',{class:'alert-more'},h('summary',{text:'What to do'}),
-        alert.detail ? note(alert.detail) : null,
-        alert.next ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}),alert.next) : null) : null,
+        serviceNote(alert.detail),
+        CB.plainText(alert.next) ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}),CB.plainText(alert.next)) : null) : null,
       alertLinks(project,alert));
   }
   // Replaces the single AI-loss notice once the full list loads; keeps it if the list cannot load.
@@ -847,7 +842,7 @@
       const rows = result.schedules || [];
       const reloaded = () => { refresh(); if (done) done(); };
       if (rows.length) rows.forEach(entry => content.appendChild(scheduleRow(project,entry,reloaded,questions)));
-      else content.appendChild(h('div', {}, note('No shared schedule for this project. Choose a time for site checks and add paid AI questions if needed.'), actions(button('Plan a check', () => scheduleEditor(project,reloaded,null,questions)),button('One-time reminder',()=>reminder(project)))));
+      else content.appendChild(h('div', {}, note('No shared schedule for this project. Choose a time for site checks, and add your AI questions if you want.'), actions(button('Plan a check', () => scheduleEditor(project,reloaded,null,questions)),button('One-time reminder',()=>reminder(project)))));
       if (listLegacy) {
         const legacy = h('div',{}); content.appendChild(legacy);
         reader(legacy, async () => {
@@ -1208,7 +1203,7 @@
       const offer = data.offer;
       if (!offer) { next.hidden = true; return; }
       next.hidden = false;
-      el.appendChild(h('div',{},heading(offer.title),note(offer.detail),note(offer.manual_alternative),
+      el.appendChild(h('div',{},heading(offer.title),serviceNote(offer.detail),serviceNote(offer.manual_alternative),
         actions(button('Preview page recheck',async e=>{
           const b = e.currentTarget, session = CB.sessionId();
           b.disabled = true;

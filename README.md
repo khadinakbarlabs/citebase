@@ -54,7 +54,7 @@ Menu names and file names can differ a little by app version. Apps that cannot s
 
 ## How to update
 
-- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.14.
+- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.15.
 - **ChatGPT, Claude app, Cursor, Codex, Gemini and other apps (and Claude Code connector only):** remove the Citebase connector, then add it again with the setup address above and sign in. Your assistant then sees the newest tool text.
 
 Your saved projects stay in your Apify account when you update.
@@ -84,9 +84,9 @@ Specialist agents run in parallel with restricted tools: `technical-auditor`, `b
 
 ## Dashboard
 
-A web dashboard for everything Citebase saves, built on the same tools: sign in with Apify and see each project's Recommendation Share over time, results per engine and per question, site health, the sites cited instead of you, AI bot visits, AI traffic, Search Console demand and to-dos. You can add projects, run checks (paid ones are named as paid and capped per run), import results, and create or pause re-check schedules in your own Apify account. Build the pages and their Vercel sign-in function with `python3 scripts/build_site.py --site https://your-domain` (source in `site/`). Set `CITEBASE_SESSION_KEY` in Vercel to a stable, secret 32-byte value encoded in standard base64. Rotating the key signs browsers out. A loopback static file server can use `--local-static` for tab-only development sign-in.
+A web dashboard for everything Citebase saves, built on the same tools: sign in with Apify and see each project's Recommendation Share over time, results per engine and per question, site health, the sites cited instead of you, AI bot visits, AI traffic, Search Console demand and to-dos. You can add projects, run checks (each run has a spending cap; the [glossary](https://citebase.dev/glossary/) lists what each check costs), import results, and create or pause re-check schedules in your own Apify account. Build the pages and their Vercel sign-in function with `python3 scripts/build_site.py --site https://your-domain` (source in `site/`). Set `CITEBASE_SESSION_KEY` in Vercel to a stable, secret 32-byte value encoded in standard base64. Rotating the key signs browsers out. A loopback static file server can use `--local-static` for tab-only development sign-in.
 
-Sign in with Apify once to open your saved projects. Citebase remembers the browser for up to 90 days. Open **Account** to see monthly usage, estimated credits remaining and room before your spending limit. Apify Billing shows your full balance, including annual and promotional credits. Citebase checks usage again before a paid start and asks for approval before enabling recurring paid checks.
+Sign in with Apify once to open your saved projects. Citebase remembers the browser for up to 90 days. The dashboard shows no prices: the [glossary](https://citebase.dev/glossary/) lists what each check costs, and Apify Billing shows your usage and your monthly limit. Citebase checks your limit before it starts an AI check.
 
 The enhanced dashboard sends project requests through its own `/api/actor/` endpoint to the Citebase Actor. The Actor reads and writes the signed-in account's Apify project.
 
@@ -102,7 +102,7 @@ In a configured dashboard, connect Search Console or Google Analytics 4 for a re
 
 Use a saved project to review an opportunity, assign a page fix, compare the current and proposed wording, and check the page after editing. The project brief, actions, outreach drafts and schedule plans use the same signed-in operations. [Project work guide](references/project-work.md)
 
-An assistant can prepare a schedule with the time, time zone, site pages, AI questions, engines, monthly allowance and last date. Open the proposal link to review the exact settings and charges in your dashboard. The schedule starts only after confirmation.
+An assistant can prepare a schedule with the time, time zone, site pages, AI questions, engines, monthly allowance and last date. Open the proposal link to review the exact settings in your dashboard. The schedule starts only after confirmation.
 
 API clients can use the versioned project routes in the [HTTP contract](.actor/web_server_openapi.json) or call `project_work` on the server. Send platform authentication in `X-Apify-Authorization` and project authentication in `X-Citebase-Authorization`, each with the Bearer scheme over HTTPS. Configure headers privately in the client. Citebase verifies the project credential against the signed-in account.
 
@@ -134,7 +134,7 @@ The MCP server in `connector/` is published as the Apify Actor `khadinakbar/cite
 |---|---|
 | `what_next` | Start here: saved projects, the chosen project's state and the single best next call with its exact arguments |
 | `get_playbook` | The skills and references of this plugin, as text |
-| `audit_site` | Health score, scores per area, top problems; with a project name it is saved, with what was fixed since last time |
+| `audit_site` | Health score, scores per area, top problems with a fix, and what the site says it sells, to whom and where; with a project name it is saved, with what was fixed since last time. With `ai_reading` an AI model reads the pages too: a small paid step on your Apify account, priced first |
 | `quote_cost` | Paid jobs, run plans and the spending cap per run |
 | `measure_recommendation_share` | Recommendation Share with ranges, control questions and verdicts per change |
 | `next_steps` | A plain-language, ranked to-do list |
@@ -145,7 +145,7 @@ The MCP server in `connector/` is published as the Apify Actor `khadinakbar/cite
 | `make_report` | A one-page shareable report. It shows AI results only, unless you choose more, and you can stop sharing at any time |
 | `import_ai_results` | Turns finished AI-check runs (by dataset id) into a saved round |
 | `schedule_checks` | The plan for automatic re-checks in Apify Schedules |
-| `project_setup` | Setup stage: priorities, competitors, tracked questions and the search plan |
+| `project_setup` | Setup stage: what the business sells, priorities, competitors, tracked questions and the search plan |
 | `project_research` | Research stage: measured results, paid research plans and imports, traffic drop checks, speed checks |
 | `project_tracking` | Tracking stage: alerts, schedules, runs, changes, digests and search engine submissions |
 | `project_content` | Content stage: page fixes, briefs, page checks, content drafts and offers |

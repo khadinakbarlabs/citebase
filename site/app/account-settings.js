@@ -9,7 +9,10 @@
   var REDRAWN = ['view', 'projects', 'hide', 'setupHidden', 'resultSeen'];   // the rest is styled by attributes alone
   var account = '', session = null, base = null, timer = null, saving = false, isSettled = true, wantsDraw = false;
 
-  function available() { return !!store && CB.prepaid.available(); }
+  // Only on the hosted dashboard, where the sign-in is kept: a local copy or the sample has no account copy.
+  function available() {
+    return !!store && !CB.demo && CB.hasProjectWork && (CB.cfg.oauth || {}).session !== false && CB.api === 'https://khadinakbar--citebase.apify.actor';
+  }
   function mine() { return session !== null && session === CB.sessionId(); }
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   // What was changed on this page since `from`, so it can be laid over a copy that arrived later.

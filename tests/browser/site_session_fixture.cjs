@@ -9,9 +9,10 @@ const {execFileSync} = require('node:child_process');
 const dir = process.argv[2];
 let handle, relay, base;
 let consents = 0, starts = 0;
+let refuse = {tool:'', times:0};  // Apify refuses a new sign-in's first requests for a while
 const directories = new Map();
 const stores = new Map();  // id -> {store, records}
-const STORE_NAMES = ['citebase-billing-balances', 'citebase-dashboard-settings'];
+const STORE_NAMES = ['citebase-dashboard-settings'];
 function storageReply(url,init) {
   const owner = /^Bearer fixture-access-(\d+)$/.exec(init.headers.Authorization || '')?.[1];
   if (!owner) return Response.json({}, {status:401});
@@ -48,6 +49,10 @@ function actorReply(init) {
   }
   if (!directories.has(applied)) directories.set(applied, new Map());
   const projects = directories.get(applied), {tool, arguments:args} = JSON.parse(init.body);
+  if (refuse.times > 0 && refuse.tool === tool) {
+    refuse.times--;
+    return Response.json({error:{type:'insufficient-permissions',message:'The Actor cannot be run.'}}, {status:403});
+  }
   let result;
   if (tool === 'get_history') {
     result = args.project ? projects.get(args.project) || {} : {projects:[...projects.values()]};
@@ -55,9 +60,9 @@ function actorReply(init) {
     if (projects.has(args.project)) return Response.json({ok:false,error:'Project already exists'}, {status:400});
     projects.set(args.project, {project:args.project, brand:args.brand.name, site:args.brand.site, rounds:0, due:[]});
     result = {created:true};
-  } else if (tool === 'audit_site' && projects.has(args.project)) {
-    Object.assign(projects.get(args.project), {last_site_check:'2026-11-20', health_score:78});
-    result = {status:'complete',saved:true,health_score:78,pages_checked:1,problems:[],counts:{fail:0,warn:0,pass:2}};
+  } else if (tool === 'audit_site' && args.url) {
+    result = {status:'ok',site:args.url,health_score:78,pages_checked:args.max_pages === 1 ? 1 : 3,problems:[],subscores:{technical:78},counts:{fail:0,warn:0,pass:2},
+      business:{name:'First Relay',name_source:'site',offers:[{name:'Relay desk',type:'product'}],questions:[],rivals:[]}};
   } else if (tool === 'project_work') result = {result:{}};
   else return Response.json({ok:false,error:'Unsupported fixture operation'}, {status:400});
   return Response.json({ok:true, tool, result});
@@ -84,6 +89,10 @@ const server = http.createServer(async (req, res) => {
     for await (const chunk of req) chunks.push(chunk);
     req.body = Buffer.concat(chunks).toString();
     return handle(req, res);
+  }
+  if (url.pathname === '/fixture-refuse') {
+    refuse = {tool:url.searchParams.get('tool'), times:Number(url.searchParams.get('times'))};
+    return res.end('ok');
   }
   if (url.pathname === '/fixture-count') return res.end(JSON.stringify({consents, starts}));
   const file = path.resolve(dir, '.' + url.pathname + (url.pathname.endsWith('/') ? 'index.html' : ''));

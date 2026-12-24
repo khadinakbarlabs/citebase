@@ -69,7 +69,7 @@
   function accountBar() {
     CB.clear(who); CB.shell.signedIn();
     CB.shell.setTools([h('button', { class: 'icon-btn', type: 'button', title: 'Reload from Apify', 'aria-label': 'Reload from Apify',
-      onclick: function () { CB.refresh(); if (!CB.demo) CB.usage.read(true).catch(function () {}); route(); CB.toast('Reloaded', { tone: 'info' }); } }, CB.icon('reload'))]);
+      onclick: function () { CB.refresh(); route(); CB.toast('Reloaded', { tone: 'info' }); } }, CB.icon('reload'))]);
     if (CB.demo) {
       who.appendChild(h('span', { class: 'pill', title: 'Sample projects. Sign in with Apify to save changes or start checks.', text: 'Sample data' }));
       if (CB.api) who.appendChild(h('a', { class: 'btn link',
@@ -82,37 +82,26 @@
       catch (_) { signOut.disabled = false; CB.toast('Could not sign out. Check your connection and try again.', true); }
     } });
     var account = CB.sessionId();
-    // Account menu: who is signed in, Apify usage and sign out, out of the way of the page.
-    var usage = h('a', {class:'account-usage',href:'#/account',text:'Apify usage',title:'View account credits and spending limit'});
+    // Account menu: who is signed in, the Account page and sign out, out of the way of the page.
     var whoName = h('span', {class:'me ps-n', text:'Account'}), face = CB.shell.accountFace(whoName);
     var menu = h('details', {class:'account-menu'}, h('summary', {class:'account-trigger','aria-label':'Account menu'}, face.nodes),
-      h('div', {class:'account-list'}, h('p', {class:'account-label', text:'Apify usage this month'}), usage,
-        h('a', {href:'#/account', text:'Account and limits'}), signOut));
+      h('div', {class:'account-list'}, h('a', {href:'#/account', text:'Account'}), signOut));
     menu.addEventListener('click', function (event) { if (event.target.closest('a')) menu.open = false; });
     menu.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); event.preventDefault(); }
     });
     document.addEventListener('pointerdown', function (event) { if (menu.open && !menu.contains(event.target)) menu.open = false; });
     who.append(menu);
-    function current() { return account === CB.sessionId() && who.contains(signOut); }
-    function showName(name) {
-      if (!current() || !name) return;
+    CB.whoami().then(function (name) {
+      if (!name || account !== CB.sessionId() || !who.contains(signOut)) return;
       whoName.textContent = name; face.name(name);
       menu.querySelector('summary').setAttribute('aria-label', 'Account menu for ' + name);
-    }
-    CB.usage.onUpdate = function (snapshot) {
-      if (!current()) return;
-      usage.textContent = CB.usage.compact(snapshot);
-      showName(snapshot.username);
-    };
-    // Usage can be unavailable while the account itself is fine. Still show who is signed in.
-    CB.usage.read().catch(function () { return CB.whoami().then(showName); });
+    });
   }
 
   /* ---------- signed out ---------- */
   function signedOut(msg) {
     var leaving = access === 'in' || access === 'demo';
-    CB.usage.reset();
     access = 'out'; navigation++; clearTimeout(watchTimer); CB.forget();
     view = initialView(); viewProject = null;
     Array.from(document.querySelectorAll('dialog.dlg')).reverse().forEach(function (dialog) {
@@ -138,7 +127,7 @@
           return h('li', {}, h('span', { class: 'signin-tick', 'aria-hidden': 'true' }, CB.icon('check')), h('span', { text: text }));
         })),
         h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
-        h('p', { class: 'signin-trust' }, CB.icon('shield'), h('span', { text: 'Apify is the service that runs your checks. Creating an account is free. Citebase charges no fee of its own.' })),
+        h('p', { class: 'signin-trust' }, CB.icon('shield'), h('span', { text: 'Apify is the service that runs your checks.' })),
         h('details', { class: 'more' }, h('summary', { text: 'What does signing in allow?' }),
           CB.settingsModels.signInAllows(CB.cfg.oauth && CB.cfg.oauth.session === false).map(function (text) { return h('p', { text: text }); }))),
       signinExample()));
@@ -177,14 +166,6 @@
   }
   function failed(err, retry) {
     if (err.message === 'signed out') return;
-    var billingError = CB.usage.errorDetails(err);
-    if (billingError) {
-      page();
-      main.appendChild(h('section', {class:'card'}, h('h2', {text:'Apify billing needs attention'}), billingError,
-        h('div',{class:'billing-links'},h('a',{class:'ext',href:'#/account',text:'View account usage'}),
-          h('button',{class:'btn tiny',type:'button',text:'Refresh',onclick:function () { CB.usage.read(true).catch(function () {}); retry(); }}))));
-      return;
-    }
     page(); main.appendChild(CB.errorView(err, retry));
   }
   function banner() {
@@ -267,7 +248,7 @@
         return match(p) && [p.project, p.label, p.brand, p.site].join(' ').toLowerCase().includes(term);
       }).sort(function (a, b) { return portfolioOrders[state.sort](a, b) || projectNameOrder(a, b); });
       CB.clear(body); rows.forEach(function (p) { body.appendChild(projectRow(p)); });
-      CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : openNew, CB.demo || !CB.hasProjectWork ? null : cardTools));
+      CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : function () { openNew(); }, CB.demo || !CB.hasProjectWork ? null : cardTools));
       table.hidden = !rows.length || layout !== 'table'; grid.hidden = !rows.length || layout !== 'cards'; none.hidden = !!rows.length;
       layoutButtons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(['cards', 'table'][i] === layout)); });
       count.textContent = rows.length === list.length ? rows.length + (rows.length === 1 ? ' project' : ' projects') : rows.length + ' of ' + list.length + ' projects';
@@ -298,11 +279,13 @@
       var list = r.projects || [];
       CB.accountSettings.keepOnly(list.map(function (p) { return p.project; }));
       var newBtn = CB.demo && CB.api ? h('a', { class: 'btn', href: './?signin=1#/new', text: 'Add your own project' }) :
-        h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: openNew });
-      // Sample dashboard: the same 3 setup steps as practice. Nothing is saved or charged.
-      var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup steps', onclick: openNew }) : null;
+        h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: function () { openNew(); } });
+      // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
+      var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup', onclick: function () { openNew(); } }) : null;
       main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
         list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, newBtn) : null));
+      var earlier = main.appendChild(h('div', {}));
+      CB.setupFlow.offer(earlier, openNew);
       var suggest = CB.fullUI.suggestion(list.length);
       if (suggest) main.appendChild(suggest);
       if (!CB.demo) main.appendChild(CB.guide.workspaceGuide(list, CB.justSignedIn));
@@ -310,7 +293,7 @@
       main.appendChild(CB.pages.waiting(list));
       if (!list.length) {
         main.appendChild(h('section', { class: 'portfolio-start' }, h('h2', { text: 'Add your first website' }),
-          h('p', { text: 'Create a project to check your site and track how often AI answers recommend your brand.' }), newBtn));
+          h('p', { text: 'Type one address. Citebase reads your site and shows what you sell, what to fix and which questions to track.' }), newBtn));
       } else if (CB.fullUI.isFull()) main.appendChild(CB.fullUI.directory(list, { projectUrl: projectUrl }));
       else main.appendChild(projectDirectory(list));
       // Setup for each project lives in one place: the setup card inside the project (setup-card.js).
@@ -332,15 +315,18 @@
     }, function (e) { if (current()) failed(e, route); });
   }
   CB.fullUI.changed = function () { if (access === 'in' || access === 'demo') { CB.shell.workspace(); route(); } };
-  function openNew() {
-    // A new project lands on its Home with whatever exists so far; the first-week card there shows the next step.
-    // "Connect after setup" on the Google step lands on Settings › Connections instead.
+  var openCheckFor = null;
+  // resume: the unfinished setup to go on with, when there is one.
+  function openNew(resume) {
+    // A new project lands on its Home with its first site audit; the first-week card there shows the next step.
+    // "Save and set up the AI check" opens that window as soon as Home is there (see project()).
     CB.flows.newProject(function (p, opts) {
-      if(CB.hasProjectWork) CB.newSetupProject=p;
-      location.hash = projectUrl(p, opts && opts.connect ? 'connections' : 'home');
+      if (CB.hasProjectWork && !opts.existing) CB.newSetupProject = p;
+      openCheckFor = opts.check ? p : null;
+      if (opts.replace) location.replace(projectUrl(p, 'home')); else location.hash = projectUrl(p, 'home');
     }, function () {
       if (access === 'in' && (!location.hash || location.hash === '#/')) route();
-    });
+    }, { resume: resume });
   }
   function ring(score) {
     var r = 22, c = 2 * Math.PI * r, v = score == null ? 0 : score;
@@ -373,6 +359,7 @@
       var shell = mountedProject;
       renderSection(shell, where);
       main.removeAttribute('aria-busy');
+      if (openCheckFor === slug) { openCheckFor = null; journeyActions(slug, d).aiCheck(); }
       directory.then(function (list) {
         if (current() && shell === mountedProject) projectSwitcher(shell, list);
       });
@@ -627,7 +614,7 @@
       return card('Recommendation by AI tool', 'How often each AI assistant recommends you.', h('div', {},
         h('div', { class: 'engine-preview', 'aria-label': 'AI assistants Citebase can check' }, CB.ENGINES.map(function (e) {
           return h('span', {}, CB.logoTile(e[0], 'sm') || h('i', { class: 'dot ' + CB.ecls(e[0]), 'aria-hidden': 'true' }), CB.engine(e[0]));
-        })), h('p', { class: 'note', text: 'Your first AI check fills this in. You see the price before anything runs.' }), start));
+        })), h('p', { class: 'note', text: 'Your first AI check fills this in. You see the questions before anything runs.' }), start));
     }
     var be = last && !last.older_metric && last.by_engine || {};
     var keys = Object.keys(be).filter(function (k) { return rate(be[k].recommendation_share) && be[k].prompts !== 0; });
@@ -701,7 +688,7 @@
         text: 'An AI check asks AI assistants your buying questions and records who they recommend, mention and link to.',
         actions: [{ label: 'Run AI check', icon: 'spark', run: function () { journeyActions(d.project || mountedProject.slug, d).aiCheck(); } },
           { label: 'Add questions first', run: function () { location.hash = projectUrl(mountedProject.slug, 'questions'); } }],
-        note: 'You see the price and approve it before anything runs.' })); }
+        note: 'You see the questions first. Nothing starts until you say so.' })); }
       return;
     }
     var have = {};

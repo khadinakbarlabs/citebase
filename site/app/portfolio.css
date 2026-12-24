@@ -136,21 +136,19 @@
 .audit-detail p, .audit-first-finding p { margin: 0; }
 .audit-urls { display: grid; justify-items: start; gap: .2rem; margin-top: .55rem; }
 .audit-urls b { font-size: var(--fs-xs); }
-.audit-urls a, .existing-project { color: var(--brand); overflow-wrap: anywhere; text-underline-offset: .15em; }
+.audit-urls a { color: var(--brand); overflow-wrap: anywhere; text-underline-offset: .15em; }
 .audit-passed { border-top: 1px solid var(--line); padding-inline: clamp(1rem, 2vw, 1.4rem); font-size: var(--fs-md); }
 .audit-passed ul { margin: 0 0 .9rem; padding-left: 1.2rem; columns: 2; }
 .audit-quiet { margin: 0; padding: .4rem 1.25rem 1rem; }
 .audit-history > svg { display: block; max-width: 630px; margin: .4rem auto 1rem; }
 
-.project-form-fields, .project-options-fields { display: grid; gap: .85rem; }
+.project-form-fields { display: grid; gap: .85rem; }
 .project-form-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
-.project-form-fields[hidden], .project-options-fields .field[hidden] { display: none; }
-.project-create .audit-intro, .audit-run-form .audit-intro { margin: .1rem 0; color: var(--ink-2); font-size: var(--fs-md); }
-.project-options-fields { margin-top: .8rem; }
-.project-create .form-err:empty, .audit-run-form .form-err:empty, .project-create-status:empty { display: none; }
+.project-form-fields[hidden] { display: none; }
+.audit-run-form .audit-intro { margin: .1rem 0; color: var(--ink-2); font-size: var(--fs-md); }
+.audit-run-form .form-err:empty, .project-create-status:empty { display: none; }
 .project-create-status { display: grid; gap: .75rem; }
 .project-create-status[hidden] { display: none; }
-.existing-project { display: block; width: fit-content; padding-block: .25rem; font-weight:600; }
 .audit-target { margin: 0; display: grid; gap: .2rem; overflow-wrap: anywhere; }
 .audit-target b { font-size: var(--fs-sm); }
 .audit-target span { color: var(--ink-2); }

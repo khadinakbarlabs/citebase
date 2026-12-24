@@ -37,7 +37,7 @@ function browser(cloud, {storage = memory(), demo = false, available = !demo} = 
   const window = {addEventListener:(name, run) => { (listeners[name] ||= []).push(run); },
     dispatchEvent:event => (listeners[event.type] || []).forEach(run => run(event))};
   const tab = {storage, redraws:0, document, applied:() => applied};
-  window.CB = {demo, prepaid:{available:() => available}, sessionId:() => session, tool:(name, args) => cloud.answer(name, args),
+  window.CB = {demo, hasProjectWork:available, cfg:{oauth:{session:true}}, api:'https://khadinakbar--citebase.apify.actor', sessionId:() => session, tool:(name, args) => cloud.answer(name, args),
     fullUI:{changed:() => { tab.redraws++; }}};
   const context = vm.createContext({window, document, localStorage:storage, location:{search:demo ? '?demo=1' : ''},
     Event:class { constructor(type) { this.type = type; } },

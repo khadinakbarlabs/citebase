@@ -22,7 +22,7 @@ from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.server.transport_security import TransportSecuritySettings  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
-from pydantic import Field  # noqa: E402
+from pydantic import Field, StrictBool  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from starlette.responses import JSONResponse, PlainTextResponse  # noqa: E402
 
@@ -36,7 +36,7 @@ import runner  # noqa: E402
 import site_address  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.14"
+VERSION = "0.5.15"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -49,7 +49,8 @@ INSTRUCTIONS = (
     "already has a project (they say so or ask about earlier work), call get_history with no project to see it, and continue "
     "there instead of starting over. Reuse saved country, language and site; do not ask again. "
     "Default path (one yes at a time): (1) get_playbook name='start', (2) audit_site with the URL and a project "
-    "name so it is saved, (3) project_work onboarding_get then onboarding_suggest, verify competitors and save selected "
+    "name so it is saved; show its business facts (what the site sells, buyers, country), ask what to correct and keep "
+    "them with project_setup business_save, (3) project_work onboarding_get then onboarding_suggest, verify competitors and save selected "
     "or recommended terms with onboarding_save (show the suggested profile: summary, buyer groups and markets, and the "
     "question_ideas; add or remove tracked questions with questions_update), read research_get and seo_plan "
     "(on-page, off-page and technical work with guidelines), (4) offer a paid AI recommend check (a first look, "
@@ -102,11 +103,11 @@ TOOL_TEXT = {
         "operation and result. No Citebase fee."),
     "project_setup": (
         "Project setup and focus",
-        "Set up a saved project and see what to work on: project_focus (ranked open work), onboarding_get (resume "
-        "setup), onboarding_suggest (suggest competitors, searches and questions), onboarding_save (save a setup "
-        "step), questions_update (add, remove or reword questions), seo_plan (on-page, off-page and technical "
-        "plan), project_rename, project_delete (permanent; needs the user's yes). Use after a site check. Not for paid "
-        "checks. Confirm changes before saving. Returns the project, operation and result. No Citebase fee."),
+        "Set up a saved project and see what to work on: project_focus (ranked open work), business_get and "
+        "business_save (what the site sells, buyers, country), onboarding_get, onboarding_suggest and onboarding_save "
+        "(competitors, searches, questions), questions_update, seo_plan, project_rename, project_delete (permanent; "
+        "needs the user's yes). Use after a site check. Not for paid checks. Confirm changes before saving. Returns the "
+        "project, operation and result. No Citebase fee."),
     "project_research": (
         "Project research and findings",
         "Read and add evidence for a saved project: research_get (measured results), research_plan and "
@@ -144,10 +145,10 @@ TOOL_TEXT = {
         "{name, text} when a name is given. No Citebase fee."),
     "audit_site": (
         "Check a website",
-        "Check one public website for search and AI-readiness problems: crawl rules, secure redirects, sitemap, titles, "
-        "headlines, page text, images. Use at the start of any project and for every re-check; pass a project name "
-        "to save it and see what was fixed since last time. Not for private or local addresses; no JavaScript is "
-        "run. Returns a headline, a 0-100 score (none if the site could not be read) and the top problems. "
+        "Check one public website: search and AI-readiness problems (crawl rules, sitemap, titles, page text, images) and "
+        "what the business sells, to whom and where. Use at the start of any project and for every re-check; pass a "
+        "project name to save the check and see what was fixed. Not for private or local addresses; no JavaScript is "
+        "run. Returns a headline, a 0-100 score (none if unreadable), the top problems with a fix, and business. "
         "No Citebase fee; takes up to a minute."),
     "quote_cost": (
         "Quote costs",
@@ -364,8 +365,13 @@ def build_server() -> MCPServer:
             project: Annotated[Optional[str], Field(description=(
                 "Project name to save this check under, for example 'acme-site' (3 to 40 letters, numbers or "
                 "dashes). Saves the check and shows what was fixed, what is new and what is still open since the "
-                "last one. Defaults to none: nothing is saved. NOT a URL."))] = None) -> m.AuditResult:
-        return m.AuditResult(**await runner.audit(url, max_pages, project))
+                "last one. Defaults to none: nothing is saved. NOT a URL."))] = None,
+            ai_reading: Annotated[StrictBool, Field(description=(
+                "True also lets an AI model read the pages, which finds what the site sells, its competitors and buyer "
+                "questions far better. It is charged to the user's own Apify account: first show cost_line from "
+                "quote_cost for the job 'website_ai_reading' and wait for a clear yes. Defaults to false, "
+                "which has no Citebase fee."))] = False) -> m.AuditResult:
+        return m.AuditResult(**await runner.audit(url, max_pages, project, ai_reading))
 
     @tool("quote_cost", READ_ONLY)
     @friendly
@@ -476,7 +482,9 @@ def build_server() -> MCPServer:
             fact_checks: Annotated[Optional[m.FactChecks], Field(description=(
                 "Save source-backed claim reviews as a separate update, for example with snapshot 'baseline'. "
                 "Read answer_review first and verify each claim using reliable sources. Defaults to none."))] = None,
-            create_only: Annotated[bool, Field(description="With brand and optional settings, create a new project and refuse an existing name. Defaults to false.")] = False,
+            create_only: Annotated[bool, Field(description=(
+                "With brand, and optionally settings, panel and audit, create a new project and refuse an existing name. "
+                "Defaults to false."))] = False,
             check_only: Annotated[bool, Field(description=(
                 "True to check and review without storing anything: use it on a new question list before the "
                 "first save, because the list cannot change afterwards. Defaults to false."))] = False

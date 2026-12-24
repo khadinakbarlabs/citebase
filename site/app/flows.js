@@ -1,6 +1,6 @@
-/* Citebase dashboard actions: dialogs, new project, site check, paid AI check (start, watch, import), schedules,
+/* Citebase dashboard actions: dialogs, site check, AI check (start, watch, import), schedules,
    next steps, report, questions. Everything goes through Citebase's own tools or Apify's API with the visitor's
-   own token. Paid starts show their data charge cap and check the account's current usage before submission. */
+   own token. Every run starts with its own cap, and the account's room is checked right before a start. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h;
@@ -16,6 +16,8 @@
     dlg.dataset.page = pagePath();
     var foot = h('div', { class: 'dlg-foot' });
     function close() { if (dlg.open) dlg.close(); dlg.remove(); }
+    // opts.leave(close): a window with unsaved work asks first when X or Esc is used.
+    function leave() { if (opts.leave) opts.leave(close); else close(); }
     dlg.addEventListener('click', function (event) {
       if (account === CB.sessionId()) return;
       event.preventDefault();
@@ -27,10 +29,10 @@
       btn.addEventListener('click', function () { if (b.onclick) b.onclick(close, btn); else close(); });
       foot.appendChild(btn);
     });
-    dlg.appendChild(h('div', { class: 'dlg-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: close }, CB.icon ? CB.icon('x', 'ic') : '×')));
+    dlg.appendChild(h('div', { class: 'dlg-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: leave }, CB.icon ? CB.icon('x', 'ic') : '×')));
     dlg.appendChild(h('div', { class: 'dlg-body' }, body));
     if (buttons && buttons.length) dlg.appendChild(foot);
-    dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+    dlg.addEventListener('cancel', function (e) { e.preventDefault(); leave(); });
     dlg.addEventListener('cb-route', close);
     if (CB.a11y) CB.a11y.trap(dlg); // Tab stays inside the window
     document.body.appendChild(dlg); dlg.showModal();
@@ -39,6 +41,10 @@
   // A window opened from a link (for example Outreach "?open=…") must not stay on top of another page: when the
   // address changes to a different page, by Back, Forward or a link, every window opened on the old page closes.
   // A flow that closes its own window before it moves on is not affected, and a new "?…" on the same page is not a move.
+  // The quiet way from a window that starts something to the page that explains it. It stands beside the buttons.
+  F.aboutLink = function (text) {
+    return h('a', { class: 'dlg-about', href: '../glossary/#checks', target: '_blank', rel: 'noopener noreferrer', text: text || 'About this check' });
+  };
   function pagePath() { return (typeof location === 'undefined' ? '' : location.hash.split('?')[0]) || '#/'; }
   F.pagePath = pagePath;
   if (typeof window.addEventListener === 'function') window.addEventListener('hashchange', function () {
@@ -49,7 +55,7 @@
   });
   function field(label, input, hint) { return h('label', { class: 'field' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null); }
   function busy(btn, on, text) { if (!btn) return; btn.disabled = on; if (text) btn.textContent = text; }
-  function slugify(t) { return String(t || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function lines(t) { return String(t || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean); }
   function progress(list) {
     var ol = h('ol', { class: 'progress-steps' });
@@ -89,7 +95,7 @@
     return true;
   }
 
-  /* ---------- new project ---------- */
+  /* ---------- site audit and web addresses (new projects: setup-flow.js) ---------- */
   var activeSiteAudits = new Set();
   function runSiteAudit(project, url, pages) {
     var key = CB.sessionId() + '/' + project;
@@ -128,397 +134,6 @@
     return url;
   }
   F.projectWebsite = projectWebsite;
-  // Country and language of a project: the same two controls in the new-project flow and in Brand details.
-  // saved = {country, language} fills them in. problem() names the first field to fix, or null.
-  function marketFields(saved) {
-    saved = saved || {};
-    var language = h('input',{type:'text', placeholder:'e.g. en', maxlength:'8'});
-    var regions = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'],{type:'region'}) : null;
-    var markets = 'ae au bd be br ca ch de eg es fr gb id ie in it jp ke mx my ng nl nz ph pk pl pt sa se sg us za'.split(' ');
-    var choices = markets.map(function (code) { return [code,regions ? regions.of(code.toUpperCase()) : code.toUpperCase()]; })
-      .sort(function (a,b) { return a[1].localeCompare(b[1]); });
-    var country = h('select', {}, h('option',{value:'',text:'Choose a market'}),
-      choices.map(function (c) { return h('option', {value:c[0],text:c[1]}); }), h('option',{value:'other',text:'Another country…'}));
-    var customCountry = h('input',{type:'text',maxlength:'2',placeholder:'Two-letter code',autocapitalize:'characters'});
-    var otherMarket = field('Country code',customCountry,'Use the two-letter code, such as DK for Denmark.');
-    otherMarket.hidden = true;
-    country.onchange = function () { otherMarket.hidden = country.value !== 'other'; if (!otherMarket.hidden) customCountry.focus(); };
-    var known = String(saved.country || '').toLowerCase();
-    if (markets.indexOf(known) >= 0) country.value = known;
-    else if (/^[a-z]{2}$/.test(known)) { country.value = 'other'; customCountry.value = known.toUpperCase(); otherMarket.hidden = false; }
-    if (saved.language) language.value = saved.language;
-    function code() { return country.value === 'other' ? customCountry.value.trim().toLowerCase() : country.value; }
-    return { language: language, regions: regions, country: country, customCountry: customCountry, otherMarket: otherMarket,
-      code: code, languageCode: function () { return language.value.trim().toLowerCase(); },
-      name: function (value) {
-        var c = value == null ? code() : String(value);
-        if (!/^[a-z]{2}$/i.test(c)) return '';
-        try { return regions ? regions.of(c.toUpperCase()) : c.toUpperCase(); } catch (_) { return c.toUpperCase(); }
-      },
-      problem: function () {
-        if (country.value === 'other' && !/^[a-z]{2}$/.test(code())) return { input: customCountry, message: 'Enter the two-letter country code or choose a market.' };
-        if (language.value.trim() && !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(language.value.trim())) return { input: language, message: 'Use a language code such as en or fr.' };
-        return null;
-      } };
-  }
-  F.marketFields = marketFields;
-  F.field = field;
-  // New project: a calm full-screen flow of 5 short screens (website, what buyers ask, rivals, an optional Google
-  // step, review), then the site check only after the user clicks "Create and check the site". "Skip for now"
-  // saves the project with no check. In the sample dashboard the same screens run as practice: nothing is saved,
-  // nothing is charged, and it ends with a sample first result. done(project, {connect}) hears where to go next.
-  F.newProject = function (done, onDirectoryChange) {
-    var practice = !!CB.demo;
-    var account = CB.sessionId();
-    var site = h('input', { type: 'text', inputmode: 'url', required: true, autocapitalize: 'none', spellcheck: 'false', placeholder: 'yourbrand.com', autocomplete: 'url' });
-    var name = h('input', { type: 'text', placeholder: 'Your brand', maxlength: 200, autocomplete: 'organization' });
-    var slug = h('input', { type: 'text', placeholder: 'yourbrand-com', maxlength: 40, spellcheck: 'false', autocapitalize: 'none' });
-    var rivals = h('input', { type: 'text', placeholder: 'Rival One, Rival Two' });
-    var marketUi = marketFields(), language = marketUi.language, regions = marketUi.regions, country = marketUi.country,
-      customCountry = marketUi.customCountry, otherMarket = marketUi.otherMarket;
-    var qs = h('textarea', { rows: '3', placeholder: 'Which payroll software works for a ten-person company?' });
-    var touched = false, named = false;
-    function hostNow() {
-      try { return projectWebsite(site.value).hostname.replace(/^www\./i,''); } catch (_) { return ''; /* Still entering an address. */ }
-    }
-    // What the address alone tells us: the site and a first guess at the brand name. Nothing is looked up here.
-    var siteCard = h('div', { class: 'wiz-found', 'aria-live': 'polite' });
-    // Asked, not assumed: "mailotter.com" would miss every answer that says "Mail Otter".
-    var brandField = field('Brand name', name, 'Write it as people say it, such as Mail Otter, not mailotter.com. Citebase looks for this name in AI answers.');
-    brandField.hidden = true;
-    function drawFound() {
-      var brand = W.brandFrom(hostNow());
-      CB.clear(siteCard);
-      if (!brand) return;
-      var shown = name.value.trim() || brand.name;
-      brandField.hidden = false;
-      siteCard.append(CB.journey.badge(shown, 'lg'), h('div', {}, h('p', { class: 'wiz-found-k', text: 'Your site' }),
-        h('p', { class: 'wiz-found-v', text: brand.host })));
-    }
-    name.addEventListener('input', function () { named = true; drawFound(); });
-    slug.addEventListener('input', function () { touched = true; });
-    site.addEventListener('input', function () {
-      var host = hostNow();
-      if (!named) name.value = (W.brandFrom(host) || {}).name || '';
-      if (!touched) slug.value = slugify(host);
-      drawFound();
-    });
-    var err = h('div', { class: 'form-err', role: 'alert' });
-    // One question per screen (CB.setupWizard). Only the website is required; the brand name shows once there is an
-    // address to guess it from. Country, language and the project's short name wait under "More options".
-    var W = CB.setupWizard, at = 0, google = 'skip', fromReview = false;
-    function countryName() {
-      var code = country.value === 'other' ? customCountry.value.trim() : country.value;
-      if (!/^[a-z]{2}$/i.test(code)) return '';
-      try { return regions ? regions.of(code.toUpperCase()) : code.toUpperCase(); } catch (_) { return ''; }
-    }
-    function rivalNames() { return rivals.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
-    var picker = W.topicPicker(function () { return { country: countryName(), rivals: rivalNames() }; });
-    var options = h('details', { class: 'work-details project-options' }, h('summary', { text: 'More options' }),
-      h('div', { class: 'project-options-fields' },
-        field('Project name', slug, '3 to 40 letters, numbers or dashes.'),
-        h('div', { class: 'two' }, field('Country', country, 'AI answers change by country. Leave it empty for any market.'),
-          field('Language code', language, 'For example, en or fr.')), otherMarket));
-    var money = h('p', { class: 'wiz-money', id: 'wiz-money-' + Date.now().toString(36) },
-      h('b', { text: 'Create and check the site: ' }), CB.money.line(),
-      h('span', { text: ' Save without checking costs nothing extra. You can check the site later.' }));
-    function points(title, icon, list) {
-      return h('div', {}, h('h4', { text: title }), h('ul', {}, list.map(function (t) { return h('li', {}, CB.icon(icon), h('span', { text: t })); })));
-    }
-    // Informative only: Google needs a saved project to connect to, so the choice is remembered for after setup.
-    var googleCard = h('section', { class: 'wiz-google', 'aria-label': 'Google Search Console' },
-      h('div', { class: 'wiz-google-top' }, CB.logoTile('gsc', 'xl'), h('div', {}, h('p', { class: 'wiz-google-name', text: 'Google Search Console' }),
-        h('p', { class: 'wiz-google-sub', text: 'Free. Read-only.' }))),
-      h('p', { class: 'wiz-google-gain' }, CB.icon('chart'), h('span', { text: 'You get: Google clicks, searches and pages on your dashboard.' })),
-      h('div', { class: 'wiz-cc' },
-        points('Citebase can', 'check', ['Read your clicks, searches and pages for the last 28 days', 'Refresh that report once a week']),
-        points('Citebase can’t', 'x', ['Change anything in Search Console', 'Read your email or files'])));
-    var reviewList = h('ul', { class: 'wiz-review' });
-    function drawReview() {
-      var rows = W.reviewRows({ host: hostNow(), name: name.value.trim(), topics: picker.topics(),
-        questions: picker.questions().length + lines(qs.value).length, rivals: rivalNames(), google: google });
-      CB.clear(reviewList);
-      rows.forEach(function (row) {
-        var index = W.steps.findIndex(function (st) { return st.key === row.key; });
-        reviewList.appendChild(h('li', {}, h('span', { class: 'wiz-review-ic', 'aria-hidden': 'true' }, CB.icon(row.icon)),
-          h('div', { class: 'wiz-review-b' }, h('p', { class: 'wiz-review-k', text: row.label }), h('p', { class: 'wiz-review-v', text: row.value })),
-          h('button', { type: 'button', class: 'btn tiny', 'aria-label': 'Edit ' + row.label, text: 'Edit', onclick: function () { fromReview = true; show(index); } })));
-      });
-    }
-    var content = {
-      website: [field('Website', site), siteCard, brandField, options],
-      topics: [picker.el, h('details', { class: 'work-details project-options' }, h('summary', { text: 'Write your own questions' }),
-        h('div', { class: 'project-options-fields' }, field('Buying questions', qs, 'One per line, as a customer would ask an AI.')))],
-      rivals: [field('Competitors', rivals, 'Optional. Separate brand names with commas. You can add rivals later.')],
-      google: [googleCard],
-      review: [reviewList, money]
-    };
-    var screens = W.steps.map(function (s) {
-      return h('section', { class: 'wiz-screen', 'data-step': s.key }, h('h3', { tabindex: '-1', text: s.title }),
-        h('p', { class: 'wiz-lead', text: s.lead }), content[s.key],
-        h('p', { class: 'wiz-tip' }, CB.icon(s.key === 'review' || s.key === 'website' ? 'shield' : 'bulb'), h('span', { text: s.tip })),
-        s.key === 'review' || s.key === 'website' ? h('p', { class: 'wiz-tip wiz-safe-phone' }, CB.icon('shield'),
-          h('span', { text: 'Nothing changes on your site. You approve every email and every fix.' })) : null);
-    });
-    var stepBar = h('div', { class: 'wiz-stepbar' }), railBox = h('div', {});
-    var fields = h('fieldset', { class: 'project-form-fields wiz' }, screens);
-    var status = h('div', { class: 'project-create-status', hidden: true });
-    var top = h('div', { class: 'wiz-top' }, stepBar), col = h('div', { class: 'wiz-col' },
-      practice ? h('p', { class: 'wiz-practice', text: 'Practice: this is the sample dashboard, so nothing is saved and nothing is charged.' }) : null,
-      top, fields, status, err);
-    var form = h('form', { class: 'form project-create wiz-form', novalidate: true },
-      h('aside', { class: 'wiz-rail', 'aria-label': 'Setup steps' }, railBox,
-        h('p', { class: 'wiz-safe' }, CB.icon('shield'), h('span', { text: 'Nothing changes on your site. You approve every email and every fix.' }))),
-      h('div', { class: 'wiz-main' }, col), h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Create and check the site' }));
-    var CHECK = 'Create and check the site', SKIP = 'Save without checking';
-    var d = F.dialog('New project', form, [{ label: 'Cancel', ghost: true, onclick: function (close) { if (askDiscard()) close(); } }, { label: 'Back', ghost: true, onclick: function () { show(at - 1); } },
-      { label: 'Next', onclick: function () { next(); } },
-      { label: 'Connect after setup', onclick: function () { google = 'after'; show(afterEdit(at + 1)); } },
-      { label: 'Skip this step', ghost: true, onclick: function () { google = 'skip'; show(afterEdit(at + 1)); } },
-      { label: SKIP, ghost: true, onclick: function (close, btn) { submit(close, btn, false); } },
-      { label: CHECK, onclick: function (close, btn) { submit(close, btn, true); } }], { wide: true, full: true });
-    var buttons = Array.from(d.foot.children), cancelBtn = buttons[0], backBtn = buttons[1], nextBtn = buttons[2];
-    var connectBtn = buttons[3], passBtn = buttons[4], skipBtn = buttons[5], primary = buttons[6];
-    var savedProject = '', directoryChanged = false;
-    // The money line sits right above the button that starts the paid check, and screen readers hear it with the button.
-    primary.setAttribute('aria-describedby', money.id);
-    skipBtn.classList.add('wiz-skip'); passBtn.classList.add('wiz-skip');
-    connectBtn.prepend(h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('gsc', 14)));
-    // One Back button: a text link above the question on wide screens, an arrow beside the progress bar on phones.
-    backBtn.className = 'wiz-back'; backBtn.replaceChildren(CB.icon('back'), h('span', { text: 'Back' }));
-    top.prepend(backBtn);
-    nextBtn.after(h('span', { class: 'wiz-kbd', 'aria-hidden': 'true' }, 'or press ', h('kbd', { text: 'Enter ↵' })));
-    // The buttons sit under the question (and stick to the bottom on phones), not in a separate footer.
-    col.appendChild(d.foot);
-    // Esc, the X and Cancel never throw away a filled form without asking first.
-    var discard = h('div', { class: 'wiz-discard', role: 'alertdialog', 'aria-label': 'Discard your setup?', hidden: true },
-      h('p', { text: 'Discard your setup? What you typed will be lost.' }),
-      h('div', { class: 'wiz-discard-go' },
-        h('button', { type: 'button', class: 'btn', text: 'Keep editing', onclick: function () { discard.hidden = true; screens[at].querySelector('h3').focus(); } }),
-        h('button', { type: 'button', class: 'btn ghost', text: 'Discard', onclick: function () { d.close(); } })));
-    col.insertBefore(discard, d.foot);
-    function dirty() {
-      return !savedProject && !fields.hidden && !!(site.value.trim() || picker.topics().length || qs.value.trim() || rivals.value.trim());
-    }
-    function askDiscard() {
-      if (!dirty()) return true;
-      discard.hidden = false;
-      discard.querySelector('button').focus();
-      return false;
-    }
-    d.el.addEventListener('cancel', function (event) {
-      if (askDiscard()) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-    }, true);
-    d.el.querySelector('.dlg-head .x').addEventListener('click', function (event) {
-      if (askDiscard()) return;
-      event.stopImmediatePropagation();
-    }, true);
-    function show(i) {
-      at = Math.max(0, Math.min(screens.length - 1, i));
-      var key = W.steps[at].key, last = key === 'review', onGoogle = key === 'google';
-      screens.forEach(function (s, n) { s.hidden = n !== at; });
-      CB.clear(stepBar).appendChild(W.progress(at));
-      CB.clear(railBox).appendChild(W.rail(at, show));
-      if (last) fromReview = false;
-      // After an Edit on the review, one button goes straight back to the review. Earlier choices are kept.
-      nextBtn.textContent = fromReview ? 'Save and back to review' : 'Next';
-      var keepGoogle = onGoogle && google === 'after';
-      connectBtn.lastChild.textContent = keepGoogle ? 'Keep: connect after setup' : 'Connect after setup';
-      passBtn.textContent = keepGoogle ? 'Do not connect Google' : 'Skip this step';
-      backBtn.hidden = at === 0; nextBtn.hidden = last || onGoogle; connectBtn.hidden = passBtn.hidden = !onGoogle;
-      skipBtn.hidden = !last; primary.hidden = !last;
-      if (key === 'topics') picker.redraw();
-      if (last) drawReview();
-      // The first screen is one field, so typing starts at once; later screens start at their heading.
-      (at === 0 ? site : screens[at].querySelector('h3')).focus();
-      form.querySelector('.wiz-main').scrollTop = 0;
-    }
-    // On the way back from an Edit, the next screen is the review, not the following screen.
-    function afterEdit(i) { return fromReview ? screens.length - 1 : i; }
-    function next() {
-      CB.clear(err);
-      if (at === 0) {
-        try { projectWebsite(site.value); } catch (error) { invalid(site, error.message); return; }
-        if (country.value === 'other' && !/^[a-z]{2}$/i.test(customCountry.value.trim())) {
-          invalid(customCountry, 'Enter the two-letter country code or choose a market.'); return;
-        }
-      }
-      show(afterEdit(at + 1));
-    }
-    // Enter moves on (the last screen starts with its main button); Esc goes back one screen, then closes.
-    function advance() {
-      if (savedProject || fields.hidden) { primary.click(); return; }
-      if (at === screens.length - 1) primary.click(); else next();
-    }
-    d.el.addEventListener('keydown', function (event) {
-      if (fields.hidden || event.defaultPrevented || event.isComposing) return;
-      if (event.key === 'Escape' && at > 0) { event.preventDefault(); show(at - 1); return; }
-      if (event.key !== 'Enter' || event.target.closest('button, a, textarea, summary, select')) return;
-      event.preventDefault(); advance();
-    });
-    show(0);
-    function active() { return account === CB.sessionId() && d.el.isConnected; }
-    function refreshDirectory() {
-      if (directoryChanged && account === CB.sessionId() && !d.el.isConnected && onDirectoryChange) {
-        directoryChanged = false; onDirectoryChange();
-      }
-    }
-    d.el.addEventListener('close', refreshDirectory);
-    function invalid(input, message) {
-      var i = screens.findIndex(function (sc) { return sc.contains(input); });
-      if (i >= 0 && i !== at) show(i);
-      var box = input.closest('details');
-      if (box) box.open = true;
-      err.textContent = message;
-      input.focus();
-    }
-    function existing(p) {
-      invalid(slug, 'A project with this name is already saved. Choose another name or open it below.');
-      err.appendChild(h('a', { class: 'existing-project', href: CB.nav ? CB.nav.href(p, 'home') : '#/p/' + encodeURIComponent(p) + '/home',
-        text: 'Open existing project', onclick: function () { d.close(); } }));
-    }
-    function finish(close, p) { close(); done(p, { connect: google === 'after' }); }
-    function canOpen(p) {
-      savedProject = p;
-      skipBtn.hidden = true;
-      busy(primary, false, 'Open the project');
-      primary.removeAttribute('aria-describedby');
-      cancelBtn.textContent = 'Close';
-    }
-    function steps(questions, check) {
-      return ['Save your project'].concat(questions ? ['Save your buying questions'] : [], check ? ['Check your site'] : []);
-    }
-    function waitFor(list) {
-      var wait = CB.waiting.panel({ title: list.length > 1 ? 'Setting up your project' : 'Saving your project', steps: list });
-      fields.hidden = true; status.hidden = false; form.classList.add('is-working'); CB.clear(status).appendChild(wait.el);
-      CB.clear(stepBar); CB.clear(railBox).appendChild(W.rail(screens.length, null));
-      if (wait.el.scrollIntoView) wait.el.scrollIntoView({ block: 'nearest' });
-      backBtn.hidden = nextBtn.hidden = skipBtn.hidden = connectBtn.hidden = passBtn.hidden = true; primary.classList.remove('ghost');
-      return wait;
-    }
-    // Sample dashboard, last screen: what a first result looks like, filled with the sample project's numbers.
-    function practiceResult() {
-      CB.history().then(function (r) { return ((r.projects || [])[0] || {}).project; }).then(function (sample) {
-        return sample ? CB.history(sample).then(function (data) { return { slug: sample, data: data }; }) : null;
-      }).then(function (found) {
-        var m = found && CB.firstResult ? CB.firstResult.model(found.data) : null;
-        if (!m || !d.el.isConnected) return;
-        status.appendChild(CB.firstResult.panel(m, { practice: true, name: (found.data.brand || {}).name, actions: [
-          h('a', { class: 'btn big', href: './?signin=1#/new' }, h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('apify', 14)), 'Sign in with Apify'),
-          h('button', { type: 'button', class: 'btn big ghost wiz-skip', text: 'Go to the sample dashboard',
-            onclick: function () { d.close(); location.hash = CB.nav.href(found.slug, 'home'); } })] }));
-      }, function () { /* The practice note above already says how it ended. */ });
-    }
-    // Sample dashboard: show the same waiting screen, then say plainly that nothing was saved.
-    function practiceRun(btn, check) {
-      var questions = picker.questions().length + lines(qs.value).length, list = steps(questions, check);
-      var wait = waitFor(list), i = 0;
-      busy(btn, true, check ? 'Checking…' : 'Saving…'); primary.hidden = btn !== primary;
-      (function tick() {
-        if (!d.el.isConnected) return;
-        if (i > 0) wait.set(i - 1, 'done');
-        if (i === list.length) {
-          savedProject = 'practice'; btn.hidden = true;
-          status.appendChild(h('div', { class: 'audit-receipt', role: 'status' }, h('h3', { text: 'Practice finished' }),
-            h('p', { text: 'This is the sample dashboard, so nothing was saved and nothing was charged. After your own first AI check you see your first result, like the sample below.' })));
-          practiceResult();
-          cancelBtn.hidden = true;
-          return;
-        }
-        wait.set(i, 'doing'); i++;
-        setTimeout(tick, 900);
-      })();
-    }
-    async function submit(close, btn, check) {
-      if (btn.disabled) return;
-      if (savedProject) { if (savedProject === 'practice') close(); else finish(close, savedProject); return; }
-      CB.clear(err);
-      var label = check ? CHECK : SKIP;
-      var parsed;
-      try { parsed = projectWebsite(site.value); }
-      catch (error) { invalid(site, error.message); return; }
-      var url = parsed.href, p = slugify(slug.value).replace(/-$/, '');
-      var market = country.value === 'other' ? customCountry.value.trim().toLowerCase() : country.value;
-      if (country.value === 'other' && !/^[a-z]{2}$/.test(market)) { invalid(customCountry, 'Enter the two-letter country code or choose a market.'); return; }
-      if (!name.value.trim()) name.value = (W.brandFrom(CB.host(url)) || {}).name || CB.host(url);
-      if (language.value.trim() && !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(language.value.trim())) { invalid(language, 'Use a language code such as en or fr.'); return; }
-      if (p.length < 3) { invalid(slug, 'The project name needs at least 3 letters or numbers.'); return; }
-      var competitors = rivalNames();
-      if (competitors.length > 20) { invalid(rivals, 'Enter up to 20 competitors.'); return; }
-      var brand = { name: name.value.trim(), domain: parsed.hostname.replace(/^www\./, ''), site: url,
-        competitors: competitors };
-      var own = lines(qs.value);
-      if (own.length > 60) { invalid(qs, 'Enter up to 60 buying questions.'); return; }
-      if (practice) { practiceRun(btn, check); return; }
-      // Topic questions keep their type and topic; own questions stay "consideration". Same wording is saved once.
-      var seen = new Set(), questions = picker.questions().concat(own.map(function (q) { return { prompt: q, type: 'consideration', topic: '' }; }))
-        .filter(function (q) { var k = q.prompt.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
-      var payload = { project: p, brand: brand, settings: { country: market, language: language.value.trim().toLowerCase() } };
-      if (CB.hasProjectWork) payload.create_only = true;
-      var other = btn === primary ? skipBtn : primary;
-      fields.disabled = true; other.disabled = true;
-      busy(btn, true, 'Checking project name…');
-      function restore() { fields.disabled = false; other.disabled = false; busy(btn, false, label); }
-      try {
-        var directory = await CB.history(undefined, true);
-        if (!active()) return;
-        if ((directory.projects || []).some(function (item) { return item.project === p; })) {
-          restore(); existing(p); return;
-        }
-      } catch (error) {
-        if (!active()) return;
-        restore(); errorIn(err, error); return;
-      }
-      busy(btn, true, check ? 'Creating project…' : 'Saving…');
-      var list = steps(questions.length, check), pr = waitFor(list);
-      var auditStep = list.length - 1, step = 0, created = false;
-      if (btn !== primary) primary.hidden = true;
-      pr.set(0, 'doing');
-      try {
-        await CB.tool('save_results', payload);
-        created = true; directoryChanged = true; refreshDirectory();
-        if (!active()) return;
-        pr.set(0, 'done', 'Project saved');
-        if (questions.length) {
-          step = 1; pr.set(step, 'doing');
-          var saved = await CB.tool('save_results', { project: p, panel: questions.map(function (q, i) { return { prompt_id: 'q' + (i + 1), prompt: q.prompt, type: q.type, topic: q.topic }; }) });
-          if (!active()) return;
-          pr.set(step, 'done', questions.length + (questions.length === 1 ? ' question saved' : ' questions saved'));
-          // The first real result of the setup, shown while the site check is still reading pages.
-          if (check) pr.first('Ready for your first AI check: ', questions.length + (questions.length === 1 ? ' buying question' : ' buying questions') + ' saved.');
-          if ((saved.warnings || []).length) status.appendChild(h('ul', { class: 'notes' }, saved.warnings.map(function (w) { return h('li', { text: w }); })));
-        }
-        if (!check) {
-          // No paid step: go straight to the new project.
-          pr.stop(); savedProject = p; finish(close, p); return;
-        }
-        step = auditStep; pr.set(step, 'doing', 'Reading public pages…'); busy(btn, true, 'Checking your site…');
-        var audit = await runSiteAudit(p, url, 15);
-        directoryChanged = true; refreshDirectory();
-        if (!active()) return;
-        pr.set(step, audit.status === 'unreadable' ? 'fail' : 'done', audit.status === 'unreadable' ? 'Site unreadable' : 'Site checked');
-        status.appendChild(auditReceipt(audit)); canOpen(p);
-      } catch (error) {
-        if (!active()) return;
-        pr.set(step, 'fail'); errorIn(err, error);
-        if (created) { primary.hidden = false; canOpen(p); return; }
-        // The first save may have reached Apify even if the browser lost its reply.
-        var found = false;
-        try {
-          var latest = await CB.history(undefined, true);
-          found = (latest.projects || []).some(function (item) { return item.project === p; });
-        } catch (_) { /* The next submission checks the directory again before making any write. */ }
-        if (!active()) return;
-        fields.hidden = false; status.hidden = true; form.classList.remove('is-working'); restore(); show(at);
-        if (found) { directoryChanged = true; existing(p); }
-      }
-    }
-    form.addEventListener('submit', function (event) { event.preventDefault(); advance(); });
-    site.focus();
-    return d;
-  };
-
   /* ---------- site check ---------- */
   F.checkSite = function (project, site, done) {
     if (sampleOnly()) return;
@@ -532,7 +147,7 @@
     var fields = h('fieldset', { class: 'project-form-fields' },
       target ? h('p', { class: 'audit-target' }, h('b', { text: 'Website' }), h('span', { text: target })) : field('Website', input),
       field('Maximum pages', pages, 'Choose 1 to 30 public pages.'),
-      h('p', { class: 'audit-intro', text: 'Citebase reads the HTML and saves the audit to this project. ' + CB.money.line() }));
+      h('p', { class: 'audit-intro', text: 'Citebase reads these pages and saves the audit to this project.' }));
     var body = h('form', { class: 'form audit-run-form', novalidate: true }, fields, status, err,
       h('button', { type: 'submit', hidden: true, tabindex: '-1', text: 'Start audit' }));
     var dialog = F.dialog('Site audit', body, [{ label: 'Close', ghost: true }, { label: 'Start audit', onclick: async function (close, btn) {
@@ -562,10 +177,11 @@
       completed = true; busy(btn, false, 'View site audit');
       if (done) done();
     } }]);
+    dialog.foot.insertBefore(F.aboutLink(), dialog.foot.firstChild);
     body.addEventListener('submit', function (event) { event.preventDefault(); dialog.foot.lastElementChild.click(); });
   };
 
-  /* ---------- paid AI check: plan, confirm, start, watch, import ---------- */
+  /* ---------- AI check: plan, start, watch, import ---------- */
   // The receipt of a started check, this tab's copy and the one in the visitor's Apify account, lives in check-job.js.
   var J = CB.checkJob, pending = J.pending, starting = J.starting, watching = J.watching, watchKey = J.key;
   function reviewStart(project, job, done) {
@@ -575,7 +191,7 @@
     var unresolvedImport = job.importState && !watching.has(key) && (!J.kept() || job.importState === 'refused' || !!job.unconfirmed);
     var explanation = 'This project already has a check in progress. Its results appear here when the runs finish.';
     if (unresolvedStart) explanation = 'A previous start has an unknown outcome. Review the account activity and import its finished results before clearing this notice.';
-    if (job.startState === 'partial') explanation = 'Apify accepted the runs listed below and declined the next start for billing. Review their results in Activity before clearing this notice.';
+    if (job.startState === 'partial') explanation = 'Apify started the runs listed below, then stopped. Review their results in Activity before clearing this notice.';
     if (job.importState) explanation = unresolvedImport
       ? 'An earlier import needs review. Compare the saved AI check with the finished runs in Activity before clearing this notice.'
       : 'Citebase is importing the finished runs into the saved AI check.';
@@ -596,7 +212,7 @@
   }
   F.errorIn = errorIn;
   F.pending = pending;
-  // The AI tools a priced check will ask, read from its runs: the assistants each run names, and Google's two by run name.
+  // The AI tools a planned check will ask, read from its runs: the assistants each run names, and Google's two by run name.
   function quotedEngines(runs) {
     var keys = [];
     (runs || []).forEach(function (r) {
@@ -606,30 +222,60 @@
     return CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return keys.indexOf(k) >= 0; });
   }
   F.quotedEngines = quotedEngines;
+  // What a planned check asks: its questions, each once, and the most answers it can collect (Google does not answer every question).
+  F.checkScope = function (runs) {
+    var questions = [], answers = 0;
+    (runs || []).forEach(function (r) {
+      var input = r.input || {}, asked = input.customQueries || input.queries || [];
+      answers += asked.length * (input.customQueries ? (input.platforms || []).length : 1) * (r.times || 1);
+      asked.forEach(function (q) { if (questions.indexOf(q) < 0) questions.push(q); });
+    });
+    return { questions: questions, answers: answers };
+  };
   var TOOLS_DIFFER = /differ from the first saved round/;
-  var QUOTE_PAUSE_MS = 450;   // several ticks in a row ask for one new price, not one each
+  var QUOTE_PAUSE_MS = 450;   // several ticks in a row ask for one new plan, not one each
+  var START = 'Start the AI check';
+  // Every run needs its own cap, and a whole number of times. Without that nothing may start.
+  function isCapped(r) {
+    return Number.isFinite(r.max_cost_per_run_usd) && r.max_cost_per_run_usd > 0 &&
+      (r.times == null || (Number.isSafeInteger(r.times) && r.times > 0));
+  }
+  // Apify said no, or the check has no cap: one plain sentence and the way to Apify.
+  function refusedNote() { return CB.usage.errorDetails({ refused: true }); }
+  function scopeView(runs, first) {
+    var scope = F.checkScope(runs), tools = quotedEngines(runs).length;
+    return h('div', {},
+      h('p', { class: 'check-count', text: 'Up to ' + plural(scope.answers, 'answer', 'answers') + ' from ' + plural(tools, 'AI tool', 'AI tools') }),
+      first ? h('p', { class: 'muted', text: 'This first check is a small sample: it shows where you stand today. Later checks show what changed.' }) : null,
+      h('h3', { class: 'check-list-title', text: plural(scope.questions.length, 'question', 'questions') }),
+      h('ol', { class: 'check-questions' }, scope.questions.map(function (q) { return h('li', { text: q }); })));
+  }
   F.aiCheck = function (project, d, done) {
     if (sampleOnly()) return;
     var account = CB.sessionId(), key = watchKey(project);
     var prior = J.mine(project);
     if (prior) {openPrior(project, prior, d, done); return;}
-    // The tool picker stays; the plan under it (price, runs, usage) is drawn again for every price that is asked for.
+    // The tool picker stays; the plan under it (questions and answers) is drawn again for every plan that is asked for.
     var tools = h('fieldset', { class: 'ai-tools', hidden: true }, h('legend', { text: 'AI tools to ask' }));
     var toolNote = h('p', { class: 'ai-tools-note', role: 'status' });
-    var body = h('div', {}), plan = h('div', {}, h('p', { class: 'muted', text: 'Getting the plan…' }));
+    var body = h('div', {}), plan = h('div', {}, h('p', { class: 'muted', text: 'Getting your questions…' }));
     body.appendChild(tools); body.appendChild(toolNote); body.appendChild(plan);
     var dlg = F.dialog('AI check', body, [{ label: 'Cancel', ghost: true }], { wide: true });
     var boxes = null, asked = 0, pause = null;
-    // Only the newest price may start a check. A changed tick takes the old start button away at once.
+    function footer(go) {
+      CB.clear(dlg.foot);
+      [F.aboutLink(), h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close }), go].forEach(function (node) { if (node) dlg.foot.appendChild(node); });
+    }
+    // Only the newest plan may start a check. A changed tick takes the old start button away at once.
     function withdraw(text, alert) {
       asked++;
       if (pause) { clearTimeout(pause); pause = null; }
-      CB.clear(dlg.foot).appendChild(h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close }));
+      footer();
       CB.clear(plan).appendChild(h('p', alert ? { role: 'alert', text: text } : { class: 'muted', text: text }));
       return asked;
     }
     function ask(platforms) {
-      var turn = withdraw(platforms ? 'Updating the price…' : 'Getting the plan…');
+      var turn = withdraw(platforms ? 'Updating the check…' : 'Getting your questions…');
       var args = { pack: 'ai_check_pilot', project: project };
       if (platforms) args.platforms = platforms;
       CB.tool('quote_cost', args).then(function (q) { if (turn === asked) show(q, turn, !!platforms); },
@@ -647,7 +293,7 @@
         var keys = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.key; });
         toolNote.textContent = '';
         if (!keys.length) { withdraw('Pick at least one AI tool.', true); return; }
-        withdraw('Updating the price…');
+        withdraw('Updating the check…');
         pause = setTimeout(function () { if (dlg.el.isConnected) ask(keys); }, QUOTE_PAUSE_MS);
       });
     }
@@ -659,72 +305,59 @@
           : 'This project needs buying questions first. Add them from the Questions tab.' }));
         return;
       }
-      if (runs.some(function (r) { return !Number.isFinite(r.max_cost_per_run_usd) || r.max_cost_per_run_usd <= 0 ||
-          (r.times != null && (!Number.isSafeInteger(r.times) || r.times <= 0)); })) {
-        plan.appendChild(h('p',{role:'alert',text:'Citebase could not work out the price for this check. Close this window and try again.'})); return;
-      }
+      if (!runs.every(isCapped)) { plan.appendChild(refusedNote()); return; }
       toolNote.textContent = (q.warnings || []).some(function (w) { return TOOLS_DIFFER.test(w); })
         ? 'Different AI tools than your first check. Totals may not compare.' : '';
       var cap = runs.reduce(function (n,r) { return n + r.max_cost_per_run_usd * (r.times || 1); },0);
-      var usage = CB.usage.guard(cap), submitting = false;
+      var submitting = false;
       var snaps = d.snapshots || [], now = new Date();
       var round = snaps.length ? now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') : 'baseline';
       var exists = snaps.some(function (s) { return s.snapshot === round; });
-      plan.appendChild(h('p', { class: 'lead-s', text: CB.money.line(cap) + ' It asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
-      plan.appendChild(h('ul', { class: 'runlist' }, runs.map(function (r) { return h('li', {}, h('b', { text: r.name }), h('span', { text: r.actor })); })));
-      plan.appendChild(usage.node);
+      plan.appendChild(h('p', { class: 'lead-s', text: 'Citebase asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
+      plan.appendChild(scopeView(runs, !snaps.length));
       if (!boxes) picker(runs);
-      var costLine = h('div', { class: 'cost', 'aria-live':'polite' });
-      plan.appendChild(costLine);
-      CB.clear(dlg.foot);
-      var askCost = h('button', { type: 'button', class: 'btn ghost', text: 'What does it cost?' });
-      askCost.addEventListener('click', function () {
-        var estimate = q.runnable_total_usd ?? q.total_usd;
-        costLine.textContent = Number.isFinite(estimate) ? 'Citebase estimates ' + CB.usage.usd(estimate) + ' for the runs shown.' : 'The individual run caps are included in the total above.';
-      });
-      var go = h('button', { type: 'button', class: 'btn', text: 'Yes, start the paid check' });
-      usage.bind(go);
+      var says = h('div', { class: 'check-says', 'aria-live':'polite' });
+      plan.appendChild(says);
+      var go = h('button', { type: 'button', class: 'btn', text: START });
       go.addEventListener('click', async function () {
-        // A price that is no longer the newest one never starts anything.
+        // A plan that is no longer the newest one never starts anything.
         if (submitting || go.disabled || turn !== asked) return;
         if (account !== CB.sessionId()) { dlg.close(); return; }
         var current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         submitting = true;
-        tools.disabled = true;   // the ticks are fixed from here: the runs below are the ones that were priced
-        busy(go, true, 'Checking usage…');
-        try { await usage.verify(); }
+        tools.disabled = true;   // the ticks are fixed from here: the runs below are the ones that were planned
+        CB.clear(says);
+        busy(go, true, 'Checking your account…');
+        function notStarted(node) {
+          CB.clear(says).appendChild(node);
+          submitting = false; tools.disabled = false; busy(go, false, START);
+        }
+        // The plan may have stayed open while another run used this account, so its room is read again here.
+        try { await CB.usage.verify(cap); }
         catch (error) {
-          submitting = false; tools.disabled = false;
-          if (account === CB.sessionId()) {
-            costLine.textContent = error.message; go.textContent = 'Yes, start the paid check'; usage.bind(go);
-          }
+          if (account === CB.sessionId()) notStarted(CB.usage.errorDetails(error) || h('p', { text: error.message }));
           return;
         }
         if (account !== CB.sessionId() || !dlg.el.open || turn !== asked) return;
         current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
-        usage.bind(null);
         busy(go, true, 'Starting…');
         var job = {project:project, round:round, append:exists, runs:[], startState:'starting', at:new Date().toISOString()};
         var starts = [];
         runs.forEach(function (r) { for (var i = 0; i < (r.times || 1); i++) starts.push(r); });
-        function notStarted(text) {
-          costLine.textContent = text;
-          submitting = false; tools.disabled = false; busy(go,false,'Yes, start the paid check'); usage.bind(go);
-        }
         starting.add(key);
         try {
-          // Persist before the first POST. A lost response requires reconciliation, never an automatic paid retry.
+          // Persist before the first POST. A lost response requires reconciliation, never an automatic second start.
           var before = await recordStart(job, starts.length);
           if (account !== CB.sessionId()) return;
           if (before.other) { dlg.close(); starting.delete(key); reviewStart(project, before.other, done); return; }
-          if (before.error) { notStarted(before.error); return; }
+          if (before.error) { notStarted(h('p', { text: before.error })); return; }
           if (!dlg.el.open) { J.withdraw(job).catch(function () { /* An empty receipt is left for review. */ }); return; }
-          await startRuns(job, starts, { account: account, dlg: dlg, costLine: costLine, go: go, done: done });
+          await startRuns(job, starts, { account: account, dlg: dlg, says: says, go: go, done: done, total: starts.length });
         } finally { starting.delete(key); }
       });
-      dlg.foot.appendChild(askCost); dlg.foot.appendChild(h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close })); dlg.foot.appendChild(go);
+      footer(go);
     }
     ask(null);
   };
@@ -736,7 +369,7 @@
       if (job) reviewStart(project, job, done); else F.aiCheck(project, d, done);
     }, function () { if (account === CB.sessionId()) reviewStart(project, prior, done); });
   }
-  // Saves the receipt before anything is paid for. {} means it is recorded; otherwise nothing may start.
+  // Saves the receipt before anything is started. {} means it is recorded; otherwise nothing may start.
   async function recordStart(job, count) {
     if (count > J.MAX_RUNS) return { error: 'This check is too large to start here. Pick fewer AI tools.' };
     try { J.remember(job); }
@@ -772,22 +405,21 @@
     }
   }
   async function startStopped(job, e, ui) {
-    var billingError = CB.usage.errorDetails(e), count = job.runs.length;
-    if (billingError && !count) {
+    var count = job.runs.length, refused = CB.usage.errorDetails(e, count, ui.total);
+    if (refused && !count) {
       await J.clear(job).catch(function () { /* The original receipt remains available for manual reconciliation. */ });
     } else {
-      job.startState = billingError ? 'partial' : 'uncertain';
+      job.startState = refused ? 'partial' : 'uncertain';
       await J.save(job).catch(function () { job.unsaved = true; try { J.remember(job); } catch (_) { /* The receipt in the account still prevents a direct retry. */ } });
     }
     if (ui.account !== CB.sessionId()) return;
-    if (!billingError) {
-      ui.costLine.textContent = 'Start interrupted. Review Activity before starting another check. Confirmed run IDs: '+(job.runs.join(', ') || 'none received')+'. '+e.message;
+    if (!refused) {
+      ui.says.textContent = 'Start interrupted. Review Activity before starting another check. Confirmed run IDs: '+(job.runs.join(', ') || 'none received')+'. '+e.message;
       return;
     }
-    CB.clear(ui.costLine).appendChild(billingError);
-    ui.costLine.appendChild(h('p',{text:count ? 'Apify accepted ' + count + (count === 1 ? ' run' : ' runs') + ' before declining the next start. Review Activity for results.' : 'No runs were started.'}));
-    if (count) ui.costLine.appendChild(h('a',{class:'ext',href:'#/activity',text:'Review accepted runs',onclick:ui.dlg.close}));
-    ui.go.textContent = 'Start declined';
+    CB.clear(ui.says).appendChild(refused);
+    if (count) ui.says.appendChild(h('a',{class:'ext',href:'#/activity',text:'See the started runs in Activity',onclick:ui.dlg.close}));
+    ui.go.textContent = count ? 'Stopped' : 'Not started';
   }
   F.watch = J.watch;
   F.importRuns = function (runs, projects, done) {
@@ -817,7 +449,8 @@
     F.dialog('Next steps', body, [{ label: 'Close', ghost: true }], { wide: true });
     CB.tool('next_steps', { project: project, max_steps: 6 }).then(function (r) {
       CB.clear(body);
-      if (r.tip) body.appendChild(h('p', { class: 'lead-s', text: r.tip }));
+      var tip = CB.plainText(r.tip);
+      if (tip) body.appendChild(h('p', { class: 'lead-s', text: tip }));
       body.appendChild(h('ol', { class: 'steplist' }, (r.steps || []).map(function (st) {
         var add = h('button', { type: 'button', class: 'btn tiny', text: 'Create to-do' });
         add.addEventListener('click', function () {
@@ -828,7 +461,7 @@
           save.then(function () { add.textContent = 'Added'; if (done) done(); },
             function (e) { add.disabled = false; CB.toast(e.message, true); });
         });
-        return h('li', {}, h('div', {}, h('b', { text: st.step }), h('p', { text: st.why }), h('small', { text: [st.urgency, st.effort, st.who].filter(Boolean).join(' · ') })), add);
+        return h('li', {}, h('div', {}, h('b', { text: st.step }), h('p', { text: CB.plainText(st.why) }), h('small', { text: [st.urgency, st.effort, st.who].filter(Boolean).join(' · ') })), add);
       })));
     }, function (e) { errorIn(body, e); });
   };

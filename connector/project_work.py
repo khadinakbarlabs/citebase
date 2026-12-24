@@ -10,7 +10,7 @@ import tools
 import work_auth
 
 Operation = Literal[
-    "project_focus",
+    "project_focus", "business_get", "business_save",
     "onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update", "seo_plan", "research_get", "research_plan", "research_import",
     "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim", "outreach_finish", "outreach_status",
     "sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save", "plays_plan", "plays_import",
@@ -30,6 +30,7 @@ Operation = Literal[
 ]
 MODULES = {
     "work_onboarding": {"onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update"},
+    "work_business": {"business_get", "business_save"},
     "work_plan": {"seo_plan"},
     "work_research": {"research_get", "research_plan", "research_import"},
     "work_citation_outreach": {"citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim",
@@ -64,7 +65,7 @@ class WorkResult(BaseModel):
 # Named GETs are always read-only. The POST/MCP lists for actions, digests and schedules also support
 # legacy to-do migration, enabled weekly archives and expiry of a previously approved schedule.
 READ_ONLY = {"onboarding_get", "research_get", "research_plan", "citation_contact", "outreach_prepare", "outreach_status",
-             "project_focus", "seo_plan", "brief_get", "page_inspect", "opportunities_list", "changes_list", "runs_list",
+             "project_focus", "business_get", "seo_plan", "brief_get", "page_inspect", "opportunities_list", "changes_list", "runs_list",
              "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "plays_plan",
              "people_plan", "people_list",
              "alerts_list", "assistant_tasks", "drop_diagnosis", "speed_plan", "speed_get", "replies_to_check", "indexnow_status",

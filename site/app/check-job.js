@@ -1,7 +1,7 @@
-/* The receipt of a started paid AI check: which runs Apify accepted and whether their results are saved yet.
+/* The receipt of a started AI check: which runs Apify accepted and whether their results are saved yet.
    It is kept with the project in the visitor's own Apify account, so a closed tab, another browser or another device
    can show the same progress and finish the import. This tab keeps a fast copy in sessionStorage.
-   Results are imported only while a dashboard is open. A paid start is never repeated from here. */
+   Results are imported only while a dashboard is open. A start is never repeated from here. */
 (function () {
   'use strict';
   var CB = window.CB, J = CB.checkJob = {};
@@ -151,7 +151,7 @@
   /* ---------- progress and import ---------- */
   function review(job) {
     if (job.importState) return { job: job, error: 'An earlier import needs review. Compare the saved AI check with Activity, then open Run AI check to clear the notice.' };
-    if (job.startState === 'partial') return { job: job, error: 'Apify declined part of the check for billing. Open Run AI check to review the accepted runs in Activity.' };
+    if (job.startState === 'partial') return { job: job, error: 'Apify started only part of this check. Open Run AI check to review the started runs in Activity.' };
     return { job: job, error: 'A previous start needs review. Open Run AI check to reconcile it against Activity.' };
   }
   function progress(job, done) { var total = job.runs.length || 1; return { job: job, runs: [], done: done ? total : 0, total: total }; }

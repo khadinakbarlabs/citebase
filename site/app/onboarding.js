@@ -152,26 +152,6 @@
       params.set('step', step);
       history.replaceState(null, '', location.pathname + location.search + path + '?' + params);
     }
-    // What Citebase read about the business: summary, buyer groups and markets, each with its source.
-    function profileCard() {
-      const p = state.profile;
-      if (!p || !(p.summary || (p.audiences || []).length || (p.markets || []).length)) return null;
-      const chips = (title, rows) => rows && rows.length ? h('div',{class:'profile-row'},h('b',{text:title}),
-        h('ul',{class:'chips'},rows.map(r=>h('li',{title:r.reason || '',text:r.name})))) : null;
-      const card = h('section',{class:'setup-card profile-card'},h('h3',{text:'What Citebase learned about your business'}),
-        p.summary ? h('p',{class:'profile-summary',text:p.summary}) : null,
-        chips('Buyer groups',p.audiences), chips('Markets',p.markets),
-        h('details',{class:'setup-more'},h('summary',{text:'Where this comes from'}),h('p',{class:'small-note',text:'Read from your website and project settings. Questions and competitor suggestions use this context.'})));
-      if (!CB.demo) card.append(button('Save to project brief',async e=>{
-        const b=e.currentTarget;b.disabled=true;
-        try{const {brief}=await work('brief_get');
-          await work('brief_save',{expected_revision:brief.revision,offer:brief.offer || p.summary || '',
-            audience:brief.audience || (p.audiences || []).map(a=>a.name).join(', '),market:brief.market || (p.markets || []).map(m=>m.name).join(', ')});
-          b.textContent='✓ Saved to the project brief';
-        }catch(err){b.disabled=false;error(err);}
-      }));
-      return card;
-    }
     // Tracked questions: the same editor as AI answers › Questions. It keeps this page's saved revision in step.
     function questionsCard() {
       return CB.questionsEditor.card({slug, state, cls:'setup-card questions-card', onState:next=>{state=next;}});
@@ -190,18 +170,19 @@
             catch(e){step='competitors';draw();error(e);return;}
           }
         }
+        about.seed(state.profile);
         step = stepRequest() || (stages.includes(state.stage) ? state.stage : 'competitors');
         draw();
       } catch(e) {error(e); content.replaceChildren(button('Retry setup',load));}
     }
     const ideaBox=h('div',{});
-    // The brand card names the website; without it the address is shown on its own line.
-    root.append(h('h2',{text:'Project setup'}),CB.brandDetails?CB.brandDetails.card(slug,project,reload):h('p',{text:project.brand && project.brand.site || slug}),ideaBox,status,content);
+    const about=CB.aboutWebsite.mount(slug,project,reload);
+    root.append(h('h2',{text:'Project setup'}),about.el,ideaBox,status,content);
     function draw() {
       const token = ++sequence;
       status.textContent='';
       syncAddress();
-      const idea=CB.brandDetails && CB.brandDetails.suggestion?CB.brandDetails.suggestion(slug,project,state.brand_name_idea,reload):null;
+      const idea=CB.brandDetails.suggestion(slug,project,state.brand_name_idea,reload);
       ideaBox.replaceChildren(...(idea?[idea]:[]));
       const nav=h('nav',{class:'setup-steps','aria-label':'Project setup steps'});
       stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','page');nav.append(b);});
@@ -227,7 +208,6 @@
             state=await work('onboarding_suggest',{revision:state.revision});step='competitors';draw();
           }catch(err){error(err);}finally{b.disabled=false;}
         }));return;}
-      if(!terms){const profile=profileCard();if(profile)content.insertBefore(profile,panel);}
       if(!terms && state.competitor_help)panel.append(h('p',{text:state.competitor_help}));
       const inputs=[],domains=new Map();
       for(const row of state[key] || []) {

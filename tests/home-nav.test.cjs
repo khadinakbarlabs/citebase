@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load(projectWork) {
   const window = {CB: {hasProjectWork: projectWork}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'money.js', 'home-data.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'home-data.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -107,9 +107,26 @@ test('Do this next merges every source into one ranked list of three', () => {
   assert.deepEqual(plain(next.top.map(x => x.id)), ['approve', 'alert-0', 'focus-r1']);
   assert.ok(next.total > 3);
   for (const item of next.top) {
-    assert.ok(item.title && item.help && item.time && item.cost && item.action.label);
+    assert.ok(item.title && item.help && item.time && item.action.label);
   }
   assert.equal(next.top[0].action.section, 'outreach');
+});
+
+test('Home never talks about what a check costs', () => {
+  const H = full.CB.homeData, empty = {project: 'new', brand: {name: 'New'}, snapshots: [], audits: []};
+  const MONEY = /\$\d|\b(charg\w*|costs?|pric\w*|fees?|paid|pay|spend\w*|billing|credits?|usage|budget|cents?|free)\b/i;
+  assert.equal(H.scores(empty)[0].empty, 'Shows up after your first AI check: how often AI tools recommend you.');
+  const due = {...empty, questions: [{}], snapshots: [{snapshot: 'baseline'}], audits: [{date: '2026-01-01', health_score: 70}], due: ['AI recommendation check is due (last round saved 2026-01-01).']};
+  const again = {...due, due: []};
+  const items = [empty, due, again].flatMap(d => H.nextSteps(d, {projectWork: true, queue: {to_approve: [{}]}}).top);
+  assert.deepEqual([...new Set(items.map(x => x.id))].sort(), ['approve', 'due', 'setup-ai', 'setup-questions', 'setup-site']);
+  items.push(...H.nextSteps(again, {projectWork: true}).top);
+  assert.equal(items.at(-1).id, 'again');
+  for (const item of items) {
+    assert.equal('cost' in item, false, item.id);
+    assert.doesNotMatch([item.title, item.text, item.help, item.time, item.action.label].join(' '), MONEY, item.id);
+  }
+  for (const score of H.scores(empty)) assert.doesNotMatch(score.help + ' ' + score.empty, MONEY);
 });
 
 test('outreach pipeline counts each stage from the prospects', () => {
