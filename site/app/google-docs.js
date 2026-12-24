@@ -39,7 +39,9 @@
     disconnect: project => call(project, 'disconnect'),
     connect: async (project, active, returnTo) => {
       const account = CB.sessionId(), result = await call(project, 'connect', {return_to: returnTo || 'connections'});
-      if (account === CB.sessionId() && (!active || active())) location.assign(result.url);
+      if (account !== CB.sessionId() || (active && !active())) return;
+      if (CB.connectSteps) CB.connectSteps.leave('docs', project);
+      location.assign(result.url);
     },
     exportDraft: (project, kind, id) => call(project, 'export', {kind, id}),
     importDraft: (project, kind, id) => call(project, 'import', {kind, id})

@@ -50,6 +50,7 @@
 .home-word.tone-warn { background: var(--warn-soft); color: var(--warn); }
 .home-word.tone-bad { background: var(--bad-soft); color: var(--bad); }
 .home-delta { margin: 0; color: var(--ink-2); font-size: var(--fs-md); }
+.home-score-note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .home-spark { width: 100%; height: 32px; margin-top: .25rem; overflow: visible; }
 .home-spark path { fill: none; stroke: var(--brand); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .home-spark path.home-spark-end { stroke-width: 7; }
@@ -94,6 +95,10 @@
 .hq-go { white-space: nowrap; }
 .btn.hq-go, .btn.hq-all { text-decoration: none; }
 
+/* A big fall: the same rows, first on the page, with the mark in the colour of a fall. */
+.home-falls { padding-top: 16px; }
+.home-falls .hq-ic { background: var(--bad-soft); color: var(--bad); }
+
 /* Nothing waiting: calm, not blank. */
 .home-queue.is-done { display: grid; justify-items: center; gap: 6px; padding: 28px 20px 24px; text-align: center;
   border-color: var(--good-line); background: linear-gradient(180deg, var(--good-soft), var(--card) 72%); }
@@ -107,6 +112,7 @@
 .home-queue.is-setup .sub { margin: 0; }
 .home-queue.is-setup .cb-setup-bar { width: min(220px, 70%); height: 4px; margin: 6px 0 12px; border-radius: var(--r-pill); }
 .home-queue.is-setup .cb-setup-bar i { background: var(--brand); border-radius: var(--r-pill); }
+.home-queue.is-setup .read-failed { justify-content: center; margin: 12px 0 0; }
 /* Phones show the first-week card right under the queue: with the setup card above it, it would say the same thing twice. */
 .home-queue.is-setup + .home-firstweek { display: none; }
 

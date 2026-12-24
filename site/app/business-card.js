@@ -80,7 +80,7 @@
     { key: 'summary', label: 'In one line', ask: 'Say what you do in one line.', max: M.MAX.summary, long: true },
     Object.assign({ key: 'kind', label: 'Type', ask: 'Choose the type of business.' }, pick(kinds, function (code) { return code; })),
     Object.assign({ key: 'audiences', label: 'Buyers', ask: 'Who buys from you?' }, list(M.MAX.audiences)),
-    Object.assign({ key: 'country', label: 'Country', ask: 'Choose a country. Google checks need it.' }, pick(M.countries, placeOf(M.countryName))),
+    Object.assign({ key: 'country', label: 'Country', ask: 'Choose a country. AI tools and Google are asked from there.' }, pick(M.countries, placeOf(M.countryName))),
     Object.assign({ key: 'language', label: 'Language', ask: 'Choose the language your buyers use.' }, pick(M.languages, placeOf(M.languageName))),
     Object.assign({ key: 'places', label: 'Places', ask: 'Add the cities or areas you serve.' }, list(M.MAX.places))
   ];

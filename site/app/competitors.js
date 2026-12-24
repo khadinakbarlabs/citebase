@@ -1,5 +1,5 @@
-/* Citebase project Competitors section: who you compete with, their websites, how often AI picks
-   them over you, and where they get cited when you do not. Add, rename, pause or remove competitors in place.
+/* Citebase project Competitors section: who you compete with, their websites, how often AI names
+   them next to you, and where they get cited when you do not. Add, rename, pause or remove competitors in place.
    Reads onboarding_get (competitor list) and research_get (traffic estimates); saves through onboarding_save.
    In the sample nothing is saved: the list changes on screen only and the card says so.
    Text is always set with textContent. */
@@ -166,7 +166,7 @@
     function lane(name, theirs, yours, scale) {
       var fill = h('i', { class: 'cx-bar-fill ' + (theirs > yours ? 'is-ahead' : 'is-them') });
       fill.style.setProperty('--cx-w', String(Math.max(0.02, Math.min(1, theirs / scale))));
-      var ahead = theirs > yours, said = ahead ? 'AI picks them more often' : 'AI picks you as often or more';
+      var ahead = theirs > yours, said = ahead ? 'AI names them more often' : 'AI names you as often or more';
       return [h('span', { class: 'cx-lane', role: 'img', 'aria-label': 'AI names ' + name + ' in ' + CB.pct(theirs) + ' of buying answers and you in ' + CB.pct(yours) },
           h('span', { class: 'cx-bar-track' }, fill), h('b', { class: 'cx-lane-v', text: CB.pct(theirs) })),
         h('span', { class: 'cx-lead ' + (ahead ? 'is-bad' : 'is-good'), title: said },
@@ -261,7 +261,7 @@
       var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, compared ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
         sorted.map(function (r, i) { return tile(r, scale, (sorted[i + 1] || sorted[i - 1] || {}).name, full); })) :
         h('div', { class: 'cx-empty' }, J().icon('target', 'es-icon'), h('div', {}, h('b', { text: 'No competitors yet' }),
-          h('p', { text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks whether AI recommends them instead of you.' })));
+          h('p', { text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks how often AI names them, and how often it names you.' })));
       if (you && grid.classList && grid.classList.contains('cx-grid')) grid.style.setProperty('--you', String(Math.min(1, you.share / scale)));
       listCard.replaceChildren(
         h('div', { class: 'card-top' }, h('div', {}, h('h3', { id: 'cx-list-title', text: 'Your competitors' }),
@@ -275,7 +275,7 @@
 
     function drawAI() {
       if (rv && rv.brands && rv.brands.length > 1) aiBlock.appendChild(tools.rivalsCard(rv));
-      else aiBlock.appendChild(J().emptyState({ icon: 'spark', title: 'See who AI recommends instead of you',
+      else aiBlock.appendChild(J().emptyState({ icon: 'spark', title: 'See which rivals AI names',
         text: 'After an AI check, this shows how often each competitor is named next to you, and where AI cites them but not you.',
         actions: [{ label: 'Run AI check', icon: 'spark', run: tools.aiCheck }],
         note: 'You see the questions first. Nothing starts until you say so.' }));

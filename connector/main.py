@@ -77,7 +77,8 @@ def protect_run_summary(result: dict, tool: str = "scheduled_check") -> dict:
         if "audits" in result:
             protected["audits"] = [only_fields(a, ("date", "health_score")) for a in result["audits"]]
         if "snapshots" in result:
-            fields = ("saved_on", "prompts", "recommendation_share", "rs_low", "rs_high", "reputation_share")
+            fields = ("saved_on", "prompts", "recommendation_share", "rs_low", "rs_high", "reputation_share",
+                      "judged", "unjudged")
             protected["snapshots"] = [only_fields(s, fields) for s in result["snapshots"]]
         if "markdown" in result:
             protected["markdown"] = "Open the signed-in project for its full history, questions and evidence."

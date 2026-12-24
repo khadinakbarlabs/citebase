@@ -77,7 +77,9 @@ async function projectStorage(tool, args, api) {
     return meta?.project === args.project ? store : null;
   }));
   const matches = stores.filter(Boolean);
-  if (matches.length !== 1) throw storageUnavailable();
+  // reason: the word _lib/connect-return.js shows a person who came back from a provider with another account.
+  if (!matches.length) throw Object.assign(storageUnavailable(), {reason: 'account'});
+  if (matches.length > 1) throw storageUnavailable();
   const store = matches[0];
   const view = access => ({id:store.id, name:store.name, access});
   if (!change) return view(store.generalAccess);

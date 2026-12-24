@@ -9,8 +9,8 @@ import engine_report as er  # noqa: E402
 import tools  # noqa: E402
 
 
-def snap(label, by_engine):
-    return {"snapshot": label, "engines": sorted(by_engine), "by_engine": by_engine}
+def snap(label, by_engine, since_last=None):
+    return {"snapshot": label, "engines": sorted(by_engine), "by_engine": by_engine, "since_last": since_last}
 
 
 def rates(share):
@@ -25,7 +25,7 @@ RUNS = [
     {"snapshot": "nov", "prompt_id": "p1", "platform": "chatgpt", "cited_domains": "old.com"},
 ]
 SNAPS = [snap("nov", {"chatgpt": rates(0.2)}),
-         snap("dec", {"chatgpt": rates(0.35), "google-aio": rates(0.5)})]
+         snap("dec", {"chatgpt": rates(0.35), "google-aio": rates(0.5)}, {"previous": "nov", "by_engine": {"chatgpt": 0.15}})]
 BRAND = {"name": "Example", "domain": "example.com"}
 
 
@@ -67,8 +67,7 @@ class EngineReportTests(unittest.TestCase):
         self.assertEqual(set(er.LABELS), set(tools.ENGINE_ORDER))
 
     def test_rounds_counted_differently_are_not_compared(self):
-        old = {**SNAPS[0], "older_metric": True}
-        report = er.engine_report(RUNS, [old, SNAPS[1]], BRAND)
+        report = er.engine_report(RUNS, [SNAPS[0], {**SNAPS[1], "since_last": None}], BRAND)
         self.assertTrue(all(e["change_since_last_round"] is None for e in report["engines"]))
 
     def test_unknown_engine_is_kept_with_no_price(self):

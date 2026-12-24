@@ -93,9 +93,18 @@
   CB.ecls = function (k) { var e = engineRow(k); return e ? e[2] : 'e7'; };
   // Saved AI checks keep the id "baseline" for the first one; people see "Starting point".
   // A check saved under a date code such as 2027-02 reads as its date ("Feb 14"); a name the person chose stays as it is.
+  // "2026-12-24-2" is the second check of that day; "scheduled-…" was started by an automatic check.
   CB.roundName = function (x) {
-    if (x.snapshot === 'baseline') return 'Starting point';
-    return /^\d{4}-\d{2}(-\d{2})?$/.test(String(x.snapshot || '')) ? (CB.short(x.saved_on) || CB.short(x.snapshot)) : x.snapshot;
+    var name = String(x.snapshot || '');
+    if (name === 'baseline') return 'Starting point';
+    var again = /^(\d{4}-\d{2}-\d{2})-(\d{1,2})$/.exec(name);
+    if (again) return CB.short(again[1]) + ' (' + again[2] + ')';
+    if (/^scheduled-/.test(name)) return CB.short(x.saved_on) ? CB.short(x.saved_on) + ' (automatic)' : 'Automatic check';
+    return /^\d{4}-\d{2}(-\d{2})?$/.test(name) ? (CB.short(x.saved_on) || CB.short(name)) : name;
+  };
+  // The same name where only the check's id is at hand: its saved date is looked up in the project's checks.
+  CB.roundCalled = function (snapshots, name) {
+    return CB.roundName((snapshots || []).filter(function (s) { return s.snapshot === name; })[0] || { snapshot: name });
   };
   CB.roundLabel = function (x) { return x.snapshot === 'baseline' ? 'Starting point' : CB.short(x.saved_on) || x.snapshot; };
 
@@ -377,6 +386,8 @@
   };
   CB.signOut = async function () {
     store('cb.out', null); // Retired marker from the old automatic Apify redirect.
+    // Which app this tab was connecting is nobody else's business (connect-steps.js).
+    ['cb.connect.return', 'cb.connect.page', 'cb.connect.problem'].forEach(function (k) { store(k, null); });
     var id = session;
     var result = hosted ? await broker.request('logout', {sessionId:remoteId}) : {};
     if (id === session) {

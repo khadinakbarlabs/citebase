@@ -76,11 +76,12 @@ def _answer_items(slug, data, label):
             source="Cited domains", observed_on=observed, url=url, priority="high" if count >= 3 else "medium",
             next_step="citation_contact"))
     for q in insights.question_breakdown(data["runs"], data["panel"], label):
-        if q["type"] in insights.BUYING and q["answers"] and not q["recommended"]:
+        judged = q["answers"] - q["unjudged"]
+        if q["type"] in insights.BUYING and judged and not q["recommended"]:
             url, observed = proofs["answers", q["prompt_id"]]
             on_page.append(_item(
                 slug, "on_page", "Answer: " + q["question"],
-                f"No assistant recommended you in {q['answers']} saved answer{'s' if q['answers'] != 1 else ''}.",
+                f"No assistant recommended you in {judged} saved answer{'s' if judged != 1 else ''}.",
                 "Point one page at this question. State who it is for, prices and limits, with sources an assistant can cite.",
                 source="AI answers", observed_on=observed, url=url, priority="medium", next_step="action_save"))
     return on_page, off_page

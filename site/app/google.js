@@ -120,5 +120,5 @@
   if(!response.ok)throw Error(data.error||'Gmail is unavailable.');
   return data;
  }
- CB.googleUI={panel,emptyHelp,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account===CB.sessionId()&&(!active||active()))location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};
+ CB.googleUI={panel,emptyHelp,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account!==CB.sessionId()||(active&&!active()))return;CB.connectSteps.leave('gmail',project);location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};
 })();

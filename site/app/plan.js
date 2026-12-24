@@ -160,7 +160,7 @@
     const item = (area, title, why, how, priority, extra) => ({id:'sample/plan/' + area + '/' + title, title, why, how, priority,
       source:extra.source, observed_on:extra.on, pages:[], evidence_url:extra.url, next_step:extra.next});
     const findings = [...((d.site_changes || {}).new || []), ...((d.site_changes || {}).still_open || [])];
-    const onPage = (d.questions || []).filter(q => q.answers && !q.recommended).map(q =>
+    const onPage = (d.questions || []).filter(q => CB.compare.judgedAnswers(q) && !q.recommended).map(q =>
       item('on_page', 'Answer: ' + q.question, 'No assistant recommended you in ' + q.answers + ' sample answers.',
         'Point one page at this question with prices, limits and sources an assistant can cite.', 'medium',
         {source:'Sample AI answers', on:round.saved_on, url:site + 'questions', next:'action_save'}));

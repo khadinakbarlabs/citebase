@@ -558,6 +558,9 @@ PACK_ENGINES = ("perplexity", "chatgpt", "gemini", "google-aio")  # what the ai_
 ENGINE_SPELLINGS = {"google-ai-overviews": "google-aio", "ai-overviews": "google-aio", "aio": "google-aio",
                     "google-ai-mode": "google-aimode", "ai-mode": "google-aimode", "aimode": "google-aimode"}
 SEARCH_CONTEXT = {"country": "us", "language": "en", "device": "desktop"}  # the Google Actors' own defaults, written out
+# Countries the assistants' Actor can ask from. It asks from the United States when none is sent.
+ASSISTANT_COUNTRIES = frozenset("us gb ca au de fr es it nl in br mx jp sg ae za ie nz se pl".split())
+DEFAULT_COUNTRY = "us"
 NEED_SITE = ("Give the website address to check (url), for example https://example.com, or save the project's brand "
              "with its website first.")
 
@@ -635,14 +638,35 @@ def search_context(settings: dict | None) -> dict:
     return {key: str(saved.get(key) or default).strip().lower() for key, default in SEARCH_CONTEXT.items()}
 
 
+def assistants_country(context: dict) -> str:
+    """Where ChatGPT and the other assistants are asked from: the project's country, or the United States when their
+    Actor cannot ask from there."""
+    country = {"uk": "gb"}.get(context["country"], context["country"])
+    return country if country in ASSISTANT_COUNTRIES else DEFAULT_COUNTRY
+
+
+def asked_from(settings: dict | None, engines: list[str]) -> dict:
+    """Where a check asks its questions from, for the person who is about to start it."""
+    context = search_context(settings)
+    chosen = isinstance(settings, dict) and bool(settings.get("country"))
+    return {"country": context["country"], "language": context["language"], "chosen": chosen,
+            "assistants": assistants_country(context) if any(e in ASSISTANT_ENGINES for e in engines) else None}
+
+
 def _ai_check_plan(panel: list[dict], brand: dict, engines: list[str], notes: list[str], repeats: int,
-                   frequency: str, context: dict | None = None) -> dict:
+                   frequency: str, context: dict | None = None, *, send_country: bool = True) -> dict:
+    """The Actor runs of one check. `send_country` False gives the inputs of plans approved before the assistants were
+    asked from the project's country."""
     context = context or dict(SEARCH_CONTEXT)
     prompts = [p["prompt"] for p in panel if p.get("prompt")]
     domain = _brand_domain(brand)
     runs = []
     assistants = [e for e in engines if e in ASSISTANT_ENGINES]
     if assistants:
+        country = assistants_country(context) if send_country else DEFAULT_COUNTRY
+        if send_country and country != {"uk": "gb"}.get(context["country"], context["country"]):
+            notes = [*notes, f"The AI assistants cannot be asked from '{context['country'].upper()}', so they are asked "
+                             "from the United States. Google is asked from your country."]
         batches = _batches(prompts, MONITOR_MAX_QUERIES)
         for number, batch in enumerate(batches, 1):
             where = f", questions {number} of {len(batches)}" if len(batches) > 1 else ""
@@ -652,6 +676,8 @@ def _ai_check_plan(panel: list[dict], brand: dict, engines: list[str], notes: li
             run_input.update({"competitors": brand.get("competitors") or [], "platforms": assistants,
                               "customQueries": batch, "querySelectionMode": "custom_only",
                               "maxQueriesPerPlatform": len(batch)})
+            if country != DEFAULT_COUNTRY:  # the Actor's own default is left out, so saved plans stay the same
+                run_input["country"] = country.upper()
             runs.append(_planned_run(f"AI assistants{where}", "ai_brand_check", len(batch) * len(assistants), repeats,
                                      run_input))
     buying = _buying_questions(panel)
@@ -811,7 +837,7 @@ def next_steps(audit: dict | None = None, report: dict | None = None, max_steps:
         overall = (report.get("summary") or {}).get("all")
         if overall:
             share = overall.get("recommendation_share", 0)
-            if share < 0.2:
+            if share is not None and share < 0.2:
                 steps.append({"step": "Get your brand onto the pages AI already trusts for your topic",
                               "why": f"AI recommends you in about {share * 100:.0f}% of buying questions. Lists, review sites and "
                                      "community answers it already cites are the fastest way in.",

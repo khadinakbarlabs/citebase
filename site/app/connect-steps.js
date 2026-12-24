@@ -1,13 +1,14 @@
 /* One connection flow for every app on the Connections page: Sign in, Choose, Connected.
    Holds the small step indicator, the chooser window, the "Disconnect?" question and the sample-mode practice run.
-   The pure parts (rows, single, search, disconnectCopy, trouble) are covered by tests/browser/connect_steps.test.cjs.
+   The pure parts (rows, single, search, disconnectCopy, trouble) are covered by tests/browser/connect_steps.test.cjs,
+   the way back without a connection by tests/api/connect_return.test.cjs.
    Uses window.CB from core.js; windows come from CB.flows.dialog. */
 (function () {
   'use strict';
   var CB = window.CB;
   var STEPS = ['Sign in', 'Choose', 'Connected'];
   var SEARCH_FROM = 8; // a search box shows from this many rows
-  var RETURN_KEY = 'cb.connect.return', RETURN_MS = 15 * 60 * 1000;
+  var RETURN_KEY = 'cb.connect.return', PAGE_KEY = 'cb.connect.page', PROBLEM_KEY = 'cb.connect.problem', RETURN_MS = 15 * 60 * 1000;
   var MATCH = 'Matches your site';
   var WHY = { other: 'Different website', unverified: 'Not verified yet' };
 
@@ -69,17 +70,97 @@
   }
 
   /* ---------- back from the provider's sign-in ---------- */
-  // Set just before leaving for the provider; read once on return so the next step opens by itself. Holds no secret.
-  function leave(app, project) {
-    try { sessionStorage.setItem(RETURN_KEY, JSON.stringify({ app: app, project: project, at: Date.now() })); }
-    catch (e) { /* storage is off: the card still shows the next step as a button */ }
+  // This tab's own notes: which app and project it left for, never a secret. With storage off the cards still show their buttons.
+  function note(key, value) { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage is off */ } }
+  function noted(key) { try { return JSON.parse(sessionStorage.getItem(key) || 'null') || null; } catch (e) { return null; } }
+  function forget(key) { try { sessionStorage.removeItem(key); } catch (e) { /* read once is best effort */ } }
+  // Set just before leaving for the provider; read once on return so the next step opens by itself.
+  // detail: what Try again needs to repeat the start (Shopify's store address).
+  function leave(app, project, detail) {
+    var trip = { app: app, project: project, at: Date.now() };
+    if (detail) trip.detail = detail;
+    note(RETURN_KEY, trip);
   }
   function arrived(app, project) {
-    var saved = null;
-    try { saved = JSON.parse(sessionStorage.getItem(RETURN_KEY) || 'null'); } catch (e) { saved = null; }
+    var saved = noted(RETURN_KEY);
     if (!saved || saved.app !== app || saved.project !== project) return false;
-    try { sessionStorage.removeItem(RETURN_KEY); } catch (e) { /* read once is best effort */ }
+    forget(RETURN_KEY);
     return Date.now() - Number(saved.at) < RETURN_MS;
+  }
+  // The Connections page this tab showed last, and the app it last left for from there.
+  function here(project) {
+    var trip = noted(RETURN_KEY), before = noted(PAGE_KEY) || {};
+    var app = trip && trip.project === project ? trip.app : before.project === project ? before.app : null;
+    note(PAGE_KEY, { project: project, app: app });
+  }
+
+  /* ---------- back without a connection ---------- */
+  // A sign-in that did not finish comes back as "#/p/<project>/connections?card=bing&problem=cancelled"
+  // (site/api/_lib/connect-return.js). The word is read once, as the page loads, and taken out of the address.
+  var DOORS = { gsc: 'google', ga4: 'google', gbp: 'google', gmail: 'google', docs: 'google', sheets: 'google',
+    outlook: 'microsoft', bing: 'bing', github: 'github', slack: 'slack', webflow: 'webflow', shopify: 'shopify', wordpress: 'wordpress' };
+  var WHO = { google: 'Google', microsoft: 'Microsoft', bing: 'Bing', github: 'GitHub', slack: 'Slack', webflow: 'Webflow', shopify: 'Shopify', wordpress: 'WordPress' };
+  var NOTHING = ' Nothing was connected.';
+  var SAY = {
+    cancelled: function () { return 'You cancelled.' + NOTHING; },
+    expired: function () { return 'That sign-in link ran out or was already used.'; },
+    'signed-out': function () { return 'Your Citebase sign-in ended before this finished.' + NOTHING; },
+    account: function () { return 'The Citebase account changed before this finished.' + NOTHING; },
+    provider: function (who) { return (who === 'WordPress' ? 'Your WordPress site' : who || 'The other side') + ' did not answer.' + NOTHING; },
+    apify: function () { return 'Your Apify account did not answer in time. Wait a minute, then try again.'; },
+    access: function (who) { return (who || 'The other side') + ' did not give Citebase the access it needs.' + NOTHING; },
+    site: function () { return 'That WordPress site is not this project\u2019s website.' + NOTHING; },
+    host: function () { return 'Your web host blocked the WordPress sign-in.' + NOTHING; },
+    failed: function (who) { return 'The ' + (who ? who + ' ' : '') + 'sign-in did not finish.'; }
+  };
+  function has(map, key) { return Object.prototype.hasOwnProperty.call(map, key); }
+  function sentence(problem) { return SAY[problem.word](WHO[problem.card === 'google' ? 'google' : DOORS[problem.card]]); }
+  var caught = null;
+  function catchProblem() {
+    var at = typeof location !== 'undefined' && /^#\/(?:p\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])\/)?connections\?(.+)$/.exec(location.hash || '');
+    var query = at && new URLSearchParams(at[2]), word = query && query.get('problem');
+    if (!word) return;
+    var trip = noted(RETURN_KEY), page = noted(PAGE_KEY) || {}, card = query.get('card'), from = trip || page;
+    if (!has(SAY, word)) word = 'failed';
+    // The server names the project only when it can prove the trip. Otherwise this tab knows where it left from,
+    // unless the account changed: then that project may not be this person's.
+    var project = at[1] || (word !== 'account' && from.project) || null;
+    // "google" is any of the Google cards: the tab knows which one.
+    if (card === 'google') card = DOORS[from.app] === 'google' ? from.app : project ? 'gsc' : card;
+    else if (!has(DOORS, card)) card = null;
+    caught = { card: card, word: word, project: project, detail: (trip && trip.app === card && trip.detail) || null, at: Date.now() };
+    note(PROBLEM_KEY, caught); forget(RETURN_KEY);
+    history.replaceState(history.state, '', location.pathname + location.search +
+      (project ? '#/p/' + project + '/connections' + (card ? '?card=' + card : '') : '#/'));
+  }
+  // The problem this tab came back with for this project (null: for no project), once.
+  function problem(project) {
+    var kept = caught || noted(PROBLEM_KEY);
+    if (!kept || kept.project !== project) return null;
+    caught = null; forget(PROBLEM_KEY);
+    return has(SAY, kept.word) && Date.now() - Number(kept.at) < RETURN_MS ? kept : null;
+  }
+  // Nowhere to go back to (another account, or a link opened elsewhere): the projects page says it, once signed in.
+  function tellWithoutProject(tries) {
+    if (!CB.token || !CB.toast) { if (tries > 0) setTimeout(function () { tellWithoutProject(tries - 1); }, 500); return; }
+    var kept = problem(null);
+    if (kept) CB.toast(sentence(kept) + (kept.word === 'account' ? '' : ' Open your project\u2019s Connections page to try again.'), { tone: 'bad', ms: 12000 });
+  }
+  catchProblem();
+  if ((caught || noted(PROBLEM_KEY) || {}).project === null) tellWithoutProject(60);
+
+  // Starts an app's sign-in, the same request its own Connect button sends. Shopify and WordPress ask for an address first,
+  // so they have their own again() in shopify.js and wordpress.js.
+  async function start(app, project) {
+    var door = DOORS[app], account = CB.sessionId && CB.sessionId(), body = { action: 'connect', project: project, return_to: 'connections' };
+    if (door === 'google' || door === 'microsoft') body.service = app;
+    var response = await fetch('/api/' + door + '/', { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var result = await response.json().catch(function () { return {}; });
+    if (!response.ok || !/^https:\/\//.test(result.url || '')) throw Error(result.error || WHO[door] + ' is unavailable right now. Try again in a minute.');
+    if (CB.sessionId && account !== CB.sessionId()) return;
+    leave(app, project);
+    location.assign(result.url);
   }
 
   /* ---------- step indicator ---------- */
@@ -255,6 +336,7 @@
   }
 
   CB.connectSteps = { STEPS: STEPS, MATCH: MATCH, rows: rows, single: single, search: search, emptyLine: emptyLine,
-    disconnectCopy: disconnectCopy, trouble: trouble, leave: leave, arrived: arrived, indicator: indicator,
+    disconnectCopy: disconnectCopy, trouble: trouble, leave: leave, arrived: arrived, here: here,
+    problem: problem, sentence: sentence, start: start, indicator: indicator,
     choose: choose, afterSignIn: afterSignIn, picked: picked, confirmDisconnect: confirmDisconnect, practice: practice };
 })();

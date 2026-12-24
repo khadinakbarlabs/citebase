@@ -207,8 +207,11 @@
     if (CB.demo) throw new Error('Sign in with Apify to save changes to your own project. The sample is read-only.');
     return get(project, operation, data);
   }
-  // Shared building blocks for cards defined in other files (google-docs.js).
-  UI.kit = {button, note, actions, card, row, heading, details, fields, formDialog, reader, get, write};
+  // Shared building blocks for the pages drawn in other files (google-docs.js, linkedin-people.js, outreach-page.js).
+  // One object for the whole file: share() only adds to it, so one part can never wipe what another part added.
+  Object.defineProperty(UI, 'kit', {value: {}, enumerable: true});
+  const share = parts => Object.assign(UI.kit, parts);
+  share({button, note, actions, card, row, heading, details, fields, formDialog, reader, get, write});
   function briefEditor(project, brief, refresh) {
     const form = fields([
       ['goal','Business goal'], ['audience','Target customers'], ['offer','Product or service'], ['business_type','Business type'],
@@ -814,7 +817,13 @@
       if (list.length) { list.forEach(alert=>box.appendChild(alertRow(project,alert))); return; }
       const t = (result && result.tracked) || {};
       const tracked = t.ranks_saved_on || t.backlinks_saved_on || t.ai_rounds;
-      if (tracked) { box.appendChild(h('p',{class:'muted alerts-quiet',text:'No alerts.'})); return; }
+      if (tracked) {
+        // Home puts a big fall first on the page: this line must not say the opposite under it.
+        const fell = CB.homeUI && CB.homeUI.falls ? CB.homeUI.falls(project) : Promise.resolve([]);
+        return fell.catch(() => []).then(falls => {
+          if (session === CB.sessionId()) box.appendChild(h('p',{class:'muted alerts-quiet',text:falls.length ? 'No other alerts.' : 'No alerts.'}));
+        });
+      }
       return scheduledTracking(project).then(row => {
         if (session !== CB.sessionId()) return;
         const link = text => h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text});
@@ -1175,7 +1184,7 @@
     const who = select(assistants,'claude'), day = select(weekdays.map((name,i)=>[String(i),name]),'0');
     const time = h('input',{type:'time','aria-label':'Time'}); time.value = '09:00';
     who.setAttribute('aria-label','Assistant'); day.setAttribute('aria-label','Day');
-    box.append(note('Your assistant can do the outreach for this project once a week: log replies, send the emails you approved and tell you about alerts. It sends every approved email from your own mail without asking again, so approve only what you want sent.'),
+    box.append(note('Your assistant can do the outreach for this project once a week: log replies, send approved emails and tell you about alerts. It sends every approved email from your own mail without asking again, so approve only what you want sent. If you turned on autopilot, it can also approve emails itself, inside your daily limit.'),
       h('div',{class:'record-toolbar'},field('Assistant',who),field('Day',day),field('Time',time)));
     const refresh = reader(box,() => {
       if (!/^\d{2}:\d{2}$/.test(time.value)) throw new Error('Choose a time, such as 09:00.');
@@ -1193,8 +1202,7 @@
     return box;
   };
   // Shared with outreach-page.js, which draws the Outreach page (UI.outreach) from these same forms and saved operations.
-  UI.kit = {reader, get, write, card, row, button, note, actions, details, group, heading, source, words, shortText, outcomeLabel, typeLabel,
-    prospectEditor, draftEditor, approveDraft, digestBox};
+  share({group, source, words, shortText, outcomeLabel, typeLabel, prospectEditor, draftEditor, approveDraft, digestBox});
   UI.overview = function (body,project,questions,done) {
     const projectChecks = schedulesBox(project,questions,done,false);
     const next = card('Suggested follow-on');

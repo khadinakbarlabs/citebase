@@ -48,38 +48,61 @@
     });
     return b;
   }
-  // Two clicks: the first says exactly what will happen, the second does it.
-  function confirmButton(text, confirmText, run, onError) {
-    var armed = false, b = button(text, async function (el) {
-      if (!armed) { armed = true; el.textContent = confirmText; return; }
-      armed = false; el.textContent = text; await run();
-    }, false, onError);
-    b.addEventListener('blur', function () { if (armed) { armed = false; b.textContent = text; } });
-    return b;
+  // Asks first, in the same kind of window as WordPress: it says exactly what will happen and only its own button does it.
+  // The window opens under the pointer, so a click in its first moment is the second half of a double-click and is ignored.
+  // Focus starts on Cancel: Tab then Enter confirms, Esc closes. run(close) closes the window itself once the change is made,
+  // so a list that cannot be read again afterwards never invites a second send.
+  var SETTLE_MS = 700;
+  function tooSoon(openedAt, clickedAt) { return clickedAt - openedAt < SETTLE_MS; }
+  function ask(title, nodes, label, run) {
+    var h = CB.h, error = h('div', { class: 'form-err', role: 'alert' });
+    var win = CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [{ label: 'Cancel', ghost: true },
+      { label: label, onclick: async function (close, btn) {
+        if (btn.disabled) return;
+        btn.disabled = true; error.textContent = '';
+        try { await run(close); } catch (e) { error.textContent = e.message; } finally { btn.disabled = false; }
+      } }], { wide: true });
+    var openedAt = performance.now();
+    // mousedown too: it would take focus off Cancel and select the words under the pointer.
+    ['mousedown', 'click'].forEach(function (type) {
+      win.el.addEventListener(type, function (e) {
+        if (tooSoon(openedAt, e.timeStamp)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      }, true);
+    });
+    win.foot.firstElementChild.focus();
+    return win;
+  }
+  // The page and its new words, as they will be sent.
+  function fixFacts(f) {
+    return [CB.workUI.kit.details([['Page', f.page_url], ['New title', f.after_title], ['New description', f.after_description]]),
+      CB.h('p', { class: 'muted', text: 'This saves the change in Webflow. It goes live when you publish your site there.' })];
   }
   function field(label, control) { return CB.h('label', { class: 'wf-field' }, CB.h('span', { text: label }), control); }
 
   /* ---------- 'Send to Webflow' on an approved fix (Actions list) ---------- */
   function fixButton(project, item, refresh) {
     if (!CB.hasProjectWork || CB.demo || item.status !== 'approved' || !(item.after_title || item.after_description) || !item.page_url) return null;
-    var h = CB.h, slot = h('span', { class: 'wf-inline' }), note = h('span', { class: 'wf-note', 'aria-live': 'polite' });
+    var h = CB.h, slot = h('span', { class: 'wf-inline' });
     status(project).then(function (state) {
       if (!state || !state.connected || !state.site) return;
-      slot.append(confirmButton('Send to Webflow', 'Yes, send title and description', async function () {
-        note.textContent = 'Sending…';
-        var r = await call(project, 'send_fix', { action_id: item.id, approval_revision: item.approval_revision, confirm: true });
-        note.textContent = r.next; status(project, true);
-        if (refresh) refresh();
-      }, function (message) { note.textContent = message; }), note);
+      slot.append(button('Send to Webflow', function () {
+        ask('Change this page in Webflow?', fixFacts(item), 'Send to Webflow', async function (close) {
+          var r = await call(project, 'send_fix', { action_id: item.id, approval_revision: item.approval_revision, confirm: true });
+          close(); CB.toast(r.next, { tone: 'ok' }); status(project, true);
+          if (refresh) refresh();
+        });
+      }));
     });
     return slot;
   }
 
   /* ---------- Send to Webflow dialog: approved fixes and articles ---------- */
   function sendDialog(project, onDone) {
-    var h = CB.h, msg = h('p', { class: 'wf-msg', 'aria-live': 'polite' });
+    var h = CB.h, msg = h('p', { class: 'wf-msg', 'aria-live': 'polite', tabindex: '-1' });
     var fixes = h('div', { class: 'wf-list' }), articles = h('div', { class: 'wf-list' }), editor = h('div');
     var say = function (text) { msg.textContent = text; };
+    // After a change the row and its button are drawn again: the message takes the keyboard's place in the window.
+    var told = function (text) { say(text); msg.focus(); };
     var dialog = h('dialog', { class: 'wf-dialog', 'aria-labelledby': 'wf-send-title' },
       h('header', { class: 'wf-dialog-head' }, h('h2', { id: 'wf-send-title', text: 'Send to Webflow' }),
         button('Close', function () { dialog.close(); }, true)),
@@ -102,10 +125,12 @@
           f.after_description ? h('p', { text: 'New description: ' + f.after_description }) : null);
         if (f.sent) row.append(h('p', { class: 'wf-state', text: sentLabel(f.sent) }));
         else if (!f.page_found) row.append(h('p', { class: 'wf-hint', text: 'Citebase cannot find this page in your Webflow site.' }));
-        else row.append(confirmButton('Send to Webflow', 'Yes, change this page in Webflow', async function () {
-          var r = await call(project, 'send_fix', { action_id: f.id, approval_revision: f.approval_revision, confirm: true });
-          say(r.next); await loadFixes();
-        }, say));
+        else row.append(button('Send to Webflow', function () {
+          ask('Change this page in Webflow?', fixFacts(f), 'Send to Webflow', async function (close) {
+            var r = await call(project, 'send_fix', { action_id: f.id, approval_revision: f.approval_revision, confirm: true });
+            close(); told(r.next); showFixes();
+          });
+        }));
         fixes.append(row);
       });
     }
@@ -121,14 +146,20 @@
       var row = h('div', { class: 'wf-row' }, h('b', { text: a.title }), h('p', { class: 'wf-hint', text: '/' + a.slug }),
         h('p', { class: 'wf-state', text: state }), acts);
       acts.append(button('Read or edit', function () { return edit(a.id); }, true, say));
-      if (!a.approved) acts.append(confirmButton('Approve', 'Yes, I read it and approve it', async function () {
-        await call(project, 'article_approve', { id: a.id, version: a.version, confirm: true });
-        say('Approved. You can now send it as a draft.'); await loadArticles();
-      }, say));
-      else if (!a.sent) acts.append(confirmButton('Send as draft', 'Yes, create a draft in Webflow', async function () {
-        var r = await call(project, 'article_send', { id: a.id, version: a.version, confirm: true });
-        say(r.next); await loadArticles(); status(project, true);
-      }, say));
+      if (!a.approved) acts.append(button('Approve', function () {
+        ask('Approve this article?', [h('p', { text: '“' + a.title + '”' }),
+          h('p', { class: 'muted', text: 'Approve it only after you have read it: “Read or edit” opens the text. Nothing is sent yet.' })], 'I read it, approve', async function (close) {
+          await call(project, 'article_approve', { id: a.id, version: a.version, confirm: true });
+          close(); told('Approved. You can now send it as a draft.'); showArticles();
+        });
+      }));
+      else if (!a.sent) acts.append(button('Send as draft', function () {
+        ask('Send this article to Webflow?', [h('p', { text: '“' + a.title + '”' }),
+          h('p', { class: 'muted', text: 'It arrives in Webflow as a draft. It is not live until you publish it.' })], 'Send as draft', async function (close) {
+          var r = await call(project, 'article_send', { id: a.id, version: a.version, confirm: true });
+          close(); told(r.next); showArticles(); status(project, true);
+        });
+      }));
       else if (a.sent.status === 'draft_in_webflow') {
         var tick = h('input', { type: 'checkbox' });
         acts.append(h('label', { class: 'wf-tick' }, tick, h('span', { text: 'Yes, make this article live on my website now' })),
@@ -164,8 +195,9 @@
         }, false, say), button('Cancel', function () { editor.replaceChildren(); }, true))));
       inputs.title.focus();
     }
-    loadFixes().catch(function (e) { fixes.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); });
-    loadArticles().catch(function (e) { articles.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); });
+    function showFixes() { loadFixes().catch(function (e) { fixes.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); }); }
+    function showArticles() { loadArticles().catch(function (e) { articles.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); }); }
+    showFixes(); showArticles();
   }
 
   /* ---------- Connections card ---------- */
@@ -224,5 +256,5 @@
 
   // True when Webflow is signed in and a site is chosen (the same rule the "Send to Webflow" button uses).
   function isConnected(project) { return status(project).then(function (state) { return !!(state && state.connected && state.site); }, function () { return false; }); }
-  CB.webflowUI = { manage: manage, fixButton: fixButton, isConnected: isConnected, sendDialog: sendDialog, status: webflowStatus, sentLabel: sentLabel };
+  CB.webflowUI = { SETTLE_MS: SETTLE_MS, tooSoon: tooSoon, manage: manage, fixButton: fixButton, isConnected: isConnected, sendDialog: sendDialog, status: webflowStatus, sentLabel: sentLabel };
 })();

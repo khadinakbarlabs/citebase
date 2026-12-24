@@ -1,5 +1,5 @@
-/* Project Home: the week in one sentence, the "Needs your yes" queue, three scores, a quiet "Suggested next" list,
-   "What worked", "This week" and rivals. Setup and first-week steps live in one card (setup-card.js): in the sidebar
+/* Project Home: the week in one sentence, a big fall when there is one, the "Needs your yes" queue, three scores, a quiet
+   "Suggested next" list, "What worked", "This week" and rivals. "All done" needs every read to work and no big fall. Setup and first-week steps live in one card (setup-card.js): in the sidebar
    on wide screens and here, after the queue, on phones. Numbers come from CB.homeData (home-data.js); the queue and story blocks from CB.homeQueue
    (home-queue.js). Every queue button is a link to the screen that does the real work: nothing is approved, sent or
    published from this file. ctx from app.js: {go(section, query), run: {checkSite, aiCheck}, more(host), badges(counts)}. */
@@ -49,7 +49,7 @@
   // The AI tools, one small bar each, inside the "AI recommends you" card. null when the last check has no per-tool rates.
   function engineBars(d, slug) {
     var snaps = (d && d.snapshots) || [], last = snaps[snaps.length - 1], be = last && !last.older_metric && last.by_engine || {};
-    var keys = Object.keys(be).filter(function (k) { var v = be[k] && be[k].recommendation_share; return typeof v === 'number' && v >= 0 && v <= 1 && be[k].prompts !== 0; });
+    var keys = Object.keys(be).filter(function (k) { var v = be[k] && be[k].recommendation_share; return typeof v === 'number' && v >= 0 && v <= 1 && be[k].prompts !== 0 && be[k].judged !== 0; });
     if (!keys.length) return null;
     keys.sort(function (a, b) { return be[b].recommendation_share - be[a].recommendation_share; });
     return h('ul', { class: 'home-eng', 'aria-label': 'Recommended by each AI tool' }, keys.map(function (k) {
@@ -72,13 +72,14 @@
       return card;
     }
     if (!sc.has) {
-      card.append(h('p', { class: 'home-big muted-big', text: 'Not yet' }), h('p', { class: 'home-delta', text: sc.empty }));
+      card.append(h('p', { class: 'home-big muted-big', text: sc.none || 'Not yet' }), h('p', { class: 'home-delta', text: sc.empty }));
       return card;
     }
     var value = sc.key === 'ai' ? sc.value + '%' : String(sc.value);
     var spark = sparkline(sc.trend || [], sc.max, sc.label + ' over the last checks');
     card.append(
       h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : null), deltaChip(sc)));
+    if (sc.note) card.append(h('p', { class: 'home-score-note', text: sc.note }));
     var eng = sc.key === 'ai' ? engineBars(d, slug) : null;
     if (eng) { card.classList.add('has-engines'); card.append(eng); card.hasEngines = true; }
     if (spark) card.append(spark); // append(null) would print the word "null".
@@ -99,7 +100,8 @@
     if (item.site && CB.journey && CB.journey.badge) return CB.journey.badge(item.site, 'hq');
     return logo ? h('span', { class: 'hq-ic has-logo', 'aria-hidden': 'true' }, logo) : h('span', { class: 'hq-ic', 'aria-hidden': 'true' }, CB.icon(group.icon));
   }
-  function queueRow(item, group, slug) {
+  // quiet: a big fall above holds the one strong button of the page.
+  function queueRow(item, group, slug, quiet) {
     var meta = [item.who ? 'Owner: ' + item.who : '', item.when ? (item.group === 'emails' ? 'Draft saved ' : 'Updated ') + CB.short(item.when) : ''].filter(Boolean).join(' · ');
     return h('li', { class: 'hq-item', 'data-queue-item': item.id },
       rowMark(item, group),
@@ -108,13 +110,13 @@
         item.where ? h('p', { class: 'hq-where', text: item.where }) : null,
         item.gain ? h('p', { class: 'hq-gain' }, CB.icon('trend'), h('span', { text: item.gain })) : null,
         meta ? h('p', { class: 'hq-meta', text: meta }) : null),
-      h('a', { class: 'btn small hq-go' + (item.strong ? '' : ' ghost'), href: CB.nav.href(slug, item.action.section, item.action.query),
+      h('a', { class: 'btn small hq-go' + (item.strong && !quiet ? '' : ' ghost'), href: CB.nav.href(slug, item.action.section, item.action.query),
         'aria-label': item.action.label + ': ' + item.title, text: item.action.label }));
   }
   // One row per group: letter tiles, the count and one button. More than one thing waiting folds the list behind a chevron.
-  function queueGroup(group, slug) {
+  function queueGroup(group, slug, quiet) {
     var id = 'home-queue-' + group.key, listId = id + '-list', fold = group.items.length > 1;
-    var list = h('ul', { class: 'hq-list', id: listId, hidden: fold }, group.items.map(function (item) { return queueRow(item, group, slug); }));
+    var list = h('ul', { class: 'hq-list', id: listId, hidden: fold }, group.items.map(function (item) { return queueRow(item, group, slug, quiet); }));
     var tiles = fold ? h('span', { class: 'hq-tiles', 'aria-hidden': 'true' }, group.items.slice(0, 3).map(function (item) { return rowMark(item, group); })) : null;
     var toggle = fold ? h('button', { type: 'button', class: 'hq-toggle', 'aria-expanded': 'false', 'aria-controls': listId,
       'aria-label': 'Show the ' + group.countLabel.replace(/ waiting$/, ''), title: 'Show the list' }, CB.icon('chev')) : null;
@@ -133,8 +135,8 @@
   }
   // Setup still open: the card must not say "All done". It names the next setup step and opens it,
   // the same way the "Your first week" card does (setup-card.js), so both always agree.
-  function setupCard(card, st, slug, run) {
-    var w = st.next.where, fill = h('i', {});
+  function setupCard(card, st, slug, run, quiet) {
+    var w = st.next.where, fill = h('i', {}), cls = 'btn small' + (quiet ? ' ghost' : '');
     fill.style.setProperty('--cb-setup-done', String(st.done / st.total));
     card.classList.add('is-done', 'is-setup');
     card.append(h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('flag')),
@@ -143,32 +145,66 @@
       h('span', { class: 'cb-setup-bar', role: 'progressbar', 'aria-label': 'Setup progress', 'aria-valuemin': '0',
         'aria-valuemax': String(st.total), 'aria-valuenow': String(st.done), title: st.summary }, fill),
       w.run && run && run[w.run]
-        ? h('button', { type: 'button', class: 'btn small', text: 'Continue', onclick: run[w.run] })
-        : h('a', { class: 'btn small', href: CB.nav.href(slug, w.section || 'home', w.query), text: 'Continue' }));
+        ? h('button', { type: 'button', class: cls, text: 'Continue', onclick: run[w.run] })
+        : h('a', { class: cls, href: CB.nav.href(slug, w.section || 'home', w.query), text: 'Continue' }));
+  }
+  // A read that failed is said out loud, with a way to read again. It never looks like "nothing waiting".
+  function unreadNote(v, main) {
+    var btn = h('button', { type: 'button', class: 'btn small' + (main && !v.falls.length ? '' : ' ghost'), text: 'Try again', onclick: function () {
+      btn.disabled = true; btn.textContent = 'Reading again…'; v.retry();
+    } });
+    return h('div', { class: 'read-failed', role: 'alert' }, h('p', { text: HQ.unreadText(v.missed) }), btn);
   }
   // Nothing waiting: a calm card that says so, with what happened this week when the records say.
-  function doneCard(card, d, rows, openAsk, slug, run) {
-    var setup = CB.setupCard ? CB.setupCard.state(d, CB.hasProjectWork) : null, kind = HQ.emptyState(d, setup);
-    if (kind === 'setup') { setupCard(card, setup, slug, run); return; }
-    var fresh = kind === 'fresh', said = HQ.weekSummary(rows);
+  // The tick shows only when every read worked and no big fall leads the page.
+  function doneCard(card, v) {
+    var setup = CB.setupCard ? CB.setupCard.state(v.d, CB.hasProjectWork) : null, kind = HQ.emptyState(v.d, setup, v);
+    if (kind === 'unread') { card.append(h('div', { class: 'card-top' }, h('h2', { id: 'home-queue-h', text: 'Could not check everything' })), unreadNote(v, true)); return; }
+    if (kind === 'fell') {
+      card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Needs your yes' }),
+        h('p', { class: 'hq-where', text: 'Nothing is waiting for your yes.' }))));
+      return;
+    }
+    if (kind === 'setup') {
+      setupCard(card, setup, v.slug, v.run, v.falls.length > 0);
+      if (v.missed.length) card.append(unreadNote(v));
+      return;
+    }
+    var fresh = kind === 'fresh', said = HQ.weekSummary(v.rows);
     card.classList.add('is-done');
     card.append(h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
       h('h2', { id: 'home-queue-h', text: fresh ? 'Nothing needs your yes yet' : 'All done' }),
       h('p', { class: 'sub', text: fresh ? 'Emails to approve and fixes to publish show up here as soon as they are ready.'
         : 'Nothing needs your yes right now.' + (said ? ' ' + said : '') }),
-      h('button', { type: 'button', class: 'btn small ghost', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask what\u2019s next' })));
+      h('button', { type: 'button', class: 'btn small ghost', onclick: v.openAsk }, CB.icon('spark'), h('span', { text: 'Ask what\u2019s next' })));
   }
-  function fillQueue(card, q, d, slug, rows, openAsk, run) {
-    CB.clear(card); card.setAttribute('aria-busy', 'false');
-    if (!q.total) { doneCard(card, d, rows, openAsk, slug, run); return; }
+  // v: {q, d, slug, rows, run, openAsk, missed, falls, retry}
+  function fillQueue(card, v) {
+    var q = v.q;
+    CB.clear(card); card.setAttribute('aria-busy', 'false'); card.classList.remove('is-done', 'is-setup');
+    if (!q.total) { doneCard(card, v); return; }
     card.append(h('div', { class: 'card-top' }, h('div', {},
       h('h2', { id: 'home-queue-h' }, 'Needs your yes', countPill(q.total, q.total + (q.total === 1 ? ' thing' : ' things') + ' waiting for your yes')),
       h('p', { class: 'sub', text: 'Nothing is sent or published until you click.' }))));
-    q.groups.forEach(function (group) { card.appendChild(queueGroup(group, slug)); });
+    if (v.missed.length) card.append(unreadNote(v));
+    q.groups.forEach(function (group) { card.appendChild(queueGroup(group, v.slug, v.falls.length > 0)); });
   }
   function queueCard() {
     return h('section', { class: 'card home-queue', 'aria-labelledby': 'home-queue-h', 'aria-busy': 'true' },
       h('h2', { id: 'home-queue-h', text: 'Needs your yes' }), h('p', { class: 'muted', text: 'Checking what is waiting for you…' }));
+  }
+
+  /* ---------- a big fall: the first card on the page (rules in home-data.js) ---------- */
+  function fallsCard(falls, slug) {
+    return h('section', { class: 'card home-queue home-falls', 'aria-labelledby': 'home-falls-h' },
+      h('h2', { id: 'home-falls-h', text: falls.length === 1 ? 'A big fall' : falls.length + ' big falls' }),
+      h('ul', { class: 'hq-list' }, falls.map(function (f, i) {
+        return h('li', { class: 'hq-item', 'data-fall': f.key },
+          h('span', { class: 'hq-ic', 'aria-hidden': 'true' }, CB.icon('alert')),
+          h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', text: f.title }),
+            h('p', { class: 'hq-where', text: f.text + (f.date ? ' ' + (f.dated || 'Checked') + ' ' + CB.short(f.date) + '.' : '') })),
+          h('a', { class: 'btn small hq-go' + (i ? ' ghost' : ''), href: CB.nav.href(slug, f.action.section), 'aria-label': f.action.label + ': ' + f.title, text: f.action.label }));
+      })));
   }
 
   /* ---------- "Suggested next": the other recommendations, kept quiet under the queue ---------- */
@@ -203,7 +239,7 @@
     card.fill = function (next) {
       CB.clear(listEl); listEl.setAttribute('aria-busy', 'false');
       next.top.forEach(function (item, i) { listEl.appendChild(nextItem(item, i, ctx)); });
-      if (next.total > next.top.length) count.textContent = next.top.length + ' of ' + next.total + ' to-dos';
+      count.textContent = next.total > next.top.length ? next.top.length + ' of ' + next.total + ' to-dos' : '';
     };
     return card;
   }
@@ -275,12 +311,17 @@
     // Full view: pick one rival and see you against them (full-ui.js). Left out when the project has no rivals saved.
     var cmp = CB.fullUI ? CB.fullUI.compare(d, slug) : null;
     if (cmp) card.append(cmp);
-    card.append(link(slug, CB.hasProjectWork ? 'competitors' : 'questions', '', 'See which questions you lose →'));
+    card.append(link(slug, CB.hasProjectWork ? 'competitors' : 'questions', '', CB.hasProjectWork ? 'See all your rivals →' : 'See your questions →'));
     return card;
   }
 
   /* ---------- loading: every read is soft, so one missing source never blanks Home ---------- */
-  function soft(slug, op, data) { return CB.work(slug, op, data || {}).catch(function () { return null; }); }
+  // The list each answer must hold. An answer without it counts as a failed read.
+  var HOLDS = { outreach_queue: 'to_approve', prospects_list: 'prospects', actions_list: 'actions', project_focus: 'items', alerts_list: 'alerts', schedule_list: 'schedules' };
+  // null always means "could not read", never "nothing there": the caller keeps the name of the read that failed.
+  function soft(slug, op, data) {
+    return CB.work(slug, op, data || {}).then(function (r) { return r && (!HOLDS[op] || Array.isArray(r[HOLDS[op]])) ? r : null; }, function () { return null; });
+  }
   function connected(read) {
     if (!read) return Promise.resolve(null);
     return Promise.resolve().then(read).then(function (st) { return st && st.configured !== false && !st.error ? !!st.connected : null; }, function () { return null; });
@@ -293,20 +334,27 @@
     return Promise.all([connected(gmail && function () { return gmail.status(slug); }), connected(outlook && function () { return outlook.state(slug); })])
       .then(function (r) { return { gmail: r[0], outlook: r[1] }; });
   }
-  function hasSearchData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }
-  // true only when the Google page was read and is empty; undefined when that is not known.
-  function gscEmpty(d, research) {
-    if (!CB.googleUI) return undefined;
-    if (CB.demo) return CB.searchSample ? !hasSearchData(CB.searchSample(d)) : undefined;
-    return research ? !hasSearchData(research.first_party && research.first_party.gsc) : undefined;
+  // The saved Search Console report, or null. undefined when it is not known.
+  function searchReport(d, research) {
+    if (CB.demo) return CB.searchSample ? CB.searchSample(d) : undefined;
+    return research ? (research.first_party && research.first_party.gsc) || null : undefined;
   }
+  function hasSearchData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }
   // The reads the queue is built from. lean: skip the prospect details (enough for the menu counts).
+  // missed: the reads that failed, so a screen can say so instead of "nothing waiting".
   function loadQueue(slug, d, lean) {
-    if (!CB.hasProjectWork) return Promise.resolve({ projectWork: false });
-    return Promise.all([soft(slug, 'outreach_queue'), lean ? null : soft(slug, 'prospects_list'), soft(slug, 'actions_list'), soft(slug, 'research_get')]).then(function (r) {
-      return mailState(slug, r[0]).then(function (mail) {
-        return { projectWork: true, queue: r[0], prospects: r[1] && Array.isArray(r[1].prospects) ? r[1].prospects : null,
-          actions: r[2] && Array.isArray(r[2].actions) ? r[2].actions : null, research: r[3], mail: mail, gscEmpty: gscEmpty(d, r[3]) };
+    if (!CB.hasProjectWork) return Promise.resolve({ projectWork: false, missed: [] });
+    var ops = ['outreach_queue', 'actions_list', 'research_get'].concat(lean ? [] : ['prospects_list']);
+    return Promise.all(ops.map(function (op) { return soft(slug, op); })).then(function (r) {
+      var got = {};
+      ops.forEach(function (op, i) { got[op] = r[i]; });
+      return mailState(slug, got.outreach_queue).then(function (mail) {
+        var gsc = searchReport(d, got.research_get);
+        return { projectWork: true, queue: got.outreach_queue, prospects: got.prospects_list ? got.prospects_list.prospects : null,
+          actions: got.actions_list ? got.actions_list.actions : null, research: got.research_get, mail: mail, gsc: gsc,
+          // true only when the Google page was read and is empty; undefined when that is not known.
+          gscEmpty: !CB.googleUI || gsc === undefined ? undefined : !hasSearchData(gsc),
+          missed: ops.filter(function (op) { return !got[op]; }) };
       });
     });
   }
@@ -317,14 +365,16 @@
   // Saved automatic checks, for the first-week card. null when the list cannot be read.
   function schedules(slug) {
     if (!CB.hasProjectWork) return Promise.resolve(null);
-    return soft(slug, 'schedule_list').then(function (r) { return r && Array.isArray(r.schedules) ? r.schedules : null; });
+    return soft(slug, 'schedule_list').then(function (r) { return r ? r.schedules : null; });
   }
   function load(slug, d) {
     var extra = CB.hasProjectWork ? [soft(slug, 'project_focus', { limit: 20 }), soft(slug, 'alerts_list')] : [null, null];
     // The projects list (already loaded for the project switcher) says which runs belong to this project.
     var row = CB.history().then(function (r) { return (r.projects || []).find(function (p) { return p.project === slug; }) || null; }, function () { return null; });
     return Promise.all([loadQueue(slug, d), extra[0], extra[1], runs(), row, schedules(slug)]).then(function (r) {
-      return Object.assign({}, r[0], { focus: r[1], alerts: r[2], runs: r[3], project: r[4], schedules: r[5] });
+      var missed = r[0].missed.concat(!CB.hasProjectWork ? [] : (r[1] ? [] : ['project_focus']).concat(r[2] ? [] : ['alerts_list']));
+      return Object.assign({}, r[0], { focus: r[1], alerts: r[2], runs: r[3], project: r[4], schedules: r[5],
+        missed: Object.keys(HQ.READS).filter(function (op) { return missed.indexOf(op) >= 0; }) });
     });
   }
   // Menu counts for pages other than Home (app.js asks once per opened project).
@@ -342,9 +392,12 @@
     var latest = CB.demo ? Date.parse(String(HD.latestDate(d) || '').slice(0, 10) + 'T23:59:59Z') : NaN;
     return Number.isFinite(latest) ? Math.max(Date.now(), latest) : Date.now();
   }
+  // The project on Home now and a promise of its big falls, so the alerts line lower down never says "No alerts" beside one.
+  var onScreen = null;
+  function fallsOf(slug) { return onScreen && onScreen.slug === slug ? onScreen.falls : Promise.resolve([]); }
   function render(body, d, slug, ctx) {
     ctx = Object.assign({ slug: slug, run: {} }, ctx || {});
-    var scores = HD.scores(d), when = HD.latestDate(d), sources = load(slug, d);
+    var scores = HD.scores(d), when = HD.latestDate(d);
     var name = (d.brand && d.brand.name) || slug, yard = HQ.yardstick(d), state = { queue: null, next: null };
     scores[0] = Object.assign({}, scores[0], { yard: yard });
     function openAsk() {
@@ -362,36 +415,65 @@
     // "Your first week" on phones: after the queue, never above it.
     var firstWeek = h('div', { class: 'home-firstweek' });
     // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: queue, numbers, rivals, then the lists.
-    body.appendChild(h('div', { class: 'home-layout' },
+    var layout = body.appendChild(h('div', { class: 'home-layout' },
       h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story),
       h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug, d); })), rivalsCard(d, slug), weekSlot),
       h('div', { class: 'home-main home-rest' }, next)));
-    sources.then(function (src) {
-      if (!queueEl.isConnected) return;
-      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions);
+    var fallsEl = null;
+    // Above everything else. The falls in the project's own numbers show at once; Google clicks join when the saved report is read.
+    function showFalls(falls) {
+      if (fallsEl) fallsEl.remove();
+      fallsEl = falls.length ? fallsCard(falls, slug) : null;
+      if (fallsEl) layout.before(fallsEl);
+    }
+    showFalls(HD.bigFalls(d, null));
+    // again: "Try again" was pressed. Its button is gone after the redraw, so the keyboard stays in this card.
+    function show(src, again) {
+      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc);
       state.queue = HQ.queue(d, src);
-      state.next = HD.nextSteps(d, Object.assign({}, src, { queued: true, queuedRecords: state.queue.records }));
+      state.next = HD.nextSteps(d, Object.assign({}, src, { falls: falls, queued: true, queuedRecords: state.queue.records }));
       ctx.next = state.next;
-      fillQueue(queueEl, state.queue, d, slug, rows, openAsk, ctx.run);
+      showFalls(falls);
+      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls,
+        retry: function () { read(true).then(drawMore); } });
+      if (again && (document.activeElement === document.body || queueEl.contains(document.activeElement))) { queueEl.tabIndex = -1; queueEl.focus({ preventScroll: true }); }
       next.fill(state.next);
+      CB.clear(story); CB.clear(weekSlot); CB.clear(firstWeek);
       if (worked) story.appendChild(workedStrip(worked));
       if (rows.length) weekSlot.appendChild(weekCard(rows, HQ.strip(d, src, today(d))));
       if (ctx.badges) ctx.badges(state.queue.counts);
       var card = ctx.week ? ctx.week(src) : null;
       if (card) firstWeek.appendChild(card);
-    });
-    if (ctx.more) {
-      var more = h('section', { class: 'home-more', 'aria-label': 'More about this project' });
-      body.appendChild(more);
-      ctx.more(more);
+      return falls;
+    }
+    function read(again) {
+      var falls = load(slug, d).then(function (src) { return queueEl.isConnected ? show(src, again) : []; });
+      onScreen = { slug: slug, falls: falls };
+      return falls;
+    }
+    // The older parts of the page (alerts, charts) read for themselves, so "Try again" draws them again too.
+    var more = ctx.more ? h('section', { class: 'home-more', 'aria-label': 'More about this project' }) : null;
+    function drawMore() {
+      if (!more || !queueEl.isConnected) return;
+      CB.clear(more); ctx.more(more);
       // The per-AI-tool bars now sit inside the "AI recommends you" card: drop the second copy lower down.
       var charts = more.querySelector('.overview-charts');
       if (charts && body.querySelector('.home-score.has-engines')) charts.remove();
     }
+    if (more) body.appendChild(more);
+    read();
+    drawMore();
   }
 
   // The whole "Needs your yes" queue of one project, for the Full view's cross-project inbox and projects table.
-  function queueFor(slug, d) { return loadQueue(slug, d).then(function (src) { return HQ.queue(d, src); }); }
+  // An empty list that could not be read in full is refused, so those screens say "could not read" and not "nothing waiting".
+  function queueFor(slug, d) {
+    return loadQueue(slug, d).then(function (src) {
+      var q = HQ.queue(d, src);
+      if (!q.total && src.missed.length) throw new Error(HQ.unreadText(src.missed));
+      return Object.assign({}, q, { missed: src.missed });
+    });
+  }
 
-  CB.homeUI = { render: render, counts: counts, side: side, queueFor: queueFor };
+  CB.homeUI = { render: render, load: load, counts: counts, side: side, queueFor: queueFor, falls: fallsOf };
 })();

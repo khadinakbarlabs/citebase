@@ -24,7 +24,7 @@ function find(el, cls, out = []) {
 }
 
 const window = {CB: {h}};
-vm.runInNewContext(fs.readFileSync('site/app/proof.js', 'utf8'), {window, Date, Number, String, Set, Math, Object});
+for (const file of ['compare.js', 'proof.js']) vm.runInNewContext(fs.readFileSync('site/app/' + file, 'utf8'), {window, Date, Number, String, Set, Math, Object});
 const proof = window.CB.proof;
 const ROUNDS = ['2026-11-14', '2026-12-14', '2027-01-14', '2027-02-14'];
 

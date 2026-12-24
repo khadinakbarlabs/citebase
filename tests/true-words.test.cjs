@@ -1,0 +1,78 @@
+'use strict';
+// Sentences that must stay true: who approves an email in both outreach modes, what the rivals number counts,
+// one same set of steps to connect ChatGPT and Claude, and a privacy page that names every connection.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync, readdirSync} = require('node:fs');
+const {join} = require('node:path');
+
+const read = file => readFileSync(join(__dirname, '..', file), 'utf8');
+const words = html => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/[`*]/g, '').replace(/\s+/g, ' ');
+const landing = words(read('site/landing.html')), readme = words(read('README.md')), store = words(read('.actor/ACTOR_README.md'));
+const guide = words(read('site/app/guide.js')), privacy = words(read('site/privacy.html')), terms = words(read('site/terms.html'));
+const PLACES = {landing, readme, store, guide};
+
+test('nothing promises that only a person approves emails: autopilot is named beside the promise', () => {
+  const page = read('site/app/settings-ui.js');
+  assert.doesNotMatch(page, /only emails you approved/i);
+  assert.match(page, /needs your yes, unless you turned on autopilot/);
+  assert.match(terms, /By default, every outreach email needs your approval.*If you turn on autopilot/);
+  assert.doesNotMatch(terms, /must be ones you have checked and approved/);
+  assert.match(readme, /autopilot/i);
+  assert.match(store, /autopilot/i);
+  assert.doesNotMatch(landing, /Drafts wait for your yes\./);
+});
+
+test('the dashboard promises a yes for emails only where autopilot is named', () => {
+  assert.doesNotMatch(read('site/app/waiting.js'), /Nothing is sent or published without your yes/);
+  assert.match(read('site/app/waiting.js'), /unless you turned on autopilot for emails/);
+  assert.doesNotMatch(read('site/app/waiting.js'), /pick instead of you/);
+  assert.doesNotMatch(read('site/app/app.js'), /Nothing changes or sends without your yes/);
+});
+
+test('the rivals number counts how often a brand is named, so no page calls it picked or recommended', () => {
+  assert.match(landing, /ranked by how often AI names them/);
+  assert.doesNotMatch(landing, /how often AI recommends them|questions you lose\.|AI picks instead|picked instead/);
+  const rivals = read('site/app/competitors.js');
+  assert.match(rivals, /AI names them more often/);
+  assert.doesNotMatch(rivals, /AI picks|AI recommends/);
+});
+
+test('the steps to connect ChatGPT and Claude are the same in all four places', () => {
+  for (const [name, text] of Object.entries(PLACES)) {
+    assert.doesNotMatch(text, /Developer mode/i, name);
+    for (const step of ['Add custom MCP server', 'Create as a plugin', 'I understand and want to continue', 'OAuth']) assert(text.includes(step), name + ': ' + step);
+    assert.match(text, /Business, Enterprise and Edu/, name);
+    assert.match(text, /on the web/, name);
+    assert.match(text, /Customize → Connectors/, name);
+    assert.match(text, /Add custom connector/, name);
+    assert.doesNotMatch(text, /Settings → Connectors/, name);
+  }
+  // The same card on the landing page must not promise the desktop app for ChatGPT.
+  assert.doesNotMatch(landing, /ChatGPT\s*web and desktop/);
+});
+
+test('the privacy page names every app the dashboard can connect, with what stays after Disconnect', () => {
+  const named = {bing: 'Bing Webmaster Tools', github: 'GitHub', google: 'Google', microsoft: 'Outlook (Microsoft)', shopify: 'Shopify',
+    slack: 'Slack', webflow: 'Webflow', wordpress: 'WordPress'};
+  const service = ['actor', 'mcp', 'session'];
+  const connected = readdirSync(join(__dirname, '../site/api')).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3)).filter(f => !service.includes(f)).sort();
+  assert.deepEqual(connected, Object.keys(named));
+  for (const name of [...Object.values(named), 'IndexNow']) assert(privacy.includes(name), name);
+  assert.match(privacy, /Last updated: 24 December 2026/);
+  assert.match(privacy, /Limited Use requirements/);
+});
+
+test('the privacy page says what each permission allows, as the code asks for it', () => {
+  // [the file, the permission it must still ask for, what the page says about it]
+  const facts = [
+    ['site/api/microsoft.js', "scope:'offline_access Mail.Send Mail.Read User.Read'", 'Microsoft’s permission covers reading all your mail'],
+    ['site/api/_lib/bing-webmaster.js', "SCOPE = 'webmaster.read'", 'Bing Webmaster Tools (read only)'],
+    ['site/api/_lib/shopify-auth.js', "SCOPES = 'write_products,write_content'", 'does not ask for customers or orders'],
+    ['site/api/webflow.js', "SCOPES='sites:read pages:read pages:write cms:read cms:write'", 'saved as a draft'],
+    ['connector/work_indexnow.py', 'https://api.indexnow.org/indexnow', 'api.indexnow.org']];
+  for (const [file, permission, said] of facts) {
+    assert(read(file).includes(permission), file + ' asks for something else now: read the privacy page again');
+    assert(privacy.includes(said), said);
+  }
+});

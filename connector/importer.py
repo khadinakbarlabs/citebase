@@ -26,6 +26,7 @@ from collections import defaultdict
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import brand_scope  # noqa: E402
 import citation_loop as cl  # noqa: E402
 import wording  # noqa: E402
 
@@ -171,16 +172,29 @@ def brand_view(brand) -> dict | None:
     """What matching needs from the brand: name terms, own domains and competitor names. None when there is nothing."""
     if not isinstance(brand, dict):
         return None
-    terms = cl.brand_terms(brand)
+    terms, folder = cl.brand_terms(brand), brand_scope.own(brand)[1]
     domains = {d for d in (as_domain(brand.get("domain")), as_domain(brand.get("site"))) if d}
     if not terms and not domains:
         return None
     competitors = [str(c).strip() for c in (brand.get("competitors") or []) if str(c).strip()]
-    return {"terms": terms, "domains": domains, "competitors": competitors}
+    return {"terms": terms, "domains": domains, "competitors": competitors,
+            "page_only": folder != "", "address": {k: brand.get(k) for k in ("name", "aliases", "site", "domain")}}
 
 
-def own_domain(domain: str, brand: dict) -> bool:
+def is_own(link, brand: dict) -> bool:
+    """True when a source is the brand's own: its website, or on a shared website (Etsy, Apify) its own page there."""
+    if brand["page_only"]:
+        return brand_scope.is_own_link(url_of(link), brand["address"])
+    domain = as_domain(link)
     return any(domain == d or domain.endswith("." + d) for d in brand["domains"])
+
+
+def is_cited(said: bool, links, brand: dict | None) -> bool:
+    """What the check says about links to the brand's website. It only knows the website, so for a page on a shared one
+    the links themselves decide."""
+    if not brand or not brand["page_only"]:
+        return said
+    return any(is_own(link, brand) for link in links if link)
 
 
 def term_pattern(term: str) -> re.Pattern:
@@ -235,6 +249,7 @@ class Tally:
         self.warnings: list[str] = []
         self.conflicts: set[str] = set()
         self.no_overview = 0
+        self.unjudged = 0
 
     def skip(self, code: str, example: str = "") -> None:
         entry = self.skips.setdefault(code, {"count": 0, "example": ""})
@@ -319,7 +334,8 @@ def adapt_brand_monitor(item: dict, brand, tally: Tally) -> dict:
     if mentioned and not recommended:
         review = review_entry(reason, item.get("mention_context") or "", whole_number(item.get("brand_mention_count")),
                               sentiment or "unknown")
-    return judged(platform, mentioned, bool(item.get("is_cited_as_source")), item.get("mention_position_score") or "",
+    return judged(platform, mentioned, is_cited(bool(item.get("is_cited_as_source")), urls, brand),
+                  item.get("mention_position_score") or "",
                   ";".join(str(c) for c in (item.get("competitor_mentions") or []))[:300], map(domain_of, urls), review,
                   recommended, sentiment)
 
@@ -334,8 +350,9 @@ def adapt_ai_overviews(item: dict, brand, tally: Tally) -> dict:
     sources = [s for s in (item.get("sources") or []) if isinstance(s, dict)]
     text = first_text(item, TEXT_KEYS)
     domains = [as_domain(s) for s in sources]
-    matched = bool(match and match.get("matched"))
-    own = [s for s, d in zip(sources, domains) if brand and own_domain(d, brand)]
+    # The Actor matches the website only, so on a shared website its match says nothing about the brand's own page.
+    matched = bool(match and match.get("matched")) and not (brand and brand["page_only"])
+    own = [s for s in sources if brand and is_own(s, brand)]
     if not own and matched and match.get("position") is not None:  # is the Actor's match one of the listed sources?
         own = [s for s in sources if s.get("position") == match["position"]]
     cited = bool(own)
@@ -360,7 +377,7 @@ def adapt_ai_mode(item: dict, brand, tally: Tally) -> dict:
     text = first_text(item, ("responseText",))
     cites = [c for c in (item.get("citations") or []) if isinstance(c, dict)]
     domains = [as_domain(c) for c in cites]
-    hits = [c for c, d in zip(cites, domains) if d and own_domain(d, brand)]
+    hits = [c for c in cites if is_own(c, brand)]
     mentions = count_mentions(text, brand)
     cited = bool(hits)
     position = hits[0].get("position") if hits and hits[0].get("position") is not None else ""
@@ -378,8 +395,8 @@ def adapt_visibility(item: dict, brand, tally: Tally) -> dict:
     platform = platform_of(item)
     if not platform:
         raise Skip("no_engine")
-    cited = bool(item.get("domain_cited"))
     pages = [url_of(p) for p in item.get("cited_pages") or []]
+    cited = is_cited(bool(item.get("domain_cited")), pages, brand)
     competing = clean_domains(item.get("competing_domains"))
     rank = item.get("citation_rank")
     position = rank if cited and rank not in (None, "") and not isinstance(rank, bool) else ""
@@ -396,7 +413,7 @@ def adapt_citations(item: dict, brand, tally: Tally) -> dict:
     if not platform:
         raise Skip("no_engine")
     tracked = [str(u) for u in item.get("trackedCitationUrls") or [] if isinstance(u, str)]
-    cited = bool(item.get("trackedDomainCited")) or bool(tracked)
+    cited = is_cited(bool(item.get("trackedDomainCited")) or bool(tracked), tracked, brand)
     cites = [c for c in item.get("citations") or [] if isinstance(c, dict)]
     domains: list[str] = []
     for c in cites:
@@ -423,11 +440,12 @@ def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
     if said["recommended"] and not row["recommended"]:
         return {**row, "mentioned": True, "recommended": True, "sentiment": said["sentiment"], "review": None,
                 "said": {f: row[f] for f in ("mentioned", "recommended", "sentiment")}}
+    seen = {**row, "unjudged": True} if said["unjudged"] else row
     if said["mentioned"] and not row["mentioned"]:
         review = row["review"] or review_entry("named in the answer, though the check did not report it", answer, 1)
-        return {**row, "mentioned": True, "review": review,
+        return {**seen, "mentioned": True, "review": review,
                 "said": {f: row[f] for f in ("mentioned", "recommended", "sentiment")}}
-    return row
+    return seen
 
 
 # ---------------------------------------------------------------- the whole import
@@ -448,6 +466,9 @@ def notes_for(tally: Tally, shapes: dict[str, int]) -> list[str]:
     if tally.no_overview:
         notes.append(f"{tally.no_overview} question(s) had no Google AI Overview, so they are saved as not mentioned and "
                      "not recommended.")
+    if tally.unjudged:
+        notes.append(f"{tally.unjudged} answer(s) name the brand in a language Citebase cannot judge yet, and the check gave "
+                     "no verdict. They are saved as not judged and left out of the share, not counted as a no.")
     wordless = [SHAPE_LABELS[s] for s in shapes if s in SHAPE_LABELS]
     if wordless:
         notes.append(f"Results from {', '.join(wordless)} have no wording to judge: they count as cited (or mentioned), "
@@ -524,6 +545,9 @@ def convert(items: list[dict], panel: list[dict], snapshot: str, brand: dict | N
             "date": day.isoformat() if day else None, "metric_version": METRIC_VERSION, **stamp})
         if row.get("said"):
             runs[-1]["said"] = row["said"]
+        if row.get("unjudged"):
+            runs[-1]["unjudged"] = 1
+            tally.unjudged += 1
         if item_origins:
             runs[-1]["source_dataset_id"] = item_origins[item_index]
         urls = evidence_urls(item, shape)

@@ -25,7 +25,7 @@ Citebase is an MCP server for AI SEO and AI visibility. Connect it to ChatGPT, C
 - **A start tool that knows the next step**: `what_next` reads your saved projects and returns one next call, with its exact arguments and whether it is paid.
 - **Prices before every paid job**: `quote_cost` gives one plain cost line and a spending cap per run, so you avoid surprise bills.
 - **History that stays yours**: projects, AI rounds and site scores are saved in your own Apify account, with trends and a shareable report.
-- **Outreach with guard rails**: drafts are checked before you approve them, with a daily send cap of 25 and a do-not-contact list.
+- **Outreach with guard rails**: drafts are checked first and wait for your approval, unless you turn on autopilot. A daily send cap (25 to start) and a do-not-contact list apply either way.
 
 ## Use cases for AI visibility data
 
@@ -94,8 +94,8 @@ The extra tools in this address let your assistant run the paid data jobs you ap
 | Apify sign-in (OAuth), recommended | Your assistant has a "Connect" or "Sign in" button. ChatGPT only supports this way. | Add the setup address, press Connect, sign in to Apify, press Allow. |
 | Apify API token | Your assistant or script cannot do OAuth | Send the header `Authorization: Bearer YOUR_APIFY_TOKEN` (Apify Console, Settings, API and integrations). |
 
-- **ChatGPT:** Settings → Apps (Connectors in some versions) → Advanced settings → turn on Developer mode. Create an app named `Citebase`, paste the setup address, choose OAuth and sign in with Apify.
-- **Claude (claude.ai and Claude Desktop):** Settings → Connectors → Add custom connector. Name it `Citebase`, paste the setup address, press Connect and sign in with Apify.
+- **ChatGPT (web):** Use ChatGPT on the web. OpenAI lists this for Business, Enterprise and Edu plans: an admin or owner adds it, or gives you access. Open Plugins, press the plus button and choose Add custom MCP server. Name it `Citebase`, paste the setup address as the server URL and choose OAuth. Read the warning, tick "I understand and want to continue", then choose Create as a plugin. Sign in with Apify when asked. Install the plugin, start a new chat, type @ and pick Citebase.
+- **Claude (claude.ai and Claude Desktop):** Open Customize → Connectors (Plugins in newer versions). Press + Add, then Add custom connector. Some plans allow only one. Paste the setup address, press Continue, name it `Citebase`, keep OAuth as the sign-in method and press Add. Sign in with Apify when asked. In a chat, press +, choose Connectors and turn Citebase on. On a Team or Enterprise plan, an owner adds it first in Organization settings → Connectors. Then you press Connect.
 - **Claude Code:** run this, then type `/mcp`, pick `citebase`, press Authenticate and sign in with Apify.
 
   ```bash
@@ -232,7 +232,7 @@ Citebase runs as a Standby Actor. Its `/mcp` path serves the MCP tools and its `
 
 1. **Monthly AI visibility check**: a schedule repeats the AI questions, `import_ai_results` saves the round, and `get_history` shows the change per engine.
 2. **Fix-first site plan**: `audit_site` with a project name, then `next_steps`, then `project_content` for page fixes and a re-check after editing.
-3. **Citation outreach**: `project_outreach` lists the pages AI cites instead of you, finds contacts, and checks each draft with `check_outreach_draft` before you approve it.
+3. **Citation outreach**: `project_outreach` lists the pages AI cites instead of you, finds contacts, and checks each draft with `check_outreach_draft` before it is approved by you, or by your assistant if you turned on autopilot.
 
 ## How Citebase compares
 
@@ -309,7 +309,7 @@ It uses search-enabled model endpoints, which can differ from what a signed-in p
 
 ### How does Citebase handle outreach email?
 
-It checks each draft and returns a fingerprint of the exact text. You or your own mail connector send the approved draft, within a daily cap of 25.
+It checks each draft and returns a fingerprint of the exact text. You approve the draft, or your assistant does if you turned on autopilot for the project. Then you or your own mail connector send it, within a daily cap (25 to start).
 
 ### Can I use Citebase from Python, the API, Make or n8n?
 

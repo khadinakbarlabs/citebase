@@ -130,8 +130,9 @@ def _score(rows):
 
 
 def _context(rows):
-    return Counter(tuple(r.get(f) or "" for f in history.cl.PROVENANCE) + (str(r.get("metric_version") or 1),)
-                   for r in rows)
+    # An answer nobody could judge is other coverage, so it can never read as a lost recommendation.
+    return Counter((*(r.get(f) or "" for f in history.cl.PROVENANCE), str(r.get("metric_version") or 1),
+                    history.cl.not_judged(r)) for r in rows)
 
 
 def _change(before, after, old, new):
@@ -164,7 +165,7 @@ def _changes(data, query):
     panel_state = "unverified" if not hashes.get(previous) or not hashes.get(current) else "matched" if same_panel else "changed"
     records = []
     brand = data["meta"].get("brand") or {}
-    own = insights._host(brand.get("domain") or brand.get("site") or "")
+    own = insights.own_host(brand)
     engines = sorted({engine for _, engine in before.keys() | after.keys()})
     for q in data["panel"]:
         for engine in engines:
@@ -247,14 +248,15 @@ def _opportunities(data, demand, filters):
                 "Read the saved answers and locate the original source.", url=url,
                 observations=site["answers_for_rivals_without_you"], snapshot=label)
         for q in insights.question_breakdown(data["runs"], data["panel"], label):
-            if q["type"] in insights.BUYING and q["answers"] and not q["recommended"]:
+            judged = q["answers"] - q["unjudged"]
+            if q["type"] in insights.BUYING and judged and not q["recommended"]:
                 url, observed = proofs["answers", q["prompt_id"]]
                 add("answers", "Review a buyer question", "AI answers", observed or None,
-                    f"0 recommendations in {q['answers']} saved answer{'s' if q['answers'] != 1 else ''} "
+                    f"0 recommendations in {judged} saved answer{'s' if judged != 1 else ''} "
                     f"on {len(q['engines'])} engine{'s' if len(q['engines']) != 1 else ''}",
                     "Check whether a relevant page answers this question with verifiable facts.",
                     "Read the saved answers alongside the existing page.", question=q["question"], url=url,
-                    observations=q["answers"], snapshot=label)
+                    observations=judged, snapshot=label)
     for gap in (demand or {}).get("gaps", []):
         add("search", "Review a low-click search", "Search Console export", demand["date"],
             f"{int(gap['impressions'])} impressions in the export", "Review the title and page intent for the query.",

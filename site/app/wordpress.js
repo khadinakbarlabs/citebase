@@ -119,6 +119,9 @@
     });
   }
 
+  // Try again after an approval that did not finish.
+  async function again(project) { connectDialog(project, await call(project, 'status')); }
+
   // Copy-code fallback: Citebase links WordPress' approval screen without a return address; WordPress then shows
   // the new application password, and the customer pastes it here once. The code goes only in a POST body.
   function codeDialog(project, state, onDone) {
@@ -184,7 +187,7 @@
         if (CB.toast) CB.toast('WordPress connected: ' + CB.host(state.site.url), { tone: 'ok', ms: 9000, action: { label: 'Change', run: connect } });
       }
       if (!state.connected) {
-        actions.append(button(state.notice || state.error ? 'Reconnect WordPress' : 'Connect WordPress', connect),
+        actions.append(button(state.notice ? 'Try again' : state.error ? 'Reconnect WordPress' : 'Connect WordPress', connect),
           h('button', { type: 'button', class: 'btn link', text: BLOCKED, onclick: function () { codeDialog(project, state, load); } }));
         hint.textContent = FORBIDDEN;
         return;
@@ -239,5 +242,5 @@
     } });
   }
 
-  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, isConnected: isConnected, list: list, connectDialog: connectDialog, codeDialog: codeDialog, BLOCKED: BLOCKED };
+  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, isConnected: isConnected, list: list, connectDialog: connectDialog, again: again, codeDialog: codeDialog, BLOCKED: BLOCKED };
 })();

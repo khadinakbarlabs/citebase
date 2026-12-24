@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load() {
   const window = {CB: {hasProjectWork: true}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js', 'full-data.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js', 'full-data.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -129,6 +129,19 @@ test('compare you against one rival from saved AI-check data only', () => {
   assert.equal(ahead.state, 'ahead');
   assert.equal(ahead.since, '');
   assert.equal(ahead.you.change, null);
+});
+
+test('a check nobody could judge says so in the table, like Home does', () => {
+  const d = {snapshots: [{snapshot: 'baseline', saved_on: '2026-12-20', prompts: 4, judged: 0, unjudged: 8, recommendation_share: null, by_engine: {}}]};
+  assert.deepEqual([F.row(acme, d, null).ai, F.row(acme, d, null).aiNone], [null, 'Not judged']);
+  assert.equal(F.row(acme, sample('acme-payroll'), null).aiNone, '');
+});
+
+test('a project with a big fall is marked, so the table cannot call it done', () => {
+  const at = (snapshot, share) => ({snapshot, saved_on: '2026-12-2' + (share ? 0 : 1), prompts: 20, engines: ['chatgpt'], recommendation_share: share, by_engine: {}});
+  assert.equal(F.row(acme, {snapshots: [at('baseline', .6), at('later', 0)]}, {total: 0}).fell, true);
+  assert.equal(F.row(acme, {snapshots: [at('baseline', .6), at('later', .6)]}, {total: 0}).fell, false);
+  assert.equal(F.row(acme, null, null).fell, false);
 });
 
 test('the Full view is suggested once, from 3 projects, on the Simple view only', () => {

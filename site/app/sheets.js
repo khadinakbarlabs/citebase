@@ -34,7 +34,9 @@
     disconnect: function (project) { return call(project, 'disconnect'); },
     connect: async function (project, returnTo) {
       var account = CB.sessionId(), result = await call(project, 'connect', returnTo ? { return_to: returnTo } : {});
-      if (account === CB.sessionId()) location.assign(result.url);
+      if (account !== CB.sessionId()) return;
+      if (CB.connectSteps) CB.connectSteps.leave('sheets', project);
+      location.assign(result.url);
     }
   };
 

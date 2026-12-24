@@ -152,7 +152,7 @@
   function review(job) {
     if (job.importState) return { job: job, error: 'An earlier import needs review. Compare the saved AI check with Activity, then open Run AI check to clear the notice.' };
     if (job.startState === 'partial') return { job: job, error: 'Apify started only part of this check. Open Run AI check to review the started runs in Activity.' };
-    return { job: job, error: 'A previous start needs review. Open Run AI check to reconcile it against Activity.' };
+    return { job: job, error: 'A previous start needs review. Open Run AI check to see what to do.' };
   }
   function progress(job, done) { var total = job.runs.length || 1; return { job: job, runs: [], done: done ? total : 0, total: total }; }
   // Someone else changed the receipt: show theirs, or nothing when that check is finished.

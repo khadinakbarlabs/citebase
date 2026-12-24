@@ -33,6 +33,20 @@
     return data;
   }
 
+  async function connect(slug, shop, active) {
+    var account = CB.sessionId && CB.sessionId(), result = await call(slug, 'connect', { shop: shop });
+    if ((CB.sessionId && account !== CB.sessionId()) || (active && !active())) return;
+    if (CB.connectSteps) CB.connectSteps.leave('shopify', slug, shop);
+    location.assign(result.url);
+  }
+  // Try again after a sign-in that did not finish: the same store. When it is not known, the address field asks for it.
+  async function again(slug, shop) {
+    var store = shop || (await call(slug, 'status')).shop, field = document.getElementById('shp-shop-' + slug);
+    if (store) return connect(slug, store);
+    if (field) field.focus();
+    throw Error('Enter your store’s Shopify address below.');
+  }
+
   /* ---------- card ---------- */
   function mount(card, slug) {
     var h = CB.h, box = h('div', { class: 'shp' }), note = h('p', { class: 'shp-note', 'aria-live': 'polite' });
@@ -56,14 +70,10 @@
       if (state.configured === false) return;
       if (!state.connected) return box.append(connectForm(state.error), note);
       box.append(h('div', { class: 'actions' }, button('Send to Shopify', openList),
-        button('Reconnect Shopify', function () { return connect(state.shop); }, true),
+        button('Reconnect Shopify', function () { return connect(slug, state.shop, active); }, true),
         button('Disconnect', function () {
           CB.connectSteps.confirmDisconnect('shopify', async function () { await call(slug, 'disconnect'); await load(); });
         }, true)), note);
-    }
-    async function connect(shop) {
-      var account = CB.sessionId && CB.sessionId(), result = await call(slug, 'connect', { shop: shop });
-      if ((!CB.sessionId || account === CB.sessionId()) && active()) location.assign(result.url);
     }
     function connectForm(error) {
       var input = h('input', { type: 'text', id: 'shp-shop-' + slug, autocomplete: 'off', spellcheck: 'false', placeholder: 'your-store.myshopify.com' });
@@ -75,7 +85,7 @@
         event.preventDefault(); note.textContent = '';
         if (!input.value.trim()) { note.textContent = 'Enter your store’s Shopify address first.'; input.focus(); return; }
         form.inert = true;
-        try { await connect(input.value); } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
+        try { await connect(slug, input.value, active); } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
       });
       return form;
     }
@@ -160,5 +170,5 @@
     load();
   }
 
-  CB.shopifyUI = { mount: mount, status: status, sentNote: sentNote };
+  CB.shopifyUI = { mount: mount, status: status, sentNote: sentNote, again: again };
 })();

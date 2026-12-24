@@ -53,6 +53,14 @@ function slackFake(t,{hookStatus=200}={}){
  });
  return posts;
 }
+// A refused return is a page visit: back to Connections with one word, nothing saved, nobody signed in.
+function refused(res,location,cookie=''){
+ assert.deepEqual([res.statusCode,res.headers.Location,res.data],[303,location,null]);
+ assert.equal(records.size,0,'nothing is saved');
+ for(const line of [].concat(res.headers['Set-Cookie']||[])){
+  assert.equal(line.split('=')[0],cookie.split('=')[0],'only its own sign-in cookie may go');assert.match(line,/=; .*Max-Age=0$/);
+ }
+}
 async function install(){
  const flow=await post('connect');
  const u=new URL(flow.data.url);
@@ -76,8 +84,9 @@ test('install stores only a sealed webhook, then test, flush with dedupe, and di
  const posts=slackFake(t);
  assert.equal((await run('POST','/api/slack/',{project:'site-one',action:'connect'},{origin:'https://evil.test'})).statusCode,403);
  const {state,cookie}=await install();
- assert.equal((await run('GET','/api/slack/?code=good-code&state=wrong',null,{cookie})).statusCode,400);
- assert.equal((await run('GET','/api/slack/?code=good-code&state='+state,null,{})).statusCode,400,'no flow cookie');
+ const expired='/app/#/connections?card=slack&problem=expired';
+ refused(await run('GET','/api/slack/?code=good-code&state=wrong',null,{cookie}),expired,cookie);
+ refused(await run('GET','/api/slack/?code=good-code&state='+state,null,{}),expired);
  const done=await run('GET','/api/slack/?code=good-code&state='+state,null,{cookie});
  assert.equal(done.statusCode,303);
  assert.equal(done.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
@@ -129,16 +138,16 @@ test('a removed webhook asks for reconnect and stops sending',async t=>{
  assert.equal((await post('flush')).data.needs_reconnect,true);
 });
 
-test('callback for another store is refused, and a cancelled install goes back quietly',async t=>{
+test('callback for another store is refused, and a cancelled install goes back and says so',async t=>{
  env();records.clear();
  slackFake(t);
  let {state,cookie}=await install();
  store='other';
- assert.equal((await run('GET','/api/slack/?code=good-code&state='+state,null,{cookie})).statusCode,403);
+ refused(await run('GET','/api/slack/?code=good-code&state='+state,null,{cookie}),'/app/#/p/site-one/connections?card=slack&problem=account',cookie);
+ assert.equal(global.fetch.mock.callCount(),0,'the code is never exchanged');
  store='store1';
  ({state,cookie}=await install());
- const cancel=await run('GET','/api/slack/?error=access_denied&state='+state,null,{cookie});
- assert.equal(cancel.statusCode,303);
+ refused(await run('GET','/api/slack/?error=access_denied&state='+state,null,{cookie}),'/app/#/p/site-one/connections?card=slack&problem=cancelled',cookie);
  assert.equal((await post('status')).data.connected,false);
 });
 

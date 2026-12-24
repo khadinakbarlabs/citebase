@@ -101,10 +101,10 @@ test('signs in with minimal scopes, binds the grant to the restricted project an
  assert.equal(url.origin+url.pathname,'https://webflow.com/oauth/authorize');
  assert.equal(url.searchParams.get('scope'),'sites:read pages:read pages:write cms:read cms:write');
  assert.equal(url.searchParams.get('redirect_uri'),ENV.CITEBASE_WEBFLOW_REDIRECT_URI);
- assert.match(flow.headers['Set-Cookie'],/^__Host-cbwebflow=.*HttpOnly; Secure; SameSite=Lax/);
- assert.equal((await callback('wrong-state')).statusCode,400);
+ assert.match(flow.headers['Set-Cookie'],/^__Host-cbflow_webflow_[\w-]{16}=.*HttpOnly; Secure; SameSite=Lax/);
+ assert.equal((await callback('wrong-state')).headers.Location,'/app/#/connections?card=webflow&problem=expired');
  const second=await signIn();
- store='other-store';assert.equal((await second.callback(second.state)).statusCode,403);
+ store='other-store';assert.equal((await second.callback(second.state)).headers.Location,'/app/#/p/site-one/connections?card=webflow&problem=account');
  assert.equal(log.length,0,'no token exchange before the project binding is verified');
  store='store1';
  const third=await signIn();
@@ -236,17 +236,18 @@ test('helpers: Markdown is escaped, slugs are clean, pages and sites match by ad
  assert.match(content.mapFields({fields:[{slug:'x',type:'PlainText'}]},{title:'t',slug:'t',body:'b'}).error,/rich text/);
 });
 
-test('choosing Cancel on Webflow goes back to Connections without saving anything',async t=>{
+test('choosing Cancel on Webflow goes back to Connections, says so and saves nothing',async t=>{
  setEnv(true);records.clear();store='store1';
  const log=fakeNetwork(t);
  const first=await post('connect');
  const forged=await run('GET','/api/webflow/?error=access_denied&state=wrong',null,{cookie:first.headers['Set-Cookie'].split(';')[0]});
- assert.equal(forged.statusCode,400,'a cancel with the wrong state is still refused');
+ assert.equal(forged.headers.Location,'/app/#/connections?card=webflow&problem=cancelled');
+ assert.equal(forged.headers['Set-Cookie'],undefined,'a cancel with the wrong state does not touch the open sign-in');
  const again=await post('connect');
  const state=new URL(again.data.url).searchParams.get('state');
  const cancelled=await run('GET','/api/webflow/?error=access_denied&state='+state,null,{cookie:again.headers['Set-Cookie'].split(';')[0]});
  assert.equal(cancelled.statusCode,303);
- assert.equal(cancelled.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
+ assert.equal(cancelled.headers.Location,'/app/#/p/site-one/connections?card=webflow&problem=cancelled');
  assert.equal(log.length,0);
  assert.equal(records.get('key-value-stores/store1/records/oauth.webflow.site-one.site'),undefined);
 });

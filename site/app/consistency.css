@@ -144,9 +144,12 @@ body .home-help { border: 0; background: transparent; color: var(--muted); }
 /* Number tiles: one surface. State is carried by the number, not by a tinted tile. */
 body :is(.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
 
-/* One filled button per page: the header's "Run AI check" is filled only where it is the page's main action. */
+/* One filled button per page: the header's "Run AI check" is filled only where it is the page's main action. On Home a big fall
+   comes first, so its button is the filled one. */
+#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check,
 #main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check {
   background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
+#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check:hover,
 #main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check:hover { background: var(--card-2); color: var(--ink); }
 
 /* Phones: a site finding's title gets the wide column (it was landing in the 19px dot column). */

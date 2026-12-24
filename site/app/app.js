@@ -123,7 +123,7 @@
         msg ? h('p', { class: 'signin-notice', role: 'status', text: msg }) : null,
         h('p', { class: 'lead', text: 'People now ask ChatGPT, Gemini and Google what to buy. Citebase shows what they say about you, and helps you get named more often.' }),
         h('ul', { class: 'signin-points' }, ['See what AI tools say about you and your rivals', 'A plain to-do list: what to fix and who can do it',
-          'Nothing changes or sends without your yes'].map(function (text) {
+          'You approve changes and emails before they go out'].map(function (text) {
           return h('li', {}, h('span', { class: 'signin-tick', 'aria-hidden': 'true' }, CB.icon('check')), h('span', { text: text }));
         })),
         h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
@@ -355,6 +355,7 @@
       if (!mountedProject || mountedProject.data !== d || mountedProject.slug !== slug) {
         page();
         mountedProject = projectShell(slug, d);
+        recount(mountedProject);
       }
       var shell = mountedProject;
       renderSection(shell, where);
@@ -364,6 +365,30 @@
         if (current() && shell === mountedProject) projectSwitcher(shell, list);
       });
     }, function (e) { if (!current()) return; if (/^No saved project called/i.test(String(e && e.message))) notFound(); else failed(e, route); });
+  }
+  // Answers saved before the counting rules changed are read again once. No AI tool is asked anything.
+  // The result stays on the page until the person closes it, because a number they know may have changed.
+  var recounts = new Map();   // account and project -> {title, text} to show (null while it runs or when nothing changed)
+  function recount(shell) {
+    var d = shell.data, name = d.brand && d.brand.name, id = CB.sessionId() + '/' + shell.slug, account = CB.sessionId();
+    if (recounts.get(id)) showRecount(shell, id);
+    if (CB.demo || !d.recount_due || !name || recounts.has(id)) return;
+    recounts.set(id, null);
+    CB.tool('save_results', { project: shell.slug, brand: { name: name } }).then(function (r) {
+      var c = r.rescored, moved = c && (c.recommended_before !== c.recommended_after || c.named_before !== c.named_after);
+      if (moved) recounts.set(id, { title: 'Your numbers were counted again', text: 'Citebase now counts answers more strictly. ' + CB.brandDetails.rescoreText(c) + ' Nothing was asked again.' });
+    }, function () {
+      recounts.set(id, { title: 'Your numbers still use the older counting', text: 'Citebase could not count your saved answers again. It tries once more the next time you open the dashboard.' });
+    }).then(function () {
+      if (account !== CB.sessionId()) return;
+      CB.refresh();
+      if (mountedProject === shell) route();
+    });
+  }
+  function showRecount(shell, id) {
+    var note = h('div', { class: 'livebox recounted', role: 'status' }, h('div', {}, h('b', { text: recounts.get(id).title }), h('span', { text: recounts.get(id).text })),
+      h('button', { type: 'button', class: 'btn ghost small', text: 'Got it', onclick: function () { recounts.set(id, null); note.remove(); } }));
+    shell.live.before(note);
   }
   // A project address that matches no saved project: say so plainly. "Try again" could never help here.
   function notFound() {
@@ -514,7 +539,7 @@
       if (st.gone) { route(); return; }   // finished in another tab or device: show its saved results
       if (st.imported || st.error) {
         live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
-          h('span', { text: st.error || 'Saved as AI check "' + st.job.round + '". The charts below are up to date.' })));
+          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '". The charts below are up to date.' })));
         if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected) route(); }, 1200);
         if (st.retry) watchTimer = setTimeout(function () { watchRuns(slug, live); }, 60000);
         return;
@@ -538,7 +563,7 @@
     var pctValue = function (v) { return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 10 : ''; };
     if (which !== 'csv') CB.projectFile.download(slug, d, btn);
     if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)'],
-      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts, pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high), pctValue(x.mentioned_rate), pctValue(x.cited_rate)]; }));
+      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts].concat(x.judged === 0 ? ['', '', ''] : [pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high)], [ pctValue(x.mentioned_rate), pctValue(x.cited_rate)]); }));
   }
 
   /* ---------- project overview ---------- */
@@ -617,7 +642,7 @@
         })), h('p', { class: 'note', text: 'Your first AI check fills this in. You see the questions before anything runs.' }), start));
     }
     var be = last && !last.older_metric && last.by_engine || {};
-    var keys = Object.keys(be).filter(function (k) { return rate(be[k].recommendation_share) && be[k].prompts !== 0; });
+    var keys = Object.keys(be).filter(function (k) { return rate(be[k].recommendation_share) && be[k].prompts !== 0 && be[k].judged !== 0; });
     if (!keys.length) {
       var ctx = (last && last.context) || {};
       keys = Object.keys(ctx).filter(function (k) { return measured(ctx[k].answers); });
@@ -640,7 +665,7 @@
     var labels = snaps.map(CB.roundLabel), mname = METRICS.filter(function (m) { return m[0] === metric; })[0][1];
     var recommendation = metric === 'recommendation_share';
     function value(round, record) {
-      if (!record || record.prompts === 0 || (recommendation && round.older_metric) || !rate(record[metric])) return null;
+      if (!record || record.prompts === 0 || (recommendation && (round.older_metric || record.judged === 0)) || !rate(record[metric])) return null;
       return record[metric];
     }
     function hasRange(s) { return value(s, s) != null && rate(s.rs_low) && rate(s.rs_high) && s.rs_low <= s.rs_high; }
@@ -675,6 +700,9 @@
     var t = tableToggle(chart, tbl);
     var sub = recommendation ? 'Average recommendation rate across buying questions.' : metric === 'mentioned_rate' ? 'Share of buying answers that name you.' : 'Share of buying answers that link your site.';
     if (recommendation && snaps.some(function (x) { return x.older_metric; })) sub += ' Earlier counting methods are excluded.';
+    // One line over checks with different AI tools moves for that reason alone, so the page says it.
+    var mixed = !(engines && engines.length) && snaps.some(function (x) { return (x.engines || []).slice().sort().join() !== (snaps[0].engines || []).slice().sort().join(); });
+    if (mixed) sub += ' Not every check asked the same AI tools. Pick one AI tool to compare like with like.';
     var list = series.length === 1 ? CB.proof.changeList(placed, series[0].vals, pct, function (v) { return v * 100; }) : null;
     return card(mname + ' over time', sub, list ? h('div', {}, t.body, list) : t.body, t.button);
   }
@@ -733,8 +761,8 @@
     if (lead) body.appendChild(lead.node);
     var hasRivals = !!(d.rivals && d.rivals.brands && d.rivals.brands.length >= 2);
     var latestCard = card('Latest answers', 'Choose one to read it word for word and see the sites it quoted. These are the exact words saved by your AI checks. “Named” means your brand name or website appears in the wording.', answers.node, null, 'c4-latest-card');
-    body.appendChild(h('div', { class: 'c4-pair' }, hasRivals ? rivalsCard(d.rivals) : null, latestCard));
-    if (!hasRivals) body.appendChild(rivalsCard(d.rivals));
+    body.appendChild(h('div', { class: 'c4-pair' }, hasRivals ? rivalsCard(d) : null, latestCard));
+    if (!hasRivals) body.appendChild(rivalsCard(d));
     body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
     body.appendChild(holder); draw();
     body.appendChild(compareCard(snaps, engines, d.project));
@@ -762,12 +790,13 @@
     return h('span', { class: 'pos-scale', role: 'img', 'aria-label': 'Average place ' + value + ' on a scale of 1 to 5. 1 means named first.' },
       [1, 2, 3, 4, 5].map(function (n) { return h('i', { class: 'pos-dot', 'aria-hidden': 'true' }); }), mark);
   }
-  function rivalsCard(rv) {
+  function rivalsCard(d) {
+    var rv = d.rivals;
     if (!rv || !rv.brands || rv.brands.length < 2) return empty('You vs rivals', rv ? rv.note : 'Shown after the first AI check. Add competitors to the project so the checks look for them.');
     var chart = CB.barChart({ aria: 'Share of buying answers that name each brand', width: 820, labelWidth: 200, fmt: pct, max: 1,
       items: rv.brands.map(function (b) {
         return { label: b.you ? b.name + ' (you)' : b.name, value: b.share, cls: b.you ? '' : 'dim',
-          tip: [b.answers + ' of ' + rv.answers + ' buying answers name ' + (b.you ? 'you' : b.name)].concat(b.before != null ? ['Check before: ' + pct(b.before)] : []) }; }) });
+          tip: [b.answers + ' of ' + rv.answers + ' buying answers name ' + (b.you ? 'you' : b.name)].concat(b.before != null ? ['Check before: ' + pct(b.before) + (b.now != null && pct(b.now) !== pct(b.share) ? ', now ' + pct(b.now) + ' on the same AI tools' : '')] : []) }; }) });
     var board = (CB.answersPage && CB.answersPage.rivalsBoard(rv)) || CB.proof.leaderboard(rv, pct, arrow);
     var t = tableToggle(board, chart);
     t.button.textContent = 'Bar chart';
@@ -778,19 +807,17 @@
       h('div', { class: 'legend' }, ['positive', 'neutral', 'mixed', 'negative'].filter(function (k) { return s[k]; }).map(function (k) { return h('span', {}, h('i', { class: 'm-' + k }), k + ' ' + Math.round(s[k] / total * 100) + '%'); }))) : null;
     var pos = rv.avg_position != null ? h('div', { class: 'posbox', title: 'Average position when named. 1 means named first.' }, h('span', { class: 'k' }, 'Position', h('span', { class: 'sr-only', text: ' when named' })), h('b', { text: '#' + rv.avg_position }),
       positionScale(rv.avg_position), h('small', { class: 'sr-only', text: '1 means named first' })) : null;
-    return card('You vs rivals', 'Share of buying answers that name each brand (' + (rv.round === 'baseline' ? 'starting point' : 'AI check ' + rv.round) + '). ' + rv.note,
+    return card('You vs rivals', 'Share of buying answers that name each brand (' + (rv.round === 'baseline' ? 'starting point' : 'AI check ' + CB.roundCalled(d.snapshots, rv.round)) + '). ' + rv.note,
       h('div', {}, t.body, (mood || pos) ? h('div', { class: 'rivalfacts' }, pos, mood) : null), t.button);
   }
+  function toolCoverage(round, k) {
+    var entry = (round.context || {})[k] || {}, by = (round.by_engine || {})[k];
+    return [k, by && by.prompts, Object.keys(entry).sort().map(function (field) {
+      return [field, Array.isArray(entry[field]) ? entry[field].slice().sort() : entry[field]];
+    })];
+  }
   function roundCoverage(round) {
-    var by = round.by_engine || {}, context = round.context || {};
-    var engines = (round.engines || Object.keys(by)).slice().sort();
-    return JSON.stringify([round.prompts, engines.map(function (k) {
-      var entry = context[k] || {};
-      var fields = Object.keys(entry).sort().map(function (field) {
-        return [field, Array.isArray(entry[field]) ? entry[field].slice().sort() : entry[field]];
-      });
-      return [k, by[k] && by[k].prompts, fields];
-    })]);
+    return JSON.stringify([round.prompts, (round.engines || Object.keys(round.by_engine || {})).slice().sort().map(function (k) { return toolCoverage(round, k); })]);
   }
   function compareCard(snaps, engines, project) {
     if (snaps.length < 2) return empty('Compare two AI checks', 'Needs two AI checks. Re-check in about a month to see what moved.');
@@ -813,7 +840,8 @@
       var sameCoverage = roundCoverage(A) === roundCoverage(B);
       if (A === B) verdict = ['info', 'Pick two different AI checks.'];
       else if (!sameMethod) verdict = ['warn', 'Different counting method. Rates shown separately.'];
-      else if (!sameCoverage) verdict = ['warn', 'Different questions or AI tools. Rates shown separately.'];
+      else if (A.judged === 0 || B.judged === 0) verdict = ['warn', 'Citebase cannot judge the language of ' + (A.judged === B.judged ? 'these answers' : 'the answers in ' + CB.roundName(A.judged === 0 ? A : B)) + ' yet, so there is no score to compare.'];
+      else if (!sameCoverage) verdict = ['warn', 'These checks asked different questions or AI tools, so the totals are not compared. A change shows only for an AI tool that was asked the same way in both.'];
       else if ([A.rs_low, A.rs_high, B.rs_low, B.rs_high].every(rate)) {
         verdict = ['info', 'The recommendation range was ' + pct(A.rs_low) + '–' + pct(A.rs_high) + ' in ' + CB.roundName(A) +
           ' and ' + pct(B.rs_low) + '–' + pct(B.rs_high) + ' in ' + CB.roundName(B) + '.'];
@@ -821,17 +849,18 @@
       // The range is also in the table and the chart, so on screen it is a hover tip. Cautions stay in view.
       out.appendChild(h('p', { class: 'verdict ' + verdict[0] }, verdict[0] === 'info' ? h('span', { class: 'sr-only', text: verdict[1] + ' ' }) : verdict[1],
         CB.hasProjectWork && project && A !== B ? h('a', { class: 'comparison-evidence', href: projectUrl(project, 'evidence') + '?view=changes', title: 'See the latest matched questions', text: 'Matched questions →' }) : null));
-      var rows = [{ name: 'All AI tools', a: A.recommendation_share, b: B.recommendation_share, am: A.mentioned_rate, bm: B.mentioned_rate }];
+      function share(r) { return r && r.judged !== 0 ? r.recommendation_share : null; }
+      var rows = [{ name: 'All AI tools', same: sameCoverage, a: share(A), b: share(B), am: A.mentioned_rate, bm: B.mentioned_rate }];
       engines.forEach(function (k) {
         var ea = (A.by_engine || {})[k], eb = (B.by_engine || {})[k];
-        if (ea || eb) rows.push({ name: CB.engine(k), a: ea ? ea.recommendation_share : null, b: eb ? eb.recommendation_share : null, am: ea ? ea.mentioned_rate : null, bm: eb ? eb.mentioned_rate : null });
+        if (ea || eb) rows.push({ name: CB.engine(k), same: JSON.stringify(toolCoverage(A, k)) === JSON.stringify(toolCoverage(B, k)), a: share(ea), b: share(eb), am: ea ? ea.mentioned_rate : null, bm: eb ? eb.mentioned_rate : null });
       });
-      function chg(x, y) { return A !== B && sameMethod && sameCoverage && rate(x) && rate(y) ? y - x : null; }
+      function chg(r, x, y) { return A !== B && sameMethod && r.same && rate(x) && rate(y) ? y - x : null; }
       out.appendChild(CB.table([{ key: 'name', label: 'AI tool' },
         { key: 'a', label: CB.roundName(A), num: true, render: function (r) { return pct(r.a); } },
         { key: 'b', label: CB.roundName(B), num: true, render: function (r) { return pct(r.b); } },
-        { key: 'chg', label: 'Recommended (pts)', num: true, sortValue: function (r) { return chg(r.a, r.b); }, render: function (r) { var c = chg(r.a, r.b); return c == null ? '–' : arrow(c * 100, ''); } },
-        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r.am, r.bm); }, render: function (r) { var c = chg(r.am, r.bm); return c == null ? '–' : arrow(c * 100, ''); } }], rows, { plain: true }));
+        { key: 'chg', label: 'Recommended (pts)', num: true, sortValue: function (r) { return chg(r, r.a, r.b); }, render: function (r) { var c = chg(r, r.a, r.b); return c == null ? '–' : arrow(c * 100, ''); } },
+        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r, r.am, r.bm); }, render: function (r) { var c = chg(r, r.am, r.bm); return c == null ? '–' : arrow(c * 100, ''); } }], rows, { plain: true }));
     }
     a.addEventListener('change', draw); b.addEventListener('change', draw); draw();
     return card('Compare two AI checks', 'Pick any two AI checks to see what moved, overall and per AI tool.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));
@@ -847,7 +876,7 @@
       { key: 'answers_that_recommend_you', label: 'Recommend you', num: true }, { key: 'eng', label: 'AI tools', sortable: false, render: function (r) { return r.engines.map(CB.engine).join(', '); } },
       { key: 'rv', label: 'Rivals named', sortable: false, render: function (r) { return r.rivals_named.join(', '); } }], gap.sites, { sort: 'answers_for_rivals_without_you' });
     var t = tableToggle(list, tbl);
-    return card('Cited for rivals, not you', 'Sites AI cited in answers that named a rival and left you out (' + (gap.round === 'baseline' ? 'baseline' : 'round ' + gap.round) + '). Your outreach list, by type of site.',
+    return card('Cited for rivals, not you', 'Sites AI cited in answers that named a rival and left you out (' + (gap.round === 'baseline' ? 'starting point' : 'AI check ' + CB.roundCalled(d.snapshots, gap.round)) + '). Your outreach list, by type of site.',
       t.body, t.button);
   }
 
@@ -888,19 +917,21 @@
       return;
     }
     var engines = CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return qs.some(function (q) { return q.engines && q.engines[k]; }); });
+    var C = CB.compare, judged = C.judgedAnswers;
+    function share(cell) { return judged(cell) ? cell.recommended / judged(cell) : 0; }
     var groups = {
       all: ['All', function () { return true; }],
       won: ['Recommended', function (q) { return q.recommended > 0; }],
-      never: ['Not yet', function (q) { return q.recommended === 0; }],
-      gained: ['New wins', function (q) { return q.before && q.before.recommended === 0 && q.recommended > 0; }],
-      lost: ['Lost', function (q) { return q.before && q.before.recommended > 0 && q.recommended === 0; }] };
+      never: ['Not yet', function (q) { return q.recommended === 0 && judged(q) > 0; }],
+      gained: ['New wins', function (q) { var m = C.question(q); return !!m && m.before === 0 && m.now > 0; }],
+      lost: ['Lost', function (q) { var m = C.question(q); return !!m && m.before > 0 && m.now === 0; }] };
     var topics = qs.map(function (q) { return q.topic; }).filter(function (t, i, all) { return t && all.indexOf(t) === i; }).sort();
     if (view.qTopic && !topics.includes(view.qTopic)) view.qTopic = '';
     var statsBox = h('div', { class: 'stats' });
     function drawStats() {
       var lostN = qs.filter(groups.lost[1]).length;
-      var wonN = qs.filter(groups.won[1]).length, wonStat = stat('Recommended at least once', wonN + ' of ' + qs.length, 'good');
-      var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: qs.length - wonN, label: 'never recommended' }], 'q-stack');
+      var wonN = qs.filter(groups.won[1]).length, neverN = qs.filter(groups.never[1]).length, wonStat = stat('Recommended at least once', wonN + ' of ' + (wonN + neverN), 'good');
+      var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: neverN, label: 'never recommended' }], 'q-stack');
       if (wonBar) wonStat.appendChild(wonBar);
       CB.clear(statsBox);
       [stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || qs.length : trackedCount)), wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
@@ -914,23 +945,26 @@
     var topicSel = h('select', { 'aria-label': 'Topic' }, h('option', { value: '', text: 'All topics' }), topics.map(function (t) { return h('option', { value: t, selected: t === view.qTopic, text: t }); }));
     var cols = [{ key: 'question', label: 'Question', sortValue: function (q) { return q.question.toLowerCase(); }, render: function (q) {
         return h('div', { class: 'qtext' }, h('span', { text: q.question }), q.topic ? h('span', { class: 'tag', text: q.topic }) : null); } },
-      { key: 'rate', label: 'Recommended', num: true, sortValue: function (q) { return q.answers ? q.recommended / q.answers : 0; }, render: function (q) {
-        var bar = h('span', { class: 'fill' }); bar.style.width = Math.round((q.answers ? q.recommended / q.answers : 0) * 100) + '%';
-        return h('div', { class: 'meter', title: q.recommended + ' of ' + q.answers + ' answers' }, h('span', { class: 'track' }, bar), h('b', { text: q.recommended + '/' + q.answers })); } }]
+      { key: 'rate', label: 'Recommended', num: true, sortValue: share, render: function (q) {
+        if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'These answers are in a language Citebase cannot judge yet', text: 'Not judged' });
+        var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(share(q) * 100) + '%';
+        return h('div', { class: 'meter', title: q.recommended + ' of ' + judged(q) + ' answers' + (q.unjudged ? ', ' + q.unjudged + ' not judged' : '') }, h('span', { class: 'track' }, bar), h('b', { text: q.recommended + '/' + judged(q) })); } }]
       .concat(engines.map(function (k) { return { key: k, label: CB.engine(k).replace('Google AI ', 'AI '), num: true,
-        sortValue: function (q) { var e = q.engines[k]; return e && e.answers ? e.recommended / e.answers : -1; }, render: function (q) {
+        sortValue: function (q) { var e = q.engines[k]; return e && judged(e) ? share(e) : -1; }, render: function (q) {
           var e = q.engines[k];
           if (!e) return h('span', { class: 'cell none', title: 'Not asked', text: '·' });
-          var share = e.answers ? e.recommended / e.answers : 0, lvl = !e.recommended ? 0 : share >= .67 ? 3 : share >= .34 ? 2 : 1;
-          var said = e.recommended + ' of ' + e.answers + ' recommended you';
-          return h('span', { class: 'cell sq l' + lvl, title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + e.answers + ', named in ' + e.named + ', linked in ' + e.linked },
-            CB.proof.squares(e.recommended, e.answers, 5).map(function (on) { return h('i', { class: 'sq-box' + (on ? ' on' : ''), 'aria-hidden': 'true' }); }),
+          if (!judged(e)) return h('span', { class: 'cell none', title: CB.engine(k) + ': not judged, named in ' + e.named + ' of ' + e.answers }, h('span', { 'aria-hidden': 'true', text: '?' }), h('span', { class: 'sr-only', text: 'Not judged' }));
+          var lvl = !e.recommended ? 0 : share(e) >= .67 ? 3 : share(e) >= .34 ? 2 : 1;
+          var said = e.recommended + ' of ' + judged(e) + ' recommended you';
+          return h('span', { class: 'cell sq l' + lvl, title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + judged(e) + ', named in ' + e.named + ', linked in ' + e.linked },
+            CB.proof.squares(e.recommended, judged(e), 5).map(function (on) { return h('i', { class: 'sq-box' + (on ? ' on' : ''), 'aria-hidden': 'true' }); }),
             h('span', { class: 'sr-only', text: said })); } }; }))
-      .concat([{ key: 'chg', label: 'Change', num: true, sortValue: function (q) { return q.before ? q.recommended - q.before.recommended : null; }, render: function (q) {
-        if (!q.before) return h('span', { class: 'flat', text: 'new' });
-        if (q.before.recommended === 0 && q.recommended > 0) return h('span', { class: 'delta up', text: '★ new win' });
-        if (q.before.recommended > 0 && q.recommended === 0) return h('span', { class: 'delta down', text: '✕ lost' });
-        return arrow(q.recommended - q.before.recommended); } }]);
+      .concat([{ key: 'chg', label: 'Change', num: true, sortValue: function (q) { var m = C.question(q); return m ? m.change : null; }, render: function (q) {
+        var m = C.question(q);
+        if (!m) return h('span', { class: 'flat', text: 'new' });
+        if (groups.gained[1](q)) return h('span', { class: 'delta up', text: '★ new win' });
+        if (groups.lost[1](q)) return h('span', { class: 'delta down', text: '✕ lost' });
+        return arrow(m.change); } }]);
     var table = CB.table(cols, [], { sort: 'rate', empty: 'No question matches these filters.' });
     function rows() {
       var t = view.qSearch.trim().toLowerCase();
@@ -953,8 +987,8 @@
       qs = kept; drawStats(); drawFilters(); table.redraw(rows());
     };
     var exportBtn = h('button', { class: 'btn tiny', type: 'button', text: 'Download CSV', onclick: function () {
-      CB.csv(slug + '-questions.csv', ['Question', 'Topic', 'Answers', 'Recommended', 'Recommended before'].concat(engines.map(CB.engine)),
-        rows().map(function (q) { return [q.question, q.topic, q.answers, q.recommended, q.before ? q.before.recommended : ''].concat(engines.map(function (k) { var e = q.engines[k]; return e ? e.recommended + '/' + e.answers : ''; })); }));
+      CB.csv(slug + '-questions.csv', ['Question', 'Topic', 'Answers', 'Recommended', 'Recommended before', 'Recommended now, same AI tools'].concat(engines.map(CB.engine)),
+        rows().map(function (q) { var m = C.question(q); return [q.question, q.topic, judged(q), q.recommended, m ? m.before : '', m ? m.now : ''].concat(engines.map(function (k) { var e = q.engines[k]; return e ? e.recommended + '/' + judged(e) : ''; })); }));
     } });
     // The four AI columns are hidden until "By AI" is on: Recommended and Change are what most people read.
     var tableBox = h('div', { class: 'q-table q-byai-off' }, table);

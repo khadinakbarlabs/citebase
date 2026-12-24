@@ -37,6 +37,9 @@
 .c4-big { font: 600 56px/1 var(--display); letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
 .c4-range, .c4-yard { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .c4-yard { color: var(--ink-2); }
+.c4-big.is-words { font-size: 32px; letter-spacing: -.01em; }
+.c4-mode { margin-top: 8px; }
+.c4-lead-note { margin: 8px 0 0; max-width: 44ch; font-size: var(--fs-sm); color: var(--ink-2); }
 .c4-bars { display: grid; gap: 2px; }
 .c4-bar { display: grid; grid-template-columns: minmax(120px, 170px) minmax(40px, 1fr) auto; align-items: center; gap: 12px; width: 100%;
   padding: 7px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;

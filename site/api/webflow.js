@@ -6,8 +6,8 @@ const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
 const {projectStorage,apifyStorage}=require('./actor');
 const content=require('./_lib/webflow-content');
+const signIn=require('./_lib/connect-return');
 
-const COOKIE='__Host-cbwebflow';
 const SCOPES='sites:read pages:read pages:write cms:read cms:write';
 const AUTHORIZE='https://webflow.com/oauth/authorize';
 const TOKEN='https://api.webflow.com/oauth/access_token';
@@ -84,33 +84,27 @@ async function projectContext(access,project,cfg){
 }
 
 /* ---------- sign-in ---------- */
-function setFlow(res,value,seconds){res.setHeader('Set-Cookie',COOKIE+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+seconds);}
-
-async function callback(req,res,cfg,access){
- const query=new URL(req.url,cfg.redirect.origin).searchParams;
- const raw=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
- setFlow(res,'',0);
- let flow;
- try{flow=crypt(cfg.key,'webflow-flow',raw,true);}catch{throw new Plain(400,'Webflow connection cancelled or expired.');}
- const code=query.get('code');
- if(flow.expires<Date.now()||flow.state!==query.get('state'))throw new Plain(400,'Webflow connection cancelled or expired.');
- // The person chose Cancel on Webflow's page: go back to Connections quietly.
- if(query.get('error')&&!code){res.statusCode=303;res.setHeader('Location',cfg.redirect.origin+'/app/#/p/'+flow.project+'/connections');return res.end();}
- if(!code||code.length>4096)throw new Plain(400,'Webflow connection cancelled or expired.');
+// The browser coming back from Webflow. It always gets a page: Connections, with one word when nothing was connected.
+async function callback(req,res,cfg,visit){
+ const {flow}=visit,code=visit.query.get('code');
+ if(!flow)return visit.back(visit.reason);
+ const access=googleCallbackCredential(req);
+ if(!access)return visit.back('signed-out');
+ if(!cfg||!code||code.length>4096)return visit.back('failed');
  const ctx=await projectContext(access,flow.project,cfg);
- if(ctx.binding!==flow.binding)throw new Plain(403,'The signed-in project changed.');
+ if(ctx.binding!==flow.binding)return visit.back('account');
  const reply=await request(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams({client_id:cfg.client_id,client_secret:cfg.client_secret,code,grant_type:'authorization_code',redirect_uri:cfg.redirect_uri})});
+  body:new URLSearchParams({client_id:cfg.client_id,client_secret:cfg.client_secret,code,grant_type:'authorization_code',redirect_uri:cfg.redirect_uri})}).catch(signIn.fromProvider);
  const token=reply.data?.access_token;
- if(reply.status!==200||typeof token!=='string'||!token||token.length>4096)throw new Plain(400,'Webflow did not confirm the connection. Try again.');
+ if(reply.status>=500||reply.status===429)return visit.back('provider');
+ if(reply.status!==200||typeof token!=='string'||!token||token.length>4096)return visit.back('failed');
  await ctx.api(ctx.record,{method:'PUT',body:{ciphertext:crypt(cfg.key,ctx.binding,{token,connected_on:today()})}});
  res.statusCode=303;res.setHeader('Location',cfg.redirect.origin+'/app/#/p/'+flow.project+'/connections');
  return res.end();
 }
 
-function connect(res,ctx){
- const state=nonce();
- setFlow(res,crypt(ctx.cfg.key,'webflow-flow',{binding:ctx.binding,project:ctx.project,state,expires:Date.now()+600000}),600);
+function connect(req,res,ctx){
+ const state=signIn.start(req,res,{app:'webflow',key:ctx.cfg.key,flow:{binding:ctx.binding,project:ctx.project}});
  const params=new URLSearchParams({response_type:'code',client_id:ctx.cfg.client_id,redirect_uri:ctx.cfg.redirect_uri,scope:SCOPES,state});
  return {url:AUTHORIZE+'?'+params};
 }
@@ -330,7 +324,7 @@ async function siteAction(ctx,body,state,access){
 async function handle(req,res,cfg,access){
  const body=readBody(req);
  const ctx=await projectContext(access,body.project,cfg);
- if(body.action==='connect')return connect(res,ctx);
+ if(body.action==='connect')return connect(req,res,ctx);
  const state=await loadConnection(ctx);
  if(body.action==='status'){
   const log=state.conn?(await ctx.api(ctx.paths.log))?.entries||[]:[];
@@ -348,20 +342,21 @@ module.exports=async function webflowHandler(req,res){
  res.setHeader('Referrer-Policy','no-referrer');
  res.setHeader('X-Content-Type-Options','nosniff');
  const json=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.end(JSON.stringify(data));};
+ const visit=req.method==='GET'?signIn.finish(req,res,{app:'webflow',key:Buffer.from(process.env.CITEBASE_WEBFLOW_TOKEN_KEY||'','base64')}):null;
  try{
-  const isCallback=req.method==='GET';
-  if(!isCallback&&(req.method!=='POST'||!trustedPost(req)))return json(403,{error:'Open your Citebase dashboard.'});
-  const access=isCallback?googleCallbackCredential(req):actorCredential(req);
+  if(visit)return await callback(req,res,settings(),visit);
+  if(req.method!=='POST'||!trustedPost(req))return json(403,{error:'Open your Citebase dashboard.'});
+  const access=actorCredential(req);
   if(!access)return json(401,{error:'Sign in again.'});
   const cfg=settings();
   if(!cfg){
    let action=null;
-   if(!isCallback)try{action=readBody(req).action;}catch{action=null;}
+   try{action=readBody(req).action;}catch{action=null;}
    return json(action==='status'?200:503,{configured:false,error:'Webflow connections are not switched on for this Citebase website yet.'});
   }
-  if(isCallback)return await callback(req,res,cfg,access);
   return json(200,await handle(req,res,cfg,access));
  }catch(error){
+  if(visit)return visit.fail(error);
   if(error instanceof Plain)return json(error.status,{error:error.message});
   if(error?.constructor?.name==='StorageReviewError')return json(error.status,{error:error.message});
   return json(400,{error:'Could not confirm this Webflow request. Check Recent sends before trying again, or reconnect Webflow.'});

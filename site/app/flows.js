@@ -190,13 +190,13 @@
     // A saved receipt finishes an interrupted import by itself. Only a refused or unconfirmed one needs a person.
     var unresolvedImport = job.importState && !watching.has(key) && (!J.kept() || job.importState === 'refused' || !!job.unconfirmed);
     var explanation = 'This project already has a check in progress. Its results appear here when the runs finish.';
-    if (unresolvedStart) explanation = 'A previous start has an unknown outcome. Review the account activity and import its finished results before clearing this notice.';
+    if (unresolvedStart) explanation = 'Citebase did not hear back from Apify when it started this check, so it may be running. Open Activity: if you see runs of this check, import their results there first.';
     if (job.startState === 'partial') explanation = 'Apify started the runs listed below, then stopped. Review their results in Activity before clearing this notice.';
     if (job.importState) explanation = unresolvedImport
       ? 'An earlier import needs review. Compare the saved AI check with the finished runs in Activity before clearing this notice.'
       : 'Citebase is importing the finished runs into the saved AI check.';
     var controls = [{label:'Close', ghost:true}];
-    if (unresolvedStart || unresolvedImport) controls.push({label:unresolvedImport ? 'I reviewed this import in Activity' : 'I reconciled these starts in Activity', onclick:function (close) {
+    if (unresolvedStart || unresolvedImport) controls.push({label:unresolvedImport ? 'I looked, the results are saved' : 'I looked, nothing is running', onclick:function (close) {
       close();
       if (account !== CB.sessionId()) return;
       J.clear(job).then(function (cleared) {
@@ -261,7 +261,7 @@
     var body = h('div', {}), plan = h('div', {}, h('p', { class: 'muted', text: 'Getting your questions…' }));
     body.appendChild(tools); body.appendChild(toolNote); body.appendChild(plan);
     var dlg = F.dialog('AI check', body, [{ label: 'Cancel', ghost: true }], { wide: true });
-    var boxes = null, asked = 0, pause = null;
+    var boxes = null, asked = 0, pause = null, placeSaved = false;
     function footer(go) {
       CB.clear(dlg.foot);
       [F.aboutLink(), h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close }), go].forEach(function (node) { if (node) dlg.foot.appendChild(node); });
@@ -281,6 +281,7 @@
       CB.tool('quote_cost', args).then(function (q) { if (turn === asked) show(q, turn, !!platforms); },
         function (e) { if (turn === asked) errorIn(plan, e); });
     }
+    function picked() { return boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.key; }); }
     function picker(runs) {
       var on = quotedEngines(runs);
       boxes = CB.ENGINES.map(function (e) {
@@ -290,7 +291,7 @@
       });
       tools.hidden = false;
       tools.addEventListener('change', function () {
-        var keys = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.key; });
+        var keys = picked();
         toolNote.textContent = '';
         if (!keys.length) { withdraw('Pick at least one AI tool.', true); return; }
         withdraw('Updating the check…');
@@ -310,12 +311,19 @@
         ? 'Different AI tools than your first check. Totals may not compare.' : '';
       var cap = runs.reduce(function (n,r) { return n + r.max_cost_per_run_usd * (r.times || 1); },0);
       var submitting = false;
-      var snaps = d.snapshots || [], now = new Date();
-      var round = snaps.length ? now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') : 'baseline';
-      var exists = snaps.some(function (s) { return s.snapshot === round; });
+      // Every check is saved on its own. Adding a new check to an earlier one would mix answers from two dates.
+      var snaps = d.snapshots || [], round = CB.compare.nextRound(snaps, new Date());
       plan.appendChild(h('p', { class: 'lead-s', text: 'Citebase asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
+      var place = q.asked_from ? CB.checkPlace.view({ project: project, from: q.asked_from, tools: quotedEngines(runs), had: !!snaps.length,
+        changed: function () { placeSaved = true; ask(boxes ? picked() : null); }, editing: function (on) { if (turn === asked) footer(on ? null : go); },
+        saving: function (on) { tools.disabled = on; } }) : null;
+      if (place) {
+        plan.appendChild(place.node);
+        if (placeSaved) { placeSaved = false; place.focus(); }   // the button that had the focus is gone
+      }
       plan.appendChild(scopeView(runs, !snaps.length));
       if (!boxes) picker(runs);
+      if (place && !place.ready) { footer(); return; }
       var says = h('div', { class: 'check-says', 'aria-live':'polite' });
       plan.appendChild(says);
       var go = h('button', { type: 'button', class: 'btn', text: START });
@@ -326,12 +334,15 @@
         var current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         submitting = true;
-        tools.disabled = true;   // the ticks are fixed from here: the runs below are the ones that were planned
+        // The ticks and the country are fixed from here: the runs below are the ones that were planned.
+        tools.disabled = true;
+        if (place) place.lock(true);
         CB.clear(says);
         busy(go, true, 'Checking your account…');
         function notStarted(node) {
           CB.clear(says).appendChild(node);
           submitting = false; tools.disabled = false; busy(go, false, START);
+          if (place) place.lock(false);
         }
         // The plan may have stayed open while another run used this account, so its room is read again here.
         try { await CB.usage.verify(cap); }
@@ -339,11 +350,14 @@
           if (account === CB.sessionId()) notStarted(CB.usage.errorDetails(error) || h('p', { text: error.message }));
           return;
         }
+        // Another tab, device or assistant may have saved a check since this page was read, so the name is chosen again.
+        var saved = await CB.history(project, true).catch(function () { return {}; /* the list this page has still counts */ });
+        round = CB.compare.nextRound(snaps.concat(saved.snapshots || []), new Date());
         if (account !== CB.sessionId() || !dlg.el.open || turn !== asked) return;
         current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         busy(go, true, 'Starting…');
-        var job = {project:project, round:round, append:exists, runs:[], startState:'starting', at:new Date().toISOString()};
+        var job = {project:project, round:round, append:false, runs:[], startState:'starting', at:new Date().toISOString()};
         var starts = [];
         runs.forEach(function (r) { for (var i = 0; i < (r.times || 1); i++) starts.push(r); });
         starting.add(key);
@@ -391,7 +405,9 @@
       for (var i = 0; i < starts.length; i++) {
         if (gone()) return;
         var item = starts[i];
-        var child = await CB.apify('POST',actorPath(item.actor)+'/runs?maxTotalChargeUsd='+encodeURIComponent(item.max_cost_per_run_usd),item.input);
+        // atStart: only an answer to the start itself can say that no run exists.
+        var child = await CB.apify('POST',actorPath(item.actor)+'/runs?maxTotalChargeUsd='+encodeURIComponent(item.max_cost_per_run_usd),item.input)
+          .catch(function (e) { throw Object.assign(e, { atStart: true }); });
         if (gone()) return;
         if (!child || !child.id) throw new Error('The check did not confirm it started. Open Activity to see if it is running before you try again.');
         job.runs.push(child.id);
@@ -405,19 +421,21 @@
     }
   }
   async function startStopped(job, e, ui) {
-    var count = job.runs.length, refused = CB.usage.errorDetails(e, count, ui.total);
-    if (refused && !count) {
-      await J.clear(job).catch(function () { /* The original receipt remains available for manual reconciliation. */ });
+    var count = job.runs.length, no = !!e.atStart && CB.usage.saidNo(e), refused = CB.usage.errorDetails(e, count, ui.total), noteLeft = false;
+    if (no && !count) {
+      await J.clear(job).catch(function () { noteLeft = true; });   // told below; the note is reviewed at the next start
     } else {
-      job.startState = refused ? 'partial' : 'uncertain';
+      job.startState = no ? 'partial' : 'uncertain';
       await J.save(job).catch(function () { job.unsaved = true; try { J.remember(job); } catch (_) { /* The receipt in the account still prevents a direct retry. */ } });
     }
     if (ui.account !== CB.sessionId()) return;
-    if (!refused) {
+    if (!no) {
       ui.says.textContent = 'Start interrupted. Review Activity before starting another check. Confirmed run IDs: '+(job.runs.join(', ') || 'none received')+'. '+e.message;
       return;
     }
-    CB.clear(ui.says).appendChild(refused);
+    CB.clear(ui.says).appendChild(refused || h('p', { role: 'alert', text: count
+      ? 'Apify started ' + count + ' of ' + ui.total + ' runs, then said no. Nothing else will start.' : CB.usage.noText(e) }));
+    if (noteLeft) ui.says.appendChild(h('p', { text: 'Citebase could not clear its note of this start. The next time you open this window it asks you to confirm that nothing is running.' }));
     if (count) ui.says.appendChild(h('a',{class:'ext',href:'#/activity',text:'See the started runs in Activity',onclick:ui.dlg.close}));
     ui.go.textContent = count ? 'Stopped' : 'Not started';
   }
@@ -425,12 +443,12 @@
   F.importRuns = function (runs, projects, done) {
     if (sampleOnly()) return;
     var sel = h('select', {}, projects.map(function (p) { return h('option', { value: p.project, text: p.label || p.brand || p.project }); }));
-    var round = h('input', { type: 'text', value: new Date().toISOString().slice(0, 7) });
+    var round = h('input', { type: 'text', value: new Date().toISOString().slice(0, 10) });
     var add = h('input', { type: 'checkbox' });
     var err = h('p', { class: 'form-err', role: 'alert' });
     F.dialog('Import results', h('div', { class: 'form' },
       h('p', { class: 'muted', text: runs.length + ' finished run' + (runs.length > 1 ? 's' : '') + ' will be read from your Apify account and saved as one AI check.' }),
-      field('Project', sel), field('Check name', round, 'For example 2026-11.'), h('label', { class: 'check' }, add, ' Add to this check if it already exists'), err),
+      field('Project', sel), field('Check name', round, 'For example 2026-11-14.'), h('label', { class: 'check' }, add, ' Add to this check if it already exists'), err),
       [{ label: 'Cancel', ghost: true }, { label: 'Import', onclick: function (close, btn) {
         busy(btn, true, 'Importing…');
         CB.tool('import_ai_results', { project: sel.value, dataset_ids: runs.map(function (r) { return r.defaultDatasetId; }), save: true, snapshot: round.value.trim(), append: add.checked })

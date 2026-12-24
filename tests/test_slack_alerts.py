@@ -52,8 +52,8 @@ class OutboxTests(unittest.TestCase):
         self.be.data.update(CONNECTED)
         found = [{"kind": "rank_drop", "severity": "high", "title": "1 Google position dropped",
                   "items": ["a", "b", "c", "d"], "checked_on": "2027-01-10"}]
-        snaps = [{"metric_version": 2, "mentioned_rate": 0.2, "cited_rate": 0.1},
-                 {"metric_version": 2, "mentioned_rate": 0.3, "cited_rate": 0.1}]
+        snaps = [{"snapshot": "a"}, {"snapshot": "b", "since_last": {
+            "previous": "a", "mentioned": {"before": 0.2, "now": 0.3}, "cited": {"before": 0.1, "now": 0.1}}}]
         with mock.patch("work_alerts.alerts", mock.AsyncMock(return_value={"alerts": found})), \
                 mock.patch("history.load_project", mock.AsyncMock(return_value={"runs": [1]})), \
                 mock.patch("history.snapshot_trend", return_value=snaps):
@@ -79,8 +79,9 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(len(outbox(self.be)), so.MAX_OUTBOX)
 
     def test_ai_change_needs_same_metric(self):
-        self.assertIsNone(so.ai_change([{"metric_version": 1, "mentioned_rate": 0.1},
-                                        {"metric_version": 2, "mentioned_rate": 0.5}]))
+        # The history gives no comparison when the round before was counted another way.
+        self.assertIsNone(so.ai_change([{"mentioned_rate": 0.1}, {"mentioned_rate": 0.5, "since_last": None}]))
+        self.assertIsNone(so.ai_change([]))
         self.assertIsNone(so.ai_won({"cited": {"before": 0.1, "now": 0.12}}))
 
 

@@ -119,17 +119,16 @@
   }
 
   /* ---------- small pure helpers the pages draw from ---------- */
-  function rankOf(list, key) {
-    var sorted = list.slice().sort(function (a, b) { return b[key] - a[key] || (a.you ? -1 : 1); });
-    return sorted.findIndex(function (b) { return b.you; }) + 1;
-  }
-  // Your place now and at the check before. delta > 0: you moved up. null when any brand has no earlier number.
+  // Your place now and at the check before, on the AI tools both checks asked. delta > 0: you moved up.
+  // null when there is no check before, or any brand has no earlier number.
   function placeShift(rv) {
-    var brands = ((rv && rv.brands) || []).filter(function (b) { return b && Number.isFinite(b.share); });
-    if (brands.length < 2 || !brands.some(function (b) { return b.you; })) return null;
-    if (!brands.every(function (b) { return Number.isFinite(b.before); })) return null;
-    var now = rankOf(brands, 'share'), before = rankOf(brands, 'before');
-    return { rank: now, before: before, delta: before - now };
+    var spot = CB.compare.place(rv);
+    if (!spot) return null;
+    if (spot.told) return spot.before == null || spot.now == null ? null : { rank: spot.rank, before: spot.before, delta: spot.before - spot.now };
+    if (!spot.brands.every(function (b) { return Number.isFinite(b.before); })) return null;
+    var then = spot.brands.slice().sort(function (a, b) { return b.before - a.before || (a.you ? -1 : b.you ? 1 : 0); });
+    var before = then.findIndex(function (b) { return b.you; }) + 1;
+    return { rank: spot.rank, before: before, delta: before - spot.rank };
   }
   // Where a number sits on a 1..of scale, as 0..100 (1 = left end). Out-of-range values stick to the ends.
   function scalePos(value, of) {
@@ -157,21 +156,22 @@
 
   /* ---------- brand leaderboard ---------- */
   function leaderboard(rv, pct, arrow) {
-    var brands = (rv.brands || []).slice().sort(function (a, b) { return b.share - a.share || (a.you ? -1 : 1); });
+    var spot = CB.compare.place(rv), brands = spot ? spot.brands : (rv.brands || []);
     var top = Math.max.apply(null, brands.map(function (b) { return b.share; }).concat([1e-9]));
-    var meAt = brands.findIndex(function (b) { return b.you; }), me = brands[meAt];
+    var me = spot && brands.find(function (b) { return b.you; });
+    function moved(b) { var n = CB.compare.shareMove(b); return n == null ? null : arrow(n, ' pts'); }
     var head = me ? h('p', { class: 'board-head' },
-      h('b', { text: '#' + (meAt + 1) }), ' of ' + brands.length + ' brands · ',
+      h('b', { text: '#' + spot.rank }), ' of ' + spot.of + ' brands · ',
       h('b', { text: pct(me.share) }), ' of buying answers name you',
-      me.before != null ? h('span', {}, ' · ', arrow((me.share - me.before) * 100, ' pts'), ' since the check before') : null) : null;
+      me.before != null ? h('span', {}, ' · ', moved(me), ' since the check before') : null) : null;
     var rows = brands.map(function (b, i) {
       var bar = h('span', { class: 'board-bar' + (b.you ? ' you' : '') }); bar.style.width = Math.max(2, b.share / top * 100) + '%';
       return h('tr', { class: b.you ? 'is-you' : null },
-        h('td', { class: 'board-rank', text: '#' + (i + 1) }),
+        h('td', { class: 'board-rank', text: '#' + (b.you && spot ? spot.rank : b.rank || i + 1) }),
         h('th', { scope: 'row', class: 'board-name' }, h('span', { text: b.name }), b.you ? h('span', { class: 'you-tag', text: 'You' }) : null),
         h('td', { class: 'board-share' }, h('span', { class: 'board-track' }, bar), h('span', { class: 'board-val', text: pct(b.share) })),
         h('td', { class: 'n', text: String(b.answers) }),
-        h('td', { class: 'n' }, b.before == null ? h('span', { class: 'flat', text: '–' }) : arrow((b.share - b.before) * 100, ' pts')));
+        h('td', { class: 'n' }, moved(b) || h('span', { class: 'flat', text: '–' })));
     });
     var table = h('div', { class: 'scroll' }, h('table', { class: 'board' },
       h('thead', {}, h('tr', {}, ['Rank', 'Brand', 'Named in answers', 'Answers', 'Named, since last check'].map(function (t, i) {
