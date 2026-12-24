@@ -41,7 +41,7 @@ def walk(page, base, call, ops):
 
     def brand_card():
         page.goto(base + "/app/#/p/desk/settings/setup")
-        return page.get_by_role("region", name="Brand details")
+        return page.get_by_role("region", name="About this website")
 
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(base + "/app/#/p/desk/home")
@@ -49,10 +49,10 @@ def walk(page, base, call, ops):
     expect(page.get_by_text(re.compile("from 1 page")).first).to_be_visible()
     shot("1-home-before")
     card = brand_card()
-    card.get_by_role("button", name="Edit").click()
-    card.get_by_role("textbox", name=re.compile("^Brand name")).fill("Mail Otter")
+    card.get_by_role("button", name="Edit name").click()
+    card.get_by_role("textbox", name="Name", exact=True).fill("Mail Otter")
     card.get_by_role("button", name="Try these names on saved answers").click()
-    expect(card.locator(".bd-tried")).to_have_text(
+    expect(card.locator(".bz-try [role=status]")).to_have_text(
         "With these names, 1 of 2 saved answers recommends you (now 0) and 2 name you (now 0).")
     for width in (1440, 375):
         page.set_viewport_size({"width": width, "height": 900})

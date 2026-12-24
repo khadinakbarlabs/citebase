@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
+const {plainText} = require('./browser/_plain_words.cjs');
 
 // A small DOM: enough for work.js forms, lists and dialogs.
 class El {
@@ -25,6 +26,7 @@ class El {
   appendChild(node) { if (node.parentNode) node.parentNode.removeChild(node); node.parentNode = this; this.children.push(node); return node; }
   append(...nodes) { nodes.forEach(n => this.appendChild(typeof n === 'string' ? text(n) : n)); }
   removeChild(node) { this.children = this.children.filter(c => c !== node); node.parentNode = null; return node; }
+  insertBefore(node, next) { const at = this.children.indexOf(next); node.parentNode = this; this.children.splice(at < 0 ? this.children.length : at, 0, node); return node; }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
   replaceChildren(...nodes) { this.children.slice().forEach(c => this.removeChild(c)); this.append(...nodes); }
   setAttribute(k, v) {
@@ -77,10 +79,11 @@ function load(work) {
   const CB = {
     h(tag, attrs, ...kids) { const el = new El(tag); setAttrs(el, attrs); kids.forEach(k => add(el, k)); return el; },
     clear(el) { el.children.slice().forEach(c => el.removeChild(c)); el._text = ''; return el; },
-    sessionId: () => 1, demo: false, cfg: {}, ENGINES: [['chatgpt', 'ChatGPT', 'e1']],
-    num: n => String(n), day: d => String(d), engine: e => e, safeUrl: u => u,
+    sessionId: () => 1, plainText, demo: false, cfg: {}, ENGINES: [['chatgpt', 'ChatGPT', 'e1']],
+    num: n => String(n), day: d => String(d), engine: e => e, safeUrl: u => u, nav: {href: (slug, tab) => '#/p/' + slug + '/' + tab},
     host: u => new URL(u).host, toast() {}, summaryBar: () => null,
-    usage: {guard: () => ({node: new El('div'), bind() {}, async verify() {}}), errorDetails: () => null},
+    // verified: the caps that were checked right before a schedule was turned on.
+    verified: [], usage: {async verify(cap) { CB.verified.push(cap); }, errorDetails: () => null},
     work: async (project, operation, data) => { calls.push([operation, JSON.parse(JSON.stringify(data || {}))]); return work(operation, data); },
     history: async () => ({questions: []}),
     flows: {
@@ -88,7 +91,7 @@ function load(work) {
         const dialog = {title, body, buttons: buttons || [], el: {open: true}, foot: new El('div'), close() { this.el.open = false; }};
         dialogs.push(dialog); return dialog;
       },
-      copy(value) { copied.push(value); }
+      copy(value) { copied.push(value); }, aboutLink: () => CB.h('a', {text: 'About this check'})
     }
   };
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
@@ -230,55 +233,182 @@ test('outreach never shows an empty list when the sites cannot be read', async (
   assert(!body.children[1].textContent.includes('No sites yet'));
 });
 
-async function planCheck(fill) {
-  const loaded = load(op => op === 'schedule_list' ? {schedules: []} :
+// What the service suggests after a page was fixed. Its first words once spoke about cost.
+const OFFER = {id: 'o1', title: 'Monitor this verified page', page: 'https://acme.example/pricing',
+  detail: 'Preview a recurring recheck for this page. Review scope and cost before enabling it.', manual_alternative: 'Reopen the saved action and inspect the page yourself.'};
+async function planCheck(fill, saved, answer = {}, start) {
+  const entry = saved && {project: 'acme', plan_id: 'p0', schedule_id: 's0', enabled: true, check_status: 'active', scope: 'site_only', frequency: 'monthly', timezone: 'UTC',
+    max_pages: 15, checks_per_occurrence: 2, monthly_allowance: 20, ...saved};
+  const loaded = load(op => op === 'schedule_list' ? {schedules: entry ? [entry] : []} : op === 'offers_list' ? {offer: OFFER} :
     {project: 'acme', plan_id: 'p', scope: 'site_only', checks_per_occurrence: 2, monthly_allowance: 20, cap_per_occurrence_usd: 0.05,
-      max_month_usd: 0.5, monthly_budget_usd: 1, tracking: {search_terms: ['payroll'], linking_sites: 25}, frequency: 'monthly', timezone: 'UTC', max_pages: 15});
-  loaded.UI.schedule('acme');
-  await settle();
-  await byText(loaded.dialogs[0].body, 'Plan a check').fire('click');
-  const form = loaded.dialogs[1];
-  fill(form.body);
+      max_month_usd: 0.5, monthly_budget_usd: 1, platform_usage: 'Apify bills platform usage separately.', stop_policy: 'Apify can charge for scheduled starts.',
+      tracking: {search_terms: ['payroll'], linking_sites: 25, rivals: ['rival.com'], rivals_cost_usd: 0.4, rivals_note: 'later checks spend nothing on it'},
+      frequency: 'monthly', timezone: 'UTC', max_pages: 15, ...answer});
+  if (start) await start(loaded);
+  else {
+    loaded.UI.schedule('acme');
+    await settle();
+    await byText(loaded.dialogs[0].body, entry ? 'Revise schedule' : 'Plan a check').fire('click');
+  }
+  const form = loaded.dialogs[loaded.dialogs.length - 1];
+  await fill(form.body);
   await save(form);
   await settle();
-  return {...loaded, sent: loaded.calls.find(([op]) => op === 'schedule_preview')[1]};
+  return {...loaded, form, sent: loaded.calls.find(([op]) => op === 'schedule_preview')[1]};
 }
+// What a dialog says, without the long list of time zones (Costa Rica is a place).
+const said = node => node.tag === 'option' ? '' : (node._text || '') + ' ' + node.children.map(said).join(' ') + ' ' + (node.attrs['aria-label'] || '');
+const MONEY = /charge|cost|price|\bfee|paid|spend|bill|credit|usage|budget|allowance|\$/i;
 const trackingKeys = ['track_ranks', 'track_bing', 'rank_terms', 'track_backlinks', 'backlink_rows', 'track_rivals', 'rival_domains', 'rival_rows', 'monthly_budget_usd'];
 
-test('schedule form leaves tracking and spending fields out when unused', async () => {
+test('schedule form leaves tracking and limits out when unused', async () => {
   const {sent} = await planCheck(() => {});
   trackingKeys.forEach(key => assert(!(key in sent), key));
+  // Everything a plain new schedule sends. The service sets the number of checks and the cap of each run itself.
+  assert.deepEqual(sent, {frequency: 'monthly', local_time: '08:00', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', month_day: 1, max_pages: 15, include_ai: false});
 });
 
-test('schedule form sends tracking choices and never both a spending limit and an allowance', async () => {
-  const {sent, dialogs} = await planCheck(body => {
+test('schedule form sends tracking choices, and the confirmation says what runs without a word about charges', async () => {
+  const {sent, dialogs, form, CB, calls} = await planCheck(body => {
     byLabel(body, 'Track Google positions').checked = true;
     byLabel(body, 'Search terms to track (optional, up to 30, comma or one per line)').value = 'payroll, hr software\nleave tracker';
     byLabel(body, 'Track backlinks').checked = true;
     byLabel(body, 'Number of linking sites to track (10–100)').value = '40';
-    byLabel(body, 'Monthly allowance in checks').value = '12';
-    byLabel(body, 'Monthly spending limit in $ (optional)').value = '5';
   });
   assert.equal(sent.track_ranks, true);
   assert.deepEqual(sent.rank_terms, ['payroll', 'hr software', 'leave tracker']);
   assert.equal(sent.track_backlinks, true);
   assert.equal(sent.backlink_rows, 40);
-  assert.equal(sent.monthly_budget_usd, 5);
-  assert(!('monthly_allowance' in sent));
-  const confirm = dialogs[dialogs.length - 1].body.textContent;
-  assert(confirm.includes('payroll') && confirm.includes('The strongest 25 linking sites'));
-  assert(confirm.includes('Most this can spend in a month') && confirm.includes('$0.50'));
-  assert(confirm.includes('Monthly spending limit') && confirm.includes('$1.00'));
+  assert(!('monthly_budget_usd' in sent) && !('monthly_allowance' in sent));
+  const confirm = dialogs[dialogs.length - 1];
+  assert(confirm.body.textContent.includes('payroll') && confirm.body.textContent.includes('The strongest 25 linking sites'));
+  assert(confirm.body.textContent.includes('Checks a month') && confirm.body.textContent.includes('20 checks'));
+  for (const dialog of [form, confirm]) {
+    assert.doesNotMatch(said(dialog.body), MONEY);
+    assert(byText(dialog.foot, 'About this check'), 'the quiet link to the glossary');
+  }
+  // The cap of one run is still checked against the account right before the schedule is turned on.
+  assert.deepEqual(CB.verified, []);
+  await save(confirm);
+  assert.deepEqual(CB.verified, [0.05]);
+  assert.deepEqual(calls.filter(([op]) => op === 'schedule_apply'), [['schedule_apply', {plan_id: 'p', confirmed: true}]]);
 });
 
-test('schedule form keeps the allowance and omits blank search terms when no spending limit is set', async () => {
+test('a schedule whose cap does not fit in the account is not turned on', async () => {
+  const {dialogs, CB, calls} = await planCheck(body => { byLabel(body, 'Track backlinks').checked = true; });
+  CB.usage.verify = async () => { throw new Error('Apify did not start this check.'); };
+  await save(dialogs[dialogs.length - 1]);
+  assert(!calls.some(([op]) => op === 'schedule_apply'));
+  assert(dialogs[dialogs.length - 1].body.textContent.includes('Apify did not start this check.'));
+});
+
+test('schedule form keeps the number of checks and omits blank search terms', async () => {
   const {sent} = await planCheck(body => {
     byLabel(body, 'Track Google positions').checked = true;
-    byLabel(body, 'Monthly allowance in checks').value = '12';
+    byLabel(body, 'Most checks a month (optional)').value = '12';
   });
   assert.equal(sent.track_ranks, true);
   assert(!('rank_terms' in sent) && !('track_backlinks' in sent) && !('backlink_rows' in sent) && !('monthly_budget_usd' in sent));
   assert.equal(sent.monthly_allowance, 12);
+});
+
+test('saving a schedule again keeps the monthly limit that was saved before', async () => {
+  const saved = {monthly_budget_usd: 5, cap_per_occurrence_usd: 0.05, tracking: {linking_sites: 25}};
+  const kept = await planCheck(() => {}, saved);
+  assert.equal(kept.sent.monthly_budget_usd, 5);
+  assert(!('monthly_allowance' in kept.sent), 'the service takes one of the two');
+  assert.equal(byLabel(kept.form.body, 'Most checks a month (optional)').parentNode.parentNode.hidden, true);
+  assert(byText(kept.form.body, 'This schedule keeps the monthly limit you saved before.').hidden === false);
+  assert.doesNotMatch(said(kept.form.body), MONEY);
+  // Also when the checks change. Only a schedule that reads nothing but the website has no use for it: the service refuses it there.
+  const more = await planCheck(body => { byLabel(body, 'Track Google positions').checked = true; }, saved);
+  assert.equal(more.sent.monthly_budget_usd, 5);
+  const siteOnly = await planCheck(async body => { const box = byLabel(body, 'Track backlinks'); box.checked = false; await box.fire('change'); }, saved);
+  assert(!('monthly_budget_usd' in siteOnly.sent));
+  assert.equal(byLabel(siteOnly.form.body, 'Most checks a month (optional)').parentNode.parentNode.hidden, false);
+});
+
+const LOST = 'This removes the monthly limit you saved for this schedule.';
+const lostLine = body => all(body).filter(n => n.tag !== '#text' && n.textContent.startsWith(LOST)).pop();
+const tick = async (body, label, on) => { const box = byLabel(body, label); box.checked = on; await box.fire('change'); };
+test('a saved monthly limit that cannot be kept is said in the editor and in the confirmation', async () => {
+  const saved = {monthly_budget_usd: 5, cap_per_occurrence_usd: 0.05, scope: 'site_and_ai', engines: ['chatgpt'], tracking: {linking_sites: 25}};
+  const siteOnly = {scope: 'site_only', monthly_budget_usd: undefined, cap_per_occurrence_usd: 0, tracking: undefined};
+  let lostNote;
+  const gone = await planCheck(async body => {
+    lostNote = lostLine(body);
+    assert(lostNote && lostNote.hidden === true, 'nothing is lost yet');
+    await tick(body, 'Ask the AI tools each time', false);
+    assert.equal(lostNote.hidden, true, 'the tracking check still keeps the limit');
+    await tick(body, 'Track backlinks', false);
+    assert.equal(lostNote.hidden, false);
+    assert(byText(body, 'This schedule keeps the monthly limit you saved before.').hidden === true);
+  }, saved, siteOnly);
+  assert(!('monthly_budget_usd' in gone.sent));
+  const confirm = gone.dialogs[gone.dialogs.length - 1];
+  assert.equal(confirm.title, 'Confirm schedule');
+  assert(said(confirm.body).includes(LOST));
+  for (const dialog of [gone.form, confirm]) assert.doesNotMatch(said(dialog.body), MONEY);
+  // Ticked again before saving: the saved limit is back.
+  const back = await planCheck(async body => {
+    await tick(body, 'Track backlinks', false);
+    await tick(body, 'Ask the AI tools each time', false);
+    byLabel(body, 'Most checks a month (optional)').value = '3';
+    await tick(body, 'Ask the AI tools each time', true);
+  }, saved, {monthly_budget_usd: 5});
+  assert.equal(back.sent.monthly_budget_usd, 5);
+  assert(!('monthly_allowance' in back.sent));
+  assert(!said(back.dialogs[back.dialogs.length - 1].body).includes(LOST));
+});
+
+test('"Preview page recheck" says so too when the saved schedule has a monthly limit', async () => {
+  const saved = {monthly_budget_usd: 5, cap_per_occurrence_usd: 0.05, scope: 'site_and_ai', engines: ['chatgpt']};
+  const recheck = async loaded => {
+    const page = new El('div');
+    loaded.UI.overview(page, 'acme', [], () => {});
+    await settle();
+    assert.doesNotMatch(said(page), MONEY, 'the suggestion itself');
+    assert(said(page).includes('Preview a recurring recheck for this page.'));
+    await byText(page, 'Preview page recheck').fire('click', {currentTarget: new El('button')});
+    await settle();
+  };
+  const {form, sent, dialogs} = await planCheck(body => {
+    assert.equal(lostLine(body).hidden, false);
+  }, saved, {monthly_budget_usd: undefined, cap_per_occurrence_usd: 0, tracking: undefined}, recheck);
+  assert.equal(sent.url, OFFER.page);
+  assert(!('monthly_budget_usd' in sent));
+  assert(said(dialogs[dialogs.length - 1].body).includes(LOST));
+  assert.doesNotMatch(said(form.body), MONEY);
+});
+
+test('pausing and resuming name the saved schedule only, so its monthly limit cannot get lost', async () => {
+  for (const [enabled, label, operation] of [[true, 'Pause schedule', 'schedule_pause'], [false, 'Resume schedule', 'schedule_resume']]) {
+    const entry = {project: 'acme', plan_id: 'p0', schedule_id: 's0', enabled, check_status: enabled ? 'active' : 'paused', scope: 'site_and_ai', engines: ['chatgpt'],
+      frequency: 'monthly', timezone: 'UTC', max_pages: 15, checks_per_occurrence: 2, monthly_allowance: 20, monthly_budget_usd: 5, cap_per_occurrence_usd: 0.05};
+    const loaded = load(op => op === 'schedule_list' ? {schedules: [entry]} : {});
+    loaded.UI.schedule('acme');
+    await settle();
+    await byText(loaded.dialogs[0].body, label).fire('click');
+    const confirm = loaded.dialogs[loaded.dialogs.length - 1];
+    assert(!said(confirm.body).includes(LOST));
+    await save(confirm);
+    assert.deepEqual(loaded.calls.filter(([op]) => op === operation), [[operation, {plan_id: 'p0', schedule_id: 's0', confirmed: true}]]);
+  }
+});
+
+test('a service sentence about cost is left out of an alert, the rest stays', async () => {
+  const {UI} = load(() => ({alerts: [{kind: 'rank_drop', severity: 'high', title: 'Positions dropped', items: [],
+    detail: 'Search positions fell. This is a paid check.', next: 'Refresh the page. Then call quote_cost.'}]}));
+  const box = UI.alerts('acme', null);
+  await settle();
+  assert(said(box).includes('Search positions fell.') && said(box).includes('Refresh the page.'));
+  assert.doesNotMatch(said(box), /paid|quote_cost/);
+});
+
+test('a number of checks saved before is sent again', async () => {
+  const {sent} = await planCheck(() => {}, {tracking: {linking_sites: 25}, cap_per_occurrence_usd: 0.05});
+  assert.equal(sent.monthly_allowance, 20);
+  assert(!('monthly_budget_usd' in sent));
 });
 
 test('schedule form sends Bing and the monthly rival snapshot only when ticked', async () => {
@@ -353,7 +483,7 @@ test('sample project answers the new screens', () => {
   const packs = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly', track_bing: true, track_rivals: true, rank_terms: ['payroll']});
   assert.deepEqual([...packs.tracking.search_engines], ['bing']);
   assert.equal(packs.tracking.rivals.length, 2);
-  assert(packs.tracking.rivals_cost_usd > 0 && packs.tracking.rivals_note.includes('first check of each month'));
+  assert(packs.tracking.rivals_cost_usd > 0);
   const plain = CB.demoWork('acme-payroll', 'schedule_preview', {frequency: 'weekly'});
   assert(!('tracking' in plain) && !('max_month_usd' in plain));
 });

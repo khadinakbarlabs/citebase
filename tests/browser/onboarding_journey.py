@@ -9,7 +9,8 @@ with sync_playwright() as runner:
     page.set_content('<main></main>')
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/icons.js'))
-    page.add_script_tag(path=str(ROOT / 'site/app/questions-editor.js'))
+    for name in ('questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
+        page.add_script_tag(path=str(ROOT / f'site/app/{name}.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/onboarding.js'))
     page.evaluate("""() => {
       const state={stage:'competitors',revision:1,competitors:[],terms:[{term:'buyer search',selected:true}]};
@@ -25,7 +26,7 @@ with sync_playwright() as runner:
     competitor = page.get_by_label('Additional competitors')
     competitor.fill('invalid')
     page.get_by_role('button', name='Save and continue').click()
-    expect(page.get_by_role('status')).to_have_text('Invalid competitor')
+    expect(page.get_by_role('status').filter(has_text='Invalid competitor')).to_be_visible()
     competitor.fill('example.net')
     page.get_by_role('button', name='Save and continue').click()
     expect(page.get_by_label('buyer search')).to_be_checked()
@@ -44,6 +45,7 @@ with sync_playwright() as runner:
 
 # Exercise the production router, creation dialog and connector with in-memory account storage.
 import project_work_journey as dashboard
+from setup_journey import audit_website
 
 class JourneyComplete(Exception):
     pass
@@ -52,12 +54,11 @@ def full_dashboard(page, base, call, ops):
     page.set_viewport_size({"width":390, "height":844})
     page.goto(base + "/app/#/")
     page.get_by_role("button",name="+ New project",exact=True).click()
-    page.get_by_label("Website",exact=True).fill("copper.example")
-    for _ in range(3):
-        page.get_by_role("button",name="Next").click()
-    page.get_by_role("button",name="Skip this step").click()
-    page.get_by_role("button",name="Create and check the site").click()
-    page.get_by_role("button",name="Open the project").click()
+    dialog = audit_website(page, "copper.example")
+    # Saved without questions: they are picked later, in Project setup.
+    for box in dialog.get_by_role("region", name="Questions buyers ask AI").get_by_role("checkbox").all():
+        box.uncheck()
+    dialog.get_by_role("button",name="Save project").click()
     # A new project lands on Home; at phone width the first-week card sits after the queue and leads to Project setup.
     expect(page).to_have_url(base + "/app/#/p/copper-example/home")
     card = page.get_by_role("region", name="Your first week")
@@ -88,7 +89,7 @@ def full_dashboard(page, base, call, ops):
     expect(page.get_by_role("heading",name="AI rank by AI tool")).to_be_visible()
     page.goto(base + "/app/#/p/copper-example/home")
     # The setup card replaced the "Resume setup" button. Rivals, questions and the site check are done, so the
-    # next step is the paid AI check: Continue is a button that opens the price first, never a run by itself.
+    # next step is the AI check: Continue is a button that opens its window, never a run by itself.
     card = page.get_by_role("region", name="Your first week")
     expect(card).to_contain_text("4 of 9 done")
     expect(card).to_contain_text("Next: Run your first AI check")

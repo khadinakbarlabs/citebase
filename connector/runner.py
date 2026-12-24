@@ -35,7 +35,7 @@ ALLOWED_ARGS = {
     "get_account_usage": set(),
     "what_next": {"project"},
     **{name: {"project", "operation", "data"} for name in agent_front.STAGE_TOOLS},
-    "audit_site": {"url", "max_pages", "project"},
+    "audit_site": {"url", "max_pages", "project", "ai_reading"},
     "quote_cost": {"items", "pack", "project", "platforms"},
     "next_steps": {"audit", "report", "max_steps", "project"},
     "measure_recommendation_share": {"panel", "runs", "baseline", "current", "experiments", "brand", "project"},
@@ -148,7 +148,7 @@ async def make_report(project: str, prospect: bool = False, show: list[str] | No
     return out
 
 
-async def audit(url: str | None = None, max_pages: int = 15, project: str | None = None) -> dict:
+async def audit(url: str | None = None, max_pages: int = 15, project: str | None = None, ai_reading: bool = False) -> dict:
     """Checks a site. With a project name the check is saved by itself and compared with the last one, so the
     assistant never has to pass the whole result back in. The address can be left out for a saved project."""
     slug = stg.clean_slug(project) if str(project or "").strip() else None
@@ -162,7 +162,7 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
         if not site:
             raise ValueError(f"Project '{slug}' has no website saved yet. Pass the website address as url.")
     async with AUDIT_SLOTS:
-        result = await asyncio.to_thread(tools.run_audit, site, max_pages)
+        result = await asyncio.to_thread(tools.run_audit, site, max_pages, ai_reading=ai_reading)
     result["saved"] = None
     unreadable = result.get("status") == "unreadable"
     if not slug:
@@ -172,7 +172,17 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
         return result
     if unreadable:
         return result  # nothing to save: a check that read nothing must not become a point on the trend
-    saved = await hist.save_audit(slug, result)
+    try:
+        saved = await hist.save_audit(slug, result)
+    except Exception as err:
+        if not ai_reading:
+            raise
+        # The AI reading is paid for, so its result is shown even when it cannot be kept.
+        logging.getLogger("citebase").warning("A site check with an AI reading was not saved: %s", type(err).__name__)
+        why = str(err) if isinstance(err, ValueError) else "Saving did not work this time."
+        result["next"] = (f"This check was not saved: {why} Show the user the result now. Do not run the AI reading again "
+                          "for it, because it was charged once already.")
+        return result
     result["saved"] = saved
     changes = saved.get("changes")
     if changes:
@@ -244,9 +254,9 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
     With check_only nothing is stored: the question list, log, export or positions are checked and reviewed, so a
     question list can be put right before it is frozen."""
     has_signal = bool(server_log or traffic or traffic_csv or ranks or gsc_csv)
-    if create_only and (not brand or any((runs, panel, experiments, audit_result, todo, has_signal, check_only,
-                                          replace, append, review is not None))):
-        raise ValueError("Create a new project with brand details and optional settings. Save other changes after creation.")
+    if create_only and (not brand or any((runs, experiments, todo, has_signal, check_only, replace, append, review is not None))):
+        raise ValueError("Create a new project with brand details, and optionally its settings, question list and site check. "
+                         "Save other changes after creation.")
     if review is not None:
         if not isinstance(review, dict) or any((runs, panel, experiments, brand, audit_result, settings, todo,
                                                 has_signal, check_only, replace, append)):
@@ -296,7 +306,15 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
                "brand": meta.get("brand", {}), "settings": meta.get("settings", {}), "todo": meta.get("todo", []),
                "created": data is None, "warnings": [],
                "stored_in": "your own Apify account (key-value store 'citebase-projects')"}
-    out["audit_saved"] = await hist.save_audit(project, audit_result) if audit_result else None
+    try:
+        out["audit_saved"] = await hist.save_audit(project, audit_result) if audit_result else None
+    except Exception as err:
+        if not create_only:
+            raise
+        # The project exists now, so sending the same call again would be refused as a taken name.
+        logging.getLogger("citebase").warning("The site check of a new project could not be saved: %s", type(err).__name__)
+        out["audit_saved"] = None
+        out["warnings"] = [*out["warnings"], "The project was created, but its site check could not be saved. Run the site check again."]
     if out["audit_saved"]:
         out["warnings"] = [*out["warnings"], *out["audit_saved"].get("warnings", [])]
     out["ai_bot_visits"] = out["ai_traffic"] = None
@@ -772,7 +790,7 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
         if tool in agent_front.STAGE_TOOLS:
             return await agent_front.run_stage(tool, args)
         if tool == "audit_site":
-            return await audit(args.get("url"), args.get("max_pages", 15), args.get("project"))
+            return await audit(args.get("url"), args.get("max_pages", 15), args.get("project"), flag(args, "ai_reading"))
         if tool == "next_steps" and str(args.get("project") or "").strip():
             return await next_steps(args.get("audit"), args.get("report"), args.get("max_steps", 5), args.get("project"))
         if tool == "measure_recommendation_share":

@@ -1,5 +1,5 @@
 'use strict';
-// Settings pages (settings-models.js): automatic check cards, the spend bar, assistant cards, and the settings menu.
+// Settings pages (settings-models.js): automatic check cards, assistant cards, and the settings menu.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load(projectWork = true) {
   const window = {CB: {hasProjectWork: projectWork}};
   const context = vm.createContext({window});
-  for (const file of ['nav-map.js', 'money.js', 'settings-models.js']) {
+  for (const file of ['nav-map.js', 'settings-models.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window.CB;
@@ -26,19 +26,17 @@ test('with no schedule every check is off and offers Turn on', () => {
   const cards = M.checkCards(null, {enabled: false});
   assert.deepEqual(plain(cards.map(c => c.key)), ['site', 'ai', 'positions', 'links', 'rivals', 'summary']);
   for (const c of cards.filter(c => c.key !== 'summary')) {
-    assert.equal(c.state, 'off'); assert.equal(c.action, 'turn_on'); assert.ok(c.cost.includes('before you say yes'), c.key);
+    assert.equal(c.state, 'off'); assert.equal(c.action, 'turn_on');
   }
   assert.equal(M.scheduleHeader(null), null);
 });
 
-test('a saved schedule turns on only the checks it really holds, with real times and prices', () => {
+test('a saved schedule turns on only the checks it really holds, with real times', () => {
   const cards = M.checkCards(entry, {enabled: false});
   assert.deepEqual(plain(cards.map(c => [c.key, c.state])), [['site', 'on'], ['ai', 'off'], ['positions', 'on'], ['links', 'on'], ['rivals', 'on'], ['summary', 'off']]);
   assert.equal(card(cards, 'site').how, 'Every Monday at 09:00');
   assert.equal(card(cards, 'site').next, '2027-02-15T09:00:00Z');
   assert.equal(card(cards, 'positions').detail, '2 searches on Google and Bing');
-  assert.match(card(cards, 'rivals').cost, /up to \$0\.40 a month/);
-  assert.match(card(cards, 'links').cost, /Part of the schedule price/);
   assert.equal(card(cards, 'site').action, null);
 });
 
@@ -51,31 +49,15 @@ test('a paused schedule shows Paused, no next run, and the header offers Resume'
   assert.equal(M.scheduleHeader({...paused, check_status: 'ended'}).action, null);
 });
 
-test('the money line comes from the saved plan and never says free', () => {
-  const header = M.scheduleHeader(entry);
-  assert.match(header.money, /Apify charges up to \$0\.25 for this run/);
-  assert.match(header.money, /Citebase charges no fee of its own/);
-  assert.match(header.month, /up to \$1\.00 in a month/);
-  assert.equal(M.scheduleHeader({...entry, cap_per_occurrence_usd: 0, max_month_usd: undefined}).month, '');
-  assert.doesNotMatch(header.money + header.month, /free/i);
+test('cards, header, menu and sign-in words never speak about charges, whatever the saved plan holds', () => {
+  const seen = JSON.stringify([M.checkCards(entry, {enabled: true}), M.checkCards(null, null), M.scheduleHeader(entry),
+    M.landing({projectWork: true}), M.signInAllows(false), M.signInAllows(true)]);
+  assert.doesNotMatch(seen, /charge|cost|price|fee\b|paid|spend|bill|credit|usage|budget|\$|\bfree\b|_usd|0\.25|0\.4/i);
 });
 
 test('the weekly summary follows its own setting, not the schedule', () => {
   const on = card(M.checkCards(null, {enabled: true}), 'summary');
-  assert.equal(on.state, 'on'); assert.equal(on.action, 'summary'); assert.match(on.cost, /no fee of its own/);
-});
-
-test('the spend bar reads this month against the Apify limit and stays honest without one', () => {
-  const m = M.spendMeter({used: 9, limit: 30});
-  assert.equal(m.pct, 30); assert.equal(m.tone, ''); assert.equal(m.left, 21); assert.match(m.sentence, /\$21\.00 left/);
-  assert.equal(M.spendMeter({used: 25, limit: 30}).tone, 'warn');
-  const over = M.spendMeter({used: 30, limit: 30});
-  assert.equal(over.tone, 'over'); assert.equal(over.pct, 100); assert.match(over.sentence, /cannot start/);
-  const none = M.spendMeter({used: 4, limit: null});
-  assert.equal(none.pct, null); assert.match(none.sentence, /not set a monthly limit/);
-  assert.equal(M.spendMeter({used: 0, limit: 0}).tone, 'over');
-  assert.equal(M.spendMeter({used: null, limit: 30}).pct, null);
-  assert.equal(M.spendMeter(null).usedText, 'Not available');
+  assert.equal(on.state, 'on'); assert.equal(on.action, 'summary');
 });
 
 test('assistant cards use the existing steps and commands, and four things to ask', () => {
@@ -118,12 +100,4 @@ test('the rival snapshot shows its own monthly timing, not the weekly schedule',
   const rivals = card(M.checkCards(entry, null), 'rivals');
   assert.equal(rivals.how, 'First check of each month');
   assert.equal(rivals.next, ''); assert.equal(rivals.last, '');
-});
-
-test('the month price follows runs a month, or says the limit is what stops it', () => {
-  assert.match(M.scheduleHeader(entry).month, /up to \$1\.00 in a month.*monthly limit/);
-  const open = {...entry, max_month_usd: undefined};
-  assert.match(M.monthLine(open), /5 runs a month.*up to \$1\.25/);
-  assert.equal(M.monthLine({...open, frequency: 'monthly'}), '');
-  assert.match(M.monthLine({...entry, max_month_usd: 5}), /up to \$5\.00 in a month for the paid checks/);
 });

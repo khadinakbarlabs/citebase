@@ -185,7 +185,7 @@
         h('p',{text:'Sign in to your assistant with the same Apify account.'})),
       h('div',{class:'connection-layout'},h('div',{},h('label',{class:'assistant-picker'},h('span',{text:'Your assistant'}),select),instructions),
         h('section',{class:'connection-card prompt-card'},h('span',{class:'guide-label',text:'Check the connection'}),
-          h('h2',{text:'Ask about a saved result'}),h('p',{text:'Paste this into a new chat with the connector enabled. Compare the answer with your Site fixes page. Reading saved results can incur ordinary Apify compute.'}),
+          h('h2',{text:'Ask about a saved result'}),h('p',{text:'Paste this into a new chat with the connector enabled. Compare the answer with your Site fixes page.'}),
           F.copyBox(prompt,'Copy first question'),slug?h('a',{class:'ext',href:'#/p/'+encodeURIComponent(slug)+'/site',text:'Open this project’s audit →'}):null)));
     if (slug && CB.hasProjectWork && CB.workUI) container.append(CB.workUI.weeklyTask(slug));
   }

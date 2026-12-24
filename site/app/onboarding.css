@@ -117,10 +117,6 @@
 .setup-source { display: block; margin: .5rem 0; color: var(--muted); }
 
 /* Business profile, tracked questions and the SEO plan. */
-.profile-card { background: var(--card); }
-.profile-summary { font-size: var(--fs-xl); color: var(--ink); max-width: 70ch; }
-.profile-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .5rem 0; }
-.profile-row b { font-size: var(--fs-sm); color: var(--muted); min-width: 7rem; }
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; padding: 0; margin: 0; }
 .chips li { padding: .2rem .65rem; border-radius: var(--r-pill); background: var(--card); border: 1px solid var(--line); font-size: var(--fs-md); }
 .question-list { list-style: none; padding: 0; margin: .5rem 0 1rem; }
@@ -166,36 +162,12 @@
 .qe .qe-idea .ic { flex: none; width: 14px; height: 14px; color: var(--brand); }
 .qe .qe-idea:disabled { opacity: .5; cursor: default; }
 .qe-host > .qe { margin-bottom: 16px; }
-/* Brand details (brand-details.js): a short summary with Edit, or the form. */
-.setup-work > .card.bd { margin: 0; display: grid; gap: .8rem; }
-.bd-top { display: flex; align-items: center; gap: .8rem; min-width: 0; }
-.bd-top .jr-badge { width: 40px; height: 40px; border-radius: var(--r-md); font-size: var(--fs-md); }
-.bd-id { flex: 1 1 auto; min-width: 0; }
-.bd-id h3, .bd-site { overflow-wrap: anywhere; }
-.bd-site { margin: .1rem 0 0; color: var(--muted); font-size: var(--fs-sm); }
-.bd-edit { flex: none; display: inline-flex; align-items: center; gap: 6px; }
-.bd-edit .ic { width: 14px; height: 14px; }
-.bd-facts { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
-.bd-fact { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-pill); background: var(--card-2); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 500; }
-.bd-fact .ic { width: 14px; height: 14px; color: var(--muted); }
-.bd-fact dd { margin: 0; }
-.bd-also { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.bd-k { color: var(--muted); font-size: var(--fs-sm); }
-.bd-also .chips li { font-size: var(--fs-sm); }
-.bd-form { display: grid; gap: .85rem; }
-.bd-form .two .field { align-content: start; }
-.bd-form .field select { height: var(--h-lg); padding-block: 0; }
-.bd-fixed { margin: 0; font-weight: 400; color: var(--ink-2); font-size: var(--fs-md); overflow-wrap: anywhere; }
-.bd-foot { display: flex; gap: .5rem; flex-wrap: wrap; }
+/* The brand name suggestion (brand-details.js). */
 .bd-idea { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .bd-idea p { margin: 0; flex: 1 1 16rem; overflow-wrap: anywhere; }
-.bd-trybox { display: grid; gap: 8px; justify-items: start; }
-.bd-tried { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
-.bd-tried:empty { display: none; }
 .bd-note { margin: 0; color: var(--good); font-size: var(--fs-sm); font-weight: 500; }
 .bd-note.bad { color: var(--bad); }
 .bd-note:empty { display: none; }
-@media (max-width: 580px) { .bd-top { flex-wrap: wrap; } }
 .seo-plan { margin-top: 1rem; }
 .plan-tabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: .75rem 0; }
 .plan-tab { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .9rem; border-radius: var(--r-pill); border: 1px solid var(--line);

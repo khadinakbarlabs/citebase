@@ -389,7 +389,7 @@ async def _offers(be, slug, op, query, meta):
     if winner and arm == "offer":
         offer = {"id": _id("page-recheck-v1", winner["id"], winner["page_url"],
                            *(winner.get(k) for k in ("after_title", "after_description", "technical_check", "expected_value"))), "title": "Monitor this verified page",
-                 "detail": "Preview a recurring recheck for the page you just verified. Review scope and cost before enabling it.",
+                 "detail": "Preview a recurring recheck for the page you just verified. Check what it covers before you turn it on.",
                  "manual_alternative": "Reopen the saved action and inspect the page yourself.",
                  "action": "schedule_preview", "action_id": winner["id"], "page": winner["page_url"]}
     store = await be.private_store()

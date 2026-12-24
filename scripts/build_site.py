@@ -11,12 +11,15 @@ For a loopback static server without Vercel functions, --local-static keeps sign
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import re
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
+
+import glossary_page
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "site"
@@ -181,6 +184,9 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     for legal in ("privacy", "terms"):
         (out / legal).mkdir(exist_ok=True)
         write(f"{legal}/index.html", (SRC / f"{legal}.html").read_text().replace("__SITE__", site))
+    (out / "glossary").mkdir(exist_ok=True)
+    glossary = glossary_page.fill((SRC / "glossary.html").read_text(), dt.date.today())
+    write("glossary/index.html", glossary.replace("__SITE__", site))
     copy("landing.css")
     copy("landing.js")
     copy("favicon.svg")

@@ -44,7 +44,8 @@ async function tab(reply, options = {}) {
         canRefresh:true, sessionUntil:Math.floor(clock.now / 1000) + 3600};
     }
   };
-  const context = vm.createContext({window, location, URL, URLSearchParams, TextEncoder, Uint8Array, btoa,
+  const waits = [];
+  const context = vm.createContext({setTimeout: (run, ms) => { waits.push(ms); setImmediate(run); }, window, location, URL, URLSearchParams, TextEncoder, Uint8Array, btoa,
     crypto: webcrypto, history: {replaceState() {}}, document: {getElementById: () => ({}), addEventListener() {}},
     Date: class extends Date { static now() { return clock.now; } },
     sessionStorage: {setItem: (k,v) => values.set(k,String(v)), getItem: k => values.get(k) ?? null,
@@ -57,12 +58,11 @@ async function tab(reply, options = {}) {
       return reply(request, requests);
     }});
   vm.runInContext(source('core.js'), context);
-  vm.runInContext(source('money.js'), context);
   const cb = window.CB;
   const signedOut = [];
   cb.onSignedOut = message => { signedOut.push(message); cb.forget(); };
   const auth = options.start === false ? null : await cb.startAuth();
-  return {cb, values, requests, clock, context, location, signedOut, auth, brokerCalls};
+  return {cb, values, requests, clock, context, location, signedOut, auth, brokerCalls, waits};
 }
 
 test('a history-only release uses the published account API and keeps sample work offline', async () => {
@@ -475,7 +475,7 @@ test('PKCE still checks state and sends the verifier only in the code exchange',
   }
 });
 
-test('a confirmed paid check keeps all accepted run IDs across a valid session refresh', async () => {
+test('a confirmed check keeps all accepted run IDs across a valid session refresh', async () => {
   let started = 0;
   const jobs = checkJobs();
   const env = await tab(({url,body,bearer}) => {
@@ -483,15 +483,15 @@ test('a confirmed paid check keeps all accepted run IDs across a valid session r
     const kept = jobs.answer(body);
     if (kept) return toolReply(kept);
     if (body) return toolReply({ready_runs:[{name:'Fixture',actor:'owner/fixture',times:2,max_cost_per_run_usd:1,input:{}}]});
-    if (url.includes('/users/me')) return usageReply(url, 2, 10, 30);
+    if (url.includes('/users/me')) return usageReply(url,2,30);
     if (bearer === 'Bearer access-1') return response({},401);
     return response({data:{id:'run-'+ ++started}});
   });
-  const {buttons} = billingDialog(env);
+  const {buttons} = checkDialog(env);
   const session = env.cb.sessionId();
   env.cb.flows.aiCheck('coffee', {snapshots:[]});
   await turn();
-  await buttons.get('Yes, start the paid check').click();
+  await buttons.get('Start the AI check').click();
   assert.equal(env.cb.sessionId(), session);
   const pending = JSON.parse(env.values.get('cb.pending'));
   assert.deepEqual(pending[0].runs, ['run-1','run-2']);
@@ -598,22 +598,21 @@ test('without saved receipts an interrupted import still waits for manual review
   assert.equal(env.requests.filter(q => q.body?.tool === 'import_ai_results').length, 1);
 });
 
-const usagePeriod = {startAt:'2026-11-01T00:00:00.000Z',endAt:'2026-11-30T23:59:59.999Z'};
-function usageReply(url, spent, included, limit) {
-  const path = new URL(url).pathname;
-  if (path.endsWith('/usage/monthly')) return response({data:{usageCycle:usagePeriod,
-    totalUsageCreditsUsdAfterVolumeDiscount:spent, totalUsageCreditsUsdBeforeVolumeDiscount:spent + 15}});
-  if (path.endsWith('/limits')) return response({data:{monthlyUsageCycle:usagePeriod,limits:{maxMonthlyUsageUsd:limit},current:{monthlyUsageUsd:spent}}});
-  if (path.endsWith('/users/me')) return response({data:{username:'fixture',proxy:{password:'fixture-private'},plan:{id:'STARTER',
-    maxMonthlyUsageUsd:9999, monthlyUsageCreditsUsd:included},email:'fixture@example.invalid'}});
-  throw new Error('Unexpected fixture path');
+const plain = value => JSON.parse(JSON.stringify(value));
+// The only account read a start needs. Any other path is a mistake.
+function usageReply(url, spent, limit) {
+  assert.equal(new URL(url).pathname, '/v2/users/me/limits');
+  return response({data:{monthlyUsageCycle:{startAt:'2026-11-01T00:00:00.000Z',endAt:'2026-11-30T23:59:59.999Z'},
+    limits:{maxMonthlyUsageUsd:limit,maxMonthlyActorComputeUnits:9999},current:{monthlyUsageUsd:spent}}});
 }
-function billingDialog(env) {
+function checkDialog(env) {
   const buttons = new Map(), inputs = [];
   env.cb.h = (tag, attrs = {}, ...children) => {
     const el = {tag, textContent:attrs.text || '', children:children.flat(Infinity).filter(Boolean), disabled:!!attrs.disabled, checked:false,
       append(...nodes) { this.children.push(...nodes); }, appendChild(node) { this.children.push(node); return node; },
-      addEventListener(type, handler) { this[type] = handler; }, setAttribute() {}, focus() {}};
+      addEventListener(type, handler) { this[type] = handler; }, setAttribute() {}, focus() {}, type:attrs.type,
+      get firstChild() { return this.children[0] || null; },
+      insertBefore(node, next) { const at = this.children.indexOf(next); this.children.splice(at < 0 ? this.children.length : at, 0, node); return node; }};
     if (attrs.onclick) el.click = attrs.onclick;
     if (tag === 'button') buttons.set(attrs.text, el);
     if (tag === 'input') inputs.push(el);
@@ -628,189 +627,131 @@ function billingDialog(env) {
   return {buttons, inputs};
 }
 
-test('account usage separates monthly allowance and hard-limit room and drops private profile fields', async () => {
-  const env = await tab(({url}) => usageReply(url, 12, 10, 30));
-  vm.runInContext(source('usage.js'), env.context);
-  const [a,b] = await Promise.all([env.cb.usage.read(), env.cb.usage.read()]);
-  assert.equal(a,b); assert.equal(env.requests.length, 2);
-  assert.ok(!env.requests.some(r => r.url.endsWith('/usage/monthly')), 'The daily billing breakdown is unnecessary when limits returns current spending');
-  assert.equal(a.used,12); assert.equal(a.included,10); assert.equal(a.includedLeft,0);
-  assert.equal(a.limit,30); assert.equal(a.room,18);
-  assert.doesNotMatch(JSON.stringify(a), /fixture-private|example\.invalid|9999|password/);
-  assert.equal(env.cb.usage.decision(a,0.55).kind, 'overage');
-  assert.equal(env.cb.usage.decision(a,19).kind,'blocked');
-  assert.equal(env.cb.usage.decision({...a,room:0},0.55).kind,'blocked');
-  assert.equal(env.cb.usage.decision({...a,includedLeft:1},0.5).kind,'covered');
-  assert.equal(env.cb.usage.decision({...a,includedLeft:1},1.01).kind,'overage');
-  vm.runInContext(source('prepaid.js'), env.context);
-  const prepaid = {amount_usd:0,period_end:'2099-12-31'};
-  assert.equal(env.cb.usage.decision({...a,includedLeft:5,prepaid},0.5).kind,'overage');
-  assert.equal(env.cb.usage.decision({...a,includedLeft:5,prepaid:{...prepaid,period_end:'2001-01-01'}},0.5).kind,'covered');
-  assert.equal(env.cb.usage.decision({...a,prepaid:{...prepaid,amount_usd:20}},0.5).kind,'overage');
-  assert.match(env.cb.usage.compact({...a,room:2,includedLeft:10}), /\$2\.00 before hard limit/);
-});
-
-test('an inaccessible limit is unknown and plan maximums or undiscounted usage cannot substitute for it', async () => {
-  const env = await tab(({url}) => url.endsWith('/limits') ? response({error:{type:'insufficient-permissions'}},403) : usageReply(url,6,15,30));
+test('the room check reads the limit and what is used, and keeps nothing else about the account', async () => {
+  const env = await tab(({url}) => usageReply(url,12,30));
   vm.runInContext(source('usage.js'), env.context);
   const a = await env.cb.usage.read();
-  assert.equal(a.used,6); assert.equal(a.limit,null); assert.equal(a.room,null); assert.equal(a.includedLeft,9);
-  assert.equal(a.restricted,true);
-  assert.equal(env.cb.usage.decision(a,1).kind,'unknown');
+  assert.deepEqual(plain(a), {limit:30, room:18});
+  assert.deepEqual(env.requests.map(r => new URL(r.url).pathname), ['/v2/users/me/limits'], 'one read, right before a start');
+  const verdict = cap => env.cb.usage.decision(a, cap);
+  assert.equal(verdict(0.55),'ready');
+  assert.equal(verdict(18),'ready');
+  assert.equal(verdict(18.01),'blocked');
+  assert.equal(env.cb.usage.decision({...a,room:0},0.55),'blocked');
+  // Without a valid cap nothing may start, however much room there is.
+  for (const cap of [undefined, null, 0, -1, NaN, Infinity]) assert.equal(verdict(cap),'blocked', String(cap));
+});
+
+test('a limit that cannot be read leaves the run to its own cap', async () => {
+  const env = await tab(({url}) => url.endsWith('/limits') ? response({error:{type:'insufficient-permissions'}},403) : usageReply(url,6,30));
+  vm.runInContext(source('usage.js'), env.context);
+  assert.deepEqual(plain(await env.cb.usage.read()), {limit:null, room:null});
+  await env.cb.usage.verify(1);
+  await assert.rejects(env.cb.usage.verify(undefined), /Apify did not start this check/);
   await assert.rejects(env.cb.apify('GET','users/me/limits'), error => error.status===403 && error.type==='insufficient-permissions' && !env.cb.usage.refusal(error));
 });
 
-test('annual allowances, null totals and zero hard limits keep distinguishable meanings', async () => {
-  const env = await tab(({url}) => {
-    if (url.endsWith('/users/me')) return response({data:{plan:{id:'YEARLY',monthlyUsageCreditsUsd:15,forceBillingInterval:'ANNUAL'}}});
-    if (url.endsWith('/limits')) return response({data:{current:{monthlyUsageUsd:0},limits:{maxMonthlyUsageUsd:0}}});
-    return response({data:{totalUsageCreditsUsdAfterVolumeDiscount:null,totalUsageCreditsUsdBeforeVolumeDiscount:55}});
-  });
-  vm.runInContext(source('usage.js'), env.context);
-  const a=await env.cb.usage.read();
-  assert.equal(a.included,15); assert.equal(a.includedLeft,null); assert.equal(a.used,0); assert.equal(a.room,0);
-  assert.equal(env.cb.usage.decision(a,1).kind,'blocked');
-});
-
-test('a late billing read cannot display the previous account figures after sign-out', async () => {
+test('a late answer about the previous account cannot decide for the next one', async () => {
   const first = deferred();
-  const env=await tab(({url,bearer})=>bearer==='Bearer access-1' && url.endsWith('/limits') ? first.promise :
-    usageReply(url,bearer==='Bearer access-1'?30:1,10,50));
+  const env=await tab(({url,bearer})=>bearer==='Bearer access-1' ? first.promise : usageReply(url,1,50));
   vm.runInContext(source('usage.js'),env.context);
-  const old=env.cb.usage.read();
+  const old=env.cb.usage.verify(1);
   env.cb.forget(); env.values.set('cb.t','other'); await env.cb.startAuth();
-  const current=await env.cb.usage.read();
-  first.resolve(usageReply('https://api.apify.com/v2/users/me/limits',30,10,50));
+  assert.equal((await env.cb.usage.read()).room,49);
+  first.resolve(usageReply('https://api.apify.com/v2/users/me/limits',30,50));
   await assert.rejects(old,/signed out/);
-  assert.equal(current.used,1); assert.equal((await env.cb.usage.read()).used,1);
 });
 
-test('hard-limit changes between quote and confirmation prevent every paid launch', async () => {
+test('a limit reached between the plan and the start prevents every launch', async () => {
   let spent=1, starts=0;
   const env=await tab(({url,body})=>{
     if (body) return toolReply({ready_runs:[{actor:'fixture/actor',name:'Fixture',times:1,max_cost_per_run_usd:1,input:{}}]});
-    if (url.includes('/users/me')) return usageReply(url,spent,10,10);
+    if (url.includes('/users/me')) return usageReply(url,spent,10);
     starts++; return response({data:{id:'unexpected'}});
   });
-  const {buttons}=billingDialog(env);
+  const {buttons}=checkDialog(env);
   env.cb.flows.aiCheck('coffee',{}); await turn(); spent=10;
-  await buttons.get('Yes, start the paid check').click();
+  await buttons.get('Start the AI check').click();
   assert.equal(starts,0); assert.equal(env.values.has('cb.pending'),false);
 });
 
-test('overage requires acknowledgement, and a confirmed billing refusal leaves no phantom run', async () => {
+test('a check that fits in the account starts without another question, and a refusal leaves no phantom run', async () => {
   let starts=0;
   const jobs=checkJobs();
   const env=await tab(({url,body})=>{
     const kept=jobs.answer(body);
     if (kept) return toolReply(kept);
     if (body) return toolReply({ready_runs:[{actor:'fixture/actor',name:'Fixture',times:1,max_cost_per_run_usd:1,input:{}}]});
-    if (url.includes('/users/me')) return usageReply(url,11,10,30);
+    if (url.includes('/users/me')) return usageReply(url,11,30);
     starts++; return response({error:{type:'not-enough-usage-to-run-paid-actor',message:'Usage refused'}},403);
   });
-  const {buttons,inputs}=billingDialog(env);
+  const {buttons,inputs}=checkDialog(env);
   env.cb.flows.aiCheck('coffee',{}); await turn();
-  const go=buttons.get('Yes, start the paid check');
-  await go.click(); assert.equal(starts,0);
-  inputs[0].checked=true; if(inputs[0].change) inputs[0].change();
-  await go.click(); assert.equal(starts,1);
+  assert.deepEqual(inputs.map(input=>input.type), inputs.map(()=>'checkbox'));
+  assert.equal(inputs.length, env.cb.ENGINES.length, 'the only ticks are the AI tools');
+  await buttons.get('Start the AI check').click(); assert.equal(starts,1);
   assert.equal(JSON.parse(env.values.get('cb.pending') || '[]').length,0);
   assert.equal(jobs.record('coffee').job,null);
 });
 
-test('a billing refusal after one child preserves the confirmed run for review with no retry', async () => {
+test('a refusal after one child preserves the confirmed run for review with no retry', async () => {
   let starts=0;
   const jobs=checkJobs();
   const env=await tab(({url,body})=>{
     const kept=jobs.answer(body);
     if(kept) return toolReply(kept);
     if(body) return toolReply({ready_runs:[{actor:'fixture/actor',name:'Fixture',times:3,max_cost_per_run_usd:1,input:{}}]});
-    if(url.includes('/users/me')) return usageReply(url,1,10,40);
+    if(url.includes('/users/me')) return usageReply(url,1,40);
     return ++starts===1?response({data:{id:'child1'}}):response({error:{type:'not-enough-usage-to-run-paid-actor',message:'Shortfall'}},403);
   });
-  const {buttons}=billingDialog(env);env.cb.flows.aiCheck('coffee',{});await turn();
-  await buttons.get('Yes, start the paid check').click();
+  const {buttons}=checkDialog(env);env.cb.flows.aiCheck('coffee',{});await turn();
+  await buttons.get('Start the AI check').click();
   const saved=JSON.parse(env.values.get('cb.pending'));
   assert.equal(starts,2);assert.deepEqual(saved[0].runs,['child1']);assert.equal(saved[0].startState,'partial');
   assert.equal(jobs.record('coffee').job.start_state,'partial');
 });
 
-test('a Standby payment refusal yields a billing action while normal quota failures keep their own meaning', async () => {
+test('Apify’s own refusals reach every page as one plain sentence, and other limits keep their own meaning', async () => {
+  const REFUSED='Apify did not start this check. Open your Apify account to see why.';
   const env=await tab(({body})=>body?response({error:{type:'platform-feature-disabled',message:'Monthly usage hard limit exceeded.'}},403):
     response({error:{type:'concurrent-runs-limit-exceeded',message:'Concurrent job limit reached.'}},403));
   vm.runInContext(source('usage.js'),env.context);
-  await assert.rejects(env.cb.history(),e=>e.status===403 && /monthly usage|billing/i.test(env.cb.usage.refusal(e)));
-  await assert.rejects(env.cb.apify('POST', 'acts/foo/runs',{}),e=>!env.cb.usage.refusal(e));
+  await assert.rejects(env.cb.history(),e=>e.status===403 && e.message===REFUSED && env.cb.usage.refusal(e)===REFUSED && /hard limit/.test(e.raw));
+  await assert.rejects(env.cb.apify('POST', 'acts/foo/runs',{}),e=>!env.cb.usage.refusal(e) && e.message!==REFUSED);
 });
 
-test('a provider billing rejection shows fresh direct account figures even if the Actor cannot load', async () => {
-  const env = await tab(({url,body}) => body ? response({},402) : usageReply(url,5,5,5));
-  billingDialog(env);
-  const error = await env.cb.history().then(() => assert.fail('Expected billing refusal'), e=>e);
-  const box = env.cb.usage.errorDetails(error);
-  await turn();
-  const contents = JSON.stringify(box);
-  assert.match(contents,/\$5\.00 used/);
-  assert.match(contents,/\$0\.00/);
-  assert.match(contents,/Open Apify Billing/);
+test('the notice for a refusal says that nothing was started, with one link to Apify and no amounts', async () => {
+  const env = await tab(({url,body}) => body ? response({},402) : usageReply(url,5,5));
+  checkDialog(env);
+  const error = await env.cb.history().then(() => assert.fail('Expected a refusal'), e=>e);
+  const contents = JSON.stringify(env.cb.usage.errorDetails(error));
+  assert.match(contents,/Apify did not start this check\. Open your Apify account to see why\./);
+  assert.match(contents,/Nothing was started\./);
+  assert.match(contents,/Open Apify/);
+  assert.doesNotMatch(contents,/charge|cost|price|paid|spend|billing|credit|usage|\$/i);
+  assert.match(JSON.stringify(env.cb.usage.errorDetails(error,1,3)),/Apify started 1 of 3 runs, then stopped\./);
+  assert.equal(env.cb.usage.errorDetails(new Error('Offline')),null);
 });
 
-test('a reached platform spending limit is recognized without mistaking compute or concurrency constraints for money', async () => {
+test('a reached platform limit is recognized without mistaking compute or concurrency limits for it', async () => {
   const env = await tab(offline);
   vm.runInContext(source('usage.js'),env.context);
-  assert.match(env.cb.usage.refusal({status:403,type:'platform-feature-disabled',
-    message:'Your account has reached the hard limit for platform usage for this billing cycle.'}), /billing/i);
+  assert.ok(env.cb.usage.refusal({status:403,type:'platform-feature-disabled',
+    message:'Your account has reached the hard limit for platform usage for this billing cycle.'}));
   assert.equal(env.cb.usage.refusal({status:403,type:'platform-feature-disabled',
     message:'The maximum monthly Actor compute units limit was reached.'}), null);
 });
 
-test('a paid schedule needs explicit future overage consent even with enough credit today', async () => {
-  const env = await tab(({url}) => usageReply(url, 1, 20, 40));
-  const {inputs} = billingDialog(env);
-  const guard = env.cb.usage.guard(0.81,{monthlyAllowance:12,checksPerOccurrence:3});
-  const confirm = {};
-  guard.bind(confirm); await turn();
-  assert.equal(confirm.disabled,true);
-  const copy = JSON.stringify(guard.node);
-  assert.match(copy,/12 checks per month/);
-  assert.match(copy,/3 checks each time/);
-  assert.match(copy,/\$0\.81/);
-  assert.match(copy,/recurring paid checks/);
-  assert.match(copy,/future overage/);
-  assert.match(copy,/compute/);
-  await assert.rejects(guard.verify(),/approve/i);
-  inputs[0].checked = true; inputs[0].change();
-  assert.equal(confirm.disabled,false);
-  await guard.verify();
-});
-
-test('a legacy paid schedule states its calendar frequency and explains its lack of a project allowance', async () => {
-  const env = await tab(({url}) => usageReply(url, 1, 20, 40));
-  billingDialog(env);
-  const guard = env.cb.usage.guard(0.1,{frequency:'weekly',paidRuns:2});
-  await turn();
-  const copy=JSON.stringify(guard.node);
-  assert.match(copy,/4–5 times per calendar month/);
-  assert.match(copy,/2 paid Actor runs each time/);
-  assert.match(copy,/no project monthly allowance/i);
-});
-
-test('a known zero limit or a quote above the entire limit blocks even when spending cannot be read', async () => {
+test('a known zero limit or a cap above the entire limit blocks even when this month cannot be read', async () => {
   let limit=0;
-  const env=await tab(({url})=>{
-    if (url.endsWith('/limits')) return response({data:{limits:{maxMonthlyUsageUsd:limit}}});
-    if (url.endsWith('/usage/monthly')) return response({error:{type:'insufficient-permissions'}},403);
-    return usageReply(url,0,15,limit);
-  });
+  const env=await tab(() => response({data:{limits:{maxMonthlyUsageUsd:limit}}}));
   vm.runInContext(source('usage.js'),env.context);
   const zero=await env.cb.usage.read();
-  assert.equal(zero.used,null); assert.equal(zero.room,0);
-  assert.equal(env.cb.usage.decision(zero,0.01).kind,'blocked');
-  assert.doesNotMatch(env.cb.usage.compact(zero), /Unavailable used/);
+  assert.equal(zero.room,0); assert.equal(env.cb.usage.decision(zero,0.01),'blocked');
   limit=1;
-  const small=await env.cb.usage.read(true);
-  assert.equal(small.room,null); assert.equal(env.cb.usage.decision(small,2).kind,'blocked');
-  assert.equal(env.cb.usage.decision(small,0.5).kind,'unknown');
+  const small=await env.cb.usage.read();
+  assert.equal(small.room,null); assert.equal(env.cb.usage.decision(small,2),'blocked');
+  assert.equal(env.cb.usage.decision(small,0.5),'ready');
 });
 
 test('a refusal sent with an error status reaches the page in plain words, with the original kept for support', async () => {
@@ -845,4 +786,73 @@ test('renaming or deleting a project reloads that project and the project list, 
       assert.equal(await env.cb.history('tea'), other, 'another project keeps its cached read');
     }
   }
+});
+
+/* ---------- the first requests right after signing in ---------- */
+const refused = () => response({error: {type: 'insufficient-permissions', message: 'The Actor cannot be run.'}}, 403);
+const justSignedIn = {hosted: true, search: '?code=fixture-code&state=fixture-state'};
+const audits = env => env.requests.filter(r => r.body && r.body.tool === 'audit_site');
+
+test('a first site audit refused right after signing in waits and is asked again, and the page is told meanwhile', async () => {
+  const env = await tab((r, all) => all.length < 3 ? refused() : toolReply({status: 'ok'}), justSignedIn), said = [];
+  assert.equal(env.auth, 'in');
+  const stop = env.cb.accountWait.onChange(on => said.push(on));
+  assert.equal(env.cb.accountWait.active(), false);
+  assert.equal((await env.cb.tool('audit_site', {url: 'https://maplelane.example/', max_pages: 15})).status, 'ok');
+  assert.equal(audits(env).length, 3);
+  assert.deepEqual(env.waits, [2000, 5000]);
+  assert.deepEqual(said, [true, false], 'told once, and once more when it is over');
+  assert.match(env.cb.accountWait.text, /still opening your account/i);
+  stop();
+});
+
+test('two waiting requests are one wait for the page, and it ends when both are answered, also with an error', async () => {
+  const env = await tab(() => refused(), justSignedIn), said = [];
+  env.cb.accountWait.onChange(on => said.push(on));
+  const both = await Promise.allSettled([env.cb.history(), env.cb.tool('audit_site', {url: 'https://maplelane.example/'})]);
+  assert.deepEqual(both.map(x => x.reason && x.reason.status), [403, 403]);
+  assert.deepEqual(said, [true, false]);
+  assert.equal(audits(env).length, 5, 'four more tries, then the refusal is shown');
+});
+
+test('an audit nobody waits for any more is not asked again, and the page stops saying it waits', async () => {
+  let wanted = true;
+  const env = await tab(() => { wanted = false; return refused(); }, justSignedIn), said = [];
+  env.cb.accountWait.onChange(on => said.push(on));
+  await assert.rejects(env.cb.tool('audit_site', {url: 'https://maplelane.example/', max_pages: 15}, () => wanted));
+  assert.equal(audits(env).length, 1, 'cancelled while it waited');
+  assert(env.waits.reduce((sum, ms) => sum + ms, 0) <= 1000, 'and it does not wait to the end');
+  assert.equal(env.cb.accountWait.active(), false);
+  const never = await tab(() => toolReply({status: 'ok'}), justSignedIn);
+  await assert.rejects(never.cb.tool('audit_site', {url: 'https://maplelane.example/'}, () => false));
+  assert.equal(audits(never).length, 0, 'cancelled before it was sent');
+  const still = await tab((r, all) => all.length < 3 ? refused() : toolReply({status: 'ok'}), justSignedIn);
+  assert.equal((await still.cb.tool('audit_site', {url: 'https://maplelane.example/'}, () => true)).status, 'ok');
+  assert.equal(audits(still).length, 3);
+  assert.equal(still.waits.reduce((sum, ms) => sum + ms, 0), 7000, 'the same waits as before');
+});
+
+test('a site audit is never sent again after a lost connection, and one that saves to a project never at all', async () => {
+  const lost = await tab(offline, justSignedIn);
+  await assert.rejects(lost.cb.tool('audit_site', {url: 'https://maplelane.example/'}), /Could not reach Citebase/);
+  assert.equal(audits(lost).length, 1);
+  const saves = await tab(() => refused(), justSignedIn);
+  await assert.rejects(saves.cb.tool('audit_site', {project: 'maplelane-example', url: 'https://maplelane.example/'}));
+  assert.equal(audits(saves).length, 1);
+  const later = await tab(() => refused(), {hosted: true});
+  await assert.rejects(later.cb.tool('audit_site', {url: 'https://maplelane.example/'}));
+  assert.equal(audits(later).length, 1, 'an older sign-in gets its refusal at once');
+});
+
+test('a paid AI reading is sent again only after a refusal at the door, never when it may have started', async () => {
+  const paid = {url: 'https://maplelane.example/', max_pages: 15, ai_reading: true}, unsure = {error: 'Could not confirm the Citebase response.'};
+  const cutOff = () => ({...response(null), json: async () => { throw new Error('cut off'); }});
+  for (const answer of [offline, cutOff, ...[401, 429, 500, 502, 504].map(status => () => response(unsure, status))]) {
+    const env = await tab(answer, justSignedIn);
+    await assert.rejects(env.cb.tool('audit_site', paid));
+    assert.equal(audits(env).length, 1);
+  }
+  const refusedOnce = await tab((r, all) => all.length < 2 ? refused() : toolReply({status: 'ok'}), justSignedIn);
+  await refusedOnce.cb.tool('audit_site', paid);
+  assert.deepEqual(audits(refusedOnce).map(r => r.body.arguments), [paid, paid], 'Apify turned the first one away before Citebase saw it');
 });

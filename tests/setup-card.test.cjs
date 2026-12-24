@@ -12,11 +12,13 @@ function load(projectWork, storage) {
   const window = {CB: {hasProjectWork: projectWork, h: () => ({}), s: () => ({})}, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})};
   const context = vm.createContext({window, document, localStorage: storage, setInterval, clearInterval, Date});
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/appearance.js'), 'utf8'), context, {filename: 'appearance.js'});
-  for (const file of ['money.js', 'journey.js', 'setup-card.js', 'waiting.js']) {
+  for (const file of ['journey.js', 'setup-card.js', 'waiting.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window.CB;
 }
+// Words about what a check costs. They live on the glossary page only.
+const MONEY = /\$\d|\b(charg\w*|costs?|pric\w*|fees?|paid|pay|spend\w*|billing|credits?|usage|budget|cents?|free)\b/i;
 const plain = value => JSON.parse(JSON.stringify(value));
 const CB = load(true), basic = load(false);
 const site = {brand: {name: 'Acme', site: 'https://acme.example/', domain: 'acme.example', competitors: []}};
@@ -37,7 +39,7 @@ test('steps count in any order and the next step is the first one not done', () 
   assert.equal(st.done, 3);
   assert.equal(st.next.key, 'site');
   assert.equal(st.next.where.run, 'checkSite');
-  assert.equal(st.next.cost, 'usage');
+  assert.equal(st.next.hint, 'A score out of 100 and what to fix first.');
   // Rivals added before questions: still "2 of 5 done. Next: Pick the questions".
   const early = CB.setupCard.state({brand: {site: 'x', competitors: ['Rival']}}, true);
   assert.equal(early.done, 2);
@@ -59,15 +61,21 @@ test('all 5 done means the card is complete and has no next step', () => {
   assert.equal(st.complete, true);
 });
 
-test('steps go to the exact page, or open in place for paid checks', () => {
+test('steps go to the exact page, or open in place for the two checks', () => {
   const work = Object.fromEntries(CB.setupCard.state({}, true).steps.map(s => [s.key, plain(s.where)]));
   assert.deepEqual(work, {website: {section: 'setup'}, questions: {section: 'setup'}, rivals: {section: 'competitors'},
     site: {run: 'checkSite'}, ai: {run: 'aiCheck'}});
   const noWork = Object.fromEntries(basic.setupCard.state({}, false).steps.map(s => [s.key, plain(s.where)]));
   assert.equal(noWork.questions.section, 'questions');
   assert.equal(noWork.rivals.section, 'answers');
-  // The AI check is the priced step, so the card shows the "price shown first" chip for it.
-  assert.equal(CB.setupCard.state({}, true).steps.find(s => s.key === 'ai').cost, 'priced');
+  // The two checks say what they show. No step says anything about money.
+  const steps = CB.setupCard.state({}, true, {projectWork: true, queue: {}, actions: [], gscEmpty: true, schedules: []}).steps;
+  assert.equal(steps.length, 9);
+  assert.equal(steps.find(s => s.key === 'ai').hint, 'See who AI tools recommend when buyers ask.');
+  for (const step of steps) {
+    assert.equal('cost' in step, false, step.key);
+    assert.doesNotMatch(step.label + ' ' + (step.hint || ''), MONEY, step.key);
+  }
 });
 
 test('hiding is per project and survives blocked browser storage', () => {

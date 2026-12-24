@@ -4,7 +4,7 @@ From the repo root, install the connector dependencies and Playwright, then run
 python tests/browser/project_work_journey.py. By default it launches the installed
 Chrome channel. Set CITEBASE_BROWSER_CHANNEL=chromium to use Playwright Chromium.
 The real /run endpoint and project storage operations use an in-memory account.
-Public page fetches, Apify identity, paid starts and the scheduler are local fixtures.
+Public page fetches, Apify identity, AI check starts and the scheduler are local fixtures.
 """
 
 import json
@@ -33,6 +33,8 @@ from full_view_journey import check_full_view
 from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
 from saved_check_journey import check_saved_check
+from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
+from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -323,7 +325,11 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
     def network(route):
         req = route.request
         parts = urlsplit(req.url)
-        if req.url.startswith(base + "/") and (
+        if signed_in and req.method == "POST" and parts.path == "/run" and asks_ai_price(req.post_data_json):
+            # What an AI reading costs depends on the account's Apify plan, which no local account has. Journeys that
+            # need a price give one themselves (setup_journey.py, setup_trouble_journey.py).
+            route.fulfill(json={"ok": False, "error": "Unknown job 'website_ai_reading'."})
+        elif req.url.startswith(base + "/") and (
             req.method == "GET" or (signed_in and req.method == "POST" and parts.path == "/run")
         ):
             route.continue_()
@@ -340,14 +346,11 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
             # To-do asks whether a publishing connection exists when a to-do has new page wording; both are off here.
             route.fulfill(json={"configured": False})
         elif signed_in and req.method == "GET" and parts.netloc == "api.apify.com" and parts.path in {
-            "/v2/users/me", "/v2/users/me/limits", "/v2/users/me/usage/monthly", "/v2/actor-runs"
+            "/v2/users/me", "/v2/users/me/limits", "/v2/actor-runs"
         }:
-            cycle = {"startAt": "2026-11-01T00:00:00Z", "endAt": "2026-11-30T23:59:59Z"}
             data = {
-                "/v2/users/me": {"username": "fixture", "plan": {"id": "STARTER", "monthlyUsageCreditsUsd": 20}},
-                "/v2/users/me/limits": {"monthlyUsageCycle": cycle, "current": {"monthlyUsageUsd": 4},
-                                        "limits": {"maxMonthlyUsageUsd": 50}},
-                "/v2/users/me/usage/monthly": {"usageCycle": cycle, "totalUsageCreditsUsdAfterVolumeDiscount": 4},
+                "/v2/users/me": {"username": "fixture"},
+                "/v2/users/me/limits": {"current": {"monthlyUsageUsd": 4}, "limits": {"maxMonthlyUsageUsd": 50}},
                 "/v2/actor-runs": {"items": [], "total": 0},
             }[parts.path]
             route.fulfill(json={"data": data})
@@ -373,34 +376,49 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
     return page
 
 
+# What a check costs is told on the glossary page only: no window or page of the dashboard speaks about it.
+MONEY = re.compile(r"\b(charg\w*|costs?|fees?|paid|billing|credits?|spend\w*|budget|allowance|usage)\b|\$|on your Apify account", re.I)
+
+
 def check_account_billing(browser, base, errors):
+    """The Account page without amounts, and an account at its Apify limit: no check starts, in one plain sentence."""
     page = browser_page(browser, base, errors, signed_in=True)
     page.set_viewport_size({"width": 375, "height": 812})
     page.goto(base + "/app/#/account")
-    # Apify usage now sits in the Account menu at the top right.
+    main = page.locator("main")
+    expect(main.get_by_text("fixture", exact=True)).to_be_visible()
+    expect(main.get_by_role("button", name="Sign out")).to_be_visible()
+    expect(main.get_by_role("link", name="Open your Apify account")).to_have_attribute("href", "https://console.apify.com/")
+    expect(main.get_by_role("link", name="Glossary", exact=True)).to_have_attribute("href", "../glossary/")
+    expect(main).not_to_contain_text(MONEY)
     account_menu = page.locator(".account-trigger")
     account_menu.click()
-    shortcut = page.get_by_role("link", name=re.compile("Apify ·"))
-    expect(shortcut).to_contain_text("$4.00 used")
-    expect(shortcut).to_contain_text("$16.00 est. plan allowance left")
-    # A-15: the Account page shows three numbers, not five (the plan allowance lines moved out of the page).
-    for label, value in (("Used this cycle", "$4.00"), ("Monthly hard limit", "$50.00"),
-                         ("Room before hard limit", "$46.00")):
-        expect(page.locator(".billing-figures dt", has_text=label).locator("..").locator("dd")).to_have_text(value)
-    expect(page.get_by_role("link", name=re.compile("Apify Billing"))).to_have_count(1)
-    expect(page.get_by_role("link", name=re.compile("Apify Billing"))).to_have_attribute("href", "https://console.apify.com/billing")
+    expect(page.locator(".account-list").get_by_role("link")).to_have_text(["Account"])
+    expect(page.locator(".account-list")).not_to_contain_text(MONEY)
+    page.keyboard.press("Escape")
     fits_viewport(page)
 
+    starts = []
+    page.route("https://api.apify.com/v2/acts/*/runs?*", lambda route: (starts.append(route.request.url), route.abort()))
     page.route("https://api.apify.com/v2/users/me/limits", lambda route: route.fulfill(json={"data": {
         "current": {"monthlyUsageUsd": 10}, "limits": {"maxMonthlyUsageUsd": 10}}}))
     page.goto(base + "/app/#/p/clinic/overview")
     page.reload()
-    account_menu.click()
-    expect(page.get_by_role("link", name=re.compile("Apify limit reached"))).to_be_visible()
-    page.keyboard.press("Escape")
     page.get_by_role("button", name="Run AI check", exact=True).click()
-    expect(page.get_by_text("Your monthly Apify spending limit has been reached.", exact=False)).to_be_visible()
-    expect(page.get_by_role("button", name="Yes, start the paid check")).to_be_disabled()
+    window = page.get_by_role("dialog", name="AI check")
+    start = window.get_by_role("button", name="Start the AI check")
+    expect(window).to_contain_text(re.compile(r"Up to \d+ answers from \d+ AI tools"))
+    about = window.get_by_role("link", name="About this check")
+    expect(about).to_have_attribute("href", "../glossary/#checks")
+    expect(about).to_have_attribute("target", "_blank")
+    expect(window).not_to_contain_text(MONEY)
+    start.click()
+    expect(window.get_by_text("Apify did not start this check. Open your Apify account to see why.", exact=True)).to_be_visible()
+    expect(window.get_by_text("Nothing was started.", exact=True)).to_be_visible()
+    expect(window.get_by_role("link", name="Open Apify", exact=True)).to_have_attribute("href", "https://console.apify.com/billing")
+    expect(window).not_to_contain_text(MONEY)
+    expect(start).to_be_enabled()
+    assert not starts, starts
     fits_viewport(page)
     page.context.close()
 
@@ -578,6 +596,8 @@ def main():
             check_account_billing(browser, base, errors)
             page = browser_page(browser, base, errors, signed_in=True, interrupted_requests=interrupted_requests)
             check_portfolio(page, base, call, ops)
+            check_setup(page, base, call, ops, os.environ.get("CITEBASE_SCREENSHOTS"), errors=errors)
+            check_setup_trouble(partial(browser_page, browser, base, [], signed_in=True), base, call)
             check_project_focus(page, base, call, ops)
             check_connections(page, base, "clinic", errors)
             assert not errors, errors
@@ -588,7 +608,7 @@ def main():
             print("PASS competitors added, renamed, paused and removed in place and reloaded; keywords managed without "
                   "moving the tracked questions; failed to-do read shows a retry")
             print("PASS tracked questions add, reword, remove, paste and stale reload; brand details saved and reloaded; "
-                  "AI tool choice priced and started as quoted; sample stays practice only")
+                  "AI tool choice planned and started as planned; sample stays practice only")
             shots = Path(os.environ["CITEBASE_SCREENSHOTS"]) if os.environ.get("CITEBASE_SCREENSHOTS") else None
             check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, be, shots)
             assert not errors, errors
@@ -600,7 +620,7 @@ def main():
             cards_page.context.close()
             print("PASS rename and delete from a Projects card; a project with no questions starts in the editor; "
                   "follow-ups that cannot be read say so and load on retry")
-            print("PASS a paid check whose tab was closed: progress, one import and no second start on another device")
+            print("PASS an AI check whose tab was closed: progress, one import and no second start on another device")
             print("PASS signed-in empty project, exact action/finding links, queue retry, cached filters, "
                   "evidence subviews, project switch and isolation, connections page")
 
@@ -635,37 +655,28 @@ def main():
             page.goto(base + "/app/#/")
             btn("+ New project").click()
             new_project_op = len(ops)
-            label("Website").fill("https://name:password@weblog.example")
-            btn("Next").click()
+            new_project = setup_window(page)
+            new_project.get_by_label("Website address").fill("https://name:password@weblog.example")
+            btn("Audit my website").click()
             wait("Use a website address without a username or password.")
             assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[new_project_op:])
-            label("Website").fill("weblog.example")
-            page.get_by_text("More options", exact=True).click()
-            expect(page.get_by_role("textbox", name=re.compile("^Brand name"))).to_have_value("Weblog")
-            expect(page.get_by_placeholder("yourbrand-com")).to_have_value(
-                "weblog-example"
-            )
-            new_project = page.get_by_role("dialog", name="New project")
-            # Country and language wait under More options on the first step.
-            new_project.get_by_role("combobox", name=re.compile("^Country")).select_option(label="Pakistan")
-            page.get_by_label("Language code", exact=False).fill("en")
-            expect(btn("Create and check the site")).to_be_hidden()
-            btn("Next").click()
-            expect(new_project.get_by_text("What do you sell?", exact=True)).to_be_visible()
-            new_project.get_by_label("Add a topic").fill("blog hosting")
-            new_project.get_by_label("Add a topic").press("Enter")
-            expect(new_project.get_by_text("What is the best blog hosting in Pakistan?", exact=True)).to_be_visible()
-            new_project.get_by_text("Which blog hosting has the best reviews?", exact=True).click()
-            expect(new_project.get_by_text("4 buying questions ready from 1 topic.", exact=True)).to_be_visible()
-            btn("Next").click()
-            expect(new_project.get_by_text("Who do buyers compare you with?", exact=True)).to_be_visible()
-            btn("Next").click()
-            btn("Skip this step").click()
-            expect(new_project.locator(".wiz-review")).to_contain_text("4 buying questions from 1 topic: blog hosting")
-            btn("Create and check the site").click()
-            # The first real result of the setup shows while the site check runs or right after it.
-            expect(new_project.locator(".cb-wait-first")).to_contain_text("4 buying questions saved.")
-            btn("Open the project").click()
+            audit_website(page, "weblog.example")
+            # This made-up site says little: the name is corrected, a country and language picked and questions drafted from a topic.
+            new_project.get_by_role("button", name="Edit name").click()
+            new_project.get_by_role("textbox", name="Name", exact=True).fill("Weblog")
+            page.keyboard.press("Enter")
+            new_project.get_by_role("combobox", name="Country").select_option(label="Pakistan")
+            new_project.get_by_role("combobox", name="Language").select_option(label="English")
+            for box in new_project.get_by_role("region", name="Questions buyers ask AI").get_by_role("checkbox").all():
+                box.uncheck()
+            btn("Draft from a topic").click()
+            new_project.get_by_label("What do people search for when they need you?").fill("blog hosting")
+            btn("Draft 5 questions").click()
+            expect(new_project.get_by_role("checkbox", name="What is the best blog hosting in Pakistan?")).to_be_checked()
+            new_project.get_by_role("checkbox", name="Which blog hosting has the best reviews?").uncheck()
+            expect(new_project.get_by_text("4 questions and 0 competitors ticked", exact=True)).to_be_visible()
+            btn("Save project").click()
+            expect(page).to_have_url(base + "/app/#/p/weblog-example/home")
             expect(
                 page.get_by_role("heading", name="Weblog", exact=True)
             ).to_be_visible()
@@ -679,7 +690,7 @@ def main():
             assert created["brand"]["site"] == "https://weblog.example/"
             assert (created["settings"]["country"], created["settings"]["language"]) == ("pk", "en")
             audit_urls = [req["arguments"].get("url") for req in ops[new_project_op:] if req["tool"] == "audit_site"]
-            assert audit_urls == ["https://weblog.example/"]
+            assert audit_urls == ["https://weblog.example/"] * 2  # the home page at once, the whole site behind it
             go("schedules")
             planning()
             btn("Set project brief").click()
@@ -778,28 +789,28 @@ def main():
             go("schedules")
             planning()
             btn("Plan a check").click()
-            expect(label("Include paid AI question checks")).not_to_be_checked()
+            expect(label("Ask the AI tools each time")).not_to_be_checked()
             expect(label("Day of the week")).to_be_hidden()
             label("Frequency").select_option("weekly")
             label("Day of the week").select_option("4")
             expect(label("Day of the month (1–28)")).to_be_hidden()
             label("Local start time").fill("15:45")
             label("Time zone").select_option("Asia/Karachi")  # D-20: a list, not free text
-            label("Include paid AI question checks").check()
+            label("Ask the AI tools each time").check()
             label("AI tools").select_option("custom")
             label("ChatGPT").check()
             label("Questions").select_option("custom")
             label("Best local clinic?").check()
             btn("Preview schedule").click()
-            paid_preview = page.get_by_role("dialog", name="Confirm schedule")
-            expect(paid_preview).to_contain_text("Every Friday at 15:45 · Asia/Karachi")
-            expect(paid_preview).to_contain_text("One set of checks per local calendar day")
-            expect(paid_preview).to_contain_text("1 question · ChatGPT")
-            expect(paid_preview).to_contain_text("2 checks · 1 full set of checks")
-            paid_enable = paid_preview.get_by_role("button", name="Enable this schedule")
-            expect(paid_enable).to_be_disabled()
-            paid_preview.get_by_label("I approve recurring paid checks", exact=False).check()
-            expect(paid_enable).to_be_enabled()
+            ai_preview = page.get_by_role("dialog", name="Confirm schedule")
+            expect(ai_preview).to_contain_text("Every Friday at 15:45 · Asia/Karachi")
+            expect(ai_preview).to_contain_text("One set of checks per local calendar day")
+            expect(ai_preview).to_contain_text("1 question · ChatGPT")
+            expect(ai_preview).to_contain_text("2 checks · 1 full set of checks")
+            ai_enable = ai_preview.get_by_role("button", name="Enable this schedule")
+            expect(ai_enable).to_be_enabled()
+            expect(ai_preview.get_by_role("link", name="About this check")).to_have_attribute("href", "../glossary/#checks")
+            expect(ai_preview).not_to_contain_text(MONEY)
             assert not items
             btn("Cancel").click()
             proposed = call("project_work", {"project":"clinic", "operation":"schedule_preview", "data":{
@@ -809,7 +820,7 @@ def main():
             btn("Review saved proposal").click()
             handoff = page.get_by_role("dialog", name="Confirm schedule")
             expect(handoff).to_contain_text("Every Friday at 15:45")
-            expect(handoff.get_by_role("button", name="Enable this schedule")).to_be_disabled()
+            expect(handoff).not_to_contain_text(MONEY)
             assert not items
             handoff.get_by_role("button", name="Cancel").click()
             go("schedules")
@@ -843,13 +854,13 @@ def main():
             btn("Findings").click()
             fits_viewport(page)
             assert "[object Object]" not in page.locator("body").inner_text()
-            # An uncertain paid child must not cause a repeated POST in the same tab after refresh.
-            paid_requests = []
+            # A run whose start is uncertain must not cause a repeated POST in the same tab after refresh.
+            start_requests = []
 
             def pretend_start(route):
                 req = route.request
-                paid_requests.append((req.method, req.url, req.post_data_json))
-                if len(paid_requests) == 1:
+                start_requests.append((req.method, req.url, req.post_data_json))
+                if len(start_requests) == 1:
                     route.fulfill(json={"data": {"id": "acceptedFixture01"}})
                 else:
                     interrupted_requests.add(route.request.url)
@@ -860,13 +871,13 @@ def main():
             assert len(starts) >= 2, "The multi-engine fixture needs two distinct checks"
             page.context.route("https://api.apify.com/v2/acts/*/runs?*", pretend_start)
             btn("Run AI check").click()
-            btn("Yes, start the paid check").click()
+            btn("Start the AI check").click()
             expect(page.get_by_text("Start interrupted.", exact=False)).to_be_visible()
             page.reload()
             btn("Run AI check").click()
             wait("Previous AI check")
-            assert len(paid_requests) == 2
-            for (method, url, body), item in zip(paid_requests, starts):
+            assert len(start_requests) == 2
+            for (method, url, body), item in zip(start_requests, starts):
                 parsed = urlsplit(url)
                 assert method == "POST"
                 assert parsed.path == "/v2/acts/" + item["actor"].replace("/", "~") + "/runs"
@@ -877,7 +888,7 @@ def main():
             print("PASS skip navigation and session expiry with an open private form and a delayed schedule reply")
             print(
                 "PASS signed-in onboarding, verified action, rename/reload, project brief, approved outreach draft, "
-                "digest, calendar reminder, preview/enable/pause schedule and interrupted paid-start recovery.",
+                "digest, calendar reminder, preview/enable/pause schedule and interrupted start recovery.",
                 flush=True,
             )
             print(

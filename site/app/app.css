@@ -357,10 +357,17 @@ dialog.dlg[open]{animation:pop .25s cubic-bezier(.16,1,.3,1)}
 .progress-steps li.done::before{background:var(--good);border-color:var(--good)}
 .progress-steps li.fail{color:var(--bad);background:var(--bad-soft)}
 .progress-steps li.skip{opacity:.6}
-.runlist{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.35rem}
-.runlist li{display:flex;justify-content:space-between;gap:1rem;background:var(--card-2);border-radius:var(--r-md);padding:.55rem .8rem;font-size:var(--fs-md)}
-.runlist span{color:var(--muted);font-family:var(--mono);font-size:var(--fs-sm)}
-.cost{font-weight:600;min-height:1.2em}
+.dlg-about{align-self:center;margin-right:auto;color:var(--muted);font-size:var(--fs-md);text-underline-offset:3px}
+.dlg-about:hover{color:var(--ink)}
+@media (max-width:600px){.dlg-about{flex-basis:100%}}
+.job-state{margin-top:12px}
+.check-count{margin:0 0 4px;font:600 var(--fs-2xl)/1.3 var(--display)}
+.check-list-title{margin:16px 0 0;font-size:var(--fs-md);font-weight:600}
+.check-questions{margin:8px 0 0;padding-left:24px;max-height:260px;overflow-y:auto;font-size:var(--fs-md);line-height:1.45}
+.check-questions li{padding:4px 0;overflow-wrap:anywhere}
+.check-says{margin-top:12px;font-weight:600}
+.check-says:empty{display:none}
+.check-says .apify-refused{margin-top:0;font-weight:400}
 .ai-tools{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .6rem;padding:0;border:0;min-width:0}
 .ai-tools[hidden]{display:none}
 .ai-tools legend{padding:0;margin-bottom:.45rem;font-size:var(--fs-sm);font-weight:600;color:var(--ink-2)}
@@ -402,10 +409,6 @@ dialog.dlg[open]{animation:pop .25s cubic-bezier(.16,1,.3,1)}
 .facts{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;margin:0 0 1rem}
 .facts dt{font-size:var(--fs-xs);letter-spacing:.01em;color:var(--muted)}
 .facts dd{margin:.1rem 0 0;font:600 var(--fs-xl) var(--display)}
-.usage{margin:.4rem 0 1rem}
-.usage-top{display:flex;justify-content:space-between;font-size:var(--fs-md);margin-bottom:.35rem;color:var(--ink-2)}
-.usage .track{display:block;height:10px;border-radius:var(--r-xs);background:var(--card-2);overflow:hidden;border:1px solid var(--line)}
-.usage .fill{display:block;height:100%;background:var(--brand)}
 .howto{margin:.8rem 0;padding-left:1.2rem;display:grid;gap:.3rem;font-size:var(--fs-lg);color:var(--ink-2)}
 
 /* rivals, sentiment, ideas */

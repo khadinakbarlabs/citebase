@@ -219,7 +219,7 @@ def walk(page, base, call, ops):
     page.reload()
     expect(page.get_by_role("button", name="Sent: 1. Show only these.")).to_be_visible()
     page.goto(base + "/app/#/p/desk/settings/setup")
-    card = page.get_by_role("region", name="Brand details")
+    card = page.get_by_role("region", name="About this website")
     expect(card).to_contain_text("Mail Otter")
     expect(card).not_to_contain_text("null")
     assert not broken, broken

@@ -278,7 +278,7 @@
       else aiBlock.appendChild(J().emptyState({ icon: 'spark', title: 'See who AI recommends instead of you',
         text: 'After an AI check, this shows how often each competitor is named next to you, and where AI cites them but not you.',
         actions: [{ label: 'Run AI check', icon: 'spark', run: tools.aiCheck }],
-        note: 'You see the price and approve it before anything runs.' }));
+        note: 'You see the questions first. Nothing starts until you say so.' }));
       if (d.citation_gap && d.citation_gap.sites && d.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(d.citation_gap, d));
     }
 

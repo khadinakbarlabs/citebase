@@ -123,7 +123,7 @@ def check_public_journey(page, base):
     fits_viewport(page)
     page.get_by_role("button", name="Run AI check", exact=True).click()
     expect(page.get_by_text("Sign in with Apify to save your own project or run a check.")).to_be_visible()
-    expect(page.get_by_role("button", name="Yes, start the paid check")).to_have_count(0)
+    expect(page.get_by_role("button", name="Start the AI check")).to_have_count(0)
 
     # An actual click path through the sample must leave fixture rows intact after a reload.
     page.get_by_role("button", name="New to-do", exact=True).click()

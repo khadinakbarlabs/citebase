@@ -18,26 +18,31 @@ const refusal = text => Object.assign(new Error(text), {raw: text, status: 400})
 function account(name = 'owner') {
   const clock = {now: Date.parse('2026-12-22T09:00:00Z')};
   const world = {name, clock, jobs: checkJobs(() => clock.now), runs: new Map(), started: [], imports: [], held: new Set(), fail: {}};
+  world.account = {limits: {maxMonthlyUsageUsd: 100}, current: {monthlyUsageUsd: 1}};
   world.status = value => { for (const run of world.runs.values()) run.status = value; };
   return world;
 }
+
+// What Apify answers when the account's plan or limit does not allow a start.
+const REFUSED_BY_APIFY = {status: 403, type: 'not-enough-usage-to-run-paid-actor'};
 
 // One browser tab with its own tab storage. `values` passes a duplicated or reloaded tab's storage on.
 function tab(world, {values = new Map(), storageFails = false, demo = false, work = true} = {}) {
   const calls = [], buttons = new Map(), dialogs = [];
   let session = world.name + '-session';
   const node = (tag, attrs = {}, ...children) => {
-    const el = {tag, attrs: attrs || {}, textContent: (attrs && attrs.text) || '', children: children.flat(Infinity).filter(Boolean), disabled: false,
+    const el = {get firstChild() { return this.children[0] || null; },
+      insertBefore(child, next) { const at = this.children.indexOf(next); this.children.splice(at < 0 ? this.children.length : at, 0, child); return child; },
+      tag, attrs: attrs || {}, textContent: (attrs && attrs.text) || '', children: children.flat(Infinity).filter(Boolean), disabled: false,
       listeners: {}, classList: {add() {}, remove() {}}, append(...more) { this.children.push(...more); }, appendChild(child) { this.children.push(child); return child; },
       addEventListener(type, handler) { this.listeners[type] = handler; }, setAttribute() {}, focus() {}, isConnected: true};
     if (tag === 'button') buttons.set(el.textContent, el);
     return el;
   };
   const CB = {
-    demo, hasProjectWork: work, ENGINES: [['chatgpt', 'ChatGPT']], sessionId: () => session, refreshed: 0, toasts: [],
+    demo, hasProjectWork: work, ENGINES: [['chatgpt', 'ChatGPT'], ['google-aio', 'Google AI Overviews'], ['perplexity', 'Perplexity']], sessionId: () => session, refreshed: 0, toasts: [],
     h: node, clear(el) { el.children = []; el.textContent = ''; return el; }, toast(text) { CB.toasts.push(text); }, refresh() { CB.refreshed++; },
-    money: {line: () => 'This will cost up to the limit.'}, roundName: r => r.snapshot,
-    usage: {guard: () => ({node: node('div'), bind() {}, verify: async () => {}}), usd: String, errorDetails: e => e.billing ? node('p') : null},
+    roundName: r => r.snapshot, plainText: String,
     async work(project, operation, data) {
       calls.push(operation);
       await turn();
@@ -63,6 +68,7 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
     async apify(method, url) {
       calls.push(method + ' ' + url.split('?')[0]);
       await turn();
+      if (url === 'users/me/limits') return world.account;
       if (method === 'POST') {
         world.recordedAtStart = world.recordedAtStart || plain(world.jobs.record('coffee').job);
         if (world.fail.start && world.started.length >= world.fail.start.after) throw world.fail.start.error;
@@ -78,6 +84,7 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
   const context = vm.createContext({window, document: {body: node('body'), querySelectorAll: () => []}, location: {hash: ''}, setTimeout, clearTimeout,
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [world.clock.now])); } static now() { return world.clock.now; } },
     sessionStorage: {getItem: k => values.get(k) ?? null, setItem(k, v) { if (storageFails) throw new Error('blocked'); values.set(k, String(v)); }, removeItem: k => values.delete(k)}});
+  vm.runInContext(source('usage.js'), context);
   vm.runInContext(source('check-job.js'), context);
   vm.runInContext(source('flows.js'), context);
   const flows = CB.flows;
@@ -89,16 +96,16 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
   };
   return {CB, flows, calls, buttons, dialogs, values, switchAccount(name) { session = name; },
     local: () => JSON.parse(values.get('cb.pending') || '[]'), count: what => calls.filter(c => c === what).length,
-    async open() { flows.aiCheck('coffee', {snapshots: []}); for (let i = 0; i < 6; i++) await turn(); return buttons.get('Yes, start the paid check'); },
+    async open() { flows.aiCheck('coffee', {snapshots: []}); for (let i = 0; i < 6; i++) await turn(); return buttons.get('Start the AI check'); },
     async start() { const go = await this.open(); await go.listeners.click(); }};
 }
 const text = el => [el.textContent, ...(el.children || []).map(text)].join(' ');
 
-test('the receipt is saved in the account before the first paid start and after every accepted run', async () => {
+test('the account is checked and the receipt is saved before the first start and after every accepted run', async () => {
   const world = account(), first = tab(world);
   await first.start();
   assert.deepEqual(world.recordedAtStart, {at: '2026-12-22T09:00:00.000Z', round: 'baseline', append: false, runs: [], start_state: 'starting', import_state: null});
-  assert.deepEqual(first.calls.slice(1), ['check_job_save', 'POST acts/owner~check/runs', 'check_job_save', 'POST acts/owner~check/runs', 'check_job_save']);
+  assert.deepEqual(first.calls, ['quote_cost', 'GET users/me/limits', 'check_job_save', 'POST acts/owner~check/runs', 'check_job_save', 'POST acts/owner~check/runs', 'check_job_save']);
   const saved = world.jobs.record('coffee').job;
   assert.deepEqual(saved.runs, [RUN(1), RUN(2)]);
   assert.equal(saved.start_state, null);
@@ -293,7 +300,7 @@ test('a tab left open cannot wipe or bring back a check that moved on elsewhere'
 });
 
 test('an unknown start outcome and a declined start are shown for review on every device', async () => {
-  for (const [error, wanted, state] of [[Object.assign(new Error('declined'), {billing: true}), /declined part of the check for billing/, 'partial'],
+  for (const [error, wanted, state] of [[Object.assign(new Error('declined'), REFUSED_BY_APIFY), /started only part of this check/, 'partial'],
     [new Error('Could not reach Apify.'), /previous start needs review/, 'uncertain']]) {
     const world = account(), one = tab(world);
     world.fail.start = {after: 1, error};
@@ -309,7 +316,7 @@ test('an unknown start outcome and a declined start are shown for review on ever
 
 test('a check that was refused before any run leaves no receipt', async () => {
   const world = account(), one = tab(world);
-  world.fail.start = {after: 0, error: Object.assign(new Error('declined'), {billing: true})};
+  world.fail.start = {after: 0, error: Object.assign(new Error('declined'), REFUSED_BY_APIFY)};
   await one.start();
   assert.equal(world.jobs.record('coffee').job, null);
   assert.deepEqual(one.local(), []);
@@ -319,7 +326,7 @@ test('a start that is still being recorded shows as progress elsewhere, and as a
   const world = account(), one = tab(world), go = await one.open();
   let release;
   const post = one.CB.apify;
-  one.CB.apify = async (...args) => { await new Promise(resolve => { release = resolve; }); return post(...args); };
+  one.CB.apify = async (...args) => { if (args[0] === 'POST') await new Promise(resolve => { release = resolve; }); return post(...args); };
   go.listeners.click();
   for (let i = 0; i < 6; i++) await turn();
   const phone = tab(world);
@@ -329,7 +336,7 @@ test('a start that is still being recorded shows as progress elsewhere, and as a
   release();
 });
 
-test('when a step cannot be recorded, no further paid run starts', async () => {
+test('when a step cannot be recorded, no further run starts', async () => {
   const world = account(), one = tab(world);
   world.fail.check_job_save = [null, () => lost(), () => lost(), () => lost()];
   world.fail.check_job_get = () => lost();
@@ -377,4 +384,79 @@ test('a check started before receipts were saved is still finished', async () =>
   values.set('cb.pending', JSON.stringify([{project: 'coffee', round: 'baseline', append: false, runs: [RUN(1)], at: '2026-12-22T08:00:00.000Z'}]));
   assert.ok((await tab(world, {values}).flows.watch('coffee')).imported);
   assert.equal(world.imports.length, 1);
+});
+
+/* ---------- the AI check window ---------- */
+const MONEY = /charge|cost|price|\bfee|paid|spend|bill|credit|usage|budget|allowance|\$/i;
+const seen = el => [el.textContent, (el.attrs && (el.attrs['aria-label'] || el.attrs.title)) || '', ...(el.children || []).map(seen)].join(' ');
+const nodes = el => [el, ...(el.children || []).flatMap(nodes)];
+const QUOTE = [{name: 'Assistants', actor: 'owner/check', times: 1, max_cost_per_run_usd: 1,
+  input: {platforms: ['chatgpt', 'perplexity'], customQueries: ['best payroll tool', 'payroll for startups']}},
+{name: 'Google AI Overviews', actor: 'owner/google', times: 2, max_cost_per_run_usd: 0.5, input: {queries: ['best payroll tool']}}];
+
+test('the window lists the questions, the answers it collects and one start button, without a word about charges', async () => {
+  const world = Object.assign(account(), {quote: QUOTE}), one = tab(world), go = await one.open();
+  const dialog = one.dialogs[0], words = seen(dialog.body);
+  assert.match(words, /Up to 6 answers from 3 AI tools/);
+  assert.match(words, /2 questions/);
+  assert.deepEqual(nodes(dialog.body).filter(n => n.tag === 'li').map(n => n.textContent), ['best payroll tool', 'payroll for startups']);
+  assert.doesNotMatch(words + seen(dialog.foot), MONEY);
+  assert.deepEqual(dialog.foot.children.map(n => n.textContent), ['About this check', 'Cancel', 'Start the AI check']);
+  const about = dialog.foot.children[0].attrs;
+  assert.deepEqual([about.href, about.target, about.rel], ['../glossary/#checks', '_blank', 'noopener noreferrer']);
+  await go.listeners.click();
+  assert.equal(world.started.length, 3);
+});
+
+test('every run starts with its own cap', async () => {
+  const world = Object.assign(account(), {quote: QUOTE}), one = tab(world), urls = [], send = one.CB.apify;
+  one.CB.apify = (method, url, body) => { if (method === 'POST') urls.push(url); return send(method, url, body); };
+  await one.start();
+  assert.deepEqual(urls, ['acts/owner~check/runs?maxTotalChargeUsd=1', 'acts/owner~google/runs?maxTotalChargeUsd=0.5', 'acts/owner~google/runs?maxTotalChargeUsd=0.5']);
+});
+
+test('a check with a run that has no cap offers no start at all', async () => {
+  for (const cap of [undefined, null, 0, NaN]) {
+    const world = Object.assign(account(), {quote: [QUOTE[0], {...QUOTE[1], max_cost_per_run_usd: cap}]}), one = tab(world);
+    assert.equal(await one.open(), undefined);
+    assert.match(seen(one.dialogs[0].body), /Apify did not start this check\. Open your Apify account to see why\.\s+Nothing was started\.\s+Open Apify/);
+    assert.deepEqual(world.started, []);
+  }
+});
+
+test('without room in the account nothing starts, nothing is recorded, and one plain sentence says so', async () => {
+  const world = account(), one = tab(world), go = await one.open();
+  world.account = {limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 4}};   // it changed while the window was open
+  await go.listeners.click();
+  const dialog = one.dialogs[0];
+  assert.match(seen(dialog.body), /Apify did not start this check\. Open your Apify account to see why\.\s+Nothing was started\./);
+  assert.doesNotMatch(seen(dialog.body) + seen(dialog.foot), MONEY);
+  const link = nodes(dialog.body).find(n => n.textContent === 'Open Apify').attrs;
+  assert.deepEqual([link.href, link.target, link.rel], ['https://console.apify.com/billing', '_blank', 'noopener noreferrer']);
+  assert.deepEqual(world.started, []);
+  assert.equal(one.count('check_job_save'), 0);
+  // With room again the same button works.
+  world.account = {limits: {maxMonthlyUsageUsd: 50}, current: {monthlyUsageUsd: 4}};
+  await go.listeners.click();
+  assert.equal(world.started.length, 2);
+});
+
+test('a check that stops halfway says how many runs started', async () => {
+  const world = account(), one = tab(world);
+  world.fail.start = {after: 1, error: Object.assign(new Error('declined'), REFUSED_BY_APIFY)};
+  await one.start();
+  const words = seen(one.dialogs[0].body);
+  assert.match(words, /Apify started 1 of 2 runs, then stopped\. Open your Apify account to see why\.\s+Nothing else will start\./);
+  assert.match(words, /See the started runs in Activity/);
+  assert.doesNotMatch(words, MONEY);
+});
+
+test('only the newest plan can start a check', async () => {
+  const world = account(), one = tab(world), old = await one.open();
+  const boxes = nodes(one.dialogs[0].body).find(n => n.tag === 'fieldset');
+  boxes.listeners.change();                       // a tick changed: the old button is gone and does nothing
+  assert.deepEqual(one.dialogs[0].foot.children.map(n => n.textContent), ['About this check', 'Cancel']);
+  await old.listeners.click();
+  assert.deepEqual(world.started, []);
+  assert.equal(one.count('check_job_save'), 0);
 });

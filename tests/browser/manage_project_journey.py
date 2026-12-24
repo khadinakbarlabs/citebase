@@ -3,7 +3,7 @@ brand details in Settings › Project setup, and the AI tool picker in the Run A
 covers competitors on AI answers › Competitors, keywords on Google › Keywords and a failed to-do read.
 
 Run through project_work_journey.py, which supplies the page, the in-memory account and the request log.
-Nothing here reaches a real service: the paid start is answered by a local fixture.
+Nothing here reaches a real service: the start of a check is answered by a local fixture.
 """
 import os
 from pathlib import Path
@@ -137,36 +137,38 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     page.goto(base + f"/app/#/p/{project}/settings/setup?step=research")
     expect(page.get_by_role("region", name="Tracked questions").get_by_label("questions used", exact=False)).to_have_text("5 of 50")
 
-    # ---- brand details ----
-    brand = page.get_by_role("region", name="Brand details")
-    expect(brand.get_by_role("heading", name="Bakery", exact=True)).to_be_visible()
-    expect(brand).to_contain_text("United Kingdom")
-    expect(brand).to_contain_text("Old Bakery")
-    brand.get_by_role("button", name="Edit", exact=True).click()
-    name = brand.get_by_label("Brand name", exact=True)
+    # ---- the business: name, other names, country and language, each corrected in place and saved at once ----
+    about = page.get_by_role("region", name="About this website")
+    fact = lambda key: about.locator(f'[data-fact="{key}"]')
+    expect(fact("name")).to_contain_text("Bakery")
+    expect(fact("country")).to_contain_text("United Kingdom")
+    expect(fact("other_names")).to_contain_text("Old Bakery")
+    about.get_by_role("button", name="Edit name").click()
+    name = about.get_by_role("textbox", name="Name", exact=True)
     expect(name).to_be_focused()
     name.fill("")
-    brand.get_by_role("button", name="Save", exact=True).click()
-    expect(brand.get_by_role("status")).to_have_text("Enter your brand name.")
+    name.press("Enter")
+    expect(about.get_by_role("alert").filter(has_text="Your business needs a name.")).to_be_visible()
     name.fill("Bakery and Co")
-    brand.get_by_role("button", name="Remove name Old Bakery", exact=True).click()
-    other = brand.get_by_label("Another name for the brand", exact=True)
-    other.fill("The Bakery, Bakery Co")
-    other.press("Enter")
-    expect(brand.get_by_role("list", name="Other names for the brand").get_by_role("listitem")).to_have_count(2)
-    brand.locator("select").select_option("ie")
-    brand.get_by_label("Language code").fill("ga")
     shot("brand-details-editing")
-    brand.get_by_role("button", name="Save", exact=True).click()
-    expect(brand.get_by_role("heading", name="Bakery and Co", exact=True)).to_be_visible()
-    expect(brand).to_contain_text("Ireland")
-    expect(brand).to_contain_text("The Bakery")
-    expect(brand).not_to_contain_text("Old Bakery")
+    name.press("Enter")
+    expect(fact("name")).to_contain_text("Bakery and Co")
+    about.get_by_role("button", name="Edit other names").click()
+    about.get_by_role("textbox", name="Other names").fill("The Bakery, Bakery Co, the bakery")
+    about.get_by_role("textbox", name="Other names").press("Enter")
+    expect(fact("other_names")).to_contain_text("The Bakery, Bakery Co")
+    for key, label, choice in (("country", "Country", "Ireland"), ("language", "Language", "Irish")):
+        about.get_by_role("button", name=f"Edit {key}").click()
+        about.get_by_role("combobox", name=label).select_option(label=choice)
+        fact(key).get_by_role("button", name="Save", exact=True).click()
+        expect(fact(key).get_by_role("combobox")).to_have_count(0)
+        expect(fact(key)).to_contain_text(choice)
+    expect(fact("other_names")).not_to_contain_text("Old Bakery")
     shot("brand-details")
     page.reload()
-    expect(brand.get_by_role("heading", name="Bakery and Co", exact=True)).to_be_visible()
-    expect(brand).to_contain_text("Ireland")
-    expect(brand).to_contain_text("Bakery Co")
+    expect(fact("name")).to_contain_text("Bakery and Co")
+    expect(fact("country")).to_contain_text("Ireland")
+    expect(fact("other_names")).to_contain_text("Bakery Co")
     history = call("get_history", {"project": project})
     assert history["brand"] == {"name": "Bakery and Co", "domain": "bakery.example", "site": "https://bakery.example/",
                                 "competitors": ["Rival Bakes"], "aliases": ["The Bakery", "Bakery Co"]}, history["brand"]
@@ -185,16 +187,16 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     page.get_by_role("button", name="Run AI check", exact=True).last.click()
     dialog = page.get_by_role("dialog", name="AI check")
     tools = dialog.get_by_role("group", name="AI tools to ask")
-    start = dialog.get_by_role("button", name="Yes, start the paid check")
+    start = dialog.get_by_role("button", name="Start the AI check")
     expect(start).to_be_enabled()
-    # The first price follows the project's first saved check, and the request names no tools.
+    # The first plan follows the project's first saved check, and the request names no tools.
     assert "platforms" not in quotes()[-1]
     for label, on in (("ChatGPT", True), ("Google AI Overviews", True), ("Perplexity", False), ("Claude", False)):
         box = tools.get_by_label(label, exact=True)
         expect(box).to_be_checked() if on else expect(box).not_to_be_checked()
     asked = len(quotes())
     tools.get_by_label("Perplexity", exact=True).check()
-    # The old start button goes at once; the new price is asked for with the ticked tools.
+    # The old start button goes at once; the new plan is asked for with the ticked tools.
     expect(start).to_have_count(0)
     expect(start).to_be_enabled()
     assert len(quotes()) == asked + 1 and quotes()[-1]["platforms"] == ["chatgpt", "google-aio", "perplexity"], quotes()[-1]
@@ -209,9 +211,11 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     assert quotes()[-1]["platforms"] == ["chatgpt"], quotes()[-1]
     quoted = call("quote_cost", {"pack": "ai_check_pilot", "project": project, "platforms": ["chatgpt"]})["ready_runs"]
     assert len(quoted) == 1 and quoted[0]["input"]["platforms"] == ["chatgpt"], quoted
-    expect(dialog.locator(".runlist li")).to_have_count(1)
+    asks = quoted[0]["input"]["customQueries"]
+    expect(dialog.locator(".check-questions li")).to_have_text(asks)
+    expect(dialog.locator(".check-count")).to_have_text(f"Up to {len(asks)} answer{'' if len(asks) == 1 else 's'} from 1 AI tool")
 
-    # The start sends exactly the runs that were priced last, each with its own spending cap.
+    # The start sends exactly the runs that were planned last, each with its own cap.
     started = []
 
     def pretend_start(route):
@@ -248,8 +252,9 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     expect(sample.get_by_role("status")).to_have_text("Practice only. Sign in to save.")
     expect(total).to_have_text("15 of 50")
     page.goto(base + "/app/?demo=1#/p/acme-payroll/settings/setup")
-    expect(page.get_by_role("region", name="Brand details")).to_contain_text("Sample: sign in to edit")
-    expect(page.get_by_role("region", name="Brand details").get_by_role("button", name="Edit")).to_have_count(0)
+    about = page.get_by_role("region", name="About this website")
+    expect(about).to_contain_text("Sample: sign in to edit your own")
+    expect(about.get_by_role("button")).to_have_count(0)
     assert len(ops) == before, "The sample must not call the service"
     if errors is not None:
         # The one refusal in this journey is the out-of-date list above. Nothing else may have failed.

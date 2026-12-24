@@ -94,19 +94,19 @@
 
   function schedule(project, done) {
     const frequency = h('select', {'aria-label': 'Frequency'}, ['monthly', 'weekly', 'daily'].map(value => h('option', {value, text: value})));
-    const paid = h('input', {type: 'checkbox'});
+    const asksAi = h('input', {type: 'checkbox'});
     const status = h('div', {'aria-live': 'polite'});
     const controls = h('div', {class: 'form'}, h('label', {class: 'field'}, 'Repeat', frequency),
-      h('label', {class: 'check'}, paid, ' Include paid AI checks each time'), status);
+      h('label', {class: 'check'}, asksAi, ' Ask the AI tools each time'), status);
     const dlg = CB.flows.dialog('Schedule project rechecks', controls, [{label: 'Close', ghost: true}]);
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const confirm = button('Enable schedule', enable);
+    dlg.foot.insertBefore(CB.flows.aboutLink(), dlg.foot.firstChild);
     dlg.foot.append(confirm);
     let plan, revision = 0;
     const existing = schedulesFor([{project}]);
     async function preview() {
       const version = ++revision;
-      if (plan && plan.usage) plan.usage.bind(null);
       plan = null; confirm.disabled = true;
       CB.clear(status).append(h('p', {text: 'Preparing your schedule…'}));
       try {
@@ -118,38 +118,28 @@
         }
         const result = await CB.tool('schedule_checks', {project, frequency: frequency.value});
         if (version !== revision || !dlg.el.open) return;
-        const extra = paid.checked ? (result.ai_checks || {}).runs || [] : [];
-        CB.clear(status).append(h('p', {text: result.when + ' · ' + timezone + '. Apify bills platform usage to your account.'}));
-        if (paid.checked && (!extra.length || extra.some(r => !(Number.isFinite(r.suggested_max_cost_usd) && r.suggested_max_cost_usd > 0 && Number.isInteger(r.times) && r.times > 0)))) {
-          status.append(h('p', {text: 'A paid plan needs saved buying questions and a spending cap for each run. You can schedule just the site check.'}));
+        const extra = asksAi.checked ? (result.ai_checks || {}).runs || [] : [];
+        CB.clear(status).append(h('p', {text: result.when + ' · ' + timezone + '.'}));
+        if (asksAi.checked && !extra.length) {
+          status.append(h('p', {text: 'Save your buying questions first, so there is something to ask. You can schedule just the site check.'}));
+          return;
+        }
+        // Every AI run needs its own cap. Without one the schedule cannot be turned on.
+        if (extra.some(r => !(Number.isFinite(r.suggested_max_cost_usd) && r.suggested_max_cost_usd > 0 && Number.isInteger(r.times) && r.times > 0))) {
+          status.append(CB.usage.errorDetails({refused: true}));
           return;
         }
         const cap = extra.reduce((sum,run) => sum + run.times * run.suggested_max_cost_usd,0);
-        const usage = extra.length ? CB.usage.guard(cap,{
-          frequency:frequency.value, paidRuns:extra.reduce((count,run) => count + run.times,0)
-        }) : null;
-        plan = {cron: result.cron, runs: [result.free_site_check, ...extra], usage}; confirm.disabled = false;
-        if (usage) {status.append(usage.node); usage.bind(confirm);}
+        plan = {cron: result.cron, runs: [result.free_site_check, ...extra], cap: extra.length ? cap : null}; confirm.disabled = false;
       } catch (error) { if (version === revision && dlg.el.open) CB.clear(status).append(CB.usage.errorDetails(error) || h('p', {role: 'alert', text: error.message})); }
     }
     async function enable() {
       if (!plan || confirm.disabled) return;
       const approved = plan;
-      confirm.disabled = frequency.disabled = paid.disabled = true;
+      confirm.disabled = frequency.disabled = asksAi.disabled = true;
       let submitted = false;
       try {
-        if (approved.usage) {
-          approved.usage.bind(null);
-          try { await approved.usage.verify(); }
-          catch (error) {
-            if (dlg.el.open) {
-              frequency.disabled = paid.disabled = false;
-              approved.usage.bind(confirm);
-            }
-            return;
-          }
-          confirm.disabled = true;
-        }
+        if (approved.cap != null) await CB.usage.verify(approved.cap);
         if (!dlg.el.open) return;
         const actions = [];
         for (const run of approved.runs) {
@@ -165,14 +155,19 @@
         if (dlg.el.open) { dlg.close(); CB.toast('Schedule enabled'); if (done) done(); }
       } catch (error) {
         if (!dlg.el.open) return;
-        const billing = CB.usage.errorDetails(error);
-        if (billing) { CB.clear(status).append(billing); return; }
+        const refused = CB.usage.errorDetails(error);
+        if (refused) {
+          CB.clear(status).append(refused);
+          // Nothing was sent yet: another choice, or another try, is fine.
+          if (!submitted) confirm.disabled = frequency.disabled = asksAi.disabled = false;
+          return;
+        }
         CB.clear(status).append(h('p', {role: 'alert', text: submitted ? 'Check your Apify schedules to see whether this schedule was created.' : error.message}));
         if (submitted) status.append(consoleLink('', 'Review schedules ↗'));
-        else confirm.disabled = frequency.disabled = paid.disabled = false;
+        else confirm.disabled = frequency.disabled = asksAi.disabled = false;
       }
     }
-    frequency.addEventListener('change', preview); paid.addEventListener('change', preview);
+    frequency.addEventListener('change', preview); asksAi.addEventListener('change', preview);
     preview();
   }
 

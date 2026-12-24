@@ -27,28 +27,30 @@
         .map(t => h('th', {text:t})))), h('tbody', {}, ...rows)));
   }
 
-  // The paid run itself is started by the user's assistant after a yes; here the user sees the limit and imports the run.
+  // The run itself is started by the user's assistant after a yes; here the user sees the pages and imports the run.
   function runPanel(slug, reload) {
     const status = h('p', {class:'note', 'aria-live':'polite'});
-    const box = h('details', {class:'plan-guidelines speed-run'}, h('summary', {text:'Run a paid speed check'}), status);
+    const box = h('details', {class:'plan-guidelines speed-run'}, h('summary', {text:'Run a speed check'}), status);
     let loaded = false;
     box.addEventListener('toggle', async () => {
       if (!box.open || loaded) return;
       loaded = true;
-      status.textContent = 'Pricing the check…';
+      status.textContent = 'Getting your pages…';
       try {
         const plan = await CB.work(slug, 'speed_plan', {});
         const job = plan.jobs && plan.jobs[0];
-        if (!job) { status.textContent = plan.next; return; }
-        const ask = 'Use Citebase project_work speed_plan for project "' + slug + '", tell me the cost and ask me before running it.';
+        if (!job) {
+          status.textContent = (plan.pages || []).length ? 'This check cannot start right now. Try again later.' : 'Run a site audit first, so Citebase knows your main pages.';
+          return;
+        }
+        const ask = 'Use Citebase project_work speed_plan for project "' + slug + '", tell me which pages it tests and ask me before running it.';
         status.replaceWith(
           h('p', {class:'note', text:'Tests ' + plan.pages.length + (plan.pages.length === 1 ? ' page' : ' pages') +
-            ' on mobile with Google PageSpeed through Citebase’s own Apify Actor, on your Apify account. ' +
-            CB.money.line(job.maxTotalChargeUsd, job.platform_usage_separate === false)}),
+            ' on mobile with Google PageSpeed.'}),
           h('ul', {class:'speed-pages'}, plan.pages.map(p => h('li', {text:path(p)}))),
           h('p', {class:'note', text:'Ask your AI assistant to run it, or paste this request:'}), CB.flows.copyBox(ask, 'Copy request'),
           importForm(slug, reload));
-      } catch (e) { status.textContent = e.message || 'Could not price the check.'; }
+      } catch (e) { status.textContent = e.message || 'Could not get your pages.'; }
     });
     return box;
   }

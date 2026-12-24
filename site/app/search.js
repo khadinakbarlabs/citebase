@@ -289,7 +289,7 @@
       .forEach(function (node) { if (node) body.append(node); });
   }
   // Not connected: one main card with the single Connect button over a soft chart labelled "Sample",
-  // then the other free connections as quiet rows. The sample chart is a fixed shape, not anyone's numbers.
+  // then the other connections as quiet rows. The sample chart is a fixed shape, not anyone's numbers.
   var SAMPLE_SHAPE = [18, 21, 20, 24, 23, 27, 26, 30, 29, 33, 35, 34, 38, 41];
   var MORE = [['ga4', 'Google Analytics 4', 'Count the visits that come from ChatGPT and other AI tools.'],
     ['gbp', 'Google Business Profile', 'See your stars and reviews from Google Maps.'],
@@ -308,7 +308,7 @@
       h('div', { class: 'c4-sample', 'aria-hidden': 'true' }, chart),
       h('span', { class: 'c4-pill sample c4-sample-tag', text: 'Sample' }),
       h('div', { class: 'c4-empty-over' }, (CB.logoTile && CB.logoTile('gsc', 'xl')) || null,
-        h('h3', { text: 'Connect Search Console to fill this page', title: 'See which Google searches bring people to you. Citebase only reads your numbers and cannot change anything in Google. No charge. Disconnect any time.' }),
+        h('h3', { text: 'Connect Search Console to fill this page', title: 'See which Google searches bring people to you. Citebase only reads your numbers and cannot change anything in Google. Disconnect any time.' }),
         action)));
     var href = CB.nav ? CB.nav.href(slug, 'connections') : null;
     body.append(h('details', { class: 'card sr-card c4-more sr-fold', 'aria-label': 'More numbers you can add' },

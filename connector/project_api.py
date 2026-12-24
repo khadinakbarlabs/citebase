@@ -8,6 +8,7 @@ from work_auth import CallerError
 
 # Each entry is (HTTP method, resource, operation, ID field populated from path).
 ROUTES = (
+    ("GET", "business", "business_get", None), ("PATCH", "business", "business_save", None),
     ("GET", "onboarding", "onboarding_get", None), ("POST", "onboarding/suggestions", "onboarding_suggest", None),
     ("PATCH", "onboarding", "onboarding_save", None), ("PATCH", "questions", "questions_update", None),
     ("GET", "seo-plan", "seo_plan", None), ("GET", "research", "research_get", None),

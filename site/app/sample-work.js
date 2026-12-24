@@ -87,7 +87,7 @@
           body:'Hello, your tools page helps founders with their first hires. Would a plain cost table for payroll be useful to add?\n\nAcme Payroll'}}];
   }
   const sampleProspects = project => project === 'acme-payroll' ? [prospect(project), approvedProspect(), ...laterProspects()] : [prospect(project)];
-  // Fictional prices for the sample only: each tracked check has its own small cap.
+  // Made-up caps for the sample only: each tracked check has its own.
   function sampleTracking(d, data) {
     const searching = data.track_ranks || data.track_bing;
     const terms = searching ? (data.rank_terms || ((d.search_demand || {}).gaps || []).map(g => g.query).slice(0,30)) : [];
@@ -99,17 +99,16 @@
     const perRun = Math.round(((data.track_ranks ? 0.004 * Math.max(terms.length,1) : 0) + (data.track_bing ? 0.008 * Math.max(terms.length,1) : 0) +
       (data.track_backlinks ? 0.0005 * sites : 0) + rivalCost) * 1e4) / 1e4;
     const budget = data.monthly_budget_usd;
-    if (budget != null && perRun <= 0) throw new Error('This schedule has no paid checks, so it needs no spending limit.');
+    if (budget != null && perRun <= 0) throw new Error('This schedule only reads the website, so it needs no monthly limit.');
     const allowance = budget != null ? Math.floor(budget / perRun) * checks : data.monthly_allowance || checks;
-    if (budget != null && allowance < checks) throw new Error('This spending limit is below one run. Raise it or track less.');
+    if (budget != null && allowance < checks) throw new Error('These checks are more than the saved monthly limit. Track less, then try again.');
     const out = {checks_per_occurrence:checks,monthly_allowance:allowance,cap_per_occurrence_usd:perRun};
     if (budget != null || checks > 1) out.max_month_usd = Math.round(Math.floor(allowance / checks) * perRun * 100) / 100;
     if (budget != null) out.monthly_budget_usd = budget;
     if (checks > 1) {
       out.tracking = {search_terms:terms,linking_sites:sites,site:(d.brand || {}).site,country:'US'};
       if (data.track_bing) out.tracking.search_engines = ['google','bing'].filter(e => e === 'bing' || data.track_ranks);
-      if (rivals.length) Object.assign(out.tracking, {rivals, rival_searches:rivalRows, rivals_cost_usd:rivalCost,
-        rivals_note:'The rival snapshot runs on the first check of each month only; later checks that month skip it and spend nothing on it.'});
+      if (rivals.length) Object.assign(out.tracking, {rivals, rival_searches:rivalRows, rivals_cost_usd:rivalCost});
     }
     return out;
   }
@@ -169,7 +168,7 @@
       if(operation==='onboarding_get'){
         const local=project==='northwind-cafe', term=(queries[0]||{}).query || (local?'brunch near the station':'payroll software');
         const audience=local?'commuters and families':'small businesses', market=local?'United Kingdom':'United States';
-        const W=CB.setupWizard, parts=W?W.topicParts(term):{topic:term,kind:'thing'};
+        const W=CB.questionDrafts, parts=W?W.topicParts(term):{topic:term,kind:'thing'};
         const ideas=[...(W?W.draft(term,{country:parts.kind==='place'?'':market}).slice(0,2).map(r=>r.prompt):[`What is the best ${term}?`]),
           `Which ${parts.topic} would you recommend for ${audience}?`,
           ...rivals.slice(0,2).map(r=>`What are the best alternatives to ${r}?`)]
@@ -190,6 +189,7 @@
       const competitors=rivals.map(name=>({name,source:'Fictional comparison answers',observed_at:round.saved_on}));
       return {keywords,competitors,ai,pages:[],citations:[],coverage:{keywords:keywords.length,competitors:competitors.length,ai:ai.length,pages:0,citations:0}};
     }
+    if (operation === 'business_get') return CB.setupSample.facts(project);
     if (operation === 'project_focus') return CB.focusUI.demo(project,data);
     if (operation === 'seo_plan' && !CB.seoPlan) throw new Error('The plan is still loading.');
     if (operation === 'seo_plan') return CB.seoPlan.demo({...d,project});
@@ -215,7 +215,7 @@
           rank_terms:['payroll for small teams','payroll software uk','best payroll software']}))
     }] : []});
     if (operation === 'schedule_preview' && !data.include_ai) return {...data,project,scope:'site_only',site:(d.brand || {}).site,
-      engines:[],plan_id:'sample',platform_usage:'Sample preview. A real schedule incurs Apify platform usage.',...sampleTracking(d,data)};
+      engines:[],plan_id:'sample',...sampleTracking(d,data)};
     if (operation === 'alerts_list') return dated(sampleAlerts(project));
     if (operation === 'assistant_tasks') return sampleTask(project,data);
     if (operation === 'outreach_queue') return dated(sampleQueue(project));

@@ -59,13 +59,3 @@ test('the first result says which name was looked for when nothing was found', (
   assert.match(FR.model(d(0)).note, /looked for “acme\.example”/);
   assert.equal(FR.model(d(0.5)).note, '');
 });
-
-test('setup proposes a brand name, not a web address, and refuses a question as a topic', () => {
-  const W = load('setup-wizard.js').setupWizard;
-  assert.deepEqual(plain(W.brandFrom('www.mailotter.com')), {host: 'mailotter.com', name: 'Mailotter', letter: 'M'});
-  assert.equal(W.brandFrom('first-relay.example').name, 'First Relay');
-  const out = W.addTopic([], 'What is the best CRM for a small team?');
-  assert.deepEqual(plain(out.topics), []);
-  assert.match(out.error, /full question/);
-  assert.deepEqual(plain(W.addTopic([], 'CRM for small teams').topics), ['CRM for small teams']);
-});

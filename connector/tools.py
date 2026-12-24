@@ -9,6 +9,7 @@ import csv
 import datetime as dt
 import difflib
 import json
+import logging
 import math
 import os
 import re
@@ -18,6 +19,7 @@ import urllib.parse
 from collections import Counter
 from types import SimpleNamespace
 
+import fix_rules
 import scheduled_import
 from fact_checks import safe_evidence_urls
 
@@ -218,8 +220,26 @@ def clamp_pages(value: object) -> int:
         raise ValueError(f"max_pages must be a whole number from 1 to {MAX_AUDIT_PAGES}.") from err
 
 
-def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0) -> dict:
+AI_CRAWL_S = 45.0  # a shorter crawl when an AI reading follows, so the whole check still answers in time
+
+
+def read_business(audit: dict, ai_reading: bool = False) -> dict:
+    """What the crawled pages say about the business. Extra to the check: when reading fails the check still stands."""
+    import business  # here, not at the top: it uses modules that import this one
+    import business_ai
+    try:
+        facts = business.build(audit)
+    except Exception as err:  # odd pages must not cost the user the whole site check
+        logging.getLogger("citebase").warning("The business facts of a site check could not be read: %s", type(err).__name__)
+        facts = business.empty(audit["origin"])
+    return business_ai.read(audit, facts) if ai_reading else facts
+
+
+def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0, ai_reading: bool = False) -> dict:
+    """ai_reading: also let an AI model read the pages (business_ai.py). It costs money, so only after a clear yes."""
     max_pages = clamp_pages(max_pages)
+    if ai_reading:
+        time_budget = min(time_budget, AI_CRAWL_S)
     try:
         audit = sa.crawl(_clean_url(url), max_pages, 0.2, time_budget)
     except SystemExit as err:
@@ -235,14 +255,17 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0) -> dict:
                 "counts": {"fail": 1, "warn": 0, "pass": 0}, "status": "unreadable",
                 "headline": detail + " No score was given.",
                 "problems": [{"level": "fail", "area": "technical", "check": "Site could not be read",
-                              "detail": detail[:300], "example_urls": [audit["start"][:300]]}],
+                              "detail": detail[:300], "example_urls": [audit["start"][:300]],
+                              "how_to_fix": fix_rules.how_to_fix("Site could not be read")}],
+                "business": None,
                 "passed": [], "limits": limits,
                 "next": "Tell the user the site could not be read and why. Do not show a score. Ask them to check the "
                         "address, or to let crawlers in, then run the check again."}
     checks = sa.score(audit)
     summary = sa.summarise(checks)
     problems = [{"level": c["level"], "area": c["area"], "check": c["check"], "detail": c["detail"][:300],
-                 "example_urls": [str(u)[:300] for u in c["urls"][:3]], "money": bool(c.get("money"))}
+                 "example_urls": [str(u)[:300] for u in c["urls"][:3]], "money": bool(c.get("money")),
+                 "how_to_fix": fix_rules.how_to_fix(c["check"])}
                 for c in checks if c["level"] != "pass"][:MAX_PROBLEMS]
     partial = bool(audit.get("stopped_early"))
     if partial:
@@ -264,6 +287,7 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0) -> dict:
             "counts": {k: summary[k] for k in ("fail", "warn", "pass")},
             "status": "partial" if partial else "ok", "headline": headline,
             "problems": problems,
+            "business": read_business(audit, ai_reading),
             "passed": [c["check"] for c in checks if c["level"] == "pass"],
             "limits": limits,
             "next": nxt}
@@ -310,7 +334,10 @@ ASK_FIRST = ("Show the user cost_line (this is a paid check billed to their own 
 
 
 def job_pricing(job: str, today: dt.date) -> dict:
-    spec = PRICES["jobs"].get(job, {})
+    import ai_model  # here, not at the top: it imports this module
+    spec = PRICES["jobs"].get(job) or PRICES["inside"].get(job, {})
+    if spec.get("free_plan") and not ai_model.on_paying_plan():
+        return {**spec, **spec["free_plan"]}
     update = spec.get("scheduled_update")
     if update and today >= dt.date.fromisoformat(update["from"]):
         return {**spec, **update["rates"]}
@@ -332,13 +359,13 @@ def quote_cost(items: list[dict] | None = None, pack: str | None = None, today: 
     if not items or len(items) > 50:
         raise ValueError("Send a pack name (for example 'starter') or between 1 and 50 items, each like "
                          "{\"job\": \"serp_page\", \"units\": 15}.")
-    lines, warnings, run_caps = [], [], []
+    lines, warnings, run_caps, started_by = [], [], [], []
     total = compute_total = runnable = runnable_optional = 0.0
     for item in items:
         job = str(item.get("job", ""))
         spec = job_pricing(job, today)
         if not spec:
-            raise ValueError(f"Unknown job '{job}'. Valid jobs: {', '.join(sorted(PRICES['jobs']))}.")
+            raise ValueError(f"Unknown job '{job}'. Valid jobs: {', '.join(sorted({**PRICES['jobs'], **PRICES['inside']}))}.")
         try:
             units = float(item.get("units", 0))
             requests = int(item.get("requests", 1))
@@ -370,14 +397,19 @@ def quote_cost(items: list[dict] | None = None, pack: str | None = None, today: 
             # One cap per Actor run. A job split over several runs (requests) gets an equal share each, so a cap
             # meant for the whole job can never be applied to every run.
             runs = max(requests, 1)
-            run_caps.append({"job": job, "actor": spec["actor"], "runs": runs,
-                             "units_per_run": round(units / runs, 2),
-                             "max_cost_per_run_usd": _cap((cost + parts["optional"]) / runs)})
+            if spec.get("started_by"):  # Citebase starts this one itself: there is no Actor run for the assistant to start
+                started_by.append(f"{job} is started by {spec['started_by']}, never by an Actor run of your own.")
+            else:
+                run_caps.append({"job": job, "actor": spec["actor"], "runs": runs,
+                                 "units_per_run": round(units / runs, 2),
+                                 "max_cost_per_run_usd": _cap((cost + parts["optional"]) / runs)})
         lines.append(line)
     cannot_run_yet = bool(warnings)
     cap = _cap(round(runnable, 4) + round(runnable_optional, 4)) if runnable else 0.0
     many = len(run_caps) > 1 or any(r["runs"] > 1 for r in run_caps)
-    if cap and many:
+    if cap and not run_caps:
+        how_to_run = ASK_FIRST + "Then: " + " ".join(started_by)
+    elif cap and many:
         how_to_run = (ASK_FIRST + "Then start the runs listed in run_caps. " + OWN_ACTORS + " " + CAP_PER_RUN
                       + " All runs together stay at about suggested_cap_usd. " + RUN_ONCE + " "
                       + ("Run only the jobs that can run now; see warnings. " if cannot_run_yet else "") + WEB_FALLBACK)
@@ -388,6 +420,8 @@ def quote_cost(items: list[dict] | None = None, pack: str | None = None, today: 
     else:
         how_to_run = ("Do not run these yet: " + " ".join(warnings) + " Tell the user the date, and offer another "
                       "way to get the same answer meanwhile. " + WEB_FALLBACK)
+    if run_caps and started_by:
+        how_to_run += " " + " ".join(started_by)
     return {"pack": name or None, "pack_about": pack_about, "lines": lines, "total_usd": round(total, 4),
             "suggested_cap_usd": cap, "cost_line": cost_line(cap) if cap else None, "run_caps": run_caps,
             "how_to_run": how_to_run,
@@ -740,58 +774,6 @@ def schedule_plan(project: str, url: str | None, frequency: str | None = "weekly
 
 
 # ---------------------------------------------------------------- recommendations
-# (match on check-name prefix) -> plain-language step
-STEP_RULES = [
-    ("robots.txt reachable", "Make sure your site's robots file loads", "If it can't load, search engines and AI tools may skip you.", "your site builder or host", "30 minutes"),
-    ("Search + AI crawler access", "Let search engines and AI answer tools read your site", "Your robots file blocks a search or answer bot, so it can't read or recommend you. (Blocking training-only bots is fine.)", "your site builder or host", "30 minutes"),
-    ("HTTP redirects to HTTPS", "Make the secure version (https) the only version", "Visitors and search engines should always land on the secure address.", "your site builder or host", "1 hour"),
-    ("Content present in server HTML", "Make your page text visible without JavaScript", "Many AI tools only read the text the server sends. If it's empty to them, they can't recommend you.", "your site builder or host", "1 to 3 days"),
-    ("Broken internal pages", "Fix pages that show errors", "Broken pages waste visitors' time and search engines' trust.", "you or your site builder", "1 to 2 hours"),
-    ("Unreachable pages", "Find out why some pages can't be reached", "Pages that don't load can't be found or recommended.", "your site builder or host", "1 hour"),
-    ("XML sitemap", "Add a sitemap", "A sitemap is a list of your pages that helps search engines find them all.", "you or your site builder", "1 hour"),
-    ("Soft 404", "Make missing pages say 'not found' properly", "Right now missing pages look like real pages to search engines.", "your site builder or host", "1 hour"),
-    ("Title tag present", "Give every page a clear title", "The title is the first thing search results and AI tools read.", "you", "2 hours"),
-    ("Title length", "Make sure each title says what the page is about", "A title that is just a few words, or a huge pile of words, tells nobody what the page is for.", "you", "1 hour"),
-    ("Unique title", "Make each page title different", "Repeated titles make pages look like copies of each other.", "you", "1 hour"),
-    ("Exactly one H1", "Give every page one main headline", "One clear headline tells readers and search engines what the page is about.", "you", "1 hour"),
-    ("Meta description present", "Write a short summary for your home page and pages that sell", "It's the line shown under your link in search results. Other pages don't need one. Low priority.", "you", "1 hour"),
-    ("Mobile viewport", "Make the site work properly on phones", "Most visitors use phones; search engines judge the phone version.", "your site builder or host", "1 hour"),
-    ("Canonical tag", "Tell search engines which address is the main one for each page", "It stops duplicate versions from competing with each other.", "your site builder or host", "1 hour"),
-    ("Pages blocked for Google or AI search bots", "Let Google and AI search bots read your key pages", "A page your robots file blocks cannot rank or be quoted. Check each Disallow line hides only what you mean to hide.", "your site builder or host", "30 minutes"),
-    ("Canonical targets work", "Point each canonical tag at a live page", "When it points to a missing or redirecting address, Google may index neither page.", "your site builder or host", "1 hour"),
-    ("Sitemap lists only live", "Keep only live, indexable pages in your sitemap", "Redirects, errors and noindex pages in the sitemap waste Google's visits and hide real problems.", "your site builder or host", "1 hour"),
-    ("Pages linked from your own pages", "Link to pages that nothing links to", "Google finds and values pages through your own links. Link from pages that get visits, or remove the page.", "you", "1 hour"),
-    ("Template placeholders", "Fill in the unfinished template text", "Text like {{name}} or 'undefined' in a title looks broken to people and to Google.", "your site builder or host", "1 hour"),
-    ("Links to staging or preview sites", "Remove links to test copies of your site", "Test copies can get indexed and compete with the real site. Make them noindex too.", "your site builder or host", "30 minutes"),
-    ("Search and share pages left indexable", "Hide site-search and share pages from Google", "Add noindex so thousands of thin pages do not crowd out the real ones.", "your site builder or host", "30 minutes"),
-    ("Tracking tags on internal links", "Use plain links inside your own site", "utm_ tags on internal links create duplicate addresses and break your traffic reports.", "you", "30 minutes"),
-    ("Search words at the start of buyer pages", "Use the same main words in the title, H1, address and first lines", "Google and buyers match a page to a search by these four places first.", "you", "30 minutes per page"),
-    ("Call to action in the first screen", "Put a clear next step near the top of buyer pages", "Visitors from search decide in seconds. Add one under the H1 and another near the end.", "you", "30 minutes per page"),
-    ("Answers hidden in collapsed sections", "Show buyer questions and answers in full", "Answers in closed sections are easy to miss for readers and get less weight.", "you", "30 minutes per page"),
-    ("Titles that start with 'Home'", "Start every title with what the page is about", "The first words of a title carry the most weight in search.", "you", "15 minutes per page"),
-    ("Stock photos instead of real screenshots", "Swap stock photos for real screenshots and photos", "Real product images are first-hand proof; stock photos are not.", "you", "a few hours"),
-    ("Prices shown as text", "Show prices as text on the pricing page", "Buyers and AI assistants quote prices they can read. If pricing is custom, say what it starts from.", "you", "1 hour"),
-    ("About, contact, privacy and terms", "Add and link about, contact, privacy and terms pages", "They show a real business stands behind the site.", "you", "a few hours"),
-    ("Folders of template pages", "Give each template page its own facts, and grow them slowly", "Many near-identical pages can get the whole folder ignored. Publish in small batches; keep pages that get visits and improve or merge the rest.", "you", "ongoing"),
-    ("Near-empty pages", "Check near-empty pages still answer the question", "A page should answer what a visitor came for. Length does not matter; missing answers do. Merge or remove pages with nothing to say.", "you", "a few hours"),
-    ("Thin content", "Make sure short pages fully answer the question", "A page should answer what a visitor came for. Length does not matter; missing answers do.", "you", "a few hours per page"),
-    ("Pricing or comparison pages", "Add a clear pricing page and a comparison page", "These are the pages buyers and AI assistants look for when deciding what to choose.", "you", "a few hours"),
-    ("Money pages linked from", "Link to your pricing and comparison pages from more pages", "Pages that few of your own pages link to look unimportant.", "you", "1 hour"),
-    ("Published / updated date", "Show when long pages were last updated", "Fresh, dated pages are easier for people and assistants to trust.", "you", "1 hour"),
-    ("Author byline", "Add a real author name to long articles", "It shows who stands behind the advice.", "you", "1 hour"),
-    ("Click depth", "Make important pages easier to reach", "Pages buried many clicks deep are hard to find.", "you", "1 hour"),
-    ("Canonical points to another URL", "Check pages that point to a different main address", "Make sure each one is meant to.", "your site builder or host", "1 hour"),
-    ("Image alt text", "Describe your images in words", "It helps search engines and people using screen readers.", "you", "1 to 2 hours"),
-    ("Entity schema", "Add your business details as hidden page data", "Tells machines who you are. Helps rich search results; no proof yet that it helps AI recommend you.", "your site builder or host", "1 hour"),
-    ("JSON-LD structured data", "Add your business details to the home page's hidden page data (low priority)", "Name, logo and profile links. Other pages are fine with your site builder's defaults. A controlled test found no AI-recommendation boost from adding more.", "your site builder or host", "1 hour"),
-    ("Snippets allowed", "Let search and AI quote your pages", "Some pages tell Google not to show text from them, so they cannot be quoted. Remove the nosnippet or max-snippet:0 setting from pages you want cited.", "you", "about 30 minutes"),
-]
-
-
-def _rule_for(check: str):
-    return next((r for r in STEP_RULES if check.startswith(r[0])), None)
-
-
 def _ai_recommend_step(problems: list | None = None) -> dict:
     """The AI check: offered after a site check (quote before spend). AI answers are built from search results, so
     blockers and buyer pages come first. Recommendation Share stays the headline number."""
@@ -818,7 +800,7 @@ def next_steps(audit: dict | None = None, report: dict | None = None, max_steps:
         return -sa.weight_of(str(prob.get("check", "")))  # heavier checks first within the same level
 
     for prob in sorted((audit or {}).get("problems", []), key=lambda p: (p.get("level") != "fail", weight(p))):
-        rule = _rule_for(str(prob.get("check", "")))
+        rule = fix_rules.rule_for(str(prob.get("check", "")))
         steps.append({"step": rule[1] if rule else f"Look into: {prob.get('check')}",
                       "why": rule[2] if rule else str(prob.get("detail", ""))[:200],
                       "who": rule[3] if rule else "you or your site builder",
@@ -858,7 +840,9 @@ def next_steps(audit: dict | None = None, report: dict | None = None, max_steps:
     if audit and not report:
         reserved = _ai_recommend_step(audit.get("problems") or [])
     rank = {"now": 0, "do first": 1, "soon": 2}
-    steps = [s for s in steps if s["step"].lower() not in done]
+    # Matched on the check behind a step: what was finished under an older wording stays finished.
+    steps = [s for s in steps if s["step"].lower() not in done
+             and not fix_rules.is_finished(s["based_on"].removeprefix("site check: "), done)]
     if reserved and reserved["step"].lower() in done:
         reserved = None
     steps.sort(key=lambda s: rank.get(s["urgency"], 3))

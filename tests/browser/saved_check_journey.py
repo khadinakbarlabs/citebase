@@ -1,4 +1,4 @@
-"""A paid AI check whose tab is closed: another device shows it running, saves its results once and starts nothing."""
+"""An AI check whose tab is closed: another device shows it running, saves its results once and starts nothing."""
 
 import re
 
@@ -47,12 +47,12 @@ def check_saved_check(new_page, base, call, ops, be, shots=None):
     first.goto(base + f"/app/#/p/{PROJECT}/home")
     first.get_by_role("button", name="Run AI check", exact=True).last.click()
     dialog = first.get_by_role("dialog", name="AI check")
-    dialog.get_by_role("button", name="Yes, start the paid check").click()
+    dialog.get_by_role("button", name="Start the AI check").click()
     expect(dialog).to_have_count(0)
     expect(first.get_by_text("Checking AI tools", exact=False).first).to_be_visible()
     first.context.close()   # the tab and everything it remembered are gone
-    paid = len(started)
-    assert paid >= 1
+    first = len(started)
+    assert first >= 1
 
     second = device()
     second.goto(base + f"/app/#/p/{PROJECT}/home")
@@ -84,7 +84,7 @@ def check_saved_check(new_page, base, call, ops, be, shots=None):
     third.goto(base + f"/app/#/p/{PROJECT}/home")
     expect(third.get_by_role("region", name="AI recommends you")).not_to_contain_text("Not yet")
     expect(third.locator(".livebox")).to_have_count(0)
-    assert len(started) == paid, "no second paid start"
+    assert len(started) == first, "no second start"
     assert [sorted(r["dataset_ids"]) for r in imports()] == [sorted(r["defaultDatasetId"] for r in started)]
     assert call("project_work", {"project": PROJECT, "operation": "check_job_get"})["result"]["job"] is None
     history = call("get_history", {"project": PROJECT})

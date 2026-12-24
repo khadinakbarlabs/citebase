@@ -61,7 +61,7 @@ button[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius
 .err-body{min-width:0}
 .err-body h2{font-size:var(--fs-2xl)}
 .err-body p{color:var(--ink-2);margin:.35rem 0 1rem}
-.err-actions{display:flex;flex-wrap:wrap;gap:.5rem}.err-actions .btn{white-space:nowrap}
+.err-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.err-actions .btn{white-space:nowrap}
 .err-more{margin-top:1rem;font-size:var(--fs-md);color:var(--muted)}
 .err-more summary{cursor:pointer}
 .err-more code{display:block;margin-top:.5rem;padding:.6rem .75rem;background:var(--card-2);border-radius:var(--r-sm);font:var(--fs-sm)/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--ink-2)}
@@ -71,6 +71,9 @@ button[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius
 .offline{position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:45;display:flex;gap:.5rem;align-items:center;
   background:var(--warn);color:#1c1405;font-weight:600;font-size:var(--fs-md);padding:.5rem .95rem;border-radius:var(--r-pill);box-shadow:var(--shadow);max-width:calc(100vw - 32px)}
 .offline[hidden]{display:none}
+.wait-note{margin:0;color:var(--ink-2);font-size:var(--fs-md);font-weight:500}
+.wait-note:not(.is-on){position:absolute;width:1px;height:1px;overflow:hidden}
+.loading2 .wait-note{padding-left:1.75rem;margin:-.8rem 0 1.2rem}
 
 /* route progress bar */
 .route-bar{position:fixed;left:0;top:0;height:3px;width:100%;z-index:50;pointer-events:none;transform-origin:0 50%;transform:scaleX(0);opacity:0;
@@ -85,6 +88,10 @@ div.form-err:empty{display:none}
 div.form-err{display:flex;gap:.5rem;align-items:flex-start;background:var(--bad-soft);border-radius:var(--r-md);padding:.6rem .75rem;margin-top:.6rem;line-height:1.45}
 div.form-err .fb-icon{margin-top:2px}
 div.form-err b{font-weight:600}
+
+/* Apify said no to a start: one plain sentence and one link */
+.apify-refused{display:grid;gap:4px;justify-items:start;margin-top:12px;padding:12px 16px;border-radius:var(--r-md);background:var(--warn-soft);color:var(--ink);font-size:var(--fs-md);line-height:1.45}
+.apify-refused p{margin:0}
 
 /* progress steps: a real check mark when a step is done */
 .progress-steps li.done::after{content:"";position:absolute;left:calc(.8rem + 4px);top:calc(.85rem + 2px);width:4px;height:7px;border:solid var(--on-status);border-width:0 2px 2px 0;transform:rotate(45deg);animation:pop-check .3s ease-out}

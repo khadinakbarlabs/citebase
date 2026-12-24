@@ -1,4 +1,4 @@
-"""Sample dashboard: the sign-in screen, the New project steps as practice, the first result and the first-week card. Run by project_work_journey.py.
+"""Sample dashboard: the sign-in screen, the new project setup as practice, the first result and the first-week card. Run by project_work_journey.py.
 
 Nothing here may call the Actor: the caller asserts that no request reached the connector."""
 
@@ -20,7 +20,7 @@ def check_signin(page, base):
         expect(sample).to_have_attribute("href", "./?demo=1")
         a, b = sign_in.bounding_box(), sample.bounding_box()
         assert abs(a["height"] - b["height"]) < 2 and abs(a["width"] - b["width"]) < 2, (a, b)
-        expect(page.get_by_text("Apify is the service that runs your checks. Creating an account is free. Citebase charges no fee of its own.", exact=True)).to_be_visible()
+        expect(page.get_by_text("Apify is the service that runs your checks.", exact=True)).to_be_visible()
         example = page.get_by_role("complementary", name="Example of what Citebase checks")
         expect(example.get_by_text("Example", exact=True)).to_be_visible()
         expect(example).to_contain_text("A made-up answer about a made-up brand")
@@ -32,93 +32,50 @@ def check_demo_setup(page, base):
     for width in (1280, 375):
         page.set_viewport_size({"width": width, "height": 860})
         page.goto(base + "/app/?demo=1#/")
-        page.get_by_role("button", name="Try the setup steps").click()
-        dialog = page.get_by_role("dialog", name="New project")
-        expect(dialog).to_contain_text("Practice: this is the sample dashboard")
-        expect(dialog.get_by_text("Step 1 of 4", exact=True)).to_be_visible()
-        # The window fills the screen; wide screens show the step list, phones a progress bar.
+        page.get_by_role("button", name="Try the setup").click()
+        dialog = page.get_by_role("dialog", name="New project: practice")
+        expect(dialog).to_contain_text("Practice with a made-up bakery. Nothing is read or saved.")
         box = dialog.bounding_box()
         assert box["width"] >= width - 1 and box["height"] >= 859, box
-        rail = dialog.get_by_role("complementary", name="Setup steps")
-        if width == 375:
-            expect(rail).to_be_hidden()
-            expect(dialog.get_by_role("progressbar", name="Setup progress")).to_have_attribute("aria-valuenow", "20")
-        else:
-            expect(rail.locator("[aria-current=step]")).to_contain_text("Website")
-            expect(rail).to_contain_text("Nothing changes on your site")
-        # No price and no paid button before the last step.
-        expect(dialog.get_by_role("button", name="Create and check the site")).to_be_hidden()
-        expect(dialog.get_by_role("button", name="Back")).to_be_hidden()
-        website = dialog.get_by_label("Website", exact=True)
-        website.fill("bakery.example")
-        # The address gives the site and a first guess at the brand name, shown for the person to correct.
-        expect(dialog.locator(".wiz-found")).to_contain_text("bakery.example")
-        expect(dialog.get_by_role("textbox", name=re.compile("^Brand name"))).to_have_value("Bakery")
-        website.press("Enter")
-        heading = dialog.get_by_role("heading", name="What do you sell?")
-        expect(heading).to_be_focused()
-        expect(dialog.get_by_text("Step 2 of 4", exact=True)).to_be_visible()
-        expect(dialog).to_contain_text("about 5 buying questions")
-        # Esc goes back one step instead of closing; Enter moves on again.
+        # One field and one button. The made-up address cannot be changed, so nobody waits for a real audit here.
+        expect(dialog.get_by_label("Website address")).to_have_value("maplelane.example")
+        expect(dialog.get_by_label("Website address")).not_to_be_editable()
+        fits_viewport(page)
+        dialog.get_by_role("button", name="Audit my website").click()
+        # Only finished steps are ticked, and the home page shows before the whole site is read.
+        steps = dialog.get_by_role("list", name="Progress")
+        expect(steps.get_by_role("listitem")).to_have_count(5)
+        expect(dialog.get_by_role("heading", name="Maple Lane Bakery")).to_be_visible()
+        expect(dialog.get_by_role("heading", name="Reading maplelane.example")).to_be_visible()
+        expect(dialog.get_by_role("heading", name="What you sell")).to_be_visible(timeout=8000)
+        fits_viewport(page)
+        expect(dialog.get_by_role("listitem").filter(has_text="Sourdough loaf")).to_contain_text("\u00a34.20")
+        expect(dialog).to_contain_text("72/100")
+        expect(dialog.get_by_text("How to fix it:").first).to_be_visible()
+        rival = dialog.get_by_role("checkbox", name=re.compile("^Crumb and Co"))
+        expect(rival).not_to_be_checked()
+        rival.check()
+        expect(dialog.get_by_role("checkbox", name="How do I choose a wedding cake maker?")).to_be_checked()
+        # Facts are corrected in place; Esc leaves the small form and never the window.
+        dialog.get_by_role("button", name="Edit name").click()
+        name = dialog.get_by_role("textbox", name="Name", exact=True)
+        name.fill("Maple Lane")
         page.keyboard.press("Escape")
-        expect(dialog.get_by_role("heading", name="What is your website?")).to_be_visible()
-        expect(website).to_have_value("bakery.example")
-        page.keyboard.press("Enter")
-        dialog.get_by_label("Add a topic").fill("birthday cakes")
-        dialog.get_by_label("Add a topic").press("Enter")
-        expect(dialog.get_by_text("5 buying questions ready from 1 topic.", exact=True)).to_be_visible()
+        expect(dialog.get_by_role("heading", name="Maple Lane Bakery", exact=True)).to_be_visible()
+        dialog.get_by_role("button", name="Edit name").click()
+        name.fill("Maple Lane")
+        name.press("Enter")
+        expect(dialog.get_by_role("heading", name="Maple Lane", exact=True)).to_be_visible()
+        # Two ways to finish, both at the bottom of the screen.
+        both, only = dialog.get_by_role("button", name="Save and set up the AI check"), dialog.get_by_role("button", name="Save project")
+        for button in (both, only):
+            place = button.bounding_box()
+            assert place["y"] + place["height"] <= 860 and (width > 640 or place["height"] >= 44), place
         fits_viewport(page)
-        nxt = dialog.get_by_role("button", name="Next")
-        if width == 375:
-            # The buttons stay at the bottom of the screen on phones.
-            assert nxt.bounding_box()["y"] + nxt.bounding_box()["height"] > 860 - 40, nxt.bounding_box()
-        nxt.click()
-        expect(dialog.get_by_role("heading", name="Who do buyers compare you with?")).to_be_focused()
-        expect(dialog.get_by_text("Step 3 of 4 \u00b7 Optional", exact=True)).to_be_visible()
-        expect(dialog).to_contain_text("Citebase can also suggest rivals after it reads your site")
-        dialog.get_by_role("button", name="Back").click()
-        expect(dialog.get_by_role("heading", name="What do you sell?")).to_be_visible()
-        nxt.click()
-        nxt.click()
-        # Google: informative only, two choices of the same size, nothing connects here.
-        expect(dialog.get_by_role("heading", name="Add your Google numbers?")).to_be_focused()
-        expect(nxt).to_be_hidden()
-        later = dialog.get_by_role("button", name="Connect after setup")
-        skip_step = dialog.get_by_role("button", name="Skip this step")
-        a, b = later.bounding_box(), skip_step.bounding_box()
-        assert abs(a["height"] - b["height"]) < 2, (a, b)
-        expect(dialog.get_by_role("region", name="Google Search Console")).to_contain_text("Change anything in Search Console")
-        fits_viewport(page)
-        later.click()
-        # Review: what was entered, each with Edit, and the price only here.
-        expect(dialog.get_by_role("heading", name="Ready to create your project")).to_be_focused()
-        review = dialog.locator(".wiz-review")
-        expect(review.get_by_role("listitem")).to_have_count(4)
-        expect(review).to_contain_text("bakery.example")
-        expect(review).to_contain_text("5 buying questions from 1 topic: birthday cakes")
-        expect(review).to_contain_text("None yet. Citebase can suggest some after it reads your site.")
-        expect(review).to_contain_text("Connect Search Console right after setup")
-        dialog.get_by_role("button", name="Edit Rivals").click()
-        dialog.get_by_label("Competitors").fill("Sunrise Bakery")
-        # After an Edit one button goes straight back to the review, and the earlier Google choice is kept.
-        dialog.get_by_role("button", name="Save and back to review").click()
-        expect(dialog.get_by_role("heading", name="Ready to create your project")).to_be_visible()
-        expect(review).to_contain_text("Sunrise Bakery")
-        expect(review).to_contain_text("Connect Search Console right after setup")
-        skip = dialog.get_by_role("button", name="Save without checking")
-        check = dialog.get_by_role("button", name="Create and check the site")
-        expect(skip).to_be_visible()
-        expect(check).to_have_accessible_description(re.compile("Citebase charges no fee of its own"))
-        # "Save without checking" is as big as the main button.
-        skip_box, check_box = skip.bounding_box(), check.bounding_box()
-        assert abs(skip_box["height"] - check_box["height"]) < 2, (skip_box, check_box)
-        fits_viewport(page)
-        check.click()
-        wait = dialog.get_by_role("region", name="Setting up your project")
-        expect(wait).to_contain_text(re.compile(r"Step \d of 3"))
-        expect(wait).to_contain_text("Tip:")
-        expect(dialog.get_by_role("heading", name="Practice finished")).to_be_visible(timeout=8000)
-        expect(dialog).to_contain_text("nothing was saved and nothing was charged")
+        only.click()
+        expect(dialog.get_by_role("heading", name="Practice finished")).to_be_focused()
+        expect(dialog).to_contain_text("Nothing was saved.")
+        assert not page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('cb.setup.'))")
         # Practice ends with a first result, filled with the sample project's numbers and labelled as practice.
         result = dialog.get_by_role("region", name=re.compile("^AI tools recommend you in 31% of buying questions"))
         expect(result).to_contain_text("Practice \u00b7 sample numbers")

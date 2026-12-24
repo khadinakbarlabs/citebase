@@ -1,4 +1,4 @@
-// Decision makers on LinkedIn for the Outreach page. Paid searches run on the user's own Apify account after review.
+// Decision makers on LinkedIn for the Outreach page. Searches run in the user's own Apify account after review.
 // The user copies each message and sends it on LinkedIn himself: nothing here signs in to or messages on LinkedIn.
 (function () {
   'use strict';
@@ -54,7 +54,7 @@
       ...site.people.map(person => personRow(project, site, person, active)));
   }
 
-  // One paid search: review, approve, start on Apify, wait, then import the finished run.
+  // One search: review, start on Apify, wait, then import the finished run.
   function jobCard(project, job, account, active, refresh) {
     const state = h('div', {'aria-live':'polite'});
     const card = h('div', {class:'card'}, h('h4', {text:job.company + ' (' + job.domain + ')'}), note(job.purpose), state);
@@ -92,24 +92,23 @@
 
     function review() {
       const cap = job.maxTotalChargeUsd;
-      const usage = CB.usage.guard(cap, undefined, {usageIncluded:job.platform_usage_separate === false});
       const status = h('div', {'aria-live':'polite'});
       const body = h('div', {}, note(job.purpose),
         note('Company searched: ' + job.company + '. Up to ' + job.input.maxResults + ' public profiles.'),
         note('This searches public profiles through Google. It never signs in to LinkedIn and never sends messages.'),
-        note('This is a paid search on your own Apify account.'),
-        usage.node, status);
+        status);
       const dialog = CB.flows.dialog('Find people at ' + job.domain, body, [{label:'Cancel', ghost:true}]);
       let submitting = false;
-      const approve = button('Approve and start paid search', async () => {
+      const approve = button('Start the search', async () => {
         if (submitting || approve.disabled || !active() || !dialog.el.open) return;
         submitting = true;
+        CB.clear(status);
         try {
           await locked(async () => {
             if (receipts.read()) { dialog.close(); return; }
-            await usage.verify();
+            await CB.usage.verify(cap);
             if (!active() || !dialog.el.open) return;
-            receipts.write({status:'starting'});  // a lost reply cannot start a second paid run
+            receipts.write({status:'starting'});  // a lost reply cannot start a second run
             try {
               const run = await CB.apify('POST', 'acts/' + actor.replace('/', '~') + '/runs?maxTotalChargeUsd=' +
                 encodeURIComponent(cap), job.input);
@@ -117,27 +116,27 @@
               receipts.write({id:run.id, status:run.status || 'READY'});
               dialog.close();
             } catch (error) {
-              const billing = CB.usage.errorDetails(error);
-              if (billing) { receipts.clearDeclined(); CB.clear(status).appendChild(billing); }
+              const refused = CB.usage.errorDetails(error);
+              if (refused) { receipts.clearDeclined(); CB.clear(status).appendChild(refused); }
               else { receipts.write({status:'uncertain'}); dialog.close(); }
             }
           });
-        } catch (error) { if (active()) status.textContent = error.message; }
+        } catch (error) { if (active()) CB.clear(status).appendChild(CB.usage.errorDetails(error) || note(error.message)); }
         finally { submitting = false; if (active()) render(); }
       });
-      usage.bind(approve);
+      dialog.foot.insertBefore(CB.flows.aboutLink('About this search'), dialog.foot.firstChild);
       dialog.foot.appendChild(approve);
     }
 
     function render() {
       clearTimeout(timer);
       if (!valid) { display(note('This search is not one Citebase planned. Ask for a new plan.')); return; }
-      if (!account) { display(note('Connect Apify to run a paid search.')); return; }
-      if (!navigator.locks) { display(note('Paid searches need a browser with cross-tab locks.')); return; }
+      if (!account) { display(note('Connect Apify to start a search.')); return; }
+      if (!navigator.locks) { display(note('This browser cannot start a search safely. Use a current browser.')); return; }
       if (!receipts) { display(note('Checking receipt storage…')); return; }
       const receipt = receipts.read();
       if (!receipt) {
-        display(button('Find people (up to ' + CB.usage.usd(job.maxTotalChargeUsd) + ')', review));
+        display(button('Find people', review));
       } else if (receipt.status === 'expired' || !receipt.id) {
         display(note('The start could not be confirmed. Check Apify Activity before trying again.'),
           h('a', {class:'ext', href:'https://console.apify.com/actors/runs', target:'_blank', rel:'noopener noreferrer',
@@ -175,9 +174,9 @@
         const [plan, me] = await Promise.all([CB.work(project, 'people_plan', {}), CB.apify('GET', 'users/me').catch(() => null)]);
         if (!active()) return;
         CB.clear(box);
-        if (!plan.jobs?.length) { box.appendChild(note(plan.next)); return; }
+        if (!plan.jobs?.length) { box.appendChild(note(CB.plainText(plan.next))); return; }
         const account = typeof me?.id === 'string' && me.id ? me.id : null;
-        box.appendChild(note('Each search is paid on your Apify account. Review one at a time.'));
+        box.appendChild(note('Open a search to see what it looks for, then start it. One at a time.'));
         plan.jobs.forEach(job => box.appendChild(jobCard(project, job, account, active, refresh)));
       } catch (error) { if (active()) fail(box, error); }
       finally { start.disabled = false; }

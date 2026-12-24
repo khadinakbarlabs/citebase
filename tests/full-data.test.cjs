@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load() {
   const window = {CB: {hasProjectWork: true}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'money.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js', 'full-data.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js', 'full-data.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;

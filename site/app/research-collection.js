@@ -131,7 +131,7 @@
       if (onImported) onImported(report);
     }
     function jobCard(job) {
-      const state = h('div', {'aria-live':'polite'});
+      const state = h('div', {class:'job-state','aria-live':'polite'});
       const card = h('div', {class:'card'}, h('h4', {text:job.purpose || 'Competitor measurement'}),
         job.source ? note('Source: ' + job.source) : null, state);
       const provider = providers.get(job.actor);
@@ -197,7 +197,6 @@
       function review() {
         if (!active()) return;
         const cap = job.maxTotalChargeUsd;
-        const usage = CB.usage.guard(cap);
         const status = h('div', {'aria-live':'polite'});
         const scopeLabel = ai ? 'Questions' : ranked ? 'Domain' : provider.field === 'domain' ? 'Domains' : 'Search terms';
         const body = h('div', {}, note(job.purpose || 'Competitor measurement'),
@@ -211,20 +210,20 @@
           language ? note('Language: ' + language) : null,
           job.actor === serpActor ? note('The check reads the first Google results page for each search term.') : null,
           options.discovery ? note('Ranking sites are candidates. You choose which ones to track.') : null,
-          note(CB.money.line(cap, job.platform_usage_separate===false)),
-          usage.node, status);
+          status);
         const dialog = CB.flows.dialog('Review ' + (job.purpose || 'measurement'), body, [{label:'Cancel', ghost:true}], {wide:true});
         let submitting = false;
-        const approve = button('Approve and start paid check', async () => {
+        const approve = button('Start the check', async () => {
           if (submitting || approve.disabled || !active() || !dialog.el.open) return;
           submitting = true;
+          CB.clear(status);
           try {
             await locked(async () => {
               if (!active() || !dialog.el.open) return;
               if (get()) { dialog.close(); render(); return; }
-              await usage.verify();
+              await CB.usage.verify(cap);
               if (!active() || !dialog.el.open) return;
-              // Reserve the start before the POST so a lost response cannot trigger a second paid run.
+              // Reserve the start before the POST so a lost response cannot trigger a second run.
               put({status:'starting'});
               try {
                 const run = await CB.apify('POST', 'acts/' + job.actor.replace('/','~') + '/runs?maxTotalChargeUsd=' +
@@ -235,39 +234,37 @@
                 dialog.close();
               } catch (error) {
                 if (!active()) return;
-                const billing = CB.usage.errorDetails(error);
-                if (billing) {
+                const refused = CB.usage.errorDetails(error);
+                if (refused) {
                   storage.clearDeclined();
-                  CB.clear(status).appendChild(billing);
+                  CB.clear(status).appendChild(refused);
                 } else {
                   put({status:'uncertain'});
                   dialog.close();
                 }
               }
             });
-          } catch (error) { if (active()) status.textContent = error.message; }
+          } catch (error) { if (active()) CB.clear(status).appendChild(CB.usage.errorDetails(error) || note(error.message)); }
           finally {
             submitting = false;
             if (active()) render();
           }
         });
-        usage.bind(approve);
+        dialog.foot.insertBefore(CB.flows.aboutLink(), dialog.foot.firstChild);
         dialog.foot.appendChild(approve);
       }
       function render() {
         clearTimeout(timer);
         if (!allowed) { display(note('This measurement can be imported from an existing source.')); return; }
         if (!account) { display(note(accessStatus)); return; }
-        if (!navigator.locks) { display(note('Paid checks require a browser with cross-tab locks. You can import an existing result below.')); return; }
+        if (!navigator.locks) { display(note('This browser cannot start a check safely. Use a current browser, or import an existing result below.')); return; }
         try {
           if (!storage) { display(note('Checking receipt storage…')); return; }
           const receipt = get();
           if (receipt?.status === 'expired') {
             display(note('The saved receipt expired. Review Apify Activity and import the run ID below.'));
           } else if (!receipt) {
-            display(note('Apify data charge cap ' + CB.usage.usd(job.maxTotalChargeUsd) +
-              (job.platform_usage_separate===false ? ' · platform usage included.' : ' plus platform usage.')),
-              button('Review paid check', review));
+            display(button('Review this check', review));
           } else if (!receipt.id) {
             display(note('Start could not be confirmed. Check Apify Activity and import the run ID below.'),
               h('a', {class:'ext', href:'https://console.apify.com/actors/runs', target:'_blank', rel:'noopener noreferrer', text:'Open Apify Activity'}));
@@ -310,17 +307,17 @@
       button('Import a measurement export', () => importDialog(async args => notify(await save(args)), 'export', active), 'btn ghost')));
     root.appendChild(reported);
     if (CB.demo) {
-      accessStatus = 'Sign in with Apify to start a paid measurement.';
+      accessStatus = 'Sign in with Apify to start a measurement.';
       jobs.forEach(job => job.render());
     } else {
       CB.apify('GET','users/me').then(me => {
         if (!sameSession()) return;
         if (typeof me?.id === 'string' && me.id) account = me.id;
-        accessStatus = 'Connect Apify to start a paid measurement or import an existing export.';
+        accessStatus = 'Connect Apify to start a measurement or import an existing export.';
         jobs.forEach(job => job.openStorage());
       }).catch(() => {
         if (!sameSession()) return;
-        accessStatus = 'Connect Apify to start a paid measurement or import an existing export.';
+        accessStatus = 'Connect Apify to start a measurement or import an existing export.';
         jobs.forEach(job => job.render());
       });
     }

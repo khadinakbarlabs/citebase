@@ -142,7 +142,7 @@ Open tools need one call: `get_playbook`, `audit_site` without a project, `quote
 | Tool | What it returns | Price |
 |---|---|---|
 | `what_next` | Start here: saved projects, the chosen project's state and `next_action`, the single best next call | No Citebase fee |
-| `audit_site` | 0-100 health score, scores per area and the top problems with example pages; with a project name it is saved and shows what was fixed | No Citebase fee |
+| `audit_site` | 0-100 health score, scores per area, the top problems with example pages and a fix, and what the site says it sells, to whom and where; with a project name it is saved and shows what was fixed. With `ai_reading: true` an AI model also reads the public page text through Apify's own AI Actor | No Citebase fee; the AI reading is charged by Apify and priced first with `quote_cost` job `website_ai_reading` |
 | `quote_cost` | Cost of each paid job, the total, a spending cap per run and one plain `cost_line` | No Citebase fee |
 | `get_playbook` | Citebase's guidelines: 22 workflows and 13 guides and checklists | No Citebase fee |
 | `measure_recommendation_share` | How often AI recommends the brand, with ranges, a noise check and a verdict per change | No Citebase fee |
@@ -155,7 +155,7 @@ Open tools need one call: `get_playbook`, `audit_site` without a project, `quote
 | `import_ai_results` | Turns finished AI-check runs into a saved round and flags close calls | No Citebase fee |
 | `schedule_checks` | Cron text, the runs to add and the worst-case monthly cost for automatic re-checks | No Citebase fee |
 | `get_account_usage` | Your monthly Apify usage, credits left and spending limit (signed-in server and dashboard) | No Citebase fee |
-| `project_setup` | Setup stage: priorities, competitors, tracked questions and the search plan | No Citebase fee |
+| `project_setup` | Setup stage: what the business sells, priorities, competitors, tracked questions and the search plan | No Citebase fee |
 | `project_research` | Research stage: measured results, paid research plans and imports, traffic drop checks, speed checks | No Citebase fee |
 | `project_tracking` | Tracking stage: alerts, schedules, runs, changes, digests and search engine submissions | No Citebase fee |
 | `project_content` | Content stage: page fixes, briefs, page checks, content drafts and offers | No Citebase fee |

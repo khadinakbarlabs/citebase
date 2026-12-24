@@ -124,8 +124,20 @@
     };
   }
 
+  // One unfinished project setup per account: public website facts and the person's corrections, never a sign-in key.
+  // Kept under an opaque name, so the account is not written down. setup-draft.js decides what is in it and for how long.
+  async function setupDraft(account) {
+    if (!account) return null;
+    const key = 'cb.setup.' + await digest([account, 'setup']);
+    return {
+      read() { try { return localStorage.getItem(key); } catch { return null; } },
+      write(text) { try { localStorage.setItem(key, text); return true; } catch { return false; } },
+      clear() { try { localStorage.removeItem(key); } catch {} }
+    };
+  }
+
   window.CitebaseSession = {
-    request, start: endpoint + '?start', stored, store, researchReceipt,
+    request, start: endpoint + '?start', stored, store, researchReceipt, setupDraft,
     onChange(listen) { listeners.add(listen); }
   };
 })();
