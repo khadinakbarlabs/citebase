@@ -322,14 +322,14 @@ class PaidIsKept(AutomaticChecks):
                 schedule, sent = await self.confirmed(**options)
                 silent = []
 
-                def read(who, action, resource, key):  # when the start is noted, and when the next one is about to go
-                    if self.account.paid and len(silent) < 2 and action == "read" and str(key).endswith("p.shop.meta"):
+                def read(who, action, resource, key):  # twice when the start is noted, and when the next one is about to go
+                    if self.account.paid and len(silent) < 3 and action == "read" and str(key).endswith("p.shop.meta"):
                         silent.append(key)
                         raise Says(503)
                 self.account.before = read
                 error, result = await self.account.start(sent, schedule=schedule)
                 self.account.before = None
-                self.assertEqual((error, len(silent), len(self.account.paid)), (None, 2, 1))
+                self.assertEqual((error, len(silent), len(self.account.paid)), (None, 3, 1))
                 if options is positions:
                     self.assertTrue([k for k in self.account.named(day.HOME).records if ".signal.ranks." in k])
                 else:

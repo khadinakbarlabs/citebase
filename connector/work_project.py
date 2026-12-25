@@ -44,7 +44,7 @@ async def rename(slug, data):
     work_actions.valid_keys(data, ("name",))
     name = clean_name(data.get("name"))
     be = await storage.get_backend()
-    async with history.lock_for(slug):
+    async with history.alone(be, slug):
         key = storage.key(slug, "meta")
         meta = await be.get(key)
         if not meta:
@@ -95,7 +95,7 @@ async def delete(slug, data):
         raise ValueError(f"To delete project '{slug}', send its exact name '{slug}' as the confirm field. "
                          "Nothing was deleted.")
     be = await storage.get_backend()
-    async with history.lock_for(slug):
+    async with history.alone(be, slug):
         own = storage.key(slug, "")  # 'p.<slug>.': the dot keeps 'shop' apart from 'shop-two'
         meta_key = storage.key(slug, "meta")
         meta = await be.get(meta_key)
@@ -145,8 +145,9 @@ async def delete(slug, data):
             removed += await sweep(store, listed, store.delete)
         if meta is not None:
             await be.delete(meta_key)
-        # A page saved by a check that was already running. From here on such a save sees no project and removes itself.
-        await sweep(be, lambda s: s.keys(sharing.prefix(slug)), be.delete)
+        # A page or a note saved by a check that was already running. From here on such a save sees no project: it stops, or
+        # removes what it wrote.
+        await sweep(be, lambda s: s.keys(own), be.delete)
     records = [k for k in removed if k not in links]
     links_removed = len(prospects) + sum(k.startswith(sharing.prefix(slug)) for k in records)
     gone = meta is None and not (private_removed or removed or stopped or switched_off or links_removed)

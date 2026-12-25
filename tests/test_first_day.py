@@ -38,6 +38,7 @@ AUDIT = {"site": "https://shop.example", "health_score": 71, "subscores": {}, "c
                                        "example_urls": []}], "passed": [], "key_pages": []}
 HOME, SECOND = "citebase-projects", f"citebase-projects-v2-{ACTOR_ID}"
 PRIVATE, PRIVATE_SECOND = "citebase-private-answers", f"citebase-private-answers-v2-{ACTOR_ID}"
+TURNS = f"citebase-turns-v2-{ACTOR_ID}"
 QUEUE, QUEUE_SECOND = "citebase-work-revisions-v1", f"citebase-work-revisions-v1-v2-{ACTOR_ID}"
 
 
@@ -74,7 +75,9 @@ class FirstDay(unittest.IsolatedAsyncioTestCase):
         return [q["prompt"] for q in (await self.work("onboarding_get"))["questions"]]
 
     def person_made(self):
-        """An account from before this release: everything was made with the person's sign-in."""
+        """An account from before 0.5.17: everything was made with the person's sign-in. Nobody took turns yet."""
+        for ident in [ident for ident, queue in self.account.queues.items() if queue.name == TURNS]:
+            del self.account.queues[ident]
         for resource in [*self.account.stores.values(), *self.account.queues.values()]:
             resource.maker = PERSON
 
@@ -92,7 +95,7 @@ class NewAccount(FirstDay):
         await self.ask("save_results", NEW)
         await self.work("business_save", expected_revision=0, source="person", business={"summary": "Sells plants."})
         self.assertEqual(self.account.names("store"), [PRIVATE, HOME])
-        self.assertEqual(self.account.names("queue"), [QUEUE])
+        self.assertEqual(self.account.names("queue"), [TURNS, QUEUE])
         self.assertEqual({who for who, _, _ in self.account.made}, {ENGINE})
         for store in self.account.stores.values():
             self.assertEqual(store.general_access, "RESTRICTED", store.name)
@@ -221,7 +224,7 @@ class AccountTheEngineMayNotOpen(FirstDay):
         self.assertIn("Sells plants.", json.dumps(await self.work("business_get")))
         await self.work("action_save", title="A job")
         self.assertIn("A job", json.dumps(await self.work("actions_list")))
-        self.assertEqual(self.account.made, self.made)
+        self.assertEqual(self.account.made, [*self.made, (ENGINE, "queue", TURNS)], "only the queue in which saves take turns")
 
     async def test_a_run_without_the_sign_in_says_so_and_never_starts_a_second_store(self):
         with self.account.run():

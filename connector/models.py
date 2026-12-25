@@ -319,6 +319,7 @@ class BrandInfo(BaseModel):
     competitors: Optional[list[str]] = Field(None, max_length=20, description="Competitor brand names, for example ['Rival', 'Other Co']. Up to 20. Defaults to none.")
     aliases: Optional[list[str]] = Field(None, max_length=20, description="Other ways people write the brand, for example ['AcmePay']. Used to warn when a buying question gives the brand away. Up to 20. Defaults to none.")
     site: Optional[str] = Field(None, max_length=200, description="Full website address to check, for example 'https://acme.com'. Saved so later checks need no address. Defaults to none.")
+    replaces: Optional[str] = Field(None, max_length=200, description="Only when a saved project's business really has a new website or name, and the user said so: the website or name it has now, for example 'old-acme.com'. Defaults to none.")
 
 
 class ProjectSettings(BaseModel):
