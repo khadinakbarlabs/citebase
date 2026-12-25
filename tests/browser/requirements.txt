@@ -1,2 +1,2 @@
 # What the browser walk-throughs need on top of connector/requirements.txt. They use the Chrome that is already installed.
-playwright==1.58.0
+playwright==1.66.1
