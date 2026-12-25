@@ -6,6 +6,7 @@ arrive is judged here. A read that failed (no connection, no permission) raises 
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Any, Callable
 
 PLAIN = (str, int, float, bool, type(None))
@@ -97,17 +98,27 @@ def panel(saved: Any) -> tuple[list[dict], list[str]]:
     return good, [f"{left} question{'' if left == 1 else 's'}"] if left else []
 
 
+VERDICTS, YES, NO = ("mentioned", "cited", "recommended"), ("1", "true", "yes"), ("0", "false", "no")
+
+
+def counts(row: dict) -> bool:
+    """Every number is made from these: an answer without them is no answer, and a guess would change the score."""
+    return (all(str(row.get(name)).lower() in (*YES, *NO) for name in VERDICTS)
+            and re.fullmatch(r"\d{1,9}", str(row.get("repeat"))) is not None)
+
+
 def answer(row: Any, label: str) -> dict | None:
     """One saved answer of the round `label`, or None. A single field of a wrong kind is emptied, not the whole answer."""
-    if not isinstance(row, dict) or not words(row.get("prompt_id")) or not words(row.get("platform")):
+    if not isinstance(row, dict) or not words(row.get("prompt_id")) or not words(row.get("platform")) or not counts(row):
         return None
     # `check` holds what the check itself said, from which an answer is scored again when the names change.
     wrong = {k: "" for k, v in row.items() if not isinstance(v, (*PLAIN, list)) and not (k == "check" and isinstance(v, dict))}
+    wrong.update({name: int(row[name].lower() in YES) for name in VERDICTS if isinstance(row[name], str)})
     if row.get("snapshot") != label:
         wrong["snapshot"] = label  # the record's own name says which round this is
     if row.get("cited_urls") is not None and not isinstance(row["cited_urls"], list):
         wrong["cited_urls"] = []
-    for name in ("date", "answered_at", "source_dataset_id"):
+    for name in ("date", "answered_at", "source_dataset_id", "answer_ref", "answer_record"):
         if row.get(name) is not None and not isinstance(row[name], str):
             wrong[name] = ""
     return {**row, **wrong} if wrong else row
@@ -122,6 +133,11 @@ def answers(saved: Any, label: str) -> tuple[list[dict], list[str]]:
         return [], [name]
     left = len(saved) - len(good)
     return good, [f"{left} answer{'' if left == 1 else 's'} of the {name}"] if left else []
+
+
+def unread(saved: Any, label: str) -> list:
+    """The answers that `answers` leaves out. Whoever writes a round again puts them back: a page says nothing was deleted."""
+    return [row for row in saved if answer(row, label) is None] if isinstance(saved, list) else []
 
 
 def dated(saved: Any, key: str, name: str) -> tuple[dict | None, list[str]]:

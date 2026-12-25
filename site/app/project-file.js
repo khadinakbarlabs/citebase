@@ -32,7 +32,10 @@
   function today() { var now = new Date(); return new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
   // The parts people look for first, under plain names. The same records stay in saved_records too.
   function build(d, all) {
-    var records = all.records, names = Object.keys(records);
+    var own = all.records.meta, readable = own && typeof own === 'object' && !Array.isArray(own) && typeof own.project === 'string';
+    // Without the project's own record the file could not be loaded again. The rest is still worth having back.
+    var records = readable ? all.records : Object.assign({}, all.records, { meta: { project: d.project, brand: {} } });
+    var names = Object.keys(records);
     var sites = names.filter(function (n) { return /^prospect\.[^.]+$/.test(n); }).map(function (n) {
       return Object.assign({}, records[n], { draft: records[n + '.draft'] || null });
     });

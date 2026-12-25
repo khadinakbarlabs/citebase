@@ -287,6 +287,25 @@ class Damage(unittest.IsolatedAsyncioTestCase):
         self.be._private.data[key] = {**self.be._private.data[key], "legacy_step": 5}
         self.assertEqual(len((await self.work("actions_list"))["actions"]), 3)
 
+    async def test_an_answer_without_a_verdict_hides_only_itself(self):
+        rows = self.whole["main"]["p.acme.runs.2026-12"]
+        for odd in ({k: v for k, v in rows[0].items() if k != "mentioned"}, {**rows[0], "cited": "x"}, {**rows[0], "repeat": "x"}):
+            self.restore()
+            self.be.data["p.acme.runs.2026-12"] = [odd, *rows[1:]]
+            self.assertIn("1 answer of the AI check 2026-12", (await self.tool("get_history", project="acme"))["unreadable"])
+            self.assertEqual(await self.closed(), {})
+        for name, change in (("more answers", {"append": True, "runs": [self.answer("2026-12", "q1")]}),
+                             ("another name", {"brand": {"name": "Acme Widgets", "domain": "acme.example", "replaces": "Acme"}})):
+            self.restore()
+            odd = {k: v for k, v in rows[0].items() if k != "mentioned"}
+            self.be.data["p.acme.runs.2026-12"] = [odd, *rows[1:]]
+            await self.tool("save_results", project="acme", **change)
+            with self.subTest(name):
+                self.assertIn(odd, self.be.data["p.acme.runs.2026-12"])
+        self.restore()
+        self.be.data["p.acme.runs.2026-12"] = [{**rows[0], "answer_ref": ["x"]}, *rows[1:]]
+        await self.tool("save_results", project="acme", append=True, runs=[self.answer("2026-12", "q1")])
+
     async def test_a_save_into_a_project_nobody_can_open_says_so(self):
         for bad in ("x", [1], 7):
             for sent in ({"todo": [{"step": "Later", "status": "open"}]}, {"brand": {"name": "Acme"}}, {"audit": AUDIT},

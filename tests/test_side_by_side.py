@@ -344,7 +344,7 @@ class ADeleteElsewhere(SideBySide):
                     self.assertEqual(self.left(), [])
                 else:  # a note came in at every look: said so, and the project is still there to delete again
                     self.assertIn("stays on your list", deleted)
-                    self.assertIn("p.shop.meta", self.left())
+                    self.assertIn("citebase-projects: p.shop.meta", self.left())
         self.assertGreater(gone, 40)
 
 

@@ -91,10 +91,10 @@ async def in_passing(be, slug: str, work):
     try:
         async with saving(be, slug, MOMENT):
             return True, await work()
-    except ValueError as error:
-        if str(error) in (turns.BUSY, turns.TOO_SLOW, DELETED):
-            return False, None
-        raise
+    except Exception as error:  # a busy project, an account that takes no more writes, Apify out of reach: the page still reads
+        if str(error) not in (turns.BUSY, turns.TOO_SLOW, DELETED):
+            log.warning("A page could not put something away: %s", type(error).__name__)
+        return False, None
 
 
 @asynccontextmanager
@@ -377,6 +377,8 @@ async def drop_leftovers(be, slug, made_meanwhile=None):
     keeps what it wrote."""
     from work_actions import JUST_SAVED, RevisionStore, prefix
     from work_halves import in_batches
+    from work_restore import nothing_loads
+    await nothing_loads(be, slug)
     lists, old = stg.key(slug, "setup", "panel") + ".", await be.keys(stg.key(slug, ""))
     if stg.key(slug, "meta") in old:
         raise ValueError(made_meanwhile or JUST_SAVED)  # another process made the project: its records are not left over
@@ -503,9 +505,11 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     to_write: dict[str, list[dict]] = {}
     notes: list[str] = []
     answer_records: dict[str, tuple[str, dict]] = {}
+    unread: dict[str, list] = {}  # answers nobody can read stay where they are
     resent: dict[str, set[str]] = {}  # rounds that already hold every answer sent: only the project record may need them
     for label, new_rows in groups.items():
         existing = None if created else await be.get(stg.key(slug, "runs", label))  # a new project has none: see drop_leftovers
+        unread[label] = [] if replace else saved_records.unread(existing, label)
         existing, _ = saved_records.answers(existing, label)
         held = resent_sources(existing, new_rows) if not replace else set()
         if held and all(r.get("source_dataset_id") in held for r in new_rows):
@@ -594,7 +598,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             private = await be.private_store()
             record, text = answer_records[label]
             await private.set(record, text)
-        await be.set(stg.key(slug, "runs", label), new_rows)
+        await be.set(stg.key(slug, "runs", label), [*new_rows, *unread[label]])
         meta.setdefault("panel_hashes", {}).setdefault(label, cl.panel_hash(panel_rows))
         meta["snapshots"].setdefault(label, today())  # first save date; appending never moves a round in time
         kept = [] if replace else list(imports.get(label) or [])  # a replaced round holds none of its old datasets

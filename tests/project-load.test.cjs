@@ -23,6 +23,12 @@ test('a project whose own record cannot be read still gives its file; no answer 
   said('Apify did not answer.');
   await assert.rejects(F.overview('shop'), /did not answer/);
 });
+test('the file of such a project can be loaded again', () => {
+  for (const meta of ['x', {}, [1], undefined]) {
+    const made = F.build({project: 'shop'}, {records: {...RECORDS, meta}, tooLarge: []});
+    assert.equal(L.read(JSON.stringify(made)).name, 'shop');
+  }
+});
 test('the preview says what is in the file', () => {
   const found = L.read(file());
   assert.equal(found.name, 'Shop');

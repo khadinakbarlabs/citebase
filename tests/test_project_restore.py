@@ -354,6 +354,93 @@ class CutOffLoad(Backup):
                         if said is None:
                             self.assertEqual((meta or {}).get("brand", {}).get("name"), "Shop Co")
 
+    def resumed(self, file, *, all_parts, wait, first, then):
+        """A load in which the last part is missing (or none) waits `wait` seconds. Then two things happen side by side, each a
+        list of requests after some seconds: [(process, tool, args), ...]. Returns what each was told."""
+        about, sent, key = file["saved_records"]["meta"], parts_of(file), ident(file, "shop")
+        self.account = Account()
+
+        def step(name, /, **data):
+            return "project_work", {"project": "shop", "operation": "project_restore", "data": {"step": name, "id": key, **data}}
+        begin = step("begin", parts=len(sent), name="Shop Co", about=about)
+        pieces = [step("part", number=n, **copy.deepcopy(p)) for n, p in enumerate(sent, 1)]
+        script = {"begin": begin, "last": pieces[-1], "finish": step("finish"), "cancel": step("cancel")}
+
+        async def scene():
+            with processes.side_by_side(self.account, seed=1):
+                one, two = processes.Process("one"), processes.Process("two")
+                self.assertIsNone(await one.ask("save_results", {"project": "other", "brand": {"name": "Other"}}))
+                for request in [begin, *(pieces if all_parts else pieces[:-1])]:
+                    self.assertIsNone(await one.ask(*request))
+                await asyncio.sleep(wait)
+
+                async def go(who, after, requests):
+                    await asyncio.sleep(after)
+                    said = None
+                    for request in requests:
+                        said = said or await who.ask(*(script.get(request) if isinstance(request, str) else request))
+                    return said
+                return await asyncio.gather(go(one, *first), go(two, *then))
+
+        def just_now(at):
+            return bool(at) and (turns._now() - dt.datetime.fromisoformat(at)).total_seconds() < work_actions.LOST_AFTER
+        with mock.patch.object(work_actions, "now", lambda: turns._now().isoformat()), mock.patch.object(work_actions, "just_now", just_now):
+            return processes.play(scene)
+
+    async def test_a_new_project_beside_a_load_that_goes_on_again_inherits_nothing(self):
+        await rich.fill(self)
+        file = await self.download()
+
+        def played():
+            for step in range(-12, 13):
+                new = ("save_results", {"project": "shop", "brand": {"name": "Brand New", "site": "https://new.example"}})
+                said = self.resumed(file, all_parts=False, wait=1000, first=(max(0, step / 4), ["begin", "last", "finish"]),
+                                    then=(max(0, -step / 4), [new]))
+                records = self.records()
+                name = (records.get("citebase-projects/p.shop.meta") or {}).get("brand", {}).get("name")
+                strange = [key for key in records if "/p.shop." in key and re.search(r"\.(prospect|business|content|runs)\.", key)]
+                with self.subTest(after=step / 4, said=said):
+                    if name:
+                        self.assertIn(name, ("Brand New", "Shop Co"))
+                        self.assertEqual(bool(strange), name == "Shop Co")
+                    else:  # the load began anew first: the new project was told to wait, and the load still misses its parts
+                        self.assertIn("A backup is being loaded", said[1])
+        await asyncio.to_thread(played)
+
+    async def test_a_load_that_was_cleared_meanwhile_is_not_called_done(self):
+        await rich.fill(self)
+        file = await self.download()
+        whole = len(self.left()) - 20
+
+        def played():
+            other = ("project_work", {"project": "third", "operation": "project_restore", "data": {
+                "step": "begin", "id": "b" * 32, "parts": 1, "name": "Third", "about": {"project": "third", "brand": {"name": "Third"}}}})
+            for name, wait, request in (("another load clears it", 1000, other), ("another window stops it", 0, "cancel")):
+                for step in range(0, 24, 2):
+                    self.resumed(file, all_parts=True, wait=wait, first=(0, [request]), then=(step / 2, ["begin", "finish"]))
+                    with self.subTest(name, after=step / 2):
+                        if "citebase-projects/p.shop.meta" in self.records():
+                            self.assertGreater(len(self.left()), whole)
+        await asyncio.to_thread(played)
+
+    async def test_a_stop_that_is_cut_off_leaves_nothing_a_load_could_finish(self):
+        file = await self.small()
+        about, sent, key = file["saved_records"]["meta"], parts_of(file), ident(file, "shop")
+        for at in range(3, 60, 4):
+            self.setUp()
+            await self.step("begin", id=key, parts=len(sent), name="Shop Co", about=about)
+            for number, part in enumerate(sent, 1):
+                await self.step("part", id=key, number=number, **copy.deepcopy(part))
+            with cut_off(at):
+                await self.attempt(lambda: self.step("cancel", id=key))
+            self.account.next_day()
+            begun = await self.attempt(lambda: self.step("begin", id=key, parts=len(sent), name="Shop Co", about=about))
+            if isinstance(begun, dict) and not begun["done"]:
+                with self.subTest(at=at):
+                    self.assertIn(len(begun["received"]), (0, len(sent)))
+                    if begun["received"]:
+                        self.assertTrue(any(".prospect." in name for name in self.left()))
+
     async def test_a_running_load_is_not_run_over(self):
         file = await self.small()
         self.setUp()
@@ -554,6 +641,21 @@ class HostileFile(Backup):
         private = self.account.named(day.PRIVATE).records
         self.assertIn("suppressed." + work_outreach.prospect_id("x@gmail.com"), private)
         self.assertNotIn(work_outreach.domain_block_key("gmail.com"), private)
+
+    async def test_a_file_cannot_block_a_country_or_a_website_builder(self):
+        for domain in ("co.uk", "com.au", "msn.com", "gmx.de", "web.de", "yahoo.co.uk", "ymail.com", "github.io", "mail.ru"):
+            self.assertTrue(work_restore.many_businesses(domain), domain)
+        for domain in ("shop.example", "shop.co.uk", "news.shop.example", "outlookmag.com", "co.example"):
+            self.assertFalse(work_restore.many_businesses(domain), domain)
+
+    async def test_an_answer_without_a_verdict_stays_behind(self):
+        for field in ("mentioned", "cited", "recommended"):
+            def spoil(records, field=field):
+                name = next(n for n in records if n.startswith("runs."))
+                records[name] = [{k: v for k, v in records[name][0].items() if k != field}, *records[name][1:]]
+            with self.subTest(field):
+                self.assertEqual((await self.loaded(spoil))["left_out"], {"answers": 1})
+                await self.ask("get_history", {"project": "shop"})
 
     async def test_what_could_be_saved_can_be_loaded(self):
         """Nothing limits these when they are saved, so no limit of the load may cost the questions or a whole AI check."""

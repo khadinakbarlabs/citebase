@@ -18,7 +18,6 @@ PRIORITIES = ("review", "overdue", "open", "opportunity")
 CHANNELS = ("technical", "answers", "off_page", "search")
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 20
-SAVED_VERDICTS = (0, 1, "0", "1", "true", "false", "True", "False", "yes", "no")
 NOT_NOW = "The saved to-dos could not be read just now. Try again."
 EMAIL = re.compile(r"[\w.+%-]+@[\w.-]+\.[\w-]+")
 PHONE = re.compile(r"(?<!\w)(?:\+?\d[ .()\-]*){9,15}\d(?!\w)")
@@ -126,13 +125,8 @@ async def evidence(be, slug, meta, left_out=None):
         for label, rows in zip(batch, values):
             rows, bad = saved_records.answers(rows, label)
             left_out += bad
-            # Answers to questions that were since removed or reworded are left out, as everywhere else. So is one whose
-            # verdict is not a yes or a no: counted, it would read as a lost recommendation.
-            tracked = [r for r in rows if r["prompt_id"] in prompt_ids]
-            rows = [r for r in tracked if r.get("recommended") in SAVED_VERDICTS]
-            if len(rows) < len(tracked):
-                missing = len(tracked) - len(rows)
-                left_out.append(f"{missing} answer{'' if missing == 1 else 's'} without a verdict in the AI check {label}")
+            # Answers to questions that were since removed or reworded are left out, as everywhere else.
+            rows = [r for r in rows if r["prompt_id"] in prompt_ids]
             if not rows:
                 continue
             day = max((day for r in rows if (day := work_insights._date(r.get("date")))), default=None)

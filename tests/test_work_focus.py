@@ -225,7 +225,7 @@ class FocusTests(unittest.IsolatedAsyncioTestCase):
         del self.be.data["p.alpha.runs.round"][0]["recommended"]
         result = await self.focus()
         self.assertEqual([i["title"] for i in result["items"]], ["Title"])  # never "0 recommendations" from an answer without a verdict
-        self.assertEqual(result["left_out"], ["1 answer without a verdict in the AI check round"])
+        self.assertEqual(result["left_out"], ["AI check round"])
 
     async def test_filter_reaches_items_beyond_the_display_limit(self):
         for i in range(22):

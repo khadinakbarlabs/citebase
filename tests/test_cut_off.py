@@ -56,6 +56,21 @@ class CutOffSave(day.FirstDay):
         """More than two minutes on: whatever was running then has ended."""
         return mock.patch.object(work_actions, "LOST_AFTER", 0 if when else 120)
 
+    async def test_a_page_opens_when_nothing_can_be_saved(self):
+        """The to-do list and the weekly summary would also put something away. They open without that."""
+        await self.ask("save_results", {**BY_ASSISTANT, "todo": [{"step": "Write to the baker", "status": "open"}]})
+        await self.work("digest_save", enabled=True, muteUnchanged=False, recipients=[])
+        self.account.next_day()
+        for what, actions in (("no writes", ("write", "add", "delete")), ("no turns", ("add",))):
+            def refuse(who, action, resource, key, actions=actions):
+                if action in actions:
+                    raise RuntimeError("Monthly usage hard limit exceeded")
+            self.account.before = refuse
+            with self.subTest(what), self.assertLogs("history", "WARNING"):
+                self.assertEqual([a["title"] for a in (await self.work("actions_list"))["actions"]], ["Write to the baker"])
+                self.assertIn("preview", await self.work("digest_get"))
+            self.account.before = None
+
     async def request(self, tool, args):
         """One request on a practice account that is open already: several of them can run side by side."""
         async with day.work_auth.legacy_scope(tool, args):

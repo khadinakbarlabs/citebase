@@ -298,7 +298,8 @@ class RescoreTests(ProjectCase):
         await self.save({"name": "HS Inc"})
         be = await storage.get_backend()
         meta = await be.get(storage.key("desk", "meta"))
-        key, late = storage.key("desk", "runs", "r1"), {"prompt_id": "q1", "platform": "gemini", "snapshot": "r1"}
+        key, late = storage.key("desk", "runs", "r1"), {
+            "prompt_id": "q1", "platform": "gemini", "snapshot": "r1", "repeat": 1, "mentioned": 0, "cited": 0, "recommended": 0}
         planned = await rescore.plan(be, "desk", meta, {"name": "Mail Otter"})
         await be.set(key, [*(await be.get(key)), late])
         with patch.object(rescore, "plan", AsyncMock(return_value=planned)):

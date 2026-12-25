@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 import backup_records as records
+import brand_scope
 import history
 import storage
 import work_actions
@@ -20,6 +21,7 @@ import work_export
 import work_offpage
 import work_outreach
 import work_project
+import work_replies
 from work_halves import in_batches
 
 OPERATIONS = {"project_restore"}
@@ -84,6 +86,13 @@ async def make_way(project):
     async def still():
         return old(await be.get(storage.key(slug, MARK)))
     await work_project.clear_leftovers(be, slug, still)
+    await nothing_loads(be, slug)
+
+
+async def nothing_loads(be, slug):
+    """Refuses while a load under this name goes on: what it already brought would turn up in the new project."""
+    marker = await be.get(storage.key(slug, MARK))
+    expect(marker is None or old(marker) or await be.get(storage.key(slug, "meta")) is not None, BUSY)
 
 
 async def clear_abandoned(load, keys):
@@ -135,6 +144,8 @@ async def begin(load, data):
         now = await be.get(load.mark)
         if now and now["id"] == load.id and now["parts"] == parts:
             marker = now  # another window with the same file: what it sent already is kept
+        elif now is None:  # cleared or stopped while this one waited for its turn: every part has to come again
+            marker = {**marker, "received": [], "left_out": {}}
         expect(not (now and now["id"] != load.id and not old(now)), BUSY)
         await be.set(load.mark, {**marker, "at": work_actions.now()})
         await load.private.set(load.held + "about", about)
@@ -210,6 +221,19 @@ async def part(load, data):
     return {"done": False, "received": number}
 
 
+MAIL = work_offpage.FREE_MAIL | work_replies.FREE_MAIL | {"web.de"}
+MAIL_NAMES = {domain.split(".")[0] for domain in MAIL}
+
+
+def many_businesses(domain) -> bool:
+    """A mail provider in any country, a country's ending such as co.uk, or a website builder: never one business."""
+    name, _, ending = domain.partition(".")
+    middle, _, land = ending.rpartition(".")
+    country = len(land) == 2 and (not middle or middle in brand_scope._SECOND_LEVEL)
+    return (not ending or domain in MAIL or domain in brand_scope._BUILDERS or country and name in MAIL_NAMES
+            or country and not middle and name in brand_scope._SECOND_LEVEL)
+
+
 async def leave_alone(load, stored):
     """The wish not to be contacted belongs to the whole account. It is only ever added, for contacts of this project."""
     for row in [row for held in stored for row in held or []]:
@@ -217,8 +241,8 @@ async def leave_alone(load, stored):
         domain = row.get("domain")
         if domain and host != domain and not host.endswith("." + domain):
             continue
-        if domain in work_offpage.FREE_MAIL:
-            domain = None  # a mail provider is not one business: only this address is left alone
+        if domain and many_businesses(domain):
+            domain = None  # only this address is left alone
         if not await load.private.keys(f"{load.base}.prospect.{pid}.v."):
             continue
         place = work_outreach.domain_block_key(domain) if domain else "suppressed." + pid

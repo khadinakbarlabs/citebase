@@ -108,8 +108,10 @@ async def apply(be, slug: str, meta: dict, brand: dict) -> dict | None:
         # Read again right before writing: a scheduled check may have added answers to this round meanwhile.
         key = stg.key(slug, "runs", label)
         scored = {row["answer_ref"]: {f: row.get(f) for f in STORED} for row in rows if row.get("check")}
-        current, _ = saved_records.answers(await be.get(key), label)
-        await be.set(key, [_tidy({**row, **scored.get(row.get("answer_ref"), {})}) for row in current])
+        raw = await be.get(key)
+        current, _ = saved_records.answers(raw, label)
+        await be.set(key, [*(_tidy({**row, **scored.get(row.get("answer_ref"), {})}) for row in current),
+                           *saved_records.unread(raw, label)])
     return totals(planned) if planned["pairs"] else None
 
 

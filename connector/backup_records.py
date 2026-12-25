@@ -268,11 +268,12 @@ def panel(value):
     return Partly(rows, bad) if bad else rows
 
 
-VERDICT = {"mentioned": flag, "recommended": flag, "cited": flag, "unjudged": flag, "sentiment": text(20)}
+COUNTED = {"mentioned": flag, "recommended": flag, "cited": flag}  # every number is made from these
+VERDICT = {**COUNTED, "unjudged": flag, "sentiment": text(20)}
 ANSWER = shape(
     {"prompt_id": text(MAX_TEXT, empty=False), "platform": text(MAX_TEXT, empty=False), "snapshot": label, "repeat": whole(1, 10**6),
-     "date": text(40)},
-    {**VERDICT, "run_id": text(MAX_TEXT), "position": either(text(MAX_TEXT), number),
+     "date": text(40), **COUNTED},
+    {"unjudged": flag, "sentiment": text(20), "run_id": text(MAX_TEXT), "position": either(text(MAX_TEXT), number),
      "competitors": either(text(10 * MAX_TEXT), many(text(MAX_TEXT), MAX_LIST)),
      "cited_domains": either(text(10 * MAX_TEXT), many(text(MAX_TEXT), MAX_LIST)), "metric_version": whole(1, 1000),
      **{name: text(MAX_TEXT) for name in (*cl.PROVENANCE, "answered_at")}, "answer_truncated": yes_no,
