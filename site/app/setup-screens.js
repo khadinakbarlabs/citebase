@@ -17,9 +17,9 @@
   // Before a website is read: is it saved already, and would this replace a setup that is not finished?
   // ai: the AI tick box. Every button here asks it anew, as the tick may have changed since the button before.
   async function decide(url, host, ai, ctx) {
-    var projects = await ctx.projects(), saved = S.findSite(projects, url), older = await CB.setupDraft.read();
+    var projects = await ctx.projects(), older = await CB.setupDraft.read();
     if (!ctx.active()) return;
-    var same = older && S.hostOf(older.address) === S.hostOf(url) ? older : null;
+    var same = older && S.hostOf(older.address) === S.hostOf(url) ? older : null, saved = S.findSite(projects, url, same);
     function next() {
       if (same || !unfinished(older)) { ctx.read(url, same, ai.choice(), projects); return; }
       question(host, 'This replaces your unfinished setup for ' + S.hostOf(older.address) + '.',
@@ -75,7 +75,7 @@
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'The website did not answer in a way Citebase can read.';
   }
   // A lost connection is told for this window; every other refusal keeps the wording the whole dashboard uses.
-  function isLost(error) { return !navigator.onLine || /could not reach|failed to fetch|did not answer in time/i.test(String((error && error.message) || error)); }
+  function isLost(error) { return /could not reach|failed to fetch|networkerror|load failed|did not answer in time/i.test(String((error && error.message) || error)); }
   function trouble(node, error, lost) {
     if (isLost(error)) {
       CB.clear(node).appendChild(h('div', { class: 'form-err', role: 'alert' }, CB.icon('alert', 'fb-icon sm'), h('span', { text: lost })));

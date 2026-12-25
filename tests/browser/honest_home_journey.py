@@ -11,7 +11,6 @@ import storage
 import work_outreach
 from playwright.sync_api import expect
 from public_ui_journey import fits_viewport
-from share_journey import run
 
 WIDTHS = (1440, 375)
 QUESTIONS = [f"Which shared inbox is best for team {n}?" for n in range(1, 21)]
@@ -104,7 +103,7 @@ def walk(page, base, call, ops):
     for slug in ("desk", "calm"):
         seed(call, slug)
     dashboard.saved_project(call, "fresh", "Fresh Start")
-    run(waiting_email("desk"))
+    dashboard.in_engine(waiting_email("desk"))
     service = Service(page, base + "/run")
     queue = page.locator(".home-queue:not(.home-falls)")
     falls = page.locator(".home-falls")
@@ -309,8 +308,12 @@ def check_webflow(page, base, call, shot, width):
         # Even when the second click lands exactly on the confirm button.
         page.keyboard.press("Escape")
         expect(ask).to_have_count(0)
-        opener.click()
-        ask.get_by_role("button", name=confirm, exact=True).click(no_wait_after=True)
+        # Both clicks in one step of the page, so the second one is early on the slowest computer too.
+        opener.evaluate("""(opener, label) => {
+            opener.click();
+            const asked = [...document.querySelectorAll('dialog[open]')].at(-1);
+            [...asked.querySelectorAll('button')].find(button => button.textContent === label).click();
+        }""", confirm)
         page.wait_for_timeout(100)
         assert sent == [], sent
         expect(ask).to_be_visible()

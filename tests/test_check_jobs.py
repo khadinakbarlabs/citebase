@@ -190,9 +190,9 @@ class ProjectChangesTests(JobCase):
         await self.save(job(at=LATER), slug="shop-two")
         await work_project.execute("shop", "project_rename", {"name": "New name"})
         self.assertEqual((await self.get())["job"]["runs"], [RUN_A])
-        with patch.object(ws, "stop_for_delete", return_value=0) as stop:
+        with patch.object(ws, "stop_for_delete", return_value=(0, 0, [])) as stop:
             async def none(*_):
-                return 0
+                return 0, 0, []
             stop.side_effect = none
             await work_project.execute("shop", "project_delete", {"confirm": "shop"})
         private = await self.be.private_store()

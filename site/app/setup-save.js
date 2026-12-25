@@ -14,10 +14,13 @@
   }
   function taken(error) { return /already exists/i.test(String((error && (error.raw || error.message)) || '')); }
 
+  // Gives back the site check when it may not have got in: the service makes the project first and adds the check last,
+  // so it is the one thing a project can miss. The reply says so, and when the reply is lost nobody knows.
   async function create(next, on) {
+    var args = CB.setupModel.saveArgs(next, next.project, CB.hasProjectWork), reply = null;
     // Kept before the call: if the reply is lost and the page is reloaded, the same project is found again.
     await on.keep(next);
-    try { await CB.tool('save_results', CB.setupModel.saveArgs(next, next.project, CB.hasProjectWork)); }
+    try { reply = await CB.tool('save_results', args) || {}; }
     catch (error) {
       // The name was free a moment ago, so somebody else took it: the same setup, saved in another tab.
       if (taken(error) && on.tried !== next.project) throw elsewhere(next.project, [{ project: next.project, site: next.address }], true);
@@ -25,6 +28,7 @@
       try { arrived = (await directory()).some(function (p) { return p.project === next.project; }); } catch (_) { /* Still offline: report the first error. */ }
       if (!arrived) throw error;
     }
+    return reply && reply.audit_saved !== null ? null : args.audit || null;
   }
   // The project was made by an earlier try. Whatever changed on the screen since then goes in now.
   async function catchUp(draft) {
@@ -67,8 +71,9 @@
     var projects = await directory(), place = CB.setupModel.placeFor(draft, await CB.setupDraft.read(), projects, on.tried || '');
     if (place.elsewhere) throw elsewhere(place.elsewhere.project, projects, place.sure);
     var saved = Object.assign({}, draft, { project: place.finish || place.create });
-    if (place.create) await create(saved, on);
+    var check = place.create ? await create(saved, on) : null;
     try {
+      if (check) await CB.tool('save_results', { project: saved.project, audit: check });
       if (place.finish) await catchUp(saved);
       on.say(CB.setupModel.plainOnly(saved) ? 'Opening your project…' : 'Saving what you sell…');
       return { project: saved.project, error: null, left: await facts(saved) };

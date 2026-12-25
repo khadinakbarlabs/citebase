@@ -21,7 +21,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ project: project, service: 'outlook', action: action }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Error(data.error || 'Outlook is unavailable.');
+    if (!response.ok) throw Object.assign(Error(data.error || 'Outlook is unavailable.'), { store: data.store });
     return data;
   }
   async function connect(project, active, returnTo) {
@@ -41,16 +41,17 @@
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(status({ error: e.message })); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { card.set(status({ error: e.message, store: e.store })); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       var state;
-      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       if (!active()) return;
       card.set(status(state)); actions.replaceChildren();
       if (state.configured === false) return;
+      if (state.connected) button('Reconnect Outlook', function () { return connect(slug, active, 'connections'); }, true);
       if (state.connected) button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('outlook', async function () { await call(slug, 'disconnect'); await load(); });
       }, true);
@@ -90,7 +91,7 @@
     }
     async function load() {
       var state, saved;
-      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       try { saved = await CB.work(project, 'outlook_replies_save', { replies: [] }); } catch (e) { saved = null; }
       if (!active()) return;
       var replies = (saved && saved.replies) || [];
@@ -107,6 +108,9 @@
         var c = h('button', { type: 'button', class: 'btn small', text: 'Connect Outlook' });
         c.addEventListener('click', function () { connect(project, active, 'outreach').catch(function (e) { note.textContent = e.message; }); });
         tools.appendChild(c);
+      } else if (state.unchecked) {
+        note.textContent = CB.checkFailed(state);
+        tools.appendChild(h('button', { type: 'button', class: 'btn ghost small', text: 'Try again', onclick: load }));
       } else note.textContent = state.error || '';
     }
     if (CB.demo || !CB.token) box.hidden = true; else load();

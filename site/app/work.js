@@ -384,7 +384,7 @@
       ['Observed title',checked && checked.observed_title], ['Observed description',checked && checked.observed_description],
       ['Observed value',checked && checked.observed_value], ['Coverage',checked && checked.reason]]);
     const meta = [item.owner ? h('span',{text:'Owner · '+item.owner}) : null, item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null].filter(Boolean);
-    const canPublish = who === 'web' && (item.after_title || item.after_description) && item.page_url;
+    const canPublish = who === 'web' && !item._unsure && (item.after_title || item.after_description) && item.page_url;
     return row(h('div',{class:'c4-fix-head'},
         h('h4',{},h('span',{class:'todo-dot is-' + (item.status || 'open'), title:status, 'aria-hidden':'true'}),item.title),
         h('span',{class:'sr-only',text:'Status: ' + status})),
@@ -400,7 +400,7 @@
   function publishTargets(project, list) {
     const ready = list.some(a => CB.actionTags.isOpen(a) && a.page_url && (a.after_title || a.after_description));
     if (CB.demo || !ready) return Promise.resolve({});
-    const ask = ui => ui && ui.isConnected ? Promise.resolve().then(() => ui.isConnected(project)).catch(() => false) : Promise.resolve(false);
+    const ask = ui => ui && ui.isConnected ? Promise.resolve().then(() => ui.isConnected(project)).catch(() => null) : Promise.resolve(false);
     return Promise.all([ask(CB.wordpressUI), ask(CB.webflowUI)]).then(([wordpress, webflow]) => ({wordpress, webflow}));
   }
   UI.actions = function (body, d, project) {
@@ -478,7 +478,7 @@
       const targets = await publishTargets(project, list.actions || []);
       return (list.actions || []).map((item, order) => ({...item, _order:order,
         _tags:CB.actionTags.describe(item, byId.get(item.finding_id), today)}))
-        .map(item => ({...item, _who:PM ? PM.whoCanDo(item, item._tags.kind, targets) : 'unsorted'}))
+        .map(item => ({...item, _unsure:targets.wordpress === null || targets.webflow === null, _who:PM ? PM.whoCanDo(item, item._tags.kind, targets) : 'unsorted'}))
         .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
     }
     box.append(h('div',{class:'record-toolbar todo-toolbar'},searchBtn,
@@ -571,7 +571,8 @@
   // Comma or line separated, blank entries dropped.
   const termList = value => String(value || '').split(/[\n,]/).map(item => item.trim()).filter(Boolean);
   function trackingForm(initial) {
-    const was = initial.tracking || {};
+    // `chosen` is what the person picked by hand; a list that follows the project stays blank, so it goes on following it.
+    const was = initial.tracking || {}, picked = initial.chosen || {rival_domains:was.rivals};
     const engines = was.search_engines || ((was.search_terms || []).length ? ['google'] : []);
     // Every tracking part starts off; an existing schedule shows what it already tracks.
     const track = fields([
@@ -584,9 +585,10 @@
       ['rival_domains','Rival websites (optional, up to 3, comma or one per line)','textarea'],
       ['rival_rows','Top searches to keep per rival (5–25)','number']
     ], {track_ranks:engines.includes('google'), track_bing:engines.includes('bing'), track_backlinks:!!was.linking_sites,
+      rank_terms:(picked.rank_terms || []).join('\n'),
       backlink_rows:was.linking_sites || 25, track_rivals:(was.rivals || []).length > 0,
-      rival_domains:(was.rivals || []).join('\n'), rival_rows:was.rival_searches || 10});
-    const c = track.controls;
+      rival_domains:(picked.rival_domains || []).join('\n'), rival_rows:was.rival_searches || 10});
+    const c = track.controls, savedTerms = c.rank_terms.value;
     c.rank_terms.placeholder = 'Leave blank to use the project’s saved search terms';
     c.rival_domains.placeholder = 'Leave blank to use the project’s saved rivals';
     c.backlink_rows.min = 10; c.backlink_rows.max = 100; c.backlink_rows.step = 1;
@@ -607,7 +609,8 @@
       if (c.track_ranks.checked) out.track_ranks = true;
       if (c.track_bing.checked) out.track_bing = true;
       if (c.track_ranks.checked || c.track_bing.checked) {
-        const list = termList(c.rank_terms.value);
+        // Terms nobody touched go back as they were: one of them may hold a comma.
+        const list = savedTerms && c.rank_terms.value === savedTerms ? picked.rank_terms : termList(c.rank_terms.value);
         if (list.length > 30) throw new Error('Use up to 30 search terms.');
         if (list.length) out.rank_terms = list;
       }
@@ -648,7 +651,8 @@
     ], {frequency:'monthly',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',month_day:1,local_time:'08:00',
       ...initial,url:targetPage || initial.site || '',weekday:String(initial.weekday || 0),
       max_pages:targetPage ? 1 : initial.max_pages || 15,include_ai:!targetPage && initial.scope === 'site_and_ai',
-      monthly_allowance:initial.monthly_budget_usd != null ? '' : initial.monthly_allowance});
+      // Exactly one set is what a blank box means, so it comes back blank and grows with what is ticked.
+      monthly_allowance:initial.monthly_budget_usd != null || initial.monthly_allowance === initial.checks_per_occurrence ? '' : initial.monthly_allowance});
     const controls = form.controls, tracking = trackingForm(initial);
     controls.month_day.min = 1; controls.month_day.max = 28; controls.month_day.required = true;
     controls.local_time.required = true; controls.timezone.required = true;
@@ -657,8 +661,9 @@
     controls.monthly_allowance.placeholder = 'One full set of checks per UTC month';
     const engines = scheduleSelection('AI tools','Use project AI tools',CB.ENGINES,initial.engines);
     const qOptions = new Map((questions || []).filter(q=>q.prompt_id).map(q=>[q.prompt_id,q.question || q.prompt || q.prompt_id]));
-    (initial.prompt_ids || []).forEach(id=>{if (!qOptions.has(id)) qOptions.set(id,id);});
-    const prompts = scheduleSelection('Questions','All saved questions',[...qOptions],initial.prompt_ids);
+    const pickedQuestions = (initial.chosen || initial).prompt_ids || [];
+    pickedQuestions.forEach(id=>{if (!qOptions.has(id)) qOptions.set(id,id);});
+    const prompts = scheduleSelection('Questions','All saved questions',[...qOptions],pickedQuestions);
     const repeat = fields([['repeats','Repeats per assistant question','number']],{repeats:initial.repeats || 1});
     repeat.controls.repeats.min = 1; repeat.controls.repeats.max = 5; repeat.controls.repeats.required = true;
     const aiFields = h('div',{class:'form'},engines.node,prompts.node,...repeat.nodes,
@@ -747,7 +752,8 @@
         'Website · up to '+amountLabel(entry.max_pages,'page')],
       ['This UTC month',checks], ['Starts again',checkStatus === 'allowance_reached' && entry.allowance_resets_at ?
         timestamp(entry.allowance_resets_at,'UTC')+' UTC' : null],
-      ['Last check',last ? timestamp(last.scheduled_at,entry.timezone)+' · '+words(last.status) : words(entry.last_outcome) || 'No recorded check'],
+      ['Last check',last ? timestamp(last.scheduled_at,entry.timezone)+' · '+CB.settingsModels.resultWord(last.status) : CB.settingsModels.resultWord(entry.last_outcome) || 'No recorded check'],
+      ['Why',last && CB.plainText(last.reason) || null],
       ['AI answers saved',last && last.snapshot ? (last.expected_answers != null ?
         (last.matched_answers == null ? last.saved_answers : last.matched_answers)+' of '+last.expected_answers+' planned' : last.saved_answers) : null],
       ['AI datasets with matching answers',last && last.expected_datasets != null ? last.saved_datasets+' of '+last.expected_datasets : null]
@@ -789,7 +795,7 @@
   const severity = alert => severities[alert.severity] || severities.medium;
   function alertLinks(project, alert) {
     if (alert.kind === 'ai_lost') return actions(h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=changes',text:'Review changes'}));
-    if (/^schedule_/.test(alert.kind || '')) return actions(h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text:'Open schedule'}));
+    if (/^schedule_/.test(alert.kind || '')) return actions(sectionLink(project,'schedules','Open schedule'));
     return null;
   }
   function alertRow(project, alert) {

@@ -81,7 +81,7 @@ async def execute(project: str, operation: str, data: dict) -> dict:
     base = work_actions.prefix(backend, slug)
     key = base + ".outlook-replies"
     store = await outreach.Records.open(backend, operation, data)
-    async with history.lock_for(slug):
+    async with history.saving(backend, slug):
         saved = (await store.private.get(key) or {}).get("replies", [])
         known = {r["messageId"] for r in saved}
         added, marked = [], 0

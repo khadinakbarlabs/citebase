@@ -35,7 +35,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var result = await response.json();
-    if (!response.ok) { var e = Error(result.error || 'GitHub is unavailable right now.'); e.data = result; throw e; }
+    if (!response.ok) { var e = Error(result.error || 'GitHub is unavailable right now.'); e.data = result; e.store = result.store; throw e; }
     return result;
   }
   async function connect(project, back) {
@@ -130,13 +130,13 @@
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(status({ error: e.message })); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { card.set(status({ error: e.message, store: e.store })); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       var state;
-      try { state = await call(project, 'status'); } catch (e) { state = (e.data && e.data.configured === false) ? e.data : { error: e.message, unchecked: true }; }
+      try { state = await call(project, 'status'); } catch (e) { state = (e.data && e.data.configured === false) ? e.data : { error: e.message, store: e.store, unchecked: true }; }
       if (!active()) return;
       card.set(status(state)); actions.replaceChildren(); pulls.replaceChildren();
       if (state.configured === false) return;
@@ -167,7 +167,7 @@
     var b = CB.h('button', { type: 'button', class: 'btn ghost', text: 'Publish as pull request' });
     b.addEventListener('click', async function () {
       var state;
-      try { state = await call(project, 'status'); } catch (e) { state = e.data || { error: e.message, unchecked: true }; }
+      try { state = await call(project, 'status'); } catch (e) { return CB.toast(e.message, true); } // not known: stay here and say why
       if (state.configured && state.connected && state.repo) return publish(project, {});
       location.hash = CB.nav ? CB.nav.href(project, 'connections') : '#/p/' + encodeURIComponent(project) + '/settings/connections';
     });

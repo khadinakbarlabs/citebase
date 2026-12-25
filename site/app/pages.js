@@ -175,9 +175,9 @@
       var ticket = ++shown;
       CB.work(picker.value, 'schedule_list', {}).then(function (r) {
         if (ticket !== shown || !glance.isConnected) return;
-        var g = CB.pageModels.scheduleGlance(((r && r.schedules) || [])[0]);
+        var entry = ((r && r.schedules) || [])[0], g = CB.pageModels.scheduleGlance(entry), header = CB.settingsModels.scheduleHeader(entry);
         CB.clear(glance);
-        more.open = !g || g.tone === 'action';
+        more.open = !g || g.tone === 'action' || !!header.problem; // why the last check went wrong is written inside
         if (!g) return;
         var next = g.next ? new Date(g.next) : null, nextText = next && !isNaN(next) ? CB.short(g.next) : '';
         glance.appendChild(h('div', { class: 'sched-glance', 'data-tone': g.tone, 'aria-label': 'Schedule at a glance' },

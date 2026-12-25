@@ -166,6 +166,7 @@ async def managed_datasets(backend, project: str, checks: list[dict], fingerprin
                            reconcile_only=False) -> tuple[str, list[str]]:
     """Use Apify's parent-to-child grant and keep a receipt before starting any paid work."""
     from decimal import Decimal
+    from history import note
 
     run_id = scheduled_run_id()
     if not run_id or not re.fullmatch(r"[A-Za-z0-9-]{1,26}", run_id):
@@ -200,25 +201,30 @@ async def managed_datasets(backend, project: str, checks: list[dict], fingerprin
     try:
         async with asyncio.timeout(WAIT_SECONDS):
             if not reconcile_only and len(ids) < len(checks):
-                from work_schedules import Ledger
+                from work_schedules import Ledger, still_wanted
                 ledger = await Ledger.open(backend)
                 starter = backend.child_client
                 for action in checks[len(ids):]:
                     # The same occurrence can have a replacement parent run with a different run ID.
                     # Reserve even when the previous start returned no receipt or timed out.
-                    claimed, _ = await ledger.claim(["child", *occurrence, len(ids)])
-                    if not claimed:
-                        raise ValueError("This child run was already reserved. Review Activity.")
-
-                    await backend.set(receipt_key, {**receipt, "runs": [*ids, None]})
-                    run = await starter.actor(CHILD_ACTOR_IDS[action["actor"]]).start(
-                        run_input=action["input"], max_total_charge_usd=Decimal(str(action["cap"])),
-                        max_items=action["checks_per_run"], run_timeout=dt.timedelta(seconds=240),
-                        restart_on_error=False, force_permission_level="LIMITED_PERMISSIONS",
-                    )
+                    try:
+                        await still_wanted(backend, project, parent.meta.schedule_id)
+                        claimed, _ = await ledger.claim(["child", *occurrence, len(ids)])
+                        if not claimed:
+                            raise ValueError("This child run was already reserved. Review Activity.")
+                        await note(backend, project, receipt_key, {**receipt, "runs": [*ids, None]})
+                        run = await starter.actor(CHILD_ACTOR_IDS[action["actor"]]).start(
+                            run_input=action["input"], max_total_charge_usd=Decimal(str(action["cap"])),
+                            max_items=action["checks_per_run"], run_timeout=dt.timedelta(seconds=240),
+                            restart_on_error=False, force_permission_level="LIMITED_PERMISSIONS",
+                        )
+                    except Exception:
+                        if not ids:
+                            raise
+                        break  # keep the None: the earlier runs are paid for, so wait for them and save their answers
                     ids.append(run.id)
                     receipt["children"][run.id] = child_observation(run)
-                    await backend.set(receipt_key, {**receipt, "runs": list(ids)})
+                    await note(backend, project, receipt_key, {**receipt, "runs": list(ids)})
             runs = await asyncio.gather(*(client.run(rid).wait_for_finish(
                 wait_duration=dt.timedelta(seconds=WAIT_SECONDS)) for rid in ids))
     except Exception:
@@ -230,7 +236,7 @@ async def managed_datasets(backend, project: str, checks: list[dict], fingerprin
     if not latest or latest.get("authorization") != authorization or latest.get("runs", [])[:len(ids)] != ids:
         raise ValueError("The saved child receipt changed. Review Activity before importing.")
     latest["children"] = {**(latest.get("children") or {}), **{r.id: child_observation(r) for r in runs}}
-    await backend.set(receipt_key, latest)
+    await note(backend, project, receipt_key, latest)
     successful = [r for r in runs if r.status == "SUCCEEDED" and r.default_dataset_id]
     if not successful:
         raise ValueError("An AI run did not finish successfully. Review the scheduled runs in Activity.")

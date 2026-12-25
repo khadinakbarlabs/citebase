@@ -54,6 +54,7 @@ RAMP_START, RAMP_STEP = 5, 3
 CAP_CEILING = 50       # hard ceiling even if a user asks for more
 FOLLOW_UP_GAPS = (4, 5)  # day 4 after the first email, then 5 days after the first follow-up
 SAME_DOMAIN_DAYS = 30
+COUNT_LOST = "Citebase cannot read how many emails went out today, so it sends no more today. Send the rest tomorrow."
 LINK_CHECK_DAYS = 7
 LINK_CHECK_BATCH = 10
 FREE_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com",
@@ -275,7 +276,7 @@ async def reserve_send(store, base, row, today=None):
     sends = [*(record or {}).get("sends", []),
              {"prospectId": row["id"], "followUp": follow_up, "domain": mail_domain(row["email"])}]
     await store.write(base + ".sent-day." + today.isoformat(), {"expected_revision": (record or {}).get("revision", 0)},
-                      record, {"sends": sends})
+                      record, {"sends": sends}, lost=COUNT_LOST)
     return follow_up
 
 
@@ -406,7 +407,7 @@ async def link_check(view, store, base, data, slug):
         checked.append((row, {"date": today.isoformat(), **status}))
     results = []
     for row, check in checked:
-        async with history.lock_for(slug):
+        async with history.saving(await storage.get_backend(), slug):
             current = await outreach.require_prospect(store, base, row["id"])
             update = {"id": row["id"], "expected_revision": current["revision"]}
             if check["link"] and current["outcome"] in checkable[:3]:
@@ -467,7 +468,8 @@ async def execute(project, operation, data):
         if operation == "outreach_queue":
             return await queue(view, store, base)
         return await link_check(view, store, base, data, slug)
-    async with history.lock_for(slug):
+    # A wish not to be contacted belongs to the whole account, so it is kept also when this project is gone by now.
+    async with history.lock_for(slug) if operation == "dnc_save" else history.saving(backend, slug):
         if operation == "outreach_settings":
             current = await read_settings(store, base)
             if set(data) - {"expected_revision"}:

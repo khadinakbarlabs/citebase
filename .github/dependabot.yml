@@ -4,6 +4,10 @@ updates:
     directory: /connector
     schedule:
       interval: weekly
+  - package-ecosystem: pip
+    directory: /tests/browser
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

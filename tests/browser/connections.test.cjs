@@ -54,7 +54,7 @@ test('Google: a failed check or a refused sign-in needs action with Reconnect', 
   assert.equal(s.detail, 'Google didn\u2019t finish that. Look at this project\u2019s history before importing again. If it keeps happening, reconnect Google.');
   // A status check that failed says nothing about the connection, so the card does not call it a problem.
   const unchecked = status.google({error: 'Could not confirm this Google operation.', unchecked: true});
-  assert.deepEqual([unchecked.tone, unchecked.label], ['off', 'Couldn\u2019t check']);
+  assert.deepEqual([unchecked.tone, unchecked.label], ['unread', 'Couldn\u2019t check']);
 });
 
 test('Google: unknown state while loading is Checking, not a guess', () => {

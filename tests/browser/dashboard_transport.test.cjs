@@ -119,7 +119,7 @@ test('hosted projects use the signed-in same-origin Actor relay and Apify accoun
   assert.equal(actor.url, relayUrl);
   assert.deepEqual(actor.body, {tool:'get_history', arguments:{}});
   assert.equal(actor.init.credentials, 'same-origin');
-  assert.equal(actor.init.mode, 'same-origin');
+  assert.equal(actor.init.mode, undefined, 'Safari sends no real Origin in the same-origin mode, and the relay asks for it');
   assert.equal(actor.init.redirect, 'error');
   assert.equal(actor.init.cache, 'no-store');
   assert.deepEqual(actor.init.headers, {

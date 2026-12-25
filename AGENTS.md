@@ -24,7 +24,9 @@ Guide for AI agents. Two parts: using the tools for a user, and changing this re
 
 - MCP server: [`connector/`](connector/) (Python 3.11+). Start tool and stage tools: `connector/agent_front.py`.
   Each new `project_work` operation must be added to one stage in `agent_front.STAGES` (a test checks this).
-- Tests: `python -m unittest discover tests` and `node --test tests/*.test.cjs`.
+- Tests: `python -m unittest discover tests`, `node --test tests/*.test.cjs tests/api/*.test.cjs tests/browser/*.test.cjs` and
+  every `python tests/browser/<name>_journey.py` named in `.github/workflows/ci.yml` (needs Chrome and `tests/browser/requirements.txt`).
+- Release: `python .github/ready_to_release.py <commit> <new folder>` makes the folder to push from, only when every check of that commit passed.
 - Version: `.claude-plugin/plugin.json` is the source of truth. Bump it, then the other manifests, `connector/server.py`
   `VERSION`, the OpenAPI `info.version`, the README update steps, and add a top entry to `.actor/CHANGELOG.md`.
   `tests/test_version_consistency.py` fails if any drift. `.actor/actor.json` keeps MAJOR.MINOR only.

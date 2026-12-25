@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import copy
 import re
 
 import storage
 import work_auth
+import work_halves
 
 
 def runtime_identity():
@@ -19,10 +21,15 @@ def runtime_actor_id():
 
 
 class Selection:
-    """Resolve the same resource as the Limited Actor using metadata only.
+    """Pick the one store or queue of each kind that this account uses.
 
-    Creating containers, changing access, reading content, and writing content always use the bearer.
-    In particular, a caller denial on the chosen ID cannot silently open a different store.
+    Apify lets a Limited Actor reopen only what its own runs created. So the engine creates every container with its
+    run token, after the signed-in person was verified as the owner of this run, and any later run opens it again.
+    Content is read and written with the person's token, and a person who is refused never gets another store instead.
+
+    Accounts from before 0.5.17 have containers that the person's sign-in made. The engine is refused there, and the
+    person's own access opens them. Such an account can also have a second container, `-v2-<actor id>`: it is used when
+    it exists, and it is never made any more, because an empty second store hides everything in the first one.
     """
     def __init__(self, owner, username, runtime, caller, batch=None):
         self.owner, self.username = owner, username
@@ -35,60 +42,55 @@ class Selection:
         return item
 
     async def resolve(self, kind, name, *, selected_id=None, create=True):
-        caller_resource = getattr(self.caller, kind)
         grant = (self.batch or {}).get("grants", {}).get(name)
         if grant:
-            resource = caller_resource(grant)
-            item = self.owned(await resource.get(), expected_id=grant)
+            resource, item = await self.opened(kind, grant)
             if item.name not in (name, storage.actor_owned_store_name(name)):
                 raise ValueError("Select the existing Citebase storage for this operation.")
             return resource, item
         if selected_id:
-            resource = caller_resource(selected_id)
-            return resource, self.owned(await resource.get(), expected_id=selected_id)
-        runtime_resource = getattr(self.runtime, kind)
-        # Legacy accounts may have both the original name and its Limited-permissions replacement.
-        fallback = storage.actor_owned_store_name(name)
-        chosen_name = name
-        try:
-            candidate = await runtime_resource(self.username + "~" + name).get()
-        except Exception as err:
-            if getattr(err, "status_code", None) != 403 or not fallback:
-                raise
-            chosen_name = fallback
-            try:
-                candidate = await runtime_resource(self.username + "~" + fallback).get()
-            except Exception as fallback_error:
-                if getattr(fallback_error, "status_code", None) != 403:
-                    raise
-                # A new resource or an older caller-created fallback may not yet be granted
-                # to the Actor. The caller must have its own grant on that exact name.
-                candidate = None
-        if candidate is None:
-            # A resource absent from the Actor's view can still exist in the caller's account.
-            # Select it with caller GET first so an existing read-only grant needs no creation.
-            resource = caller_resource(self.username + "~" + chosen_name)
-            try:
-                candidate = await resource.get()
-            except Exception as error:
-                if not self.batch or getattr(error, "status_code", None) != 403:
-                    raise
-                if not create:
-                    raise ValueError("This private record requires a storage grant. Select the existing Citebase storage in the Actor input.") from None
-                # The platform can deny an ungranted by-name GET even when the allowed
-                # create operation can initialize an Actor-owned store or revision queue.
-                candidate = None
-            if candidate is None:
-                if not create:
-                    return None, None
-                if kind == "key_value_store" and name == storage.STORE_NAME:
-                    candidate = await storage.new_private_project_store(self.caller, self.owner, self.username, chosen_name)
-                else:
-                    collection = getattr(self.caller, kind + "s")()
-                    candidate = await collection.get_or_create(name=chosen_name)
-        ident = self.owned(candidate).id
-        resource = caller_resource(ident)
+            return await self.opened(kind, selected_id)
+        found = await self.find(kind, name)
+        if found is None and create:
+            found = await self.make(kind, name)
+        return await self.opened(kind, self.owned(found).id) if found else (None, None)
+
+    async def opened(self, kind, ident):
+        """The person's own access to one exact container."""
+        resource = getattr(self.caller, kind)(ident)
         return resource, self.owned(await resource.get(), expected_id=ident)
+
+    async def find(self, kind, name):
+        """The container this account uses for a name, or None. Looking never creates anything."""
+        found, refused = await storage.look(getattr(self.runtime, kind)(self.username + "~" + name))
+        if found:
+            return found
+        # The replacement also stays in use when somebody removed the first container in Apify.
+        for candidate in filter(None, (storage.actor_owned_store_name(name), name)):
+            found, refused = await storage.look(getattr(self.caller, kind)(self.username + "~" + candidate))
+            if refused:  # a run without the person's sign-in
+                raise ValueError(storage.NEEDS_GRANT)
+            if found:
+                return found
+        return None
+
+    async def make(self, kind, name):
+        if kind == "key_value_store":  # private from its first moment: a page loading beside this save may read it
+            return await storage.new_private_store(self.runtime, self.owner, self.username, name)
+        return await self.runtime.request_queues().get_or_create(name=name)
+
+
+async def store_grants(backend):
+    """Ids a run without the person's sign-in must be handed, because the engine may not open these containers itself."""
+    private = await backend.private_store()
+    queue = await (await backend.revision_queue(storage.RUN_GRANTS["revisions_queue_id"])).get()
+    runtime, grants = backend.selection.runtime, {}
+    for field, ident, handle in (("private_store_id", private.project_store_id, runtime.key_value_store),
+                                 ("revisions_queue_id", queue.id, runtime.request_queue)):
+        found, _ = await storage.look(handle(ident))
+        if not found:
+            grants[field] = ident
+    return grants
 
 
 async def runtime_opens_project_store(backend):
@@ -180,30 +182,37 @@ async def visible_revision_queue(client, username, name, fallback):
 
 
 async def run_revision_queue(backend, name):
-    """Use the same binding when a normal Actor run writes its first legacy panel."""
-    fallback = storage.actor_owned_store_name(name)
+    """The queue of a run without the person's sign-in: the one this project store is bound to, like the dashboard."""
+    client, fallback = backend.client, storage.actor_owned_store_name(name)
     bound = next((v for v in (await queue_binding(backend, name))[1] if v), None) if fallback else None
     if bound:
-        queue = backend.client.request_queue(bound)
-        item = await queue.get()
+        item, refused = await storage.look(client.request_queue(bound))
+        if refused:
+            raise ValueError(storage.NEEDS_GRANT)
         if not item or item.id != bound or item.name not in (name, fallback):
             raise ValueError(QUEUE_CONFLICT)
     else:
-        item = await visible_revision_queue(backend.client, "", name, fallback) if fallback else None
-        if not item:
-            item = await storage.open_named_store(backend.client.request_queues().get_or_create, name)
-        queue = backend.client.request_queue(item.id)
+        item = await storage.open_named_store(client.request_queue, client.request_queues().get_or_create, name)
     if fallback:
         await reserve_queue(backend, name, item, storage._read_only.get())
-    return queue
+    return client.request_queue(item.id)
 
 
 class CallerBackend(storage.ApifyBackend):
-    def __init__(self, selection, resource, ident, *, signed=False, read_only=False):
-        super().__init__(None, selection.caller, signed_urls=signed, project_store_id=ident)
+    def __init__(self, selection, resource, info, *, signed=False, read_only=False):
+        super().__init__(None, selection.caller, signed_urls=signed, project_store_id=info.id if info else None)
         self.selection = selection
         self.resource = resource
         self.read_only = read_only
+        self.store_name = info.name if info else None
+        changed = getattr(info, "modified_at", None)
+        self.changed_on = changed.date().isoformat() if changed else ""
+
+    def writable(self):
+        """The same store for a repair that a reading request may do."""
+        same = copy.copy(self)
+        same.read_only = False
+        return same
 
     @property
     def child_client(self):
@@ -217,7 +226,11 @@ class CallerBackend(storage.ApifyBackend):
             info = self.selection.owned(await resource.update(general_access="RESTRICTED"), expected_id=info.id)
         if info.general_access != "RESTRICTED":
             raise ValueError("Private storage access could not be verified. Set the dedicated store to Restricted in Apify.")
-        return CallerBackend(self.selection, resource, info.id, signed=True, read_only=self.read_only)
+        opened = CallerBackend(self.selection, resource, info, signed=True, read_only=self.read_only)
+        # Private records are chosen by the projects they belong to, so the projects have to be together first.
+        if name == storage.PRIVATE_STORE and work_halves.together(self, storage.STORE_NAME):
+            await work_halves.join(opened.writable(), name, work_halves.private_records(self))
+        return opened
 
     async def existing_private_store(self):
         if not self.read_only:
@@ -226,20 +239,28 @@ class CallerBackend(storage.ApifyBackend):
         return private if private.resource is not None else None
 
     async def existing_prospect_stores(self):
-        """Every store of this account that can hold public prospect pages: the original and its Limited-permissions
-        replacement. Read with the caller's own access, whatever the store's sharing setting is. A store that cannot be
-        checked raises, because pages in it could still be public."""
+        """Every store of this account that can hold public prospect pages, whatever its sharing setting is."""
+        return await self.every_store(storage.PROSPECT_STORE)
+
+    async def every_store(self, name):
+        """The stores of one kind that this account has: the first one, and the replacement an older account can have.
+        Read with the caller's own access. A store that cannot be checked raises, so nobody takes it for empty."""
+        return [CallerBackend(self.selection, resource, info, signed=True, read_only=self.read_only)
+                for resource, info in await self._every("key_value_store", name)]
+
+    async def every_queue(self, name):
+        return [resource for resource, _ in await self._every("request_queue", name)]
+
+    async def _every(self, kind, name):
         found = []
-        for name in dict.fromkeys((storage.PROSPECT_STORE, storage.actor_owned_store_name(storage.PROSPECT_STORE))):
-            if not name:
+        for candidate in dict.fromkeys((name, storage.actor_owned_store_name(name))):
+            if not candidate:
                 continue
-            grant = (self.selection.batch or {}).get("grants", {}).get(name)
-            resource = self.client.key_value_store(grant or self.selection.username + "~" + name)
-            info = await resource.get()
+            grant = (self.selection.batch or {}).get("grants", {}).get(candidate)
+            info = await getattr(self.client, kind)(grant or self.selection.username + "~" + candidate).get()
             if info is not None:
                 info = self.selection.owned(info, expected_id=grant)
-                found.append(CallerBackend(self.selection, self.client.key_value_store(info.id), info.id, signed=True,
-                                           read_only=self.read_only))
+                found.append((getattr(self.client, kind)(info.id), info))
         return found
 
     async def revision_queue(self, name):
@@ -335,7 +356,9 @@ async def for_caller(client, *, read_only=False):
                                                  selected_id=storage._project_store.get(), create=not read_only)
         if info is None and not read_only:
             raise ValueError("Choose an existing project in this account.")
-        backend = CallerBackend(selection, resource, info.id if info else None, read_only=read_only)
+        backend = CallerBackend(selection, resource, info, read_only=read_only)
+        if info is not None:
+            await work_halves.join(backend.writable(), storage.STORE_NAME, work_halves.projects)
     token = storage._caller_backend.set(backend)
     mode = storage._read_only.set(read_only)
     try:

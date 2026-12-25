@@ -71,7 +71,7 @@
       box.replaceChildren.apply(box, parts);
     }
     return CB.work(slug, 'indexnow_status', {}, true).then(draw, function (e) {
-      card.set(status({ error: (e && e.message) || 'Could not load IndexNow.' }));
+      card.set(status({ error: (e && e.message) || 'Could not load IndexNow.', unchecked: true }));
     });
   }
 

@@ -1,10 +1,9 @@
 """Offline Playwright regression for the Search tab: full sync, older query-only sync, no sync, phone width."""
-import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from walk_browser import open_browser
 
 ROOT = Path(__file__).resolve().parents[2]
-CHANNEL = os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome")
 ROWS = [{"term": "acme crm", "clicks": 30, "impressions": 100, "position": 1.2},
         {"term": "crm for teams", "clicks": 2, "impressions": 400, "position": 8},
         {"term": "best crm", "clicks": 1, "impressions": 900, "position": 12}] + \
@@ -36,8 +35,7 @@ def mount(page, report, failing=False):
     }""", [report, failing])
 
 
-with sync_playwright() as runner:
-    browser = runner.chromium.launch(channel=CHANNEL)
+with sync_playwright() as runner, open_browser(runner) as browser:
     page = browser.new_page(viewport={"width": 1100, "height": 900})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))

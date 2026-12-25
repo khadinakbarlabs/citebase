@@ -219,6 +219,39 @@ def check_full_browser(page):
     page.get_by_role("region", name="Unfinished setup").get_by_role("button", name="Discard").click()
 
 
+def check_forwarded_address(page, base, call, replies):
+    """The typed address opens another website: the report says so, the project gets the new one and both count. Whoever
+    wants to stay with the typed one can."""
+    def audit(route, args):
+        facts = business("Rung Supply", site="https://www.rung-supply.example/", other_names=["Rungs"])
+        ok(route, {**report("https://www.rung-supply.example", facts, 1 if args["max_pages"] == 1 else 12),
+                   "key_pages": ["https://www.rung-supply.example/"]})
+
+    def brand(project):
+        saved = call("get_history", {"project": project})["brand"]
+        return saved["site"], saved["domain"], saved["aliases"]
+
+    replies.rules["audit_site"] = audit
+    dialog = new_project(page, base, "rungs-uk.example")
+    expect(dialog.get_by_text("rungs-uk.example forwards to rung-supply.example, so your project uses rung-supply.example. Both count as yours.")).to_be_visible()
+    expect(dialog.get_by_role("link", name="rung-supply.example", exact=True)).to_have_attribute("href", "https://www.rung-supply.example/")
+    about = section(dialog, "Your business")
+    expect(about).to_contain_text("Rungs, rungs-uk.example")
+    dialog.get_by_role("button", name="Keep rungs-uk.example").click()
+    expect(dialog.get_by_role("heading", name="Rung Supply", exact=True)).to_be_focused()
+    expect(dialog.get_by_text("Your project stays with rungs-uk.example.")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Keep rungs-uk.example")).to_have_count(0)
+    expect(about).not_to_contain_text("rungs-uk.example")
+    dialog.get_by_role("button", name="Save project").click()
+    expect(page).to_have_url(base + "/app/#/p/rungs-uk-example/home")
+    assert brand("rungs-uk-example") == ("https://rungs-uk.example/", "rungs-uk.example", ["Rungs"]), brand("rungs-uk-example")
+
+    dialog = new_project(page, base, "old-rungs.example")
+    dialog.get_by_role("button", name="Save project").click()
+    expect(page).to_have_url(base + "/app/#/p/rung-supply-example/home")
+    assert brand("rung-supply-example") == ("https://www.rung-supply.example/", "rung-supply.example", ["Rungs", "old-rungs.example"]), brand("rung-supply-example")
+
+
 def check_older_service(page, base, call, replies):
     """No business facts in the service: the plain form, saved with the project, and names that can still be changed."""
     replies.reads(None)
@@ -436,6 +469,7 @@ def check_setup_trouble(open_page, base, call):
     other.close()
     check_shorter_read(page, base, replies)
     check_full_browser(page)
+    check_forwarded_address(page, base, call, replies)
     check_older_service(page, base, call, replies)
     check_ai_offer(page, base, replies)
     check_ai_failed(page, base, replies)
@@ -444,6 +478,7 @@ def check_setup_trouble(open_page, base, call):
     page.context.close()
     print("PASS a new project through lost replies, two tabs, quick clicks, a full browser, a shorter second read and an "
           "older service: one project, nothing typed is lost")
+    print("PASS an address that forwards: the report says so, both count, and the typed one can stay")
     print("PASS one press always gives an audit: AI reads along when the box is ticked and the service can, never twice, "
           "and one quiet line without a word about money when it did not work")
 

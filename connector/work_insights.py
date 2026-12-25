@@ -396,7 +396,7 @@ async def _offers(be, slug, op, query, meta):
                  "action": "schedule_preview", "action_id": winner["id"], "page": winner["page_url"]}
     store = await be.private_store()
     prefix = scope + ".offer-metrics."
-    async with history.lock_for(slug):
+    async with history.saving(be, slug):
         if op == "offer_dismiss":
             if not offer or query.get("id") != offer["id"]:
                 raise ValueError("Choose the current offer for this project.")

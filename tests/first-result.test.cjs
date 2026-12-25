@@ -64,6 +64,16 @@ test('with no rivals the result is a starting point, with no made-up place', () 
   assert.match(m.line, /starting point/);
 });
 
+test('confetti falls for a result above zero, never over 0%', () => {
+  const drawn = [];
+  const piece = (tag, attrs) => { drawn.push((attrs && attrs.class) || tag); return {style: {setProperty() {}}, appendChild() {}, remove() {}}; };
+  Object.assign(win.CB, {h: piece, s: piece, icon: () => null});
+  const falls = m => { drawn.length = 0; FR.panel(m); return drawn.includes('fr-confetti'); };
+  const some = FR.model(sample);
+  assert.ok(some.value > 0);
+  assert.deepEqual([falls(some), falls({...some, value: 0})], [true, false]);
+});
+
 test('place words', () => {
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22].map(FR.ordinal), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd']);
 });

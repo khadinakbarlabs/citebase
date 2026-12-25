@@ -111,9 +111,9 @@ test('a failed read is named in plain words', () => {
 /* ---------- home.js: what a failed read becomes ---------- */
 const ANSWERS = {outreach_queue: {to_approve: [], to_send: []}, prospects_list: {prospects: []}, actions_list: {actions: []}, research_get: {first_party: {gsc: null}},
   project_focus: {items: []}, alerts_list: {alerts: []}, schedule_list: {schedules: []}};
-function home(answers) {
+function home(answers, more) {
   const all = {...ANSWERS, ...answers};
-  return load(['nav-map.js', 'compare.js', 'search-data.js', 'home-data.js', 'home-queue.js', 'home.js'], {h() {}, s() {},
+  return load(['nav-map.js', 'compare.js', 'search-data.js', 'home-data.js', 'home-queue.js', 'home.js'], {...more, h() {}, s() {},
     history: async () => ({projects: []}), work: async (slug, op) => { if (all[op] instanceof Error) throw all[op]; return all[op]; }}).CB.homeUI;
 }
 const down = Error('Service unavailable (502).');
@@ -127,6 +127,14 @@ test('the reads that failed are listed, also when the service answers with somet
   // What was read still arrives.
   const part = await home({alerts_list: down, outreach_queue: {to_approve: [{prospectId: 'a', email: 'a@site.example'}]}}).load('shop', {});
   assert.equal(part.queue.to_approve.length, 1);
+});
+
+test('Search Console is asked for once: a connected one without searches yet is not', async () => {
+  const jobs = async gsc => plain((await home({research_get: {first_party: {gsc}}}, {googleUI: {}}).queueFor('shop', {})).groups.flatMap(g => g.items.map(i => i.id)));
+  assert.deepEqual(await jobs(null), ['conn-gsc']);
+  assert.deepEqual(await jobs({provenance: 'user_imported', rows: []}), ['conn-gsc'], 'an empty file from somewhere else connects nothing');
+  assert.deepEqual(await jobs({provenance: 'google_sync', rows: []}), []);
+  assert.deepEqual(await jobs({provenance: 'google_sync', rows: [{term: 'oats', clicks: 1}]}), []);
 });
 
 test('the inbox over all projects never counts an unread project as empty', async () => {

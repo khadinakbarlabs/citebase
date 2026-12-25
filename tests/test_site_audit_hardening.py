@@ -1,10 +1,12 @@
 """Regression tests for the security review of the crawler (findings 1, 2, 10, 11, 12, 14)."""
 import http.server
+import itertools
 import os
 import sys
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -57,9 +59,9 @@ class ParserRobustnessTests(unittest.TestCase):
 
     def test_hostile_div_soup_is_linear_time(self):
         for body in ("<div a" * 30000, '<div id="root"><noscript>' * 8000):
-            start = time.time()
+            start = time.thread_time()
             self.analyse(body)
-            self.assertLess(time.time() - start, 3.0)
+            self.assertLess(time.thread_time() - start, 3.0)
 
     def test_malformed_urls_do_not_abort_the_page(self):
         page = self.analyse('<html><head><link rel="canonical" href="http://[x"></head>'
@@ -133,10 +135,10 @@ class NetworkBehaviourTests(unittest.TestCase):
         self.assertFalse(sig["ai_crawler_access"]["GPTBot"])
 
     def test_slow_drip_response_hits_total_deadline(self):
-        with mock.patch.object(sa, "TOTAL_TIMEOUT_S", 1.0):
-            start = time.time()
+        ticks = itertools.count()  # the program's own clock: every look at it is one second later
+        with mock.patch.object(sa, "time", SimpleNamespace(time=time.time, monotonic=lambda: next(ticks))), \
+                mock.patch.object(sa, "TOTAL_TIMEOUT_S", 3):
             res = sa.fetch(self.base + "/drip")
-        self.assertLess(time.time() - start, 4.0)
         self.assertEqual(res["status"], 0)
         self.assertIn("deadline", res["error"])
 

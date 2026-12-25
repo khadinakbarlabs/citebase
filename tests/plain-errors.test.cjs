@@ -92,8 +92,9 @@ test('a tip from the service keeps only the sentences a person can use', () => {
 
 test('a connection that could not be checked stays calm and shows no service wording', () => {
   const tile = CB.connectionTrouble({ error: 'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.', unchecked: true }, 'Reconnect');
-  assert.strictEqual(tile.tone, 'off');
+  assert.strictEqual(tile.tone, 'unread');
   assert.strictEqual(tile.label, 'Couldn’t check');
+  assert.strictEqual(tile.store, '', 'only a store problem goes above the tiles');
   assert.ok(!/Google operation|project history/.test(tile.detail));
 });
 

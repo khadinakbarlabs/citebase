@@ -156,20 +156,23 @@
     return plain ? plain.title + '.' + (plain.hint ? ' ' + plain.hint : '') : String(raw || '');
   };
   // A connection tile's trouble line. A status check that fails says nothing about the connection itself (the
-  // service may never have been connected), so the tile stays calm. A failed action keeps its reason in plain
-  // words, with the reconnect hint only when the reason does not already give one.
+  // service may never have been connected), so the tile never says reconnect. When the project's own storage is the
+  // trouble (state.store, from site/api/actor.js) every app has the same one: Connections says it once, above the tiles.
+  // A failed action keeps its reason in plain words, with the reconnect hint only when the reason does not already give one.
   CB.connectionTrouble = function (state, reconnect) {
-    if (state.unchecked) return { tone: 'off', label: 'Couldn\u2019t check',
-      detail: 'Citebase couldn\u2019t check this connection just now. Reload the page to try again.' };
+    if (state.store || state.unchecked) return { tone: 'unread', label: 'Couldn\u2019t check', store: state.store ? state.error : '',
+      detail: state.store ? '' : CB.checkFailed(state) };
     var why = CB.plainMessage(state.error).trim();
     return { tone: 'action', label: 'Needs action',
-      detail: /reconnect/i.test(why) || !reconnect ? why : why + ' If it keeps happening, choose ' + reconnect + '.' };
+      detail: /reconnect|sign-in ended/i.test(why) || !reconnect ? why : why + ' If it keeps happening, choose ' + reconnect + '.' };
   };
+  // The same as one line, for a panel on another page.
+  CB.checkFailed = function (state) { return state.store ? state.error : 'Citebase couldn\u2019t check this connection just now.'; };
   CB.explainError = function (err) {
     var msg = String((err && err.message) || err || ''), status = err && (err.status || err.statusCode);
     if (CB.usage && CB.usage.refusal(err))
       return { kind: 'apify', title: 'Apify did not start Citebase', hint: 'Open your Apify account to see why. Your projects are safe.' };
-    if (!navigator.onLine || /failed to fetch|networkerror|network request failed|load failed/i.test(msg))
+    if (/could not reach (citebase|apify)|failed to fetch|networkerror|network request failed|load failed/i.test(msg))
       return { kind: 'offline', title: 'No connection to Citebase', hint: 'Check your internet connection, then try again.' };
     if (/timed? ?out|timeout/i.test(msg))
       return { kind: 'slow', title: 'Citebase took too long to answer', hint: 'Your Apify account may still be starting Citebase. Wait a moment and try again.' };
@@ -195,16 +198,41 @@
         msg && msg !== e.title && e.kind !== 'apify' ? h('details', { class: 'err-more' }, h('summary', { text: 'Technical details' }), h('code', { text: msg })) : null));
   };
 
-  /* ---------- offline notice ---------- */
-  var offline = h('div', { class: 'offline', role: 'status', hidden: true },
-    icon('wifi-off', 'fb-icon sm'), h('span', { text: 'You are offline. Changes will not save until the connection returns.' }));
-  document.body.appendChild(offline);
-  function net() {
-    var was = !offline.hidden;
-    offline.hidden = navigator.onLine;
-    if (was && navigator.onLine) CB.toast('Back online');
+  /* ---------- no connection ---------- */
+  // The browser's own "offline" can be wrong (an iPhone said it while every save worked), so it only makes us look. The
+  // strip shows after a request failed and our own server missed two tiny questions (a static picture: no sign-in, no
+  // function). Its first answer takes the strip away. The sample asks no server, so it never shows one there.
+  function watchConnection(send, show, hide, wait) {
+    var misses = 0, asking = false, next = null;
+    function reached() { clearTimeout(next); if (misses > 1) hide(); misses = 0; }
+    function look() {
+      if (asking) return;
+      asking = true; clearTimeout(next);
+      var stop = new AbortController(), late = wait(function () { stop.abort(); }, 8000);
+      send('../favicon.svg', { cache: 'no-store', signal: stop.signal }).then(reached, function () {
+        if (++misses === 2) show();
+        next = wait(look, misses < 2 ? 1500 : 5000);
+      }).then(function () { clearTimeout(late); asking = false; });
+    }
+    return { look: look, reached: reached };
   }
-  addEventListener('online', net); addEventListener('offline', net); net();
+  var strip = h('div', { class: 'net', 'aria-live': 'polite' }), topBar = document.getElementById('side');
+  var lost = h('div', { class: 'net-lost' }, icon('wifi-off', 'fb-icon sm'), h('span', { text: 'No connection. Changes will not save until it is back.' }));
+  if (!CB.demo && window.fetch) {
+    var ask = window.fetch.bind(window);
+    var net = watchConnection(ask, function () { strip.appendChild(lost); }, function () { lost.remove(); CB.toast('Back online'); }, setTimeout.bind(window));
+    document.querySelector('.app-main').prepend(strip);
+    // On phones it sticks right below the top bar, whose height depends on the page.
+    if (window.ResizeObserver) new ResizeObserver(function () { strip.style.top = innerWidth <= 600 ? topBar.offsetHeight + 'px' : ''; }).observe(topBar);
+    window.fetch = function (address) {
+      var ours = new URL(address.url || address, location.href).origin === location.origin;
+      return ask.apply(null, arguments).then(function (answer) { if (ours) net.reached(); return answer; }, function (error) {
+        net.look();
+        throw ours && error.name !== 'AbortError' ? new Error('Could not reach Citebase. Check your connection and try again.') : error;
+      });
+    };
+    addEventListener('offline', net.look); addEventListener('online', net.look);
+  }
 
   /* ---------- waiting for Apify to open a new sign-in's account ---------- */
   // A screen without a line of its own gets a strip at the top: on the front window, or on the page when none is open.

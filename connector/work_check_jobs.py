@@ -108,7 +108,7 @@ async def _write(store, key: str, current: dict, job: dict | None, closed: list[
     record = {"revision": current["revision"] + 1, "job": job, "closed": closed[-MAX_CLOSED:],
               "saved_at": dt.datetime.now(dt.timezone.utc).isoformat()}
     try:
-        await store.set(key, record)
+        record = work_actions.visible(await store.set(key, record))
     except ValueError:
         winner = await _latest(store, key)
         if winner["revision"] < record["revision"]:

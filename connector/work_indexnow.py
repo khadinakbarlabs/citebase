@@ -306,7 +306,7 @@ async def _verify(be, slug: str, key: str) -> dict:
         raise ValueError("Call indexnow_setup first to make this site's key file.")
     response = await asyncio.to_thread(fetch_key_file, key_location(record["host"], record["key"]), record["host"])
     ok, message = check_file(response, record["key"])
-    async with history.lock_for(slug):
+    async with history.saving(be, slug):
         current = await be.get(key) or record
         if current.get("key") != record["key"]:
             raise ValueError("The key changed while checking. Check the file again.")
@@ -336,7 +336,7 @@ async def _submit(be, project: str, slug: str, key: str, data: dict) -> dict:
     code, detail = await asyncio.to_thread(post_urls, payload)
     entry = {"at": now(), "source": source, "count": len(urls), "skipped": dropped, "code": code,
              "message": answer(code, detail), "sample": urls[:5]}
-    async with history.lock_for(slug):
+    async with history.saving(be, slug):
         current = await be.get(key) or record
         check = current.get("check") or {}
         if code == 403:  # the engines could not read the key file: ask for a fresh check before the next send
@@ -365,7 +365,7 @@ async def execute(project, operation, data):
         if not host:
             raise ValueError("Save the website address for this project first, for example https://example.com.")
         host = await asyncio.to_thread(canonical_host, host)
-        async with history.lock_for(slug):
+        async with history.saving(be, slug):
             record = await be.get(key)
             if not record or record.get("host") != host or not KEY_PATTERN.match(str(record.get("key", ""))):
                 # A new site address gets a new key; the old send log is kept for the record.

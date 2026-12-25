@@ -234,7 +234,7 @@ class LifeTests(Case):
         self.assertEqual((await self.get())["business"]["summary"], SITE["summary"])
         records = (await project_work.execute("bakery", "project_export", {}))["result"]["records"]
         self.assertEqual(records["business"]["business"]["offers"], [OFFER])
-        with mock.patch.object(work_schedules, "stop_for_delete", mock.AsyncMock(return_value=0)):
+        with mock.patch.object(work_schedules, "stop_for_delete", mock.AsyncMock(return_value=(0, 0, []))):
             await project_work.execute("bakery", "project_delete", {"confirm": "bakery"})
         self.assertNotIn("Wedding cakes", json.dumps([v for k, v in (await self.be.private_store()).data.items()
                                                       if k.startswith("p.bakery.")], default=str))

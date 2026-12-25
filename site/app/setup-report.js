@@ -27,20 +27,30 @@
         h('ul', {}, facts.map(function (f) { return h('li', { text: f }); }))),
       scores.length ? h('dl', { class: 'su-bars', 'aria-label': 'Scores by area' }, scores.map(scoreBar)) : null);
   }
-  // Why the report covers less than the whole site, when it does.
-  function notice(draft, again, said) {
+  // Said when the typed address leads to another website, so the person sees which one the project is about.
+  function moved(draft) {
+    var typed = S.hostOf(draft.address), site = S.website(draft), now = S.hostOf(site.address);
+    if (!site.led || site.led === typed) return '';
+    if (now === typed) return typed + ' opens a page on ' + site.led + ', so the facts below come from there. Your project stays with ' + typed + '.';
+    return typed + ' forwards to ' + now + ', so your project uses ' + now + '.' + (S.view(draft).other_names.indexOf(typed) >= 0 ? ' Both count as yours.' : '');
+  }
+  // Why the report covers less than the whole site, when it does, and where a forwarded address went.
+  function notice(ctx) {
+    var draft = ctx.draft(), said = ctx.said, typed = S.hostOf(draft.address), forwarded = S.hostOf(S.website(draft).address) !== typed;
     var audit = draft.audit, text = !audit ? 'Citebase has not read this website. Fill in what you can below. You can run a site check any time after saving.'
       : draft.scope === 'home' ? 'Only your home page could be read this time, so this report is short.'
       : audit.status === 'partial' ? 'Reading stopped at the time limit after ' + S.plural(audit.pages_checked || 0, 'page', 'pages') + ', so this covers part of your site.' : '';
-    return text || said ? h('div', { class: 'su-notice', role: said ? 'status' : null }, CB.icon('alert', 'ic'), h('p', { text: [said, text].filter(Boolean).join(' ') }), again ? card.textButton('Read it again', again) : null) : null;
+    var says = [said, moved(draft), text].filter(Boolean).join(' ');
+    return says ? h('div', { class: 'su-notice', role: said ? 'status' : null }, CB.icon('alert', 'ic'), h('p', { text: says }),
+      forwarded ? card.textButton('Keep ' + typed, ctx.keep) : null, ctx.again ? card.textButton('Read it again', ctx.again) : null) : null;
   }
   function header(ctx) {
     var root = h('header', { class: 'su-head' });
     function draw() {
-      var draft = ctx.draft(), b = S.view(draft), host = S.hostOf(draft.address), aiNote = S.aiNote(draft);
+      var draft = ctx.draft(), b = S.view(draft), site = S.website(draft).address, host = S.hostOf(site), aiNote = S.aiNote(draft);
       root.replaceChildren.apply(root, [h('div', { class: 'su-id' }, CB.journey.badge(b.name || host, 'lg'), h('div', {}, h('h2', { tabindex: '-1', text: b.name || host }),
-        h('a', { class: 'su-host', href: draft.address, target: '_blank', rel: 'noopener noreferrer', text: host }))),
-        b.summary ? h('p', { class: 'su-summary', text: b.summary }) : null, notice(draft, ctx.again, ctx.said),
+        h('a', { class: 'su-host', href: site, target: '_blank', rel: 'noopener noreferrer', text: host }))),
+        b.summary ? h('p', { class: 'su-summary', text: b.summary }) : null, notice(ctx),
         aiNote ? h('p', { class: 'su-small' }, CB.aiReading.note(aiNote.text, aiNote.refused)) : null, health(draft)].filter(Boolean));
     }
     draw();
@@ -93,7 +103,7 @@
   // The link is usually the page on the person's own site that names this competitor.
   function rivals(ctx) {
     function source(r) {
-      var own = S.hostOf(r.url) === S.hostOf(ctx.draft().address);
+      var own = S.hostOf(r.url) === S.hostOf(S.website(ctx.draft()).address);
       return card.outLink(r.url, own ? 'from your site' : S.hostOf(r.url), own ? 'See where your site names ' + r.name : 'Open ' + r.name);
     }
     var list = h('ul', { class: 'su-picks' }), none = h('p', { class: 'bz-none' }), full = h('p', { class: 'bz-hint', role: 'status' }), root = h('div', {});
@@ -211,7 +221,9 @@
   function mount(ctx) {
     var parts = [];
     function change(next) { ctx.change(next); if (menu) menu.counts(); }
-    var inner = Object.assign({}, ctx, { change: change });
+    var inner = Object.assign({}, ctx, { change: change, keep: function () {
+      change(S.keepTyped(ctx.draft())); top.draw(); about.draw(); top.el.querySelector('h2').focus({ preventScroll: true });
+    } });
     // A fact is used in more than one place: a new name changes the header and the notes under the questions.
     var facts = { get: function () { return S.view(ctx.draft()); }, instant: true, byHand: !ctx.draft().audit, set: function (field, value, before) {
       change(S.edit(ctx.draft(), field, before === undefined ? value : CB.businessModel.applyChange(before, value, S.view(ctx.draft())[field])));

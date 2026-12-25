@@ -23,7 +23,7 @@
     const first = (checks.problems || [])[0];
     return 'Checks found something to fix' + (first ? ': ' + first : '.');
   }
-  function needsConnect(message) { return /connect your google account|reconnect google docs/i.test(message || ''); }
+  function needsConnect(message) { return /connect your google account|reconnect google docs|google sign-in ended/i.test(message || ''); }
 
   /* ---------- calls to the dashboard's Google function ---------- */
   async function call(project, action, extra) {
@@ -31,7 +31,7 @@
       headers: {'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json'},
       body: JSON.stringify(Object.assign({project, service: 'docs', action}, extra || {}))});
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(data.error || 'Google Docs is unavailable.');
+    if (!response.ok) throw Object.assign(Error(data.error || 'Google Docs is unavailable.'), {store: data.store});
     return data;
   }
   const api = {
@@ -132,19 +132,21 @@
     card.slot.appendChild(actions);
     card.set(docsStatus(null));
     function button(text, run, ghost) {
-      const b = h('button', {type: 'button', class: ghost ? 'btn ghost' : 'btn'}, CB.journey.icon('logo-google', 'g-logo sm'), h('span', {text}));
+      const mark = text === 'Disconnect' ? null : CB.journey.icon('logo-google', 'g-logo sm'); // the mark leads to Google
+      const b = h('button', {type: 'button', class: ghost ? 'btn ghost' : 'btn'}, mark, h('span', {text}));
       b.addEventListener('click', async () => {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(docsStatus({error: e.message})); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { card.set(docsStatus({error: e.message, store: e.store})); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       let state;
-      try { state = await api.status(slug); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await api.status(slug); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       if (!active()) return;
       card.set(docsStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;
+      if (state.connected) button('Reconnect Google Docs', () => api.connect(slug, active, 'connections'), true);
       if (state.connected) button('Disconnect', () => {
         CB.connectSteps.confirmDisconnect('docs', async () => { await api.disconnect(slug); await load(); });
       }, true);

@@ -28,6 +28,38 @@ test('review identifies the one owned Citebase store with this project and perfo
   assert.deepEqual(row,{id,name:'citebase-projects',access:'FOLLOW_USER_SETTING'});
   assert.deepEqual(writes,[]);
 });
+test('the website finds the store that holds the project, and takes the second when both do, as the engine does', async () => {
+  const FIRST='citebase-projects', SECOND='citebase-projects-v2-me1rsyfkhb634kvyr';
+  // stores: {name: true} holds the project, {name: false} exists without it. fail: {name: status} is what Apify answers instead.
+  const look=async(stores,fail={},extra={})=>{
+    const asked=[];
+    const api=async path=>{
+      asked.push(path);
+      if(path==='users/me')return {id:owner,username:'fixture'};
+      const named=/^key-value-stores\/fixture~(.+)$/.exec(path);
+      if(named){
+        if(fail[named[1]])throw Object.assign(Error('refused'),{status:fail[named[1]]});
+        return named[1] in stores?{id:named[1]===FIRST?id:'Second1234abcdefg',userId:owner,name:named[1],generalAccess:'RESTRICTED',...extra}:null;
+      }
+      const at=path.startsWith('key-value-stores/'+id+'/')?FIRST:SECOND;
+      return stores[at]?{project}:null;
+    };
+    try{return [(await projectStorage('dashboard_storage_review',{project},api)).name,asked];}
+    catch(error){return [error.store,asked,error];}
+  };
+  for(const [stores,want] of [[{[FIRST]:true},FIRST],[{[SECOND]:true},SECOND],[{[FIRST]:true,[SECOND]:true},SECOND],[{[FIRST]:false,[SECOND]:true},SECOND],
+    [{[FIRST]:true,[SECOND]:false},FIRST],[{},'missing'],[{[FIRST]:false},'missing'],[{[FIRST]:false,[SECOND]:false},'missing']])
+    assert.equal((await look(stores))[0],want,JSON.stringify(stores));
+  // A second store that cannot be looked at is never skipped: the first one may be the old half.
+  assert.equal((await look({[FIRST]:true},{[SECOND]:403}))[0],'refused');
+  assert.equal((await look({[FIRST]:true},{[SECOND]:502}))[0],'busy');
+  assert.equal((await look({[FIRST]:true},{},{userId:'OtherOwner'}))[0],'unclear');
+  // Every reason has the same sentence; only "missing" sends a person back from a sign-in to another account's words.
+  const told=[];
+  for(const [stores,fail] of [[{},{}],[{[FIRST]:true},{[FIRST]:403}],[{[FIRST]:true},{[FIRST]:502}]]){const [,,error]=await look(stores,fail);told.push([error.message,error.reason]);}
+  assert.equal(new Set(told.map(t=>t[0])).size,1);
+  assert.deepEqual(told.map(t=>t[1]),['account',undefined,undefined]);
+});
 test('tightening inherited access requires the reviewed store and express confirmation and is idempotent', async () => {
   const {api,writes}=fixture();
   const args={project,store_id:id,confirmed:true};

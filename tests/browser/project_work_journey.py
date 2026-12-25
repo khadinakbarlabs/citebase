@@ -3,7 +3,7 @@
 From the repo root, install the connector dependencies and Playwright, then run
 python tests/browser/project_work_journey.py. By default it launches the installed
 Chrome channel. Set CITEBASE_BROWSER_CHANNEL=chromium to use Playwright Chromium.
-The real /run endpoint and project storage operations use an in-memory account.
+The real /run endpoint and project storage run on the practice Apify account in tests/apify_account.py.
 Public page fetches, Apify identity, AI check starts and the scheduler are local fixtures.
 """
 
@@ -36,16 +36,25 @@ from saved_check_journey import check_saved_check
 from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
 from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
+from walk_browser import open_browser
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts")]
+sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts"), str(ROOT / "tests")]
+from apify_account import ACTOR_ID, OWNER, Account
 import build_site
 import server as connector_server
-import storage
-import work_auth
 import work_schedules
 import work_actions
 import work_insights
+
+engine = None  # the running engine, for a walk that calls the service itself
+
+
+def in_engine(work):
+    """Run the service's own call beside the page's requests, in the engine, so that both keep to the same locks."""
+    async def finish():
+        return await work
+    return engine.portal.call(finish)
 
 
 def saved_project(call, slug, name, questions=(), engines=("chatgpt",), topics=()):
@@ -496,18 +505,12 @@ def check_expired_session(browser, base, account):
     page.context.close()
 
 
+account = None  # the practice Apify account of this run (tests/apify_account.py)
+
+
 def main():
-    be = storage.MemoryBackend()
-    storage.set_backend(be)
-    account = NS(id="fixture-owner")
-    identity = NS(user=lambda: NS(get=AsyncMock(return_value=account)))
-    work_auth.tenant_id = lambda: "fixture-owner"
-
-    def account_for(token):
-        assert token == "fixture", "Local account requires the signed-in fixture token"
-        return identity
-
-    work_auth.new_client = account_for
+    global account
+    account = Account()
     # Exercise the treatment branch. Assignment stability and holdout behavior have unit coverage.
     work_insights._arm = lambda scope: "offer"
     items = {}
@@ -526,7 +529,7 @@ def main():
         async def delete():
             removed = items.pop(key, None)
             if removed is not None:
-                items.pop("owner~" + removed.name, None)
+                items.pop(OWNER + "~" + removed.name, None)
 
         return NS(get=AsyncMock(side_effect=lambda: items.get(key)), update=update, delete=delete)
 
@@ -536,7 +539,7 @@ def main():
                 yield item
 
     client = NS(schedule=schedule, schedules=lambda: NS(create=create, iterate=iterate))
-    work_schedules._account = AsyncMock(return_value=(client, "owner", "actor"))
+    work_schedules._account = AsyncMock(return_value=(client, OWNER, ACTOR_ID))
     observed_title = "Appointments"
     work_actions.sa.fetch = lambda url: {
         "status": 200,
@@ -566,7 +569,10 @@ def main():
             self.end_headers()
             self.wfile.write(response.content)
 
-    with TestClient(connector_server.build_app()) as api, tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
+    global engine
+    with account.serving("fixture"), TestClient(connector_server.build_app()) as api, tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
+        engine = api
+
         def call(tool, args):
             response = api.post("/run", json={"tool": tool, "arguments": args},
                                 headers={"Authorization": "Bearer fixture"})
@@ -583,10 +589,7 @@ def main():
         build_site.build(base, Path(tmp), api=base, local_static=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         cleanup.callback(server.shutdown)
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(
-                channel=os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome")
-            )
+        with sync_playwright() as pw, open_browser(pw) as browser:
             errors = []
             public = browser_page(browser, base, errors, signed_in=False)
             check_public_journey(public, base)
@@ -616,7 +619,7 @@ def main():
             print("PASS tracked questions add, reword, remove, paste and stale reload; brand details saved and reloaded; "
                   "AI tool choice planned and started as planned; sample stays practice only")
             shots = Path(os.environ["CITEBASE_SCREENSHOTS"]) if os.environ.get("CITEBASE_SCREENSHOTS") else None
-            check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, be, shots)
+            check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, account, shots)
             assert not errors, errors
             cards_page = browser_page(browser, base, errors, signed_in=True)
             check_project_cards(cards_page, base, call, ops, shots)

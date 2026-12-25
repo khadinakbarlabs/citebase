@@ -91,6 +91,10 @@ test('send step never unlocks before approval, a verified contact and a connecte
   assert.equal(M.sendStep({...approved, citationVerified: false}, {gmail: true}).state, 'by-hand');
   assert.equal(M.sendStep(approved, {gmail: false, outlook: null}).state, 'connect');
   assert.equal(M.sendStep(approved, {}).state, 'connect');
+  // A check that failed is not "not connected": nobody is asked to connect a mailbox that may be connected.
+  assert.equal(M.sendStep(approved, {gmail: null, outlook: false, failed: true}).state, 'unread');
+  assert.doesNotMatch(M.sendStep(approved, {gmail: null, outlook: null, failed: true}).reason, /connect gmail/i);
+  assert.equal(M.sendStep(approved, {gmail: true, outlook: null, failed: true}).state, 'ready');
   assert.deepEqual([M.sendStep(approved, {gmail: true}).state, M.sendStep(approved, {gmail: true}).label], ['ready', 'Send from Gmail']);
   assert.equal(M.sendStep(approved, {gmail: false, outlook: true}).label, 'Send from Outlook');
   assert.equal(M.sendStep({...approved, suppressed: true}, {gmail: true}).state, 'stopped');

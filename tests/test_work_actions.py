@@ -6,12 +6,14 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "connector"))
 
+import history
 import storage
 import work_actions as work
 
 
 class WorkTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        history._locks.clear()  # another test file may have used this project's lock in its own event loop
         self.backend = storage.MemoryBackend()
         storage.set_backend(self.backend)
         self.addCleanup(storage.set_backend, None)

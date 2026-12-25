@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 
 import drop_diagnosis
 
@@ -128,6 +129,15 @@ def index_alert(record):
                      "most of the site is indexed.")}
 
 
+def day_words(when):
+    """Dec 25, 2026, as the dashboard writes a date."""
+    try:
+        day = dt.datetime.fromisoformat(str(when))
+    except ValueError:
+        return str(when or "an unknown day")
+    return f"{day:%b} {day.day}, {day.year}"
+
+
 def schedule_alert(event):
     status = event.get("status")
     if status not in ("failed", "blocked", "partial"):
@@ -135,9 +145,9 @@ def schedule_alert(event):
     return {"kind": "schedule_" + status, "severity": "medium" if status == "partial" else "high",
             "title": {"failed": "The last scheduled check failed.", "blocked": "The last scheduled check did not start.",
                       "partial": "The last scheduled check finished only in part."}[status],
-            "detail": f"Scheduled for {event.get('scheduled_at')}.", "items": [], "since": None,
+            "detail": f"Planned for {day_words(event.get('scheduled_at'))}. {event.get('reason') or ''}".strip(), "items": [], "since": None,
             "checked_on": str(event.get("scheduled_at") or "")[:10] or None,
-            "next": "Open Schedules in the dashboard to see the reason and the runs in Apify Activity."}
+            "next": "Open Automatic checks in the dashboard to see what to do. The runs are in Apify Activity."}
 
 
 async def alerts(slug):
@@ -161,7 +171,9 @@ async def alerts(slug):
         found.append(low_index)
     keys = sorted(await be.keys(storage.key(slug, "schedule-events") + "."))
     last = await be.get(keys[-1]) if keys else None
-    stalled = schedule_alert(last) if last else None
+    current = (await be.get(storage.key(slug, "schedule")) or {}).get("plan_id")
+    # A schedule confirmed since then has not run yet, so an older problem is not its own.
+    stalled = schedule_alert(last) if last and current in (None, last.get("plan_id")) else None
     if stalled:
         found.append(stalled)
     found.sort(key=lambda a: SEVERITY[a["severity"]])

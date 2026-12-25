@@ -220,7 +220,7 @@ async def import_outreach(slug, data, source):
     return {**saved, "edited_in": "google_docs"}, checks_for(body)
 
 
-async def doc_import(slug, store, base, data):
+async def doc_import(be, slug, store, base, data):
     work_actions.valid_keys(data, ("kind", "id", "doc_id", "title", "text", "expected_revision"))
     kind, ident = kind_and_id(data)
     doc_id = doc_id_of(data)
@@ -230,13 +230,13 @@ async def doc_import(slug, store, base, data):
     if not link or link.get("doc_id") != doc_id:
         raise ValueError("This Google Doc is not the one Citebase made for this draft. Open the draft in Google Docs again.")
     if kind == "content":
-        async with history.lock_for(slug):
+        async with history.saving(be, slug):
             saved, checks = await import_content(store, base, data, source)
             link = {**link, "imported_at": now(), "imported_revision": saved["revision"]}
             await store.store.set(key, link)
         return {"draft": present(saved, link), "checks": checks, "edited_in": "google_docs"}
     saved, checks = await import_outreach(slug, data, source)  # takes the project lock itself
-    async with history.lock_for(slug):
+    async with history.saving(be, slug):
         link = {**link, "imported_at": now(), "imported_revision": saved["revision"]}
         await store.store.set(key, link)
     return {"draft": saved, "checks": checks, "edited_in": "google_docs", "google_doc": link}
@@ -263,7 +263,7 @@ async def execute(project, operation, data):
         return {"drafts": [present(d, links.get("content." + d["id"])) for d in drafts], "types": TYPES,
                 "outreach_docs": {k.split(".", 1)[1]: v for k, v in links.items() if k.startswith("outreach.")}}
     if operation == "content_draft_save":
-        async with history.lock_for(slug):
+        async with history.saving(be, slug):
             saved = await content_save(store, base, data, meta)
             link = await store.store.get(doc_key(base, "content", saved["id"]))
         return {"draft": present(saved, link)}
@@ -276,6 +276,6 @@ async def execute(project, operation, data):
         work_actions.valid_keys(data, ("kind", "id", "doc_id", "exported_revision"))
         kind, ident = kind_and_id(data)
         source = await source_for(slug, store, base, kind, ident)
-        async with history.lock_for(slug):
+        async with history.saving(be, slug):
             return {"google_doc": await link_save(store, base, data, source)}
-    return await doc_import(slug, store, base, data)
+    return await doc_import(be, slug, store, base, data)

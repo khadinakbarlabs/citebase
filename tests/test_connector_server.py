@@ -28,10 +28,12 @@ class ServerTests(unittest.TestCase):
         cls.uv = uvicorn.Server(uvicorn.Config(build_app(), host="127.0.0.1", port=cls.port, log_level="warning"))
         cls.thread = threading.Thread(target=cls.uv.run, daemon=True)
         cls.thread.start()
-        for _ in range(100):
+        for _ in range(1200):
             if cls.uv.started:
                 break
             time.sleep(0.05)
+        else:
+            raise RuntimeError("The test server did not start within a minute.")
 
     @classmethod
     def tearDownClass(cls):

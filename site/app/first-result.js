@@ -92,7 +92,7 @@
     function done() { el.remove(); if (opts.onDone) opts.onDone(); }
     var go = h('button', { type: 'button', class: 'btn big fr-go', onclick: done }, h('span', { text: 'Go to my dashboard' }), CB.icon('arrow'));
     var close = h('button', { type: 'button', class: 'fr-x', 'aria-label': 'Dismiss your first result', onclick: done }, CB.icon('x'));
-    var el = h('section', { class: 'fr' + (opts.practice ? ' is-practice' : ''), 'aria-labelledby': 'fr-title' }, confetti(),
+    var el = h('section', { class: 'fr' + (opts.practice ? ' is-practice' : ''), 'aria-labelledby': 'fr-title' }, m.value > 0 ? confetti() : null,
       opts.actions ? null : close,
       h('div', { class: 'fr-in' },
         h('p', { class: 'fr-eyebrow' }, h('span', { text: 'Your first result' }),

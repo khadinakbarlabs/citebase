@@ -67,9 +67,13 @@ button[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius
 .err-more code{display:block;margin-top:.5rem;padding:.6rem .75rem;background:var(--card-2);border-radius:var(--r-sm);font:var(--fs-sm)/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--ink-2)}
 @media (max-width:600px){.err2{flex-direction:column;padding:1.1rem}.err-actions .btn{flex:1}}
 
-/* offline notice */
+/* no connection: a strip above the page. It pushes the page down, so it never covers anything. */
+.net{position:sticky;top:0;z-index:5}
+.net-lost{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 16px;background:var(--warn-soft);color:var(--ink);border-bottom:1px solid var(--line-2);font-size:var(--fs-md);font-weight:500}
+.net-lost .fb-icon{flex:none;color:var(--warn)}
+/* waiting for Apify to open the account */
 .offline{position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:45;display:flex;gap:.5rem;align-items:center;
-  background:var(--warn);color:#1c1405;font-weight:600;font-size:var(--fs-md);padding:.5rem .95rem;border-radius:var(--r-pill);box-shadow:var(--shadow);max-width:calc(100vw - 32px)}
+  background:var(--warn-soft);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-pill);padding:.45rem .95rem;font-size:var(--fs-md);font-weight:600;box-shadow:var(--lifted);max-width:calc(100vw - 32px)}
 .offline[hidden]{display:none}
 .wait-note{margin:0;color:var(--ink-2);font-size:var(--fs-md);font-weight:500}
 .wait-note:not(.is-on){position:absolute;width:1px;height:1px;overflow:hidden}

@@ -75,7 +75,7 @@
     return ready.map(function (a) { return one(a, 'publish'); }).concat(waiting.map(function (a) { return one(a, 'approve-fix'); }));
   }
   // mail: {gmail, outlook} with true (connected), false (not connected) or null (unknown or switched off).
-  // gscEmpty: true only when the Google page was read and has nothing to show.
+  // gscEmpty: true only when the Google page was read, has nothing to show and Search Console is not connected.
   function connectionItems(src, emails) {
     var out = [], toSend = emails.filter(function (e) { return e.kind === 'send'; }).length, mail = src.mail || {};
     var keys = Object.keys(MAIL_NAMES), open = keys.filter(function (k) { return mail[k] === false; });

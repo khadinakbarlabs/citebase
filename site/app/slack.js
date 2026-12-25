@@ -26,7 +26,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: action, project: project }) });
     var data = await response.json();
-    if (!response.ok) throw Error(data.error || 'Slack is unavailable.');
+    if (!response.ok) throw Object.assign(Error(data.error || 'Slack is unavailable.'), { store: data.store });
     return data;
   }
 
@@ -54,7 +54,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       if (!active()) return;
       card.set(slackStatus(state)); box.replaceChildren();
       if (state.configured === false) return;

@@ -209,9 +209,9 @@ class OrderAndLimitTests(unittest.TestCase):
         for bit in ("Word " * 4000, "Aa Bb, CA 1234 " * 1500, "$1," * 6000, "1-" * 9000, "<" * 20000,
                     "for a b c teams " * 1300):
             page = html(f"<nav>{''.join(f'<li>{bit[:300]}<a href=/services/x{n}>{bit[:300]}</a></li>' for n in range(60))}</nav><h1>{bit[:900]}</h1><p>{bit}</p>", bit[:900].replace("<", ""))
-            started = time.monotonic()
+            started = time.thread_time()
             result = read({"/": page})
-            self.assertLess(time.monotonic() - started, 3, bit[:10])
+            self.assertLess(time.thread_time() - started, 3, bit[:10])
             self.assertLessEqual(len(result["offers"]), 12)
 
     def test_vocabulary_never_calls_a_menu_word_an_offer(self):

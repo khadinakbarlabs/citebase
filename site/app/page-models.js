@@ -167,6 +167,8 @@
     if (!draft.approved) return { state: 'locked', label: 'Send from ' + (from || 'Gmail'), reason: 'Approve the draft first.' };
     if (!p.citationVerified) return { state: 'by-hand', label: 'Copy the email',
       reason: 'This site was added by hand, so Citebase cannot send it for you. Copy the email and send it from your own mail app.' };
+    // A check that failed does not mean "not connected": never ask someone to connect what may be connected.
+    if (!from && mail.failed) return { state: 'unread', label: 'Send from Gmail', reason: 'Citebase couldn\u2019t check your email connection just now.' };
     if (!from) return { state: 'connect', label: 'Send from Gmail', reason: 'Connect Gmail or Outlook first, then you can send it from here.' };
     return { state: 'ready', label: 'Send from ' + from, from: from, reason: 'You see the exact email once more before it goes out.' };
   }

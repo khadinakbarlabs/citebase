@@ -3,7 +3,7 @@
 import asyncio
 import datetime as dt
 import secrets
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 import json
 import math
@@ -15,6 +15,7 @@ import history
 import scheduled_import as si
 import site_address
 import storage
+import work_storage
 
 OPERATIONS = {"schedule_preview", "schedule_list", "schedule_apply", "schedule_pause", "schedule_resume"}
 PREVIEW = {
@@ -148,10 +149,11 @@ async def caller_queue(be, name):
     found = await named.get()
     if found is None:
         # A nameless POST always creates a new queue. Apply private access and its canonical name together.
-        fresh = be.selection.owned(await be.client.request_queues().get_or_create())
+        engine = be.selection.runtime  # what the engine makes, every later run may open, also without the id in its input
+        fresh = be.selection.owned(await engine.request_queues().get_or_create())
         if fresh.name or fresh.total_request_count:
             raise ValueError("Citebase could not verify a new empty schedule queue.")
-        own = be.client.request_queue(fresh.id)
+        own = engine.request_queue(fresh.id)
         try:
             await own.update(name=name, general_access="RESTRICTED")
         except Exception:
@@ -197,8 +199,12 @@ async def queue_id(be, field, project=None):
     return resource.id
 
 
-async def private_queue_grants(be, project, owner, existing):
-    grants = {}
+async def private_queue_grants(be, project, owner, existing, *, answers=False):
+    # Decided once, when a plan is first confirmed. Later calls (a retry, a resume) keep exactly what was confirmed:
+    # adding an id to a live schedule makes its saved input differ from Apify's copy.
+    grants = {k: existing[k] for k in storage.RUN_GRANTS if k in existing}
+    if answers and not existing:
+        grants = await work_storage.store_grants(be)
     for field in QUEUE_FIELDS:
         ident = existing.get(field) or await queue_id(be, field, project)
         info = await be.client.request_queue(ident).get()
@@ -321,7 +327,7 @@ async def reserve(be, project, schedule_id, when, checks, allowance, *, charged_
         if claimed:
             return used + checks
         used += previous
-    raise ValueError("This project's monthly check allowance was reached. No further checks started.")
+    raise ValueError(MONTH_USED)
 
 
 def plan_key(project, pid):
@@ -583,6 +589,16 @@ async def reserved_this_month(be, project, plan, month, recent):
     return None
 
 
+async def chosen(be, project, plan):
+    """What the person picked by hand, for the window that confirms a schedule again. None: it follows the project's own list.
+    A question that was removed since is left out, because it can not be asked any more."""
+    options = plan["options"]
+    ids = options.get("prompt_ids")
+    saved = {q["prompt_id"] for q in await be.get(storage.key(project, "panel")) or []} if ids else ()
+    return {"prompt_ids": [i for i in ids if i in saved] if ids else None,
+            **{name: options.get(name) or None for name in ("rank_terms", "rival_domains")}}
+
+
 async def schedule_status(be, project, pid, plan, remote):
     summary = plan["summary"]
     now = dt.datetime.now(dt.timezone.utc)
@@ -620,6 +636,7 @@ async def schedule_status(be, project, pid, plan, remote):
             planned = None
     return {
         **summary, "plan_id": pid, "schedule_id": remote.id, "enabled": enabled, "cadence": cadence(summary),
+        "chosen": await chosen(be, project, plan),
         "check_status": status, "needs_manual_pause": bool(enabled and (expired or paused)),
         "last_outcome": last.get("status") if last else None, "last_occurrence": last,
         "next_run": upcoming.isoformat() if upcoming else None,
@@ -651,28 +668,45 @@ def matches(resource, expected, plan):
 
 
 async def recover_creation(client, name, expected, plan):
-    # A POST can succeed even when its reply or the local binding write is lost.
-    # Only reattach the exact authorized action. Never issue a second POST.
+    """The schedule that an earlier press already made, although its answer or our own note of it was lost.
+
+    None when Apify never made it. It is safe to send it again then: an account never holds two schedules of one name."""
     async for item in client.schedules().iterate():
         if item.name == name:
             existing = await client.schedule(item.id).get()
             if existing and matches(existing, expected, plan):
                 return existing
-            break
-    raise ValueError("This creation was already attempted. Review Apify Schedules before retrying.")
+            raise ValueError(f"Your Apify account already has a schedule called '{name}' with other settings. Delete it in "
+                             "Apify Console, then confirm this one again.")
+    return None
+
+
+def _steps(resource):
+    actions = getattr(resource, "actions", None) or []
+    return [a if isinstance(a, dict) else a.model_dump(by_alias=True, exclude_none=True) for a in actions]
 
 
 def runs_actor(resource, actor):
-    actions = getattr(resource, "actions", None) or []
-    items = [a if isinstance(a, dict) else a.model_dump(by_alias=True, exclude_none=True) for a in actions]
-    return bool(items) and all(item.get("actorId") == actor for item in items)
+    steps = _steps(resource)
+    return bool(steps) and all(step.get("actorId") == actor for step in steps)
+
+
+def checks_project(step, actor, project):
+    """True for a step the person put into Apify Console from schedule_checks, for this project."""
+    try:
+        sent = json.loads((step.get("runInput") or {}).get("body") or "{}")
+        return (step.get("actorId") == actor and sent["tool"] == "scheduled_check"
+                and storage.clean_slug(sent["arguments"]["project"]) == project)
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 async def stop_for_delete(be, project):
     """Pause, then remove, this project's Apify schedule before its records are deleted.
 
-    Returns how many schedules were removed. Raises when a schedule could not be stopped, so a deleted
-    project never keeps a schedule that starts paid checks."""
+    Returns how many schedules were removed, how many the person made by hand were switched off, and the names of those
+    that also do something else and so were left on. Raises when a schedule could not be stopped, so a deleted project
+    never keeps a schedule that starts paid checks."""
     client, _, actor = await _account()
     binding = await be.get(storage.key(project, "schedule")) or {}
     if not binding and not await be.get(storage.key(project, "schedule-create-intent")):
@@ -682,12 +716,23 @@ async def stop_for_delete(be, project):
 
 
 async def _stop_schedules(be, project, client, actor, binding):
-    name = "citebase-" + project
+    name = at = "citebase-" + project
     try:
         ids = [binding["schedule_id"]] if binding.get("schedule_id") else []
+        by_hand, left = [], []
         async for item in client.schedules().iterate():  # also finds one whose saved link was lost
             if item.name == name and item.id not in ids:
                 ids.append(item.id)
+            elif item.name != name and item.is_enabled and any(step.get("actorId") == actor for step in _steps(item)):
+                # Apify's list leaves out what a step sends, so the schedule is read by its id.
+                mine = [checks_project(step, actor, project) for step in _steps(await client.schedule(item.id).get())]
+                if any(mine):
+                    (by_hand if all(mine) else left).append(item)
+        for item in by_hand:  # the person's own: switched off, never removed
+            at = item.name
+            if (await client.schedule(item.id).update(is_enabled=False)).is_enabled:
+                raise LookupError("still enabled")
+        at = name
         removed = 0
         for ident in ids:
             ref = client.schedule(ident)
@@ -698,19 +743,19 @@ async def _stop_schedules(be, project, client, actor, binding):
                 if ident == binding.get("schedule_id"):
                     raise LookupError("changed")
                 continue  # another schedule that only shares the name: never touched
-            await be.set(storage.key(project, "schedule-paused", resource.id), True)
+            await be.set(storage.key(project, "schedule-paused", resource.id), DELETED)
             if resource.is_enabled and (await ref.update(is_enabled=False)).is_enabled:
                 raise LookupError("still enabled")
             await ref.delete()
             if await ref.get() is not None:
                 raise LookupError("still listed")
             removed += 1
-        return removed
+        return removed, len(by_hand), sorted(item.name for item in left)
     except ValueError:
         raise
     except Exception:
         raise ValueError(f"Citebase could not stop this project's automatic checks, so nothing was deleted. Delete "
-                         f"the schedule '{name}' in Apify Console, then delete the project again.") from None
+                         f"the schedule '{at}' in Apify Console, then delete the project again.") from None
 
 
 async def forget_creations(be, project, keys):
@@ -724,6 +769,10 @@ async def forget_creations(be, project, keys):
     for key in keys:
         if key.startswith(plans):
             await ledger.forget(["schedule-create", project, key[len(plans):]])
+    month, used = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m"), 0
+    while count := await ledger.amount(["month", project, month, used]):  # a new project starts with its own full month
+        await ledger.forget(["month", project, month, used])
+        used += count
 
 
 async def execute(project, operation, data):
@@ -809,7 +858,8 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
         # Caller creates/opens the same named queues as the scheduler. Apify's resourcePicker
         # grants these exact IDs to the Limited run even when OAuth originally created them.
         if new_revision or plan.get("queue_grants"):
-            grants = await private_queue_grants(be, project, owner, plan.get("queue_grants", {}))
+            grants = await private_queue_grants(be, project, owner, plan.get("queue_grants", {}),
+                                                answers=bool(plan["input"]["arguments"].get("ai_import")))
             if grants != plan.get("queue_grants"):
                 plan = {**plan, "queue_grants": grants}
                 await be.set(storage.key(project, "schedule-queues", pid), grants)
@@ -882,11 +932,14 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
             declined = await be.get(rejection_key(project, earlier)) or 0
             if declined <= earlier.get("create_attempt", 0):
                 prior_resource = await recover_creation(client, name, action(earlier, pending), earlier)
-                await be.set(binding_key, {"plan_id": pending, "schedule_id": prior_resource.id})
-                await be.delete(intent_key)
-                raise ValueError("The previously confirmed schedule was found. Refresh and preview a revision.")
+                if prior_resource:
+                    await be.set(binding_key, {"plan_id": pending, "schedule_id": prior_resource.id})
+                    await be.delete(intent_key)
+                    raise ValueError("The previously confirmed schedule was found. Refresh and preview a revision.")
         await be.set(intent_key, pid)
-        if (await ledger.claim(["schedule-create", project, pid]))[0]:
+        pressed_before = not (await ledger.claim(["schedule-create", project, pid]))[0]
+        resource = await recover_creation(client, name, expected, plan) if pressed_before else None
+        if resource is None:
             try:
                 resource = await client.schedules().create(
                     name=name, title="Citebase: " + project, cron_expression=plan["cron"],
@@ -897,8 +950,6 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
                     await be.set(rejection_key(project, plan), plan.get("create_attempt", 0) + 1)
                     await be.delete(intent_key)
                 raise
-        else:
-            resource = await recover_creation(client, name, expected, plan)
         await be.set(binding_key, {"plan_id": pid, "schedule_id": resource.id})
         await be.delete(intent_key)
     else:
@@ -931,14 +982,50 @@ async def pause_at_final_check(be, project, pid, plan, parent, local_time):
         return "needs_signed_in_pause"
 
 
+CANNOT_SAVE_WHY = "Nothing was checked: Apify does not let this run save its results yet."
+CANNOT_SAVE = CANNOT_SAVE_WHY + " Open Automatic checks in the Citebase dashboard and confirm the schedule again."
+AI_LEFT_OUT = "The AI tools were not asked: the brand, the questions or the country changed after this schedule was confirmed."
+NO_ANSWER = "Nothing was checked: Apify did not answer when this check started. The next check runs as planned."
+MONTH_USED = "Nothing was checked: this schedule has used its monthly number of checks. It starts again next month."
+DELETED = "deleted"  # a pause lets a running check finish; a delete stops what it has not paid for yet
+STOPPED = "This project was deleted while its automatic check was running, so nothing more was started."
+SAVE_TEST = "citebase-save-test"
+
+
+async def ready_to_save(be, args):
+    """Before a check pays for anything: write one small record to every store its results go to."""
+    answers = (args.get("ai_import") or {}).get("managed_checks")
+    if not answers and not (args.get("tracking") or {}).get("jobs"):
+        return
+    try:
+        for store in (be, await be.private_store()) if answers else (be,):
+            await store.set(SAVE_TEST, {"tested_at": dt.datetime.now(dt.timezone.utc).isoformat()})
+    except Exception as err:
+        cause = err.__cause__ if isinstance(err, ValueError) else err
+        refused = cause is None or getattr(cause, "status_code", None) in (401, 403, 404)
+        raise ValueError(CANNOT_SAVE if refused else NO_ANSWER) from None
+
+
+async def still_wanted(be, project, schedule_id):
+    """Asked right before every paid start, because one check can run for ten minutes."""
+    binding, meta, gate = await asyncio.gather(*(be.get(storage.key(project, *part)) for part in (
+        ("schedule",), ("meta",), ("schedule-paused", schedule_id))))
+    planned = bool(_queue_grants.get())  # a hand-made Apify schedule has no saved plan to compare with
+    if meta is None or gate == DELETED or (planned and (binding or {}).get("schedule_id") != schedule_id):
+        raise ValueError(STOPPED)
+
+
 async def begin(project, pid, args):
     """Compare the scheduled Actor input and platform-assigned occurrence to the confirmed project binding."""
-    be = await storage.get_backend()
+    try:
+        be = await storage.get_backend()
+    except ValueError as err:
+        raise ValueError(CANNOT_SAVE if str(err) == storage.NEEDS_GRANT else str(err)) from None
     binding = await be.get(storage.key(project, "schedule")) or {}
     plan = await load_plan(be, project, pid)
     if not plan or not binding or args != plan["input"]["arguments"]:
         raise ValueError("The scheduled input differs from the approved plan.")
-    if plan.get("queue_grants", {}) != _queue_grants.get():
+    if plan.get("queue_grants", {}) != {**_queue_grants.get(), **storage._run_grants.get()}:
         raise ValueError("This run is missing the confirmed schedule's exact queue grants. Sign in and review the schedule in Citebase.")
     run_id = si.scheduled_run_id()
     parent = await be.client.run(run_id).get() if run_id else None
@@ -992,6 +1079,13 @@ async def begin(project, pid, args):
             > summary["stop_date"]
         ):
             raise ValueError("The approved stop date passed. No checks started.")
+        await ready_to_save(be, args)
+        if managed:
+            import runner
+            try:
+                runner.confirmed_ai_checks(args["ai_import"], await history.load_project(project))
+            except ValueError:  # an edit since then: the rest still runs, and only the rest is counted
+                event["checks"] = 1 + len((args.get("tracking") or {}).get("jobs", []))
         async with schedule_lock(be, project):
             current = await be.get(storage.key(project, "schedule"))
             if current != binding or await be.get(storage.key(project, "schedule-paused", binding["schedule_id"])):
@@ -1003,9 +1097,11 @@ async def begin(project, pid, args):
             await be.set(key, event)
     except DuplicateOccurrence:
         raise
-    except ValueError:
+    except ValueError as reason:
         # A duplicate cannot overwrite the original attempt's outcome.
-        if not await be.get(key):
-            await be.set(key, {**event, "status": "blocked", "checks": 0})
+        with suppress(Exception):  # a store that refuses this note too must not hide the reason
+            if not await be.get(key):
+                why = {"reason": CANNOT_SAVE_WHY, "fix": "confirm"} if str(reason) == CANNOT_SAVE else {"reason": str(reason)}
+                await be.set(key, {**event, "status": "blocked", "checks": 0, **why})
         raise
     return be, key, event

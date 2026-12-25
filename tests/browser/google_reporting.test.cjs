@@ -15,11 +15,11 @@ test('query filters isolate the exact authority and path',async()=>{
  const site='https://app.example.test/project';
  await report('gsc','sc-domain:example.test',api,site);
  const scope=new RegExp(query.dimensionFilterGroups[0].filters[0].expression);
- for(const url of [site,site+'?q=1',site+'/robots.txt'])assert.ok(scope.test(url));
- for(const url of [site+'-two',site.replace('app.','www.'),site.replace('https:','http:')])assert.ok(!scope.test(url));
+ for(const url of [site,site+'?q=1',site+'/robots.txt',site.replace('https:','http:'),site.replace('app.','www.app.')])assert.ok(scope.test(url));
+ for(const url of [site+'-two',site.replace('app.','www.'),site.replace('app.','two.app.')])assert.ok(!scope.test(url));
  await report('ga4','properties/12',api,site,['123']);
  const filters=query.dimensionFilter.andGroup.expressions.map(x=>x.filter);
- assert.equal(filters[0].stringFilter.value,'app.example.test');
+ assert.deepEqual(filters[0].inListFilter.values,['app.example.test','www.app.example.test']);
  assert.ok(new RegExp(filters[1].stringFilter.value).test('/project/robots.txt'));
  assert.ok(!new RegExp(filters[1].stringFilter.value).test('/project-two'));
  assert.deepEqual(filters[2].inListFilter.values,['123']);

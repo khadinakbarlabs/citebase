@@ -20,7 +20,8 @@ STORED = (*FIELDS, "unjudged", "cited", "check")
 
 def signature(brand: dict | None) -> dict:
     """What the saved scores were made with. Kept in the project's record as `scored`."""
-    return {"rule": RULE, "names": sorted(wording.names(brand))}
+    others = brand_scope.other_domains(brand)  # links to an old address count too, so older rounds are read again
+    return {"rule": RULE, "names": sorted(wording.names(brand)), **({"domains": others} if others else {})}
 
 
 def is_due(meta: dict, brand: dict | None) -> bool:
@@ -49,9 +50,10 @@ def _again(row: dict, text: str, brand: dict, checked_as: list[str]) -> tuple[di
 def _cited(row: dict, was_cited, brand: dict) -> int:
     """A link to a shared website (Etsy, Apify) is the brand's only when it leads to the brand's own page there."""
     links = row.get("cited_urls")
+    own = any(brand_scope.is_own_link(link, brand) for link in links or [])
     if was_cited and links and brand_scope.own(brand)[1] != "":
-        return int(any(brand_scope.is_own_link(link, brand) for link in links))
-    return int(bool(was_cited))
+        return int(own)
+    return int(bool(was_cited) or own and bool(brand_scope.other_domains(brand)))
 
 
 def _tidy(row: dict) -> dict:

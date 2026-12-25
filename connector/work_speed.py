@@ -142,7 +142,7 @@ async def _import(be, key: str, slug: str, run_id, pages: list[str]) -> dict:
                          "job speed_plan lists.")
     asked = set(actual["urls"])
     rows = [r for r in (row(i, day) for i in items) if r and r["url"] in asked]
-    async with history.lock_for(slug):
+    async with history.saving(be, slug):
         current = await be.get(key) or {}
         if run_id in (current.get("runs") or []):
             return {"imported": 0, "already": True, "next": "This run was already imported."}

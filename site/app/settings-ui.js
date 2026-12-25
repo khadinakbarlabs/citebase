@@ -31,7 +31,7 @@
 
   /* ---------- Automatic checks ---------- */
   function checkCard(c, actions) {
-    var fx = [fact('How often', c.how), fact('Next run', stamp(c.next)), fact('Last run', stamp(c.last)), c.last && c.lastStatus ? fact('Result', c.lastStatus.replace(/_/g, ' ')) : null].filter(Boolean);
+    var fx = [fact('How often', c.how), fact('Next run', stamp(c.next)), fact('Last run', stamp(c.last)), c.last && c.lastStatus ? fact('Result', c.lastStatus) : null].filter(Boolean);
     return h('article', { class: 'c6-card', 'data-check': c.key, 'data-state': c.state, 'aria-label': c.title },
       h('div', { class: 'c6-card-top' }, tile(c.icon), h('h3', { text: c.title }), h('span', { class: 'c6-state', text: c.stateLabel })),
       h('p', { class: 'c6-what', text: c.what }), c.detail ? h('p', { class: 'c6-detail', text: c.detail }) : null,
@@ -48,7 +48,10 @@
     return h('section', { class: 'card c6-head-card', 'aria-label': 'Your schedule', 'data-state': hdr.state },
       h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'Your schedule' }), h('p', { class: 'sub', text: 'One schedule runs every check below that is on.' })),
         h('span', { class: 'c6-state', text: hdr.stateLabel })),
-      fx.length ? h('dl', { class: 'c6-facts' }, fx) : null, button);
+      fx.length ? h('dl', { class: 'c6-facts' }, fx) : null,
+      CB.plainText(hdr.problem) ? h('p', { class: 'c6-problem', role: 'alert' }, CB.icon('alert', 'ic'), h('span', { text: CB.plainText(hdr.problem) })) : null,
+      hdr.confirmAgain && !CB.demo ? h('button', { type: 'button', class: 'btn small', text: 'Confirm the schedule again',
+        onclick: function () { T.editor(slug, reload, entry, questions); } }) : null, button);
   }
   function emptyState(slug, questions, reload) {
     var T = CB.workUI.scheduleTools;

@@ -10,6 +10,7 @@ stops half way never hides data that was written.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import datetime as dt
 import difflib
 import hashlib
@@ -27,6 +28,7 @@ import scheduled_import
 import storage as stg
 import tools
 import wording
+import brand_scope  # in scripts/, which `tools` above puts on the path
 
 cl = tools.cl  # tools puts the shared scripts folder on the import path
 
@@ -52,6 +54,32 @@ _locks: dict[str, asyncio.Lock] = {}
 def lock_for(slug: str) -> asyncio.Lock:
     """One writer at a time per project inside this process (a second Standby instance is not covered)."""
     return _locks.setdefault(slug, asyncio.Lock())
+
+
+DELETED = "This project was deleted, so nothing was saved."
+
+
+@asynccontextmanager
+async def saving(be, slug: str):
+    """The project's lock for a save that looked the project up before it had to wait. When the project was deleted in the
+    meantime nothing is written: a record left behind would turn up in a new project of the same name."""
+    async with lock_for(slug):
+        if not getattr(be, "read_only", False) and await be.get(stg.key(slug, "meta")) is None:
+            raise ValueError(DELETED)
+        yield
+
+
+async def note(be, slug: str, key: str, value) -> None:
+    """A running check's own note. A project that was deleted in the meantime keeps none, and the check ends here. Silence is
+    not a delete: what the note is about may be paid for already, so then it is kept."""
+    try:
+        gone = await be.get(stg.key(slug, "meta")) is None
+    except Exception as err:
+        log.warning("Could not look up the project before a note was kept: %s", type(err).__name__)
+        gone = False
+    if gone:
+        raise ValueError(DELETED)
+    await be.set(key, value)
 
 
 def today() -> str:
@@ -213,9 +241,15 @@ def compare_audits(previous: dict | None, record: dict) -> dict | None:
     return out
 
 
+def project_names(keys: list[str]) -> list[str]:
+    """Names of the saved projects. Its main record makes a project: records without one are left over from a delete or
+    belong to a copy that has not finished."""
+    return sorted(k[len(stg.KEY_PREFIX):-len(".meta")] for k in keys if k.endswith(".meta") and k.count(".") == 2)
+
+
 async def list_projects() -> list[str]:
     be = await stg.get_backend()
-    return sorted({k[len(stg.KEY_PREFIX):].split(".", 1)[0] for k in await be.keys(stg.KEY_PREFIX)})
+    return project_names(await be.keys(stg.KEY_PREFIX))
 
 
 def unknown_project(slug: str, known: list[str]) -> str:
@@ -243,11 +277,13 @@ async def with_setup_competitors(be, slug, meta):
     return meta
 
 
-async def first_panel(be, slug, proposed):
-    """Elect a single immutable baseline before writing rounds or exposing it to older readers."""
+async def first_panel(be, slug, proposed, *, created=False):
+    """Elect a single immutable baseline before writing rounds or exposing it to older readers.
+
+    A new project (`created`) has no questions yet: a list that is there was left by a first save that was cut off."""
     from work_actions import RevisionStore, prefix, tag
     key = stg.key(slug, "panel")
-    existing = await be.get(key)
+    existing = None if created else await be.get(key)
     if existing:
         return existing
     token = tag(json.dumps(proposed, ensure_ascii=True, sort_keys=True))
@@ -258,7 +294,10 @@ async def first_panel(be, slug, proposed):
         revisions = RevisionStore(be, await run_revision_queue(be, "citebase-work-revisions-v1"), token)
     else:
         revisions = await RevisionStore.open(be, be, token)
-    winner = await revisions.commit(tag(prefix(be, slug) + ".first-panel"), token)
+
+    async def unfinished():
+        return created and await be.get(stg.key(slug, "meta")) is None
+    winner = await revisions.elect(prefix(be, slug) + ".first-panel", token, unfinished)
     baseline = proposed if winner == token else await be.get(stg.key(slug, "setup", "panel", winner))
     if not baseline:
         raise ValueError("The elected comparison questions could not be read. Retry the save.")
@@ -285,17 +324,18 @@ async def save_results(project: str, runs: list[dict], panel: list[dict] | None 
                        experiments: list[dict] | None = None, brand: dict | None = None,
                        replace: bool = False, append: bool = False, settings: dict | None = None,
                        todo: list[dict] | None = None, source_ids: list[str] | None = None, *, create_only: bool = False,
-                       imported: bool = False) -> dict:
+                       imported: bool = False, asked: dict | None = None) -> dict:
+    """`asked`: the brand the answers were asked for, when it was edited while an automatic check waited for them."""
     slug = stg.clean_slug(project)
     async with lock_for(slug):
         return await _save_results(slug, runs, panel, experiments, brand, replace, append, settings, todo,
-                                   source_ids, create_only, imported)
+                                   source_ids, create_only, imported, asked)
 
 
 async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, experiments: list[dict] | None,
                         brand: dict | None, replace: bool, append: bool, settings: dict | None = None,
                         todo: list[dict] | None = None, source_ids: list[str] | None = None, create_only: bool = False,
-                        imported: bool = False) -> dict:
+                        imported: bool = False, asked: dict | None = None) -> dict:
     be = await stg.get_backend()
     meta = await be.get(stg.key(slug, "meta"))
     created = meta is None
@@ -305,7 +345,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     others = [p for p in await list_projects() if p != slug] if created else []
     if created and len(others) >= stg.MAX_PROJECTS:
         raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
-    stored_panel = await be.get(stg.key(slug, "panel"))
+    stored_panel = None if created else await be.get(stg.key(slug, "panel"))
     if panel:
         panel_rows = tools.normalise_panel(panel)
         check_frozen(stored_panel, panel_rows)
@@ -346,7 +386,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
                          "the year added); the old one stays readable for comparison.")
 
     known_brand = {**meta.get("brand", {}), **new_brand}
-    checked_as = sorted(wording.names(known_brand))  # the names the answers in this save were judged with
+    judged_as = rescore.signature(asked or known_brand)  # what the answers in this save were judged with
     had_rounds = bool(meta["snapshots"])
 
     # 1) validate every round and build what will be written; nothing is stored yet
@@ -401,8 +441,9 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
                     if imported or row.get("source_dataset_id"):  # judged by Citebase, not by a person
                         # `said` is the check's own verdict, before the wording of the answer was read.
                         said = row.get("said") or row
-                        row["check"] = {**{f: said.get(f) for f in rescore.FIELDS}, "names": checked_as}
-                saved_rows.append({k: v for k, v in row.items() if k != "said"})
+                        row["check"] = {**{f: said.get(f) for f in rescore.FIELDS}, "names": judged_as["names"],
+                                        **({"cited": int(said["cited"])} if said.get("cited", row["cited"]) != row["cited"] else {})}
+                saved_rows.append(row)
             encoded = json.dumps(text).encode()
             if len(encoded) > 8_000_000:
                 raise ValueError("This batch is too large to store with the answer text. Import fewer datasets at once.")
@@ -410,21 +451,29 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             answer_records[label] = (record, text)
             new_rows = [{**row, "answer_record": record} if row.get("answer_ref") in text else row
                         for row in saved_rows]
-        to_write[label] = new_rows
+        to_write[label] = [{k: v for k, v in row.items() if k != "said"} for row in new_rows]
 
     # 2) write rounds, then the question list, then meta last
+    from work_actions import JUST_SAVED, RevisionStore, prefix, tag  # that module imports this one
     if create_only:
         # Two dashboard or agent instances can create the same name simultaneously.
-        # Elect one set of validated details. An interrupted first write can resume with the same details.
-        from work_actions import RevisionStore, prefix, tag
+        # Elect one set of validated details. An interrupted first write can resume with the same details at once, and
+        # with other ones as soon as it cannot be running any more.
         details = [new_brand, new_settings, *([list(panel_rows.values())] if panel_rows else [])]
         token = tag(json.dumps(details, sort_keys=True))
         revisions = await RevisionStore.open(be, be, token)
-        slot = tag(prefix(be, slug) + ".create")
-        if await revisions.commit(slot, token) != token or await be.get(stg.key(slug, "meta")) is not None:
+
+        async def unfinished():
+            return await be.get(stg.key(slug, "meta")) is None
+        won = await revisions.elect(prefix(be, slug) + ".create", token, unfinished) == token
+        if not await unfinished():
             raise ValueError(exists_message)
+        if not won:
+            raise ValueError(JUST_SAVED)
     if not stored_panel and panel_rows:
-        baseline = await first_panel(be, slug, list(panel_rows.values()))
+        baseline = await first_panel(be, slug, list(panel_rows.values()), created=created)
+        if created and cl.panel_hash(_by_id(baseline)) != cl.panel_hash(panel_rows):
+            raise ValueError(JUST_SAVED)  # another first save of this name is running, or was cut off just now
         check_frozen(baseline, panel_rows)
     imports = meta.setdefault("imports", {})
     for label, new_rows in to_write.items():
@@ -457,7 +506,10 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     rescored = None
     if had_rounds:  # rounds saved before `scored` existed: note whose name they were judged with, even if this try fails
         meta.setdefault("scored", {"rule": 0, "names": sorted(wording.names(meta.get("brand")))})
-    if had_rounds and rescore.is_due(meta, known_brand):
+    outdated = judged_as != rescore.signature(known_brand)
+    if outdated:
+        meta["scored"] = judged_as
+    if (had_rounds or outdated) and rescore.is_due(meta, known_brand):
         try:
             rescored = await rescore.apply(be, slug, meta, known_brand)
             meta["scored"] = rescore.signature(known_brand)
@@ -514,13 +566,24 @@ def checked_audit(audit: Any) -> dict:
     return record
 
 
-async def save_audit(project: str, audit: dict) -> dict:
+def own_address(site: str, business) -> str:
+    """The website a project made by a site check is about. On one that many businesses share it is the brand's own folder.
+    On the brand's own website it is the whole of it, also when only one page was asked for."""
+    business = business if isinstance(business, dict) else {}
+    part = _text(business.get("site"), 200)
+    name = business.get("name") or part.rsplit("/", 1)[-1]
+    return part if part.startswith(site + "/") and brand_scope.own({"site": part, "name": name})[1] else site
+
+
+async def save_audit(project: str, audit: dict, *, create: bool = True) -> dict:
     slug = stg.clean_slug(project)
     record = checked_audit(audit)  # validate before anything is stored
     async with lock_for(slug):
         be = await stg.get_backend()
         meta = await be.get(stg.key(slug, "meta"))
         created = meta is None
+        if created and not create:
+            raise ValueError("This project was deleted while its automatic check was running. Nothing was saved.")
         others = [p for p in await list_projects() if p != slug] if created else []
         if created and len(others) >= stg.MAX_PROJECTS:
             raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
@@ -540,7 +603,7 @@ async def save_audit(project: str, audit: dict) -> dict:
         keys = sorted(set(keys) | {today_key})
         for old in keys[:-MAX_AUDITS]:  # keep the newest MAX_AUDITS checks
             await be.delete(old)
-        meta.setdefault("brand", {}).setdefault("site", record["site"])
+        meta.setdefault("brand", {}).setdefault("site", own_address(record["site"], audit.get("business")))
         meta["last_audit"] = {"date": record["date"], "health_score": record["health_score"],
                               "pages_checked": record["pages_checked"]}
         meta["updated"] = today()
@@ -557,7 +620,7 @@ KEEP_SIGNALS = {"ranks": 104, "rival_snapshot": 36}  # two years of weekly posit
 RANK_HISTORY_CHECKS = 8
 
 
-async def save_signal(project: str, kind: str, summary: dict) -> dict:
+async def save_signal(project: str, kind: str, summary: dict, *, create: bool = True) -> dict:
     """Keeps one dated summary of a pasted server log ('bots') or analytics export ('traffic') with the project.
     Only the counts are stored: the pasted text itself is never kept."""
     if kind not in SIGNAL_KINDS:
@@ -567,6 +630,8 @@ async def save_signal(project: str, kind: str, summary: dict) -> dict:
         be = await stg.get_backend()
         meta = await be.get(stg.key(slug, "meta"))
         created = meta is None
+        if created and not create:
+            raise ValueError("This project was deleted while its automatic check was running. Nothing was saved.")
         others = [p for p in await list_projects() if p != slug] if created else []
         if created and len(others) >= stg.MAX_PROJECTS:
             raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
@@ -833,7 +898,7 @@ async def overview() -> dict:
     This is the 'where am I' answer for a user who comes back in a new chat and does not remember the project name."""
     be = await stg.get_backend()
     keys = await be.keys(stg.KEY_PREFIX)
-    names = sorted({k[len(stg.KEY_PREFIX):].split(".", 1)[0] for k in keys})
+    names = project_names(keys)
     metas = await asyncio.gather(*[be.get(stg.key(n, "meta")) for n in names])
     projects = []
     for name, meta in zip(names, metas):

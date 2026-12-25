@@ -12,14 +12,15 @@ const audit = {status: 'ok', pages_checked: 12, health_score: 72, problems: [], 
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // The service keeps projects and business facts. fail(call, before) may throw before or after the work is done.
-function rig({projects = [], fail = () => {}, work = true, account = async () => 'maple', keepsFacts = true, store = new Map()} = {}) {
+// losesCheck(call): the project is made, but its site check could not be saved. The service says so in its reply.
+function rig({projects = [], fail = () => {}, losesCheck = () => false, work = true, account = async () => 'maple', keepsFacts = true, store = new Map()} = {}) {
   const calls = [], saved = projects.slice(), facts = {revision: 0};
   let count = 0;
   const run = async (name, args, action) => {
     const call = {name, args: plain(args), nth: ++count};
     calls.push(call);
     fail(call, 'before');
-    const out = action();
+    const out = action(call);
     fail(call, 'after');
     return out;
   };
@@ -28,14 +29,16 @@ function rig({projects = [], fail = () => {}, work = true, account = async () =>
   const unknown = () => { throw Object.assign(new Error('Citebase could not do that.'), {raw: "Set 'operation' to one of: brief_get, brief_save."}); };
   const CB = {hasProjectWork: work, demo: false, sessionId: () => 'one', whoami: account,
     history: () => run('directory', {}, () => ({projects: saved.map(p => ({project: p.project, site: p.site}))})),
-    tool: (name, args) => run(name, args, () => {
+    tool: (name, args) => run(name, args, call => {
       let row = saved.find(p => p.project === args.project);
       if (args.create_only && row) throw new Error(`Project '${args.project}' already exists. Open it or choose a different project name.`);
       if (row && args.panel) throw new Error("This project's question list is frozen: results are only comparable while the questions stay identical.");
       if (!row) saved.push(row = {project: args.project, site: args.brand.site, questions: [], revision: 0});
-      Object.assign(row, {brand: {...row.brand, ...plain(args.brand)}, settings: {...row.settings, ...plain(args.settings || {})}});
+      Object.assign(row, {brand: {...row.brand, ...plain(args.brand || {})}, settings: {...row.settings, ...plain(args.settings || {})}});
       if (args.panel) row.questions = plain(args.panel);
-      return {};
+      if (!args.audit || losesCheck(call)) return {audit_saved: null};
+      row.audit = plain(args.audit);
+      return {audit_saved: {saved_on: '2026-12-25'}};
     }),
     work: (project, op, args) => run(op, args, () => {
       const row = saved.find(p => p.project === project);
@@ -86,11 +89,25 @@ test('what the site says is saved first, then what a person changed as theirs', 
 });
 
 test('a lost reply on the first save does not make a second project or trap anyone', async () => {
-  const r = rig({fail: (call, when) => { if (call.name === 'save_results' && when === 'after') throw new Error('Failed to fetch'); }});
+  const r = rig({fail: (call, when) => { if (call.args.create_only && when === 'after') throw new Error('Failed to fetch'); }});
   const out = await r.CB.setupSave.run(r.draft, r.on);
-  assert.equal(out.project, 'maplelane-example');
-  assert.deepEqual(r.names(), ['directory', 'save_results', 'directory', 'business_save', 'business_save']);
+  assert.deepEqual([out.project, out.error], ['maplelane-example', null]);
+  assert.deepEqual(r.names(), ['directory', 'save_results', 'directory', 'save_results', 'business_save', 'business_save']);
   assert.equal(r.saved.length, 1);
+});
+
+test('a site check that did not get in with the new project is sent once more, by itself', async () => {
+  const first = call => !!call.args.create_only;
+  for (const lost of [{losesCheck: first}, {losesCheck: first, fail: (call, when) => { if (first(call) && when === 'after') throw new Error('Failed to fetch'); }}]) {
+    const r = rig(lost);
+    const out = await r.CB.setupSave.run(r.draft, r.on);
+    assert.deepEqual([out.error, r.saved[0].audit.health_score, r.saved[0].brand.name], [null, 72, 'Maple Lane Bakery']);
+    const again = r.calls.filter(c => c.name === 'save_results')[1];
+    assert.deepEqual([Object.keys(again.args), again.args.project], [['project', 'audit'], 'maplelane-example']);
+  }
+  const never = rig({losesCheck: () => true, fail: (call, when) => { if (call.name === 'save_results' && !first(call) && when === 'after') throw new Error('Failed to fetch'); }});
+  const out = await never.CB.setupSave.run(never.draft, never.on);
+  assert.deepEqual([out.project, out.error.message], ['maplelane-example', 'Failed to fetch'], 'the project counts as saved, and what is missing is said');
 });
 
 test('a save that never arrived says so, keeps the draft and works on the next try', async () => {

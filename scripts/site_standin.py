@@ -11,6 +11,7 @@ import re
 MAX_WORDS = 250  # a real page about these subjects says more than this, or does not use these exact words
 MAX_LINKS = 5  # a real page has a menu
 BARE_WORDS = 40  # nothing on the page but the notice
+MAX_LETTERS = 20_000  # a notice is far shorter; a hostile page can hold megabytes that count as a few words
 ROBOT_CHECK, MAINTENANCE = "robot check", "maintenance"
 REASONS = {ROBOT_CHECK: "the site showed a robot check instead of its page, so it does not let tools like this read it",
            MAINTENANCE: "the site is showing a maintenance page right now"}
@@ -72,5 +73,5 @@ def kind_of(title: str, headings: list[str], text: str, words: int, links: int =
         return ROBOT_CHECK
     if bare and any(map(_BARE.fullmatch, named)):
         return MAINTENANCE
-    said = (*named, *_sentences(text))
+    said = (*named, *_sentences(text[:MAX_LETTERS]))
     return MAINTENANCE if any(_CLOSED.fullmatch(line) or _ABROAD.fullmatch(line) for line in said) else ""

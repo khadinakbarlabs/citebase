@@ -63,7 +63,7 @@ class ApifyBackendTests(unittest.TestCase):
         provision = mock.AsyncMock(return_value=SimpleNamespace(id="private-id", general_access="FOLLOW_USER_SETTING"))
         update = mock.AsyncMock(return_value=SimpleNamespace(id="private-id", general_access="RESTRICTED"))
         client = SimpleNamespace(key_value_stores=lambda: SimpleNamespace(get_or_create=provision),
-                                 key_value_store=lambda _: SimpleNamespace(update=update))
+                                 key_value_store=lambda _: SimpleNamespace(update=update, get=mock.AsyncMock(return_value=None)))
         backend = stg.ApifyBackend(self.store, client)
         with mock.patch.object(entry.Actor, "open_key_value_store", new=mock.AsyncMock(return_value=self.store)) as opened:
             private = run(backend.private_store())
@@ -82,8 +82,8 @@ class ApifyBackendTests(unittest.TestCase):
         for access in ("ANYONE_WITH_ID_CAN_READ", "ANYONE_WITH_NAME_CAN_READ", "UNKNOWN_POLICY"):
             with self.subTest(access=access), mock.patch.object(entry.Actor, "open_key_value_store", new=mock.AsyncMock()) as opened:
                 client = mock.Mock()
-                client.key_value_stores.return_value.get_or_create = mock.AsyncMock(
-                    return_value=SimpleNamespace(id="prospect-id", general_access=access))
+                client.key_value_store.return_value.get = mock.AsyncMock(
+                    return_value=SimpleNamespace(id="prospect-id", name=stg.PROSPECT_STORE, general_access=access))
                 client.key_value_store.return_value.update = mock.AsyncMock(
                     return_value=SimpleNamespace(id="prospect-id", general_access="RESTRICTED"))
                 with self.assertRaisesRegex(ValueError, "Restricted"):
@@ -92,27 +92,31 @@ class ApifyBackendTests(unittest.TestCase):
                 opened.assert_not_awaited()
 
     @unittest.skipUnless(entry, "Apify SDK is not installed")
-    def test_limited_runtime_creates_its_own_store_when_legacy_access_is_denied(self):
+    def test_a_limited_run_never_makes_a_second_store_next_to_one_it_may_not_open(self):
         class Denied(Exception):
             status_code = 403
 
         api = mock.Mock()
         api.user.side_effect = AssertionError("A Limited Actor can lack account directory access")
-        legacy = mock.Mock(get=mock.AsyncMock(side_effect=Denied()))
-        fallback = mock.Mock(get=mock.AsyncMock(return_value=None))
-        api.key_value_store.side_effect = {"~citebase-projects":legacy,
-                                           "~citebase-projects-v2-privateactor":fallback}.__getitem__
-        new = mock.AsyncMock(return_value=SimpleNamespace(id="fresh1"))
+        first = mock.Mock(get=mock.AsyncMock(side_effect=Denied()))
+        second = mock.Mock(get=mock.AsyncMock(return_value=None))
+        api.key_value_store.side_effect = {"~citebase-projects": first,
+                                           "~citebase-projects-v2-privateactor": second}.__getitem__
+        new = mock.AsyncMock()
         actor = SimpleNamespace(configuration=SimpleNamespace(user_id="owner1"), apify_client=api,
                                 open_key_value_store=mock.AsyncMock(return_value=self.store))
-        stg.set_backend(None)
         self.addCleanup(stg.set_backend, None)
         with (mock.patch.dict(os.environ, {"APIFY_IS_AT_HOME": "1", "ACTOR_ID": "PrivateActor",
                                            "ACTOR_PERMISSION_LEVEL": "LIMITED_PERMISSIONS"}),
-              mock.patch.object(stg, "new_private_project_store", new), mock.patch("apify.Actor", actor)):
+              mock.patch.object(stg, "new_private_store", new), mock.patch("apify.Actor", actor)):
+            stg.set_backend(None)
+            with self.assertRaisesRegex(ValueError, "project_store_id"):
+                run(stg.get_backend())
+            # An older account can have the replacement already: that is the one it uses.
+            second.get.return_value = SimpleNamespace(id="older1", user_id="owner1", name="citebase-projects-v2-privateactor")
             self.assertIs(run(stg.get_backend()).kvs, self.store)
-        new.assert_awaited_once_with(api, "owner1", "", "citebase-projects-v2-privateactor")
-        actor.open_key_value_store.assert_awaited_once_with(id="fresh1")
+        new.assert_not_awaited()
+        actor.open_key_value_store.assert_awaited_once_with(id="older1")
 
     @unittest.skipUnless(entry, "Apify SDK is not installed")
     def test_an_explicit_project_storage_grant_is_used_for_that_call(self):
@@ -162,7 +166,8 @@ class ApifyBackendTests(unittest.TestCase):
 
     def test_a_whole_project_saves_and_loads_through_the_live_backend(self):
         # The first panel also acquires its immutable slot through the account's queue.
-        queue = SimpleNamespace(add_request=mock.AsyncMock(return_value=SimpleNamespace(was_already_present=False)))
+        queue = SimpleNamespace(add_request=mock.AsyncMock(return_value=SimpleNamespace(was_already_present=False)),
+                                get=mock.AsyncMock(return_value=None))
         client = mock.Mock()
         client.request_queues.return_value.get_or_create = mock.AsyncMock(return_value=SimpleNamespace(id="queue"))
         client.request_queue.return_value = queue

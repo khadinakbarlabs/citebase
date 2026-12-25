@@ -18,8 +18,8 @@ class Forbidden(Exception):
 class StoreScopeTests(unittest.IsolatedAsyncioTestCase):
     async def test_public_prospect_pages_are_looked_for_in_both_stores_of_the_account(self):
         self.configure("key_value_store", storage.STORE_NAME, "project01")
-        plain = Mock(get=AsyncMock(return_value=Obj(id="plain0001", user_id="account1", general_access="ANYONE_WITH_ID_CAN_READ")))
-        other = Mock(get=AsyncMock(return_value=Obj(id="other0001", user_id="account1", general_access="RESTRICTED")))
+        plain = Mock(get=AsyncMock(return_value=Obj(id="plain0001", name="plain", user_id="account1", general_access="ANYONE_WITH_ID_CAN_READ")))
+        other = Mock(get=AsyncMock(return_value=Obj(id="other0001", name="other", user_id="account1", general_access="RESTRICTED")))
         known = self.caller.key_value_store.side_effect
         stores = {"plain0001": plain, "other0001": other}
 
@@ -48,7 +48,7 @@ class StoreScopeTests(unittest.IsolatedAsyncioTestCase):
     async def test_existing_private_answer_sharing_is_checked_before_writes(self):
         self.configure("key_value_store", storage.STORE_NAME, "project01")
         _, answer = self.configure("key_value_store", storage.PRIVATE_STORE, "answer001")
-        restricted = Obj(id="answer001", user_id="account1", general_access="RESTRICTED")
+        restricted = Obj(id="answer001", name=storage.PRIVATE_STORE, user_id="account1", general_access="RESTRICTED")
         answer.update = AsyncMock(return_value=restricted)
         with patch.object(ws, "runtime_identity", return_value=("account1", self.runtime)):
             for access in ("ANYONE_WITH_ID_CAN_READ", "ANYONE_WITH_NAME_CAN_READ", "UNKNOWN_POLICY"):
@@ -113,7 +113,7 @@ class StoreScopeTests(unittest.IsolatedAsyncioTestCase):
         protected = Obj(id="freshbase", user_id="account1", name="chosen", general_access="RESTRICTED")
         resource.update = AsyncMock(return_value=protected)
         resource.get = AsyncMock(return_value=protected)
-        result = await storage.new_private_project_store(client, "account1", "acct", "chosen")
+        result = await storage.new_private_store(client, "account1", "acct", "chosen")
         self.assertEqual(result.id, "freshbase")
         client.key_value_stores.return_value.get_or_create.assert_awaited_once_with()
         resource.update.assert_awaited_once_with(name="chosen", general_access="RESTRICTED")
@@ -140,7 +140,7 @@ class StoreScopeTests(unittest.IsolatedAsyncioTestCase):
         runtime_fn.side_effect = lambda k: resources[k]
         caller_map = getattr(self, "caller_" + kind, {})
         setattr(self, "caller_" + kind, caller_map)
-        caller_map[ident] = caller_resource
+        caller_map["acct~" + name] = caller_map[ident] = caller_resource
         getattr(self.caller, kind).side_effect = lambda k: caller_map[k]
         return runtime_resource, caller_resource
 
@@ -300,7 +300,7 @@ class QueueBindingTests(unittest.IsolatedAsyncioTestCase):
         records = {}
         project = Mock(get_record=AsyncMock(side_effect=lambda key: records.get(key)),
                        set_record=AsyncMock(side_effect=lambda k,v,**_: records.update({k: {"value": v}})))
-        backend = ws.CallerBackend(selection, project, "project01")
+        backend = ws.CallerBackend(selection, project, Obj(id="project01", name="citebase-projects"))
         with patch.dict("os.environ", {"ACTOR_ID": "actor000"}):
             with self.assertRaisesRegex(ValueError, "conflicting"):
                 await backend.revision_queue(name)

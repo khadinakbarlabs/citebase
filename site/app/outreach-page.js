@@ -101,10 +101,11 @@
   /* ---------- mail connection: asked only when a panel needs it; the sample has none ---------- */
   function mailState(project) {
     if (CB.demo) return Promise.resolve({gmail:false, outlook:false});
-    const read = fn => (fn ? Promise.resolve().then(fn).then(st => (st && st.configured !== false && !st.error ? !!st.connected : null), () => null) : Promise.resolve(null));
+    let failed = false;
+    const read = fn => (fn ? Promise.resolve().then(fn).then(st => (st && st.configured !== false && !st.error ? !!st.connected : null), () => { failed = true; return null; }) : Promise.resolve(null));
     const gmail = CB.googleUI && CB.googleUI.gmail, outlook = CB.outlookUI;
     return Promise.all([read(gmail && (() => gmail.status(project))), read(outlook && (() => outlook.state(project)))])
-      .then(([g, o]) => ({gmail:g, outlook:o}));
+      .then(([g, o]) => ({gmail:g, outlook:o, failed}));
   }
 
   /* ---------- the two-step panel ---------- */
@@ -129,6 +130,7 @@
       }
       const blocked = h('button', {type:'button', class:'btn', disabled:true, 'aria-describedby':why ? 'c4-send-why' : null},
         CB.logo ? CB.logo('gmail', 16, 'g-logo sm') : null, h('span', {text:send.label}));
+      if (send.state === 'unread') return [blocked, why, h('button', {type:'button', class:'btn ghost small', text:'Try again', onclick:askMail})];
       return [blocked, why, send.state === 'connect'
         ? h('a', {class:'btn ghost small c4-connect-mail', href:CB.nav.href(project, 'connections'), text:'Connect Gmail or Outlook'}) : null];
     }
@@ -175,10 +177,11 @@
       }
       panel.setBody(email, h('div', {class:'c4-steps'}, one, two), status);
     }
-    draw();
-    if (p.draft && p.citationVerified) {
+    function askMail() {
+      mail = null; draw();
       mailState(project).then(state => { mail = state; if (panel.el.isConnected) draw(); });
-    } else mail = {};
+    }
+    if (p.draft && p.citationVerified) askMail(); else { draw(); mail = {}; }
     return panel;
   }
 

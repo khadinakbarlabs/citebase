@@ -53,7 +53,7 @@ module.exports = async function githubHandler(req, res) {
     if (typeof project !== 'string' || !(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project)) return stop('failed', 400, {error: 'Choose a saved project.'});
     const api = (path, opts) => actor.apifyStorage(access, path, opts);
     const store = await actor.projectStorage('dashboard_storage_review', {project}, api);
-    if (store.access !== 'RESTRICTED') return stop('failed', 409, {error: 'Set this project store to Restricted in Apify before connecting GitHub.'});
+    if (store.access !== 'RESTRICTED') return stop('store', 409, actor.NOT_RESTRICTED);
     const base = 'key-value-stores/' + store.id + '/records/';
     const meta = await api(base + 'p.' + project + '.meta');
     const site = meta?.brand?.site || meta?.brand?.domain;
@@ -61,7 +61,7 @@ module.exports = async function githubHandler(req, res) {
     const binding = store.id + '|' + project + '|github';
     const record = base + 'oauth.github.' + project + '.repo';
     const prIndex = base + 'p.' + project + '.github-prs';
-    const load = async () => { const stored = await api(record); return stored?.ciphertext ? auth.crypt(cfg.key, binding, stored.ciphertext, true) : null; };
+    const load = async () => { const stored = await api(record); try { return stored?.ciphertext ? auth.crypt(cfg.key, binding, stored.ciphertext, true) : null; } catch { return null; } };
     const save = value => api(record, {method: 'PUT', body: {ciphertext: auth.crypt(cfg.key, binding, value)}});
 
     if (callback) {
@@ -161,6 +161,7 @@ module.exports = async function githubHandler(req, res) {
     return json(200, {status: 'opened', url: pr.url, number: pr.number, branch: branchName, saved});
   } catch (error) {
     if (callback) return visit.fail(error);
+    if (error?.store) return json(error.status, {error: error.message, store: error.store});
     if (error instanceof auth.GitHubError && error.status === 401) return json(401, {error: 'Reconnect GitHub to continue.', reconnect: true});
     if (error instanceof repoSteps.PlanError) return json(error.status, {error: error.message});
     if (error instanceof SyntaxError) return json(400, {error: 'Send the request as JSON.'});

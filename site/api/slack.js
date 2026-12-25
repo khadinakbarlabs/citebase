@@ -8,7 +8,7 @@
 // p.<project>.slack-outbox.*; the dashboard calls action "flush" when the project is opened and this
 // function sends them, deduped and rate limited (see _lib/slack-alerts.js).
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
-const {projectStorage,apifyStorage}=require('./actor');
+const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const slack=require('./_lib/slack-alerts');
 const signIn=require('./_lib/connect-return');
 
@@ -62,7 +62,7 @@ module.exports=async function(req,res){
   const back=redirect.origin+'/app/#/p/'+project;
   const api=(path,opts)=>apifyStorage(access,path,opts);
   const store=await projectStorage('dashboard_storage_review',{project},api);
-  if(store.access!=='RESTRICTED')return stop('failed',409,{error:'Set this project store to Restricted in Apify before connecting Slack.'});
+  if(store.access!=='RESTRICTED')return stop('store',409,NOT_RESTRICTED);
   const base='key-value-stores/'+store.id+'/records/';
   const binding=store.id+'|'+project+'|slack-alerts';
   const record=base+'oauth.slack.'+project+'.alerts';
@@ -140,5 +140,9 @@ module.exports=async function(req,res){
   }
   if(sent)await writeState({...planned.state,last_sent:new Date(now).toISOString()});
   return json(200,{sent});
- }catch(error){return callback?visit.fail(error):json(400,{error:'Could not confirm this Slack request. Try again, or reconnect Slack.'});}
+ }catch(error){
+  if(callback)return visit.fail(error);
+  if(error?.store)return json(error.status,{error:error.message,store:error.store});
+  return json(400,{error:'Could not confirm this Slack request. Try again, or reconnect Slack.'});
+ }
 };

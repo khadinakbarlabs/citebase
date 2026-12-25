@@ -1,6 +1,5 @@
 /* The Share window and the list of live links. */
 dialog.dlg.share-dlg { width: min(1040px, calc(100vw - 32px)); }
-dialog.share-dlg .dlg-foot { position: sticky; bottom: 0; background: var(--card); z-index: 1; }
 .share { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px; }
 .share-side { min-width: 0; }
 .share-lead { margin: 0 0 8px; color: var(--ink-2); }

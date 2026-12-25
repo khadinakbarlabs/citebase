@@ -159,7 +159,8 @@ async def make_report(project: str, prospect: bool = False, show: list[str] | No
     return out
 
 
-async def audit(url: str | None = None, max_pages: int = 15, project: str | None = None, ai_reading: bool = False) -> dict:
+async def audit(url: str | None = None, max_pages: int = 15, project: str | None = None, ai_reading: bool = False,
+                *, create: bool = True) -> dict:
     """Checks a site. With a project name the check is saved by itself and compared with the last one, so the
     assistant never has to pass the whole result back in. The address can be left out for a saved project."""
     slug = stg.clean_slug(project) if str(project or "").strip() else None
@@ -184,7 +185,7 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
     if unreadable:
         return result  # nothing to save: a check that read nothing must not become a point on the trend
     try:
-        saved = await hist.save_audit(slug, result)
+        saved = await hist.save_audit(slug, result, create=create)
     except Exception as err:
         if not ai_reading:
             raise
@@ -370,7 +371,8 @@ async def _check_only(project: str, runs: list[dict] | None, panel_rows: dict | 
     warnings: list[str] = []
     if panel_rows:
         be = await stg.get_backend()
-        hist.check_frozen(await be.get(stg.key(slug, "panel")), panel_rows)
+        # A list without a project was left by a first save that was cut off: the real save replaces it.
+        hist.check_frozen(await be.get(stg.key(slug, "panel")) if meta else None, panel_rows)
         known_brand = {**(meta.get("brand") or {}), **hist.clean_brand(brand)}
         warnings = [*tools.cl.panel_warnings(panel_rows, known_brand), *(review or {}).get("problems", [])]
     ready = not warnings
@@ -491,7 +493,7 @@ async def import_results(project: str, items: list[dict] | None, snapshot: str, 
                          append: bool = False, replace: bool = False, panel: list[dict] | None = None,
                          brand: dict | None = None, context: dict | None = None,
                          dataset_ids: list[str] | None = None, *, google_context_only: bool = False,
-                         owned_children: bool = False) -> dict:
+                         owned_children: bool = False, asked: dict | None = None) -> dict:
     """Converts AI-check results into rows. A new project can be created in the same step: send the question list
     (panel) and the brand with save=true. Nothing is stored unless save is true.
 
@@ -527,7 +529,7 @@ async def import_results(project: str, items: list[dict] | None, snapshot: str, 
         raise ValueError(f"Project '{slug}' has no question list yet: save the question list first (save_results with "
                          "panel), or send it as `panel` with this import.")
     known_brand = {**(data["meta"].get("brand") or {}), **(brand or {})} if data else brand
-    converted = importer.convert(items, questions, snap, known_brand, settings,
+    converted = importer.convert(items, questions, snap, asked or known_brand, settings,
                                  google_context_only=google_context_only, item_origins=item_origins)
     converted["saved"] = None
     converted["dataset_ids"] = source_ids or None
@@ -537,7 +539,8 @@ async def import_results(project: str, items: list[dict] | None, snapshot: str, 
         if len(saved_sources) != len(source_ids):
             converted["notes"].append("Only datasets with a matching answer are linked to the saved round.")
         converted["saved"] = await hist.save_results(slug, converted["runs"], panel or None, None, brand or None,
-                                                     replace, append, None, None, saved_sources or None, imported=True)
+                                                     replace, append, None, None, saved_sources or None, imported=True,
+                                                     asked=asked)
         if source_ids:
             # The rows are stored and Citebase read them itself, so they are not sent back through the chat.
             converted["runs"] = []
@@ -624,20 +627,41 @@ def managed_schedule_checks(managed: dict, config: dict, data: dict) -> list[dic
     return [{**a, "cap": min(cap, a["suggested_max_cost_usd"])} for a, cap in zip(actions, caps)]
 
 
+def same_brand(meta: dict, config: dict) -> bool:
+    """Is this the brand a schedule was made for? A website address that a site check filled in since is no edit."""
+    brand = meta.get("brand") or {}
+    without = {k: v for k, v in brand.items() if k != "site"}
+    return config.get("brand_fingerprint") in (scheduled_import.fingerprint(brand), scheduled_import.fingerprint(without))
+
+
+def confirmed_ai_checks(config: dict, data: dict) -> list[dict]:
+    """The paid AI checks of a confirmed schedule. Raises when an edit since then would ask something else."""
+    try:
+        if same_brand(data["meta"], config):
+            return managed_schedule_checks(config["managed_checks"], config, data)
+    except ValueError:
+        pass
+    raise ValueError(work_schedules.AI_LEFT_OUT)
+
+
+BRAND_CHANGED = "The project's brand details changed. Update the schedule before importing."  # for one made by hand
+
+
 async def import_scheduled(project: str, config: dict, *, reconcile_only=False) -> dict:
     allowed = {tools.PRICES["jobs"][key]["actor"] for key in ("ai_brand_check", "ai_overview", "ai_mode")}
     expected = scheduled_import.validate(config, allowed)
     be = await stg.get_backend()
     meta = await hist.load_meta(project)
-    if scheduled_import.fingerprint(meta.get("brand") or {}) != config.get("brand_fingerprint"):
-        raise ValueError("The project's brand details changed. Update the schedule before importing.")
     managed = config.get("managed_checks")
+    if managed is None and not same_brand(meta, config):
+        raise ValueError(BRAND_CHANGED)
     context = config.get("context")
-    planned_answers = None
+    planned_answers = asked = None
     if managed is not None:
         data = await hist.load_project(project)
         context = tools.search_context(data["meta"].get("settings"))
-        checks = managed_schedule_checks(managed, config, data)
+        checks = confirmed_ai_checks(config, data)
+        asked = data["meta"].get("brand")
         planned_answers = Counter()
         for action in checks:
             values = action["input"]
@@ -660,15 +684,17 @@ async def import_scheduled(project: str, config: dict, *, reconcile_only=False) 
     # Serialize the import itself after waiting on children, never across a paid start or wait.
     committed = await be.get(stg.key(project, "schedule"))
     async with work_schedules.schedule_lock(be, project) if committed else nullcontext():
-        return await save_scheduled_round(project, config, snapshot, datasets, context, sum(expected.values()), planned_answers)
+        return await save_scheduled_round(project, config, snapshot, datasets, context, sum(expected.values()), planned_answers,
+                                          asked)
 
 
-async def save_scheduled_round(project, config, snapshot, datasets, context, expected_datasets, planned_answers):
+async def save_scheduled_round(project, config, snapshot, datasets, context, expected_datasets, planned_answers, asked=None):
+    """`asked`: the brand this check itself asked for. Its answers are paid for, so an edit made meanwhile never drops them."""
     be = await stg.get_backend()
     coverage_key = stg.key(project, "schedule-import-coverage", snapshot)
     data = await hist.load_project(project)
-    if scheduled_import.fingerprint(data["meta"].get("brand") or {}) != config["brand_fingerprint"]:
-        raise ValueError("The project's brand details changed. Update the schedule before importing.")
+    if asked is None and not same_brand(data["meta"], config):
+        raise ValueError(BRAND_CHANGED)
     imported = (data["meta"].get("imports") or {}).get(snapshot)
     if snapshot in data["meta"]["snapshots"]:
         if not imported or not set(imported).issubset(datasets):
@@ -679,7 +705,7 @@ async def save_scheduled_round(project, config, snapshot, datasets, context, exp
         try:
             await import_results(project, None, snapshot, save=True, append=bool(imported), dataset_ids=remaining,
                                  context=context, google_context_only=True,
-                                 owned_children=config.get("managed_checks") is not None)
+                                 owned_children=config.get("managed_checks") is not None, asked=asked)
         except ValueError:
             if not imported:
                 raise ValueError("The scheduled AI datasets could not be saved. Review the results in Activity.") from None
@@ -701,7 +727,7 @@ async def save_scheduled_round(project, config, snapshot, datasets, context, exp
 
 async def scheduled_check(project: str, url: str, max_pages: int = 15, ai_import: dict | None = None, *, occurrence=None,
                           tracking: dict | None = None) -> dict:
-    result = await audit(url, max_pages, project)
+    result = await audit(url, max_pages, project, create=not occurrence)
     saved = result["saved"]
     if occurrence:
         be, key, event = occurrence
@@ -737,12 +763,29 @@ async def scheduled_check(project: str, url: str, max_pages: int = 15, ai_import
             "project": stg.clean_slug(project), "note": result.get("headline"), **imported}
 
 
+SOME_MISSING = "Not everything came in this time. What did come in is saved."
+
+
+def what_is_missing(result: dict) -> str | None:
+    """Why an automatic check did not come out as planned: the first part that went wrong, in that part's own words."""
+    ai, tracked = result.get("ai_import") or {}, result.get("tracking") or {}
+    if result.get("health_score") is None:
+        return result.get("note")
+    return (ai.get("message") if ai.get("status") == "failed" else None) or tracked.get("message") or SOME_MISSING
+
+
+def explained(why: str | None) -> dict:
+    """The reason as the dashboard shows it, and whether confirming the schedule once more puts it right."""
+    return {**({"reason": why} if why else {}), **({"fix": "confirm"} if work_schedules.AI_LEFT_OUT in (why or "") else {})}
+
+
 async def guarded_check(args: dict) -> dict:
     project = stg.clean_slug(args.get("project"))
     pid = args.get("schedule_plan_id")
     if pid is None:
         if await (await stg.get_backend()).get(stg.key(project, "schedule")):
             raise ValueError("This project requires its confirmed schedule plan.")
+        await work_schedules.ready_to_save(await stg.get_backend(), args)
         return await scheduled_check(project, args.get("url", ""), args.get("max_pages", 15), args.get("ai_import"))
     approved = {k:v for k,v in args.items() if k != "schedule_plan_id"}
     be, key, event = await work_schedules.begin(project, pid, approved)
@@ -759,9 +802,9 @@ async def guarded_check(args: dict) -> dict:
         else:
             result = await scheduled_check(project, approved["url"], approved["max_pages"], approved.get("ai_import"),
                                            occurrence=(be, key, event), tracking=approved.get("tracking"))
-    except Exception:
-        if not readonly:
-            await be.set(key, {**event, "status":"failed"})
+    except Exception as error:
+        if not readonly and await be.get(key):  # a deleted project gets no record back
+            await be.set(key, {**event, "status":"failed", **explained(str(error) if isinstance(error, ValueError) else None)})
         raise
     ai = result.get("ai_import") or {}
     tracked = result.get("tracking") or {}
@@ -770,13 +813,14 @@ async def guarded_check(args: dict) -> dict:
               and tracked.get("status") in (None, "completed") else
               "partial" if site_saved or ai.get("saved_answers") or tracked.get("status") in ("completed", "partial") else "failed")
     async with work_schedules.schedule_lock(be, project):
-        previous = await be.get(key) or {}
-        if previous.get("status") != "completed":
+        previous = await be.get(key)
+        if previous and previous.get("status") != "completed":
             await be.set(key, {**event, "status":status, "saved_answers":ai.get("saved_answers",0),
                                "matched_answers":ai.get("matched_answers"),
                                "expected_answers":ai.get("expected_answers"), "saved_datasets":ai.get("saved_datasets"),
                                "expected_datasets":ai.get("expected_datasets"), "snapshot":ai.get("snapshot"),
-                               "tracking": tracked.get("status")})
+                               "tracking": tracked.get("status"),
+                               **(explained(what_is_missing(result)) if status != "completed" and not readonly else {})})
     if not readonly:
         import slack_outbox
         await slack_outbox.queue_after_check(project, result, status)

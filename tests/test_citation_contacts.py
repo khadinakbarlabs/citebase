@@ -31,8 +31,10 @@ class CitationTests(unittest.TestCase):
 
 class ClaimTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        import history
         import storage
         from test_work_outreach import DRAFT, PROSPECT
+        history._locks.clear()  # another test file may have used this project's lock in its own event loop
         self.backend = storage.MemoryBackend()
         storage.set_backend(self.backend)
         self.addCleanup(storage.set_backend, None)
@@ -67,6 +69,24 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result['status'], 'provider_accepted')
         with self.assertRaises(ValueError):
             await claim()
+
+    async def lose(self, *kinds):
+        for name in [k for k in self.private.data if any(kind in k for kind in kinds)]:
+            del self.private.data[name]
+
+    async def test_an_email_that_may_have_gone_out_is_not_released_again(self):
+        await self.private.set(self.evidence_key, {'email': self.args['to']})
+        await outreach.execute('alpha', 'outreach_claim', self.args)
+        await self.lose('.dispatch.')
+        with self.assertRaisesRegex(ValueError, 'may have gone out'):
+            await outreach.execute('alpha', 'outreach_claim', self.args)
+
+    async def test_when_the_count_of_today_is_lost_nothing_more_goes_out_today(self):
+        await self.private.set(self.evidence_key, {'email': self.args['to']})
+        await outreach.execute('alpha', 'outreach_claim', self.args)
+        await self.lose('.dispatch.', '.sent-day.')
+        with self.assertRaisesRegex(ValueError, 'how many emails'):
+            await outreach.execute('alpha', 'outreach_claim', self.args)
 
     async def test_reconcile_only_matching_scoped_receipt(self):
         from storage import key

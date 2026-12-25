@@ -2,7 +2,7 @@
 // Connect Shopify: sign-in (authorization code grant, expiring offline token), sending approved SEO
 // fixes, hidden article drafts and approved publishing, plus Shopify's mandatory privacy webhooks.
 const {trustedPost, actorCredential, googleCallbackCredential} = require('./session');
-const {projectStorage, apifyStorage} = require('./actor');
+const {projectStorage, apifyStorage, NOT_RESTRICTED} = require('./actor');
 const auth = require('./_lib/shopify-auth');
 const admin = require('./_lib/shopify-admin');
 const signIn = require('./_lib/connect-return');
@@ -62,13 +62,13 @@ async function projectContext(access, project, env) {
   if (typeof project !== 'string' || !PROJECT.test(project)) throw new Refusal(400, 'Choose a saved project.');
   const api = (path, opts) => apifyStorage(access, path, opts);
   const store = await projectStorage('dashboard_storage_review', {project}, api);
-  if (store.access !== 'RESTRICTED') throw new Refusal(409, 'Set this project store to Restricted in Apify before connecting Shopify.');
+  if (store.access !== 'RESTRICTED') throw Object.assign(new Refusal(409, NOT_RESTRICTED.error), {store: NOT_RESTRICTED.store});
   const base = 'key-value-stores/' + store.id + '/records/';
   const binding = store.id + '|' + project + '|shopify';
   const record = base + 'oauth.shopify.' + project + '.store';
   return {api, base, binding, project,
     save: value => api(record, {method: 'PUT', body: {ciphertext: auth.crypt(env.key, binding, value)}}),
-    load: async () => { const s = await api(record); return s?.ciphertext ? auth.crypt(env.key, binding, s.ciphertext, true) : null; }};
+    load: async () => { const s = await api(record); try { return s?.ciphertext ? auth.crypt(env.key, binding, s.ciphertext, true) : null; } catch { return null; } }};
 }
 
 const tokenUrl = shop => 'https://' + shop + '/admin/oauth/access_token';
@@ -258,6 +258,7 @@ module.exports = async function shopifyHandler(req, res) {
     return await dashboard(req, res, env, send);
   } catch (error) {
     if (visit) return visit.fail(error);
+    if (error?.store) return send(error.status, {error: error.message, store: error.store});
     if (error instanceof Refusal || error instanceof admin.ShopifyRefusal) return send(error.status || 409, {error: error.message});
     if (error?.shopify && (error.status === 401 || error.status === 403)) return send(409, {error: 'Shopify refused access. Choose Reconnect Shopify.'});
     return send(400, {error: 'Could not confirm this Shopify change. Check your store and the project’s Actions before trying again.'});

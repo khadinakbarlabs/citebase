@@ -52,3 +52,15 @@ test('the consistency layer is the last stylesheet the dashboard loads', () => {
   const sheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]);
   assert.strictEqual(sheets[sheets.length - 1], 'consistency.css');
 });
+
+// Only a real iPhone draws these fields wider than their window, so no browser on a computer can catch a missing rule.
+test('date and time fields stay inside their window on a phone', () => {
+  const css = fs.readFileSync(path.join(dir, 'consistency.css'), 'utf8');
+  const phone = /@media \(max-width: 768px\), \(pointer: coarse\) \{([\s\S]*?)\n\}/.exec(css);
+  const rule = phone && /input:is\(\[type="date"\], \[type="time"\]\) \{([^}]*)\}/.exec(phone[1]);
+  assert.ok(rule, 'the phone part of consistency.css has a rule for date and time fields');
+  for (const needed of [/(?<!-)appearance: none/, /-webkit-appearance: none/, /min-width: 0/, /max-width: 100%/]) assert.match(rule[1], needed);
+  const types = fs.readdirSync(dir).filter((name) => name.endsWith('.js'))
+    .flatMap((name) => [...fs.readFileSync(path.join(dir, name), 'utf8').matchAll(/type: ?'(datetime-local|month|week)'/g)].map((m) => `${name}: ${m[1]}`));
+  assert.deepStrictEqual(types, [], 'a new kind of date field needs the same rule');
+});

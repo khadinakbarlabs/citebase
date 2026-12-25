@@ -36,6 +36,22 @@ body :is(.field input, .field select, .field textarea, .form > textarea, .cx-add
 body :is(.field input, .field select, .cx-add input, .assistant-picker select, .setup-card input:not([type="checkbox"]):not([type="radio"]), .setup-card select) { min-height: var(--h-lg); }
 body .task-text { font-size: var(--fs-sm); }
 
+/* Drop-downs: one box in every browser. Safari draws its own, 22px high, and ignores our height and padding, so that look
+   is switched off and the arrow is drawn here. The room on the left stays free for a filter icon. */
+:root body select:not(.project-switch) {
+  -webkit-appearance: none; appearance: none; min-height: 40px; padding-right: 32px; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 42%, var(--muted) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--muted) 42% 58%, transparent 58%);
+  background-position: right 17px center, right 12px center; background-size: 6px 6px; background-repeat: no-repeat; }
+@media (forced-colors: active) { :root body select:not(.project-switch) { -webkit-appearance: auto; appearance: auto; } } /* high contrast drops drawn arrows */
+/* Phones and tablets: an iPhone zooms the page in when a field's words are under 16px, and leaves it zoomed. */
+@media (max-width: 768px), (pointer: coarse) {
+  body :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { font-size: var(--fs-body) !important; }
+  :root body :is(input:not([type="checkbox"], [type="radio"]), select):not(.project-switch) { min-height: 44px !important; }
+  /* An iPhone draws date and time fields wider than the window they are in, with the words in the middle. */
+  body input:is([type="date"], [type="time"]) { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; text-align: left; }
+  body input::-webkit-date-and-time-value { text-align: left; }
+}
+
 /* ---------- small print: one caption size, one micro size ---------- */
 body :is(.plan-source, .plan-actions small, .focus-page) { font-size: var(--fs-xs); }
 body .cn-signin { font-size: var(--fs-micro); }
@@ -43,8 +59,8 @@ body .cn-signin { font-size: var(--fs-micro); }
 @media (min-width: 769px) {
   body .btn:not(.tiny):not(.icon):not(.link):not(.big) { min-height: var(--h-md); }
   body .setup-steps .btn { min-height: var(--h-md); }
-  body :is(.pickers select, .sr-tools select, .sr-tools input[type="search"], .portfolio-search input, .portfolio-sort select, .audit-finding-tools select, .focus-picker select, select.switch) {
-    min-height: var(--h-md); height: var(--h-md); padding-block: 0; }
+  body :is(.pickers select, .sr-tools select, .sr-tools input[type="search"], .portfolio-search input, .portfolio-sort select, .audit-finding-tools select, .focus-picker select, select.switch, .search, .audit-finding-tools .btn) {
+    min-height: 40px; height: 40px; padding-block: 0; }
   body .cn-card { padding: var(--pad-card-sm); }
 }
 

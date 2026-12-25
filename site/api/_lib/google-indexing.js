@@ -42,8 +42,11 @@ async function samplePages(id,google,site,read=fetchText){
  const list=await google('https://www.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(id)+'/sitemaps');
  const maps=(list.sitemap||[]).map(s=>s.path).filter(p=>sameSite(p,site)&&readable(p)).slice(0,MAX_SITEMAPS);
  const found=(await Promise.all(maps.map(m=>pagesIn(m,site,read)))).flat();
- const home=site.origin+'/';
- const pages=[...new Set(found.filter(p=>sameSite(p,site)))].filter(p=>p!==home&&p!==home.replace('://','://www.')&&p!==home.replace('://www.','://'));
+ const own=[...new Set(found.filter(p=>sameSite(p,site)))];
+ // With "www." or without? Google only answers for pages inside the property. A domain property holds both: there the
+ // site's own sitemap says which one it uses.
+ const home=new URL(id.startsWith('sc-domain:')?own[0]||site:id).origin+'/';
+ const pages=own.filter(p=>p!==home&&p!==home.replace('://','://www.')&&p!==home.replace('://www.','://'));
  return {sitemaps:maps.length,listed:pages.length,pages:[home,...spread(pages,MAX_PAGES-1)]};
 }
 function verdictOf(url,reply){

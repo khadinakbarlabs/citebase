@@ -22,9 +22,10 @@ function savableMonths(now){
  }
  return out;
 }
-// One series per website and Search Console property: a property change starts a new series.
+// One series per website, Search Console property and way of counting: a change of any of them starts a new series.
+const COUNTED='www';// every spelling of the website, with and without www; until 0.5.16 only the saved one
 function prefixFor(project,site,property){
- return 'p.'+project+'.google.gsc-month.'+crypto.createHash('sha256').update(site+'|'+property).digest('hex').slice(0,12)+'.';
+ return 'p.'+project+'.google.gsc-month.'+crypto.createHash('sha256').update([site,property,COUNTED].join('|')).digest('hex').slice(0,12)+'.';
 }
 async function monthRecord(id,google,filter,month){
  const query=(dimension,rowLimit)=>google(ENDPOINT+encodeURIComponent(id)+'/searchAnalytics/query',{startDate:month+'-01',

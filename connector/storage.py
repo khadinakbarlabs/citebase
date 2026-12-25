@@ -27,6 +27,8 @@ _caller_backend = ContextVar("caller_backend", default=None)
 _read_only = ContextVar("citebase_read_only", default=False)
 _fixture_backend = None
 _project_store = ContextVar("project_store", default=None)
+_run_grants = ContextVar("citebase_run_grants", default={})
+RUN_GRANTS = {"private_store_id": PRIVATE_STORE, "revisions_queue_id": "citebase-work-revisions-v1"}
 
 
 @contextmanager
@@ -40,27 +42,63 @@ def project_store_grant(store_id: str | None):
         _project_store.reset(context)
 
 
+@contextmanager
+def run_grants(data: dict):
+    """Ids of older containers that a person handed to this one run in its input. Apify opens them for the run by id."""
+    ids = {field: data[field] for field in RUN_GRANTS if data.get(field) is not None}
+    if any(not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9]{5,80}", ident) for ident in ids.values()):
+        raise ValueError("Select the existing Citebase storage by its Apify ID.")
+    context = _run_grants.set(ids)
+    try:
+        yield
+    finally:
+        _run_grants.reset(context)
+
+
 def actor_owned_store_name(name: str) -> str | None:
     actor_id = os.environ.get("ACTOR_ID") or os.environ.get("APIFY_ACTOR_ID") or os.environ.get("APIFY_ACT_ID") or ""
     return f"{name}-v2-{actor_id.lower()}" if re.fullmatch(r"[A-Za-z0-9]{5,30}", actor_id) else None
 
 
-async def open_named_store(open_store, name: str):
+NEEDS_GRANT = ("This run may not open one of this account's older Citebase stores, which the signed-in dashboard made. "
+               "Use the signed-in dashboard, or select them in the run input and send it again: project_store_id "
+               "(citebase-projects), private_store_id (citebase-private-answers) and revisions_queue_id "
+               "(citebase-work-revisions-v1). When two of a kind exist, pick the one ending in this Actor's id.")
+
+
+async def look(resource) -> tuple[Any, bool]:
+    """(details or None, refused). Apify answers 403 when a container exists and this token may not open it."""
     try:
-        return await open_store(name=name)
-    except Exception as err:
-        owned_name = actor_owned_store_name(name)
-        if getattr(err, "status_code", None) != 403 or not owned_name:
+        return await resource.get(), False
+    except Exception as error:
+        if getattr(error, "status_code", None) != 403:
             raise
-    # Under Limited permissions Apify grants new, Actor-created stores to that Actor in subsequent runs.
-    return await open_store(name=owned_name)
+        return None, True
 
 
-async def new_private_project_store(client, owner, username, name):
+async def open_named_store(by_name, create, name: str):
+    """What a run without the person's sign-in uses: the container its input names, the first one of the account, or the
+    replacement an older account has.
+
+    It never makes a replacement next to a first container that refuses this run. That would hide the first one."""
+    names = [name for name in (name, actor_owned_store_name(name)) if name]
+    granted = next((_run_grants.get().get(field) for field, base in RUN_GRANTS.items() if base == name), None)
+    refused_any = bool(granted)
+    for candidate in [granted] if granted else ["~" + name for name in names]:
+        found, refused = await look(by_name(candidate))
+        if found and found.name in names:
+            return found
+        refused_any = refused_any or refused
+    if refused_any:
+        raise ValueError(NEEDS_GRANT)
+    return await create(name=name)
+
+
+async def new_private_store(client, owner, username, name):
     """Claim a private name on a fresh store, so a race never changes another store's sharing."""
     fresh = await client.key_value_stores().get_or_create()
     if not fresh or not fresh.id or fresh.user_id != owner or fresh.name:
-        raise ValueError("Citebase could not create an empty private project store.")
+        raise ValueError("Citebase could not create an empty private store.")
     resource = client.key_value_store(fresh.id)
     try:
         await resource.update(name=name, general_access="RESTRICTED")
@@ -75,7 +113,7 @@ async def new_private_project_store(client, owner, username, name):
     current = await resource.get()
     if (not current or current.id != fresh.id or current.user_id != owner or current.name != name
             or current.general_access != "RESTRICTED"):
-        raise ValueError("Citebase could not verify the new private project store.")
+        raise ValueError("Citebase could not verify the new private store.")
     return current
 
 
@@ -83,22 +121,14 @@ async def run_project_store(actor):
     owner, client = actor.configuration.user_id, actor.apify_client
     if not owner:
         raise ValueError("Citebase could not identify the account for project storage.")
-    name = STORE_NAME
-    for candidate in dict.fromkeys((name, actor_owned_store_name(name) or name)):
-        name = candidate
-        try:
-            existing = await client.key_value_store("~" + name).get()
-        except Exception as error:
-            if getattr(error, "status_code", None) != 403:
-                raise
-            continue
-        if existing:
-            if existing.user_id != owner or existing.name != name:
-                raise ValueError("The project storage does not belong to this account.")
-            return await actor.open_key_value_store(id=existing.id)
-        break
-    selected = await new_private_project_store(client, owner, "", name)
-    return await actor.open_key_value_store(id=selected.id)
+
+    async def create(name):
+        return await new_private_store(client, owner, "", name)
+
+    found = await open_named_store(client.key_value_store, create, STORE_NAME)
+    if found.user_id != owner:
+        raise ValueError("The project storage does not belong to this account.")
+    return await actor.open_key_value_store(id=found.id)
 
 
 def clean_slug(text: Any) -> str:
@@ -165,7 +195,14 @@ class MemoryBackend:
         return self._prospects
 
     async def existing_prospect_stores(self):
-        return [self._prospects] if self._prospects is not None else []
+        return await self.every_store(PROSPECT_STORE)
+
+    async def every_store(self, name):
+        store = {STORE_NAME: self, PRIVATE_STORE: self._private, PROSPECT_STORE: self._prospects}[name]
+        return [store] if store is not None else []
+
+    async def every_queue(self, name):
+        return [None]  # the elections of a memory store live beside its records
 
     async def dataset_source(self, dataset_id: str) -> str | None:
         # '' = hand-made dataset (no Actor made it); None = set on purpose in tests to mean "could not be read"
@@ -243,15 +280,18 @@ class ApifyBackend:
 
         if self.client is None:
             raise ValueError("Citebase needs Apify storage access to open this store.")
+        failed = None
         try:
-            resource = await open_named_store(self.client.key_value_stores().get_or_create, name)
+            resource = await open_named_store(self.client.key_value_store, self.client.key_value_stores().get_or_create, name)
             if resource.general_access == "FOLLOW_USER_SETTING":
                 resource = await self.client.key_value_store(resource.id).update(general_access="RESTRICTED")
             if resource.general_access == "RESTRICTED":
                 return ApifyBackend(await Actor.open_key_value_store(id=resource.id), signed_urls=True)
-        except Exception:
-            pass
-        raise ValueError("Citebase could not confirm that this Apify store is private. Check access and set the dedicated store to Restricted in Apify.")
+        except ValueError:
+            raise
+        except Exception as error:
+            failed = error  # kept as the cause: a silent Apify says nothing about the store
+        raise ValueError("Citebase could not confirm that this Apify store is private. Check access and set the dedicated store to Restricted in Apify.") from failed
 
     async def private_store(self):
         async with self._store_lock:
@@ -355,8 +395,13 @@ async def get_backend() -> Any:
     if store_id:
         from apify import Actor
 
-        return ApifyBackend(await Actor.open_key_value_store(id=store_id), Actor.apify_client,
-                            project_store_id=store_id)
+        try:
+            opened = await Actor.open_key_value_store(id=store_id)
+        except Exception as error:
+            if getattr(error, "status_code", None) != 403:
+                raise
+            raise ValueError(NEEDS_GRANT) from None
+        return ApifyBackend(opened, Actor.apify_client, project_store_id=store_id)
     if _backend is not None:
         return _backend
     async with _lock:

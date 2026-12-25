@@ -5,7 +5,7 @@
 // Services share this one function: add an entry to SERVICES (for example Bing Webmaster) and its actions.
 const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
-const {projectStorage,apifyStorage}=require('./actor');
+const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const outlook=require('./_lib/outlook-mail');
 const signIn=require('./_lib/connect-return');
 const SERVICES={
@@ -71,7 +71,7 @@ module.exports=async function(req,res){
   if(!svc||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))return stop('failed',400,{error:'Choose a saved project and service.'});
   const api=(path,opts)=>apifyStorage(access,path,opts);
   const store=await projectStorage('dashboard_storage_review',{project},api);
-  if(store.access!=='RESTRICTED')return stop('failed',409,{error:'Set this project store to Restricted in Apify before connecting Microsoft.'});
+  if(store.access!=='RESTRICTED')return stop('store',409,NOT_RESTRICTED);
   const base='key-value-stores/'+store.id+'/records/';
   const binding=store.id+'|'+project+'|microsoft.'+service;
   const record=base+'oauth.microsoft.'+project+'.'+service;
@@ -96,7 +96,7 @@ module.exports=async function(req,res){
    return json(200,{url:LOGIN+'authorize?'+params});
   }
   const stored=await api(record);
-  let conn=stored?.ciphertext?crypt(key,binding,stored.ciphertext,true):null;
+  let conn=null;try{conn=stored?.ciphertext?crypt(key,binding,stored.ciphertext,true):null;}catch{conn=null;}
   let current=stored?.ciphertext||null;
   if(body.action==='status')return json(200,{configured:true,connected:!!conn?.refresh,account:conn?.refresh?conn.address||null:null});
   if(body.action==='disconnect'){await save({});return json(200,{disconnected:true,microsoftPermissionRevoked:false});}
@@ -106,8 +106,13 @@ module.exports=async function(req,res){
    if((await api(record))?.ciphertext!==current){const e=Error('Microsoft connection changed. Review the current connection.');e.code='GRANT_CHANGED';throw e;}
   };
   let token;
-  try{token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh});}catch{token=null;}
-  if(!token?.access_token)return json(409,{error:'Microsoft sign-in expired. Choose Reconnect Outlook.'});
+  try{token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh});}
+  catch(error){
+   // Only 400 and 401 are Microsoft's own no to this sign-in. Anything else is Microsoft being slow, busy or down.
+   if(error?.status!==400&&error?.status!==401)return json(503,{error:'Microsoft did not answer just now. Try again in a minute.'});
+   token=null;
+  }
+  if(!token?.access_token)return json(409,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.'});
   if(token.refresh_token&&token.refresh_token!==conn.refresh){
    await requireActive();
    conn={...conn,refresh:token.refresh_token};
@@ -143,6 +148,7 @@ module.exports=async function(req,res){
   return json(400,{error:'Unknown action.'});
  }catch(error){
   if(callback)return visit.fail(error);
+  if(error?.store)return json(error.status,{error:error.message,store:error.store});
   if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});
   return json(400,{error:'Could not confirm this Microsoft operation. Check project activity before retrying, or reconnect Outlook.'});
  }
