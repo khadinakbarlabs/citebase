@@ -95,7 +95,7 @@ jobs:
 
   # Every browser on an iPhone is Safari inside. Until 0.5.17 the website refused each request from it, and no test knew.
   other-browsers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # the newest one this Playwright has a Safari and a Firefox for
     timeout-minutes: 15
     strategy:
       fail-fast: false

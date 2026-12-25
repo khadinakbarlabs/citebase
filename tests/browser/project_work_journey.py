@@ -559,7 +559,8 @@ def main():
 
         def do_POST(self):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            ops.append(req)
+            if self.path == "/run":  # a page that closes lets go of a sign-in check the browser was holding back
+                ops.append(req)
             response = api.post(self.path, json=req, headers={
                 k: v for k, v in self.headers.items()
                 if k.lower() in {"authorization", "x-apify-authorization", "x-citebase-authorization"}
