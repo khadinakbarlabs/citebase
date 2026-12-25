@@ -165,7 +165,7 @@ async def execute(project, operation, data):
     reading = operation == "check_job_get"
     if reading:
         work_actions.valid_keys(data, ())
-    async with history.lock_for(slug):
+    async with history.alone(be, slug):
         await history._require_project(slug)
         key = work_actions.prefix(be, slug) + ".check-job"
         private = await be.existing_private_store() if reading else await be.private_store()

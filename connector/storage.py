@@ -21,6 +21,7 @@ PRIVATE_STORE = "citebase-private-answers"
 MAX_PROJECTS = 100
 MAX_SNAPSHOTS = 160  # about three years of weekly rounds; every round is read for a report, so not unlimited
 KEY_PREFIX = "p."
+TURNS_QUEUE = "citebase-turns"  # see turns.py
 
 
 _caller_backend = ContextVar("caller_backend", default=None)
@@ -304,6 +305,11 @@ class ApifyBackend:
             if self._prospects is None:
                 self._prospects = await self._open_restricted(PROSPECT_STORE)
         return self._prospects
+
+    async def turns_queue_id(self) -> str:
+        """The queue in which the saves of every process take turns (turns.py). The engine makes it with its own token, under
+        a name of its own Actor, so every run may open it, also one whose input names no queue."""
+        return (await self.client.request_queues().get_or_create(name=actor_owned_store_name(TURNS_QUEUE) or TURNS_QUEUE)).id
 
     async def dataset_source(self, dataset_id: str) -> str | None:
         """'owner/name' of the Actor whose run made this dataset; '' when no Actor made it (a hand-made dataset);

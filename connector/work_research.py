@@ -512,9 +512,9 @@ async def historical_ranks(content, private):
 async def execute(project, operation, data):
     slug = storage.clean_slug(project)
     be = await storage.get_backend()
-    async with history.lock_for(slug):
+    write = operation == "research_import"
+    async with history.alone(be, slug) if write else history.lock_for(slug):
         content = await history.load_project(slug)
-        write = operation == "research_import"
         # A save operation (for example plays_import or link_check) may read research on its writable connection.
         writable = write or getattr(be, "read_only", True) is False
         private = await be.private_store() if writable else await be.existing_private_store()

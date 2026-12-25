@@ -481,7 +481,7 @@ async def execute(project, operation, data):
             return await queue(view, store, base)
         return await link_check(view, store, base, data, slug)
     # A wish not to be contacted belongs to the whole account, so it is kept also when this project is gone by now.
-    async with history.lock_for(slug) if operation == "dnc_save" else history.saving(backend, slug):
+    async with history.alone(backend, slug) if operation == "dnc_save" else history.saving(backend, slug):
         if operation == "outreach_settings":
             current = await read_settings(store, base)
             if set(data) - {"expected_revision"}:

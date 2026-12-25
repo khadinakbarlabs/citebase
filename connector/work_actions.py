@@ -585,7 +585,7 @@ async def execute(project, operation, data):
         meta = await history._require_project(slug)
         url = check_page(fact_checks.field(data, "page_url", 2000, required=True), meta)
         return {"page": await asyncio.to_thread(inspect_page, url)}
-    async with history.lock_for(slug):
+    async with history.alone(be, slug):
         meta = await be.get(storage.key(slug, "meta"))
         if meta is None:
             raise ValueError("Choose an existing project.")

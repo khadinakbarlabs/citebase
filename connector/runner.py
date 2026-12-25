@@ -21,6 +21,7 @@ import importer
 import insights
 import signals
 import report
+import same_business
 import scheduled_import
 import search_demand
 import storage as stg
@@ -160,9 +161,10 @@ async def make_report(project: str, prospect: bool = False, show: list[str] | No
 
 
 async def audit(url: str | None = None, max_pages: int = 15, project: str | None = None, ai_reading: bool = False,
-                *, create: bool = True) -> dict:
+                *, create: bool = True, scheduled: bool = False) -> dict:
     """Checks a site. With a project name the check is saved by itself and compared with the last one, so the
-    assistant never has to pass the whole result back in. The address can be left out for a saved project."""
+    assistant never has to pass the whole result back in. The address can be left out for a saved project.
+    `scheduled`: an automatic check, whose address a person confirmed for this project."""
     slug = stg.clean_slug(project) if str(project or "").strip() else None
     known = slug is not None and await _exists(slug)
     site = str(url or "").strip()
@@ -174,6 +176,8 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
         site = str(brand.get("site") or brand.get("domain") or "").strip()
         if not site:
             raise ValueError(f"Project '{slug}' has no website saved yet. Pass the website address as url.")
+    elif known and not scheduled:  # before the website is read, and before an AI reading of it is paid for
+        same_business.check(slug, project, (await hist.load_meta(slug)).get("brand"), None, site)
     async with AUDIT_SLOTS:
         result = await asyncio.to_thread(tools.run_audit, site, max_pages, ai_reading=ai_reading)
     result["saved"] = None
@@ -186,7 +190,8 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
     if unreadable:
         return result  # nothing to save: a check that read nothing must not become a point on the trend
     try:
-        saved = await hist.save_audit(slug, result, create=create and not known)  # deleted while the website was read
+        # `create`: not again when it was deleted while the website was read
+        saved = await hist.save_audit(project, result, create=create and not known, asked=site, trusted=scheduled)
     except Exception as err:
         if not ai_reading:
             raise
@@ -276,9 +281,9 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
             raise ValueError("Send fact_checks as a separate save with only the project name.")
         slug = stg.clean_slug(project)
         snapshot = stg.clean_part(review.get("snapshot"))
-        async with hist.lock_for(slug):
+        be = await stg.get_backend()
+        async with hist.alone(be, slug):
             data = await hist.load_project(slug)
-            be = await stg.get_backend()
             count = await fact_checks.save_claims(be, slug, snapshot, review.get("claims"), hist.today())
         return {"project": slug, "snapshots_saved": {}, "panel_prompts": len(data["panel"]),
                 "snapshots_in_project": sorted(data["meta"]["snapshots"]), "brand": data["meta"].get("brand", {}),
@@ -307,6 +312,23 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
     review = await asyncio.to_thread(insights.review_panel, list(panel_rows.values())) if panel_rows else None
     if audit_result:
         hist.checked_audit(audit_result)  # refuse a bad site check before the rounds are written, not after
+    asked, other_site = (brand or {}).get("site") or (brand or {}).get("domain"), None
+    if not new and (brand or audit_result):  # somebody else's details are refused before anything is written, too
+        slug = stg.clean_slug(project)
+        saved = await (await stg.get_backend()).get(stg.key(slug, "meta"))
+        if saved is None:
+            raise ValueError(hist.DELETED)
+        saved = saved.get("brand") or {}
+        same_business.check(slug, project, saved, brand)
+        if audit_result:
+            try:
+                same_business.check(slug, project, {**saved, **hist.clean_brand(brand)}, None, audit_result.get("site"), asked)
+            except ValueError:
+                if brand or project != slug:
+                    raise
+                # The check of a new project that is sent after it: its own address may lead to a website many share.
+                other_site = (f"This site check read {audit_result.get('site')}, which is not the website saved for '{slug}'. "
+                              "If it is another business, tell the user and save its checks under a project name of its own.")
     if check_only:
         return await _check_only(project, runs, panel_rows, brand, review, bots, visits, rank_rows, demand)
     if runs or panel or experiments or brand or settings or todo:
@@ -322,7 +344,7 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
                "created": data is None, "warnings": [],
                "stored_in": "your own Apify account (key-value store 'citebase-projects')"}
     try:
-        out["audit_saved"] = await hist.save_audit(project, audit_result, create=new) if audit_result else None
+        out["audit_saved"] = await hist.save_audit(project, audit_result, create=new, asked=asked, trusted=bool(other_site)) if audit_result else None
     except Exception as err:
         if not create_only:
             raise
@@ -330,6 +352,8 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
         logging.getLogger("citebase").warning("The site check of a new project could not be saved: %s", type(err).__name__)
         out["audit_saved"] = None
         out["warnings"] = [*out["warnings"], "The project was created, but its site check could not be saved. Run the site check again."]
+    if other_site:
+        out["warnings"] = [*out["warnings"], other_site]
     if out["audit_saved"]:
         out["warnings"] = [*out["warnings"], *out["audit_saved"].get("warnings", [])]
     out["ai_bot_visits"] = out["ai_traffic"] = None
@@ -531,6 +555,8 @@ async def import_results(project: str, items: list[dict] | None, snapshot: str, 
     else:
         raise ValueError(f"Project '{slug}' has no question list yet: save the question list first (save_results with "
                          "panel), or send it as `panel` with this import.")
+    if data:
+        same_business.check(slug, project, data["meta"].get("brand"), brand)
     known_brand = {**(data["meta"].get("brand") or {}), **(brand or {})} if data else brand
     converted = importer.convert(items, questions, snap, asked or known_brand, settings,
                                  google_context_only=google_context_only, item_origins=item_origins)
@@ -541,7 +567,7 @@ async def import_results(project: str, items: list[dict] | None, snapshot: str, 
         saved_sources = [ds for ds in source_ids if ds in contributed]
         if len(saved_sources) != len(source_ids):
             converted["notes"].append("Only datasets with a matching answer are linked to the saved round.")
-        converted["saved"] = await hist.save_results(slug, converted["runs"], panel or None, None, brand or None,
+        converted["saved"] = await hist.save_results(project, converted["runs"], panel or None, None, brand or None,
                                                      replace, append, None, None, saved_sources or None, imported=True,
                                                      asked=asked, create=data is None)
         if source_ids:
@@ -705,7 +731,7 @@ async def save_scheduled_round(project, config, snapshot, datasets, context, exp
             raise ValueError("This scheduled round already exists. Review the saved results before importing again.")
     remaining = [ds for ds in datasets if ds not in (imported or [])]
     if remaining:
-        await be.set(coverage_key, {"status": "importing"})
+        await hist.note(be, project, coverage_key, {"status": "importing"})
         try:
             await import_results(project, None, snapshot, save=True, append=bool(imported), dataset_ids=remaining,
                                  context=context, google_context_only=True,
@@ -722,7 +748,7 @@ async def save_scheduled_round(project, config, snapshot, datasets, context, exp
                 "expected_answers": sum(planned_answers.values()) if planned_answers is not None else None,
                 "matched_answers": sum((answers & planned_answers).values()) if planned_answers is not None else None,
                 "expected_datasets": expected_datasets, "saved_datasets": len(linked)}
-    await be.set(coverage_key, coverage)
+    await hist.note(be, project, coverage_key, coverage)
     snaps = await asyncio.to_thread(hist.snapshot_trend, data)
     return {**coverage, "snapshot": snapshot,
             "alert": await scheduled_import.checked_alert(be, data, snaps, hist.cl.DISCOVERY_TYPES)
@@ -731,7 +757,7 @@ async def save_scheduled_round(project, config, snapshot, datasets, context, exp
 
 async def scheduled_check(project: str, url: str, max_pages: int = 15, ai_import: dict | None = None, *, occurrence=None,
                           tracking: dict | None = None) -> dict:
-    result = await audit(url, max_pages, project, create=not occurrence)
+    result = await audit(url, max_pages, project, create=not occurrence, scheduled=True)
     saved = result["saved"]
     if occurrence:
         be, key, event = occurrence

@@ -1,5 +1,6 @@
 """Website-first setup backed by the signed-in project's elected private revisions."""
 import asyncio
+import contextlib
 import json
 import re
 from urllib.parse import unquote, urlsplit
@@ -8,6 +9,7 @@ import history
 import insights
 import storage
 import tools
+import turns
 import wording
 import work_actions as work
 
@@ -564,7 +566,8 @@ async def _execute(project, operation, data):
     elif operation not in ("onboarding_save", "questions_update"):
         raise ValueError("Unknown setup operation.")
     be = await storage.get_backend()
-    async with history.lock_for(project):
+    suggesting = operation == "onboarding_suggest"  # reads the website first, and no other process has to wait for that
+    async with history.lock_for(project) if suggesting else history.alone(be, project):
         meta = await history._require_project(project)
         panel = await be.get(storage.key(project, "panel")) or []
         private = await be.existing_private_store() if reading else await be.private_store()
@@ -604,9 +607,12 @@ async def _execute(project, operation, data):
             updated = choose(state, data, panel)
             if data["step"] == "competitors":
                 updated["competitors_revision"] = revision + 1
-        result = work.visible(await store.set(key, {**updated, "revision": revision + 1}))
-        if operation == "questions_update":
-            return await publish_questions(be, project, panel, result)
-        if result.get("competitors_revision") or operation == "onboarding_save":
-            return await project_choices(be, project, result)
-        return result
+        async with turns.turn(be, project) if suggesting else contextlib.nullcontext():
+            if suggesting:
+                await history._require_project(project)
+            result = work.visible(await store.set(key, {**updated, "revision": revision + 1}))
+            if operation == "questions_update":
+                return await publish_questions(be, project, panel, result)
+            if result.get("competitors_revision") or operation == "onboarding_save":
+                return await project_choices(be, project, result)
+            return result

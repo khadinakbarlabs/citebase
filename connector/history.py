@@ -24,9 +24,11 @@ import fact_checks
 import insights
 import like_for_like
 import rescore
+import same_business
 import scheduled_import
 import storage as stg
 import tools
+import turns
 import wording
 import brand_scope  # in scripts/, which `tools` above puts on the path
 
@@ -52,8 +54,15 @@ _locks: dict[str, asyncio.Lock] = {}
 
 
 def lock_for(slug: str) -> asyncio.Lock:
-    """One writer at a time per project inside this process (a second Standby instance is not covered)."""
+    """One at a time per project inside this process. A save needs `alone`, `saving` or `turn`: they cover every process."""
     return _locks.setdefault(slug, asyncio.Lock())
+
+
+@asynccontextmanager
+async def alone(be, slug: str, patience: float = turns.PATIENCE):
+    """One save at a time per project, here and in every other process of the engine. Reads never wait for the others."""
+    async with lock_for(slug), turns.turn(be, slug, patience):
+        yield
 
 
 DELETED = "This project was deleted, so nothing was saved."
@@ -63,7 +72,7 @@ DELETED = "This project was deleted, so nothing was saved."
 async def saving(be, slug: str):
     """The project's lock for a save that looked the project up before it had to wait. When the project was deleted in the
     meantime nothing is written: a record left behind would turn up in a new project of the same name."""
-    async with lock_for(slug):
+    async with alone(be, slug):
         if not getattr(be, "read_only", False) and await be.get(stg.key(slug, "meta")) is None:
             raise ValueError(DELETED)
         yield
@@ -74,7 +83,7 @@ async def turn(slug: str, create: bool = True):
     """The project's lock for a save that may also make the project, with the main record as it is now. `create`: False when
     the project was there as the request came in, so one that was deleted since is not made again."""
     be = await stg.get_backend()
-    async with lock_for(slug):
+    async with alone(be, slug):
         meta = await be.get(stg.key(slug, "meta"))
         if meta is None and not create:
             raise ValueError(DELETED)
@@ -84,14 +93,18 @@ async def turn(slug: str, create: bool = True):
 async def note(be, slug: str, key: str, value) -> None:
     """A running check's own note. A project that was deleted in the meantime keeps none, and the check ends here. Silence is
     not a delete: what the note is about may be paid for already, so then it is kept."""
-    try:
-        gone = await be.get(stg.key(slug, "meta")) is None
-    except Exception as err:
-        log.warning("Could not look up the project before a note was kept: %s", type(err).__name__)
-        gone = False
-    if gone:
+    async def gone() -> bool:
+        try:
+            return await be.get(stg.key(slug, "meta")) is None
+        except Exception as err:
+            log.warning("Could not look up the project of a note: %s", type(err).__name__)
+            return False
+    if await gone():
         raise ValueError(DELETED)
     await be.set(key, value)
+    if await gone():  # deleted while the note was on its way
+        await be.delete(key)
+        raise ValueError(DELETED)
 
 
 def today() -> str:
@@ -378,19 +391,22 @@ async def save_results(project: str, runs: list[dict], panel: list[dict] | None 
     slug = stg.clean_slug(project)
     async with turn(slug, create):
         return await _save_results(slug, runs, panel, experiments, brand, replace, append, settings, todo,
-                                   source_ids, create_only, imported, asked)
+                                   source_ids, create_only, imported, asked, project)
 
 
 async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, experiments: list[dict] | None,
                         brand: dict | None, replace: bool, append: bool, settings: dict | None = None,
                         todo: list[dict] | None = None, source_ids: list[str] | None = None, create_only: bool = False,
-                        imported: bool = False, asked: dict | None = None) -> dict:
+                        imported: bool = False, asked: dict | None = None, project: str | None = None) -> dict:
+    """`project`: its name as the caller wrote it."""
     be = await stg.get_backend()
     meta = await be.get(stg.key(slug, "meta"))
     created = meta is None
     exists_message = f"Project '{slug}' already exists. Open it or choose a different project name."
     if create_only and not created:
         raise ValueError(exists_message)
+    if not created:
+        same_business.check(slug, project or slug, meta.get("brand"), brand)
     others = [p for p in await list_projects() if p != slug] if created else []
     if created and len(others) >= stg.MAX_PROJECTS:
         raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
@@ -434,7 +450,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
                          "Start a new project with the same question list and brand (for example the same name with "
                          "the year added); the old one stays readable for comparison.")
 
-    known_brand = {**meta.get("brand", {}), **new_brand}
+    known_brand = same_business.after(meta.get("brand", {}), new_brand, {**meta.get("brand", {}), **new_brand})
     judged_as = rescore.signature(asked or known_brand)  # what the answers in this save were judged with
     had_rounds = bool(meta["snapshots"])
 
@@ -599,7 +615,7 @@ def new_project_warnings(slug: str, created: bool, others: list[str]) -> list[st
 
 
 async def clear_settings(slug: str, keys: tuple[str, ...]) -> None:
-    """Take a country or language out of the project. A normal save only adds or changes them. Call inside lock_for(slug)."""
+    """Take a country or language out of the project. A normal save only adds or changes them. Call inside alone(be, slug)."""
     be = await stg.get_backend()
     meta = await be.get(stg.key(slug, "meta"))
     settings = (meta or {}).get("settings") or {}
@@ -626,7 +642,9 @@ def own_address(site: str, business) -> str:
     return part if part.startswith(site + "/") and brand_scope.own({"site": part, "name": name})[1] else site
 
 
-async def save_audit(project: str, audit: dict, *, create: bool = True) -> dict:
+async def save_audit(project: str, audit: dict, *, create: bool = True, asked: str | None = None, trusted: bool = False) -> dict:
+    """`asked`: the address the check was asked for, when it may have led to another one. `trusted`: the address needs no
+    comparing, because a person confirmed it for this project."""
     slug = stg.clean_slug(project)
     record = checked_audit(audit)  # validate before anything is stored
     async with turn(slug, create) as (be, meta):
@@ -634,6 +652,8 @@ async def save_audit(project: str, audit: dict, *, create: bool = True) -> dict:
         others = [p for p in await list_projects() if p != slug] if created else []
         if created and len(others) >= stg.MAX_PROJECTS:
             raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
+        if not created and not trusted:
+            same_business.check(slug, project, meta.get("brand"), None, record["site"], asked)
         meta = meta or {"project": slug, "created": today(), "brand": {}, "snapshots": {}}
         if created:
             await drop_leftovers(be, slug)
