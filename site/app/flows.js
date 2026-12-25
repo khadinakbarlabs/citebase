@@ -284,6 +284,13 @@
   var TOOLS_DIFFER = /differ from the first saved round/;
   var QUOTE_PAUSE_MS = 450;   // several ticks in a row ask for one new plan, not one each
   var START = 'Start the AI check';
+  // One project keeps this many AI checks (MAX_SNAPSHOTS and NEARLY_FULL in connector/storage.py). The answers of one more
+  // could not be saved, so a full project is told before anything is planned and again before anything starts.
+  var MOST_CHECKS = 160, NEARLY_FULL = 150;
+  F.room = function (held) {
+    if (held >= MOST_CHECKS) return { full: true, text: 'This project is full. It holds ' + held + ' AI checks, the most one project can keep, so a new check could not be saved. Nothing was started. Make a new project for this website to go on. Everything saved here stays.' };
+    return held >= NEARLY_FULL ? { full: false, text: 'This project is nearly full: ' + held + ' of ' + MOST_CHECKS + ' AI checks. When it is full, make a new project for this website to go on. Everything saved here stays.' } : null;
+  };
   // Every run needs its own cap, and a whole number of times. Without that nothing may start.
   function isCapped(r) {
     return Number.isFinite(r.max_cost_per_run_usd) && r.max_cost_per_run_usd > 0 &&
@@ -371,6 +378,8 @@
         if (placeSaved) { placeSaved = false; place.focus(); }   // the button that had the focus is gone
       }
       plan.appendChild(scopeView(runs, !snaps.length));
+      var room = F.room(snaps.length);
+      if (room) plan.appendChild(h('p', { text: room.text }));
       if (!boxes) picker(runs);
       if (place && !place.ready) { footer(); return; }
       var says = h('div', { class: 'check-says', 'aria-live':'polite' });
@@ -402,6 +411,8 @@
         // Another tab, device or assistant may have saved a check since this page was read, so the name is chosen again.
         var saved = await CB.history(project, true).catch(function () { return {}; /* the list this page has still counts */ });
         round = CB.compare.nextRound(snaps.concat(saved.snapshots || []), new Date());
+        var space = F.room(Math.max(snaps.length, (saved.snapshots || []).length));
+        if (space && space.full) { if (account === CB.sessionId()) notStarted(h('p', { text: space.text })); return; }
         if (account !== CB.sessionId() || !dlg.el.open || turn !== asked) return;
         current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
@@ -422,7 +433,8 @@
       });
       footer(go);
     }
-    ask(null);
+    var none = F.room((d.snapshots || []).length);
+    if (none && none.full) withdraw(none.text, true); else ask(null);
   };
   // A notice from an earlier visit may be settled on another device by now, so it is read again first.
   function openPrior(project, prior, d, done) {

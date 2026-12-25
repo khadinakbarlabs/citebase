@@ -147,6 +147,13 @@ async function apifyStorage(access, path, options = {}) {
   return path.includes('/records/') ? value : value.data;
 }
 
+// Calls that only look something up. After any other call the person has to check whether the change was saved.
+const READ_TOOLS = new Set(['get_history', 'what_next', 'next_steps', 'quote_cost', 'get_playbook', 'measure_recommendation_share']);
+const READ_WORK = /^(?:[a-z_]+_(?:get|list|plan)|project_(?:focus|export)|seo_plan|outreach_queue|replies_to_check|drop_diagnosis|names_preview)$/;
+function readsOnly(data) {
+  return READ_TOOLS.has(data.tool) || (data.tool === 'project_work' && READ_WORK.test(String((data.arguments || {}).operation)));
+}
+
 module.exports = async function actorHandler(req, res) {
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('Vercel-CDN-Cache-Control','no-store');
@@ -180,6 +187,9 @@ module.exports = async function actorHandler(req, res) {
     }
   }
   const credential = 'Bearer ' + access;
+  const tooLarge = () => readsOnly(body.data)
+    ? 'This page holds more saved data than Citebase can send at once. Nothing was changed or lost. To get all of it, open Reports and choose Everything (JSON).'
+    : 'The answer was too long to show, but the change may have been saved. Reload the project and look before you send it again.';
   try {
     const upstream = await fetch(ACTOR, {method:'POST', redirect:'error', cache:'no-store',
       signal:AbortSignal.timeout(UPSTREAM_TIMEOUT), headers:{'Content-Type':'application/json', Accept:'application/json',
@@ -190,7 +200,7 @@ module.exports = async function actorHandler(req, res) {
     if (Number(upstream.headers.get('content-length')) > MAX_REPLY) await upstream.body?.cancel();
     else bytes = upstream.body ? await boundedBytes(upstream.body, MAX_REPLY) : Buffer.alloc(0);
     const errorStatus = upstream.ok ? 502 : upstream.status;
-    if (!bytes) return fail(res, errorStatus, 'The reply is too large to display. Narrow the project or date range. Review Activity before repeating a change.');
+    if (!bytes) return fail(res, errorStatus, tooLarge());
     try { JSON.parse(bytes.toString('utf8')); }
     catch { return fail(res, errorStatus, 'Citebase returned an unreadable response. Review Activity before repeating a change.'); }
     res.statusCode = upstream.status;

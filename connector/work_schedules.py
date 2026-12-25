@@ -740,6 +740,7 @@ async def stop_for_delete(be, project):
     never keeps a schedule that starts paid checks."""
     client, _, actor = await _account()
     binding = await be.get(storage.key(project, "schedule")) or {}
+    binding = binding if isinstance(binding, dict) else {}  # damaged: the schedule is still found by its name
     if not binding and not await be.get(storage.key(project, "schedule-create-intent")):
         return await _stop_schedules(be, project, client, actor, binding)
     async with schedule_lock(be, project):  # a schedule change in progress finishes or is refused first

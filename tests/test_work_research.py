@@ -188,9 +188,76 @@ class EvidenceTests(unittest.IsolatedAsyncioTestCase):
                                    brand={"name": "Alpha", "domain": "alpha.org", "competitors": ["Rival"]})
         saved = await history.load_project("alpha")
         self.assertNotIn("answer_text", saved["runs"][0])
-        result = await research.execute("alpha", "research_get", {})
+        result = await research.execute("alpha", "research_get", {"lists": ["ai"]})
         self.assertEqual([r["position"] for r in result["ai"]], [2, 1])
         self.assertNotIn("private reasoning", str(result))
+
+    async def many_checks(self, rounds=12, questions=6, first=0):
+        panel = [{"prompt_id": f"q{n}", "type": "awareness", "prompt": f"Which CRM is best for team {n}?"} for n in range(questions)]
+        rivals = [f"Rival {n}" for n in range(5)]
+        await history.save_results("alpha", [], panel=panel, brand={"name": "Alpha", "domain": "alpha.org", "competitors": rivals})
+        for n in range(first, rounds):
+            await history.save_results("alpha", [
+                {"snapshot": f"week-{n:02d}", "prompt_id": q["prompt_id"], "platform": tool, "date": f"2026-{1 + n // 28:02d}-{1 + n % 28:02d}",
+                 "mentioned": True, "recommended": n % 2 == 0, "competitors": ";".join(rivals[:3]), "monitored_competitors": ";".join(rivals),
+                 "cited_urls": [f"https://news.example/{n % 4}", "https://blog.example/list"]}
+                for q in panel for tool in ("chatgpt", "claude", "perplexity")])
+
+    async def test_the_two_long_lists_come_only_when_asked_newest_first_and_complete(self):
+        await self.many_checks()
+        whole = research.report({**await history.load_project("alpha"), "first_party": {}}, {})
+        view = await research.execute("alpha", "research_get", {})
+        self.assertEqual((view["ai"], view["citations"]), ([], []))
+        self.assertEqual(view["coverage"], whole["coverage"])  # the totals still say what is there
+        self.assertEqual({k: v["total"] for k, v in view["long_lists"].items() if k != "how"}, {"ai": 576, "citations": 288})
+        self.assertIn('"lists"', view["long_lists"]["how"])
+        for field in ("keywords", "competitors", "pages", "terms", "market", "brand", "questions", "rivals", "rival_domains"):
+            self.assertEqual(view[field], whole[field], field)
+        for kind in ("ai", "citations"):
+            rows, offset = [], 0
+            while offset is not None:
+                part = await research.execute("alpha", "research_get", {"lists": [kind], "offset": offset, "limit": 50})
+                self.assertLessEqual(len(part[kind]), 50)
+                rows += part[kind]
+                offset = part["long_lists"][kind]["next"]
+            pages = [r.pop("cited_pages") for r in rows if "cited_pages" in r]
+            self.assertTrue(all(n == 2 for n in pages))
+            order = lambda r: (r["snapshot"], r["term"], r["engine"], r.get("brand") or r.get("url"))
+            self.assertEqual(sorted(rows, key=order), sorted(whole[kind], key=order))
+            days = [r["observed_at"] for r in rows]
+            self.assertEqual(days, sorted(days, reverse=True))
+        # A web address sends everything as text.
+        text = await research.execute("alpha", "research_get", {"lists": "ai,citations", "offset": "0", "limit": "5"})
+        self.assertTrue(text["ai"] and text["citations"])
+        for wrong in ({"lists": ["ranks"]}, {"lists": 5}, {"lists": [["ai"]]}, {"offset": -1}, {"limit": 201}, {"limit": 0}, {"limit": True}, {"since": 1}):
+            with self.assertRaises(ValueError):
+                await research.execute("alpha", "research_get", wrong)
+
+    async def test_the_answer_does_not_grow_with_the_number_of_checks(self):
+        import work_actions
+        await self.many_checks(rounds=3)
+        few = work_actions.size(await research.execute("alpha", "research_get", {}))
+        few_rows = work_actions.size(await research.execute("alpha", "research_get", {"lists": ["ai", "citations"]}))
+        await self.many_checks(rounds=60, first=3)
+        self.assertLess(work_actions.size(await research.execute("alpha", "research_get", {})), few + 200)
+        self.assertLess(work_actions.size(await research.execute("alpha", "research_get", {"lists": ["ai", "citations"]})), few_rows * 1.5)
+
+    async def test_plan_and_sources_still_see_every_check(self):
+        import work_offpage
+        await self.many_checks()
+        whole = research.report({**await history.load_project("alpha"), "first_party": {}}, {})
+        sources = {(r["term"], r["engine"], r["url"]) for r in (await work_offpage.research_view("alpha"))["citations"]}
+        self.assertEqual(sources, {(r["term"], r["engine"], r["url"]) for r in whole["citations"]})
+        self.assertEqual(await research.execute("alpha", "research_plan", {}), research.plan(whole))
+
+    async def test_an_import_answers_with_its_own_rows_only(self):
+        await self.many_checks(rounds=2)
+        args = {"expected_revision": 0, "source": "Export", "observed_at": "2026-01-01",
+                "citations": [{"term": "Which CRM is best for team 1?", "url": "https://paper.example/a", "engine": "Claude"}]}
+        for _ in range(2):  # the second one is the same request again after a lost answer
+            reply = await research.execute("alpha", "research_import", args)
+            self.assertEqual([r["url"] for r in reply["citations"]], ["https://paper.example/a"])
+            self.assertEqual((reply["ai"], reply["long_lists"]["citations"]["total"]), ([], 49))
 
     async def test_first_party_history_and_google_provenance(self):
         await history.save_results("alpha", [], brand={"name": "Alpha", "domain": "alpha.org"})

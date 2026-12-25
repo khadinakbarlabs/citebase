@@ -276,8 +276,8 @@
     CB.history().then(function (r) {
       if (!current()) return;
       page();
-      var list = r.projects || [];
-      CB.accountSettings.keepOnly(list.map(function (p) { return p.project; }));
+      var saved = r.projects || [], list = saved.filter(function (p) { return !p.unreadable; });
+      CB.accountSettings.keepOnly(saved.map(function (p) { return p.project; }));
       var newBtn = CB.demo && CB.api ? h('a', { class: 'btn', href: './?signin=1#/new', text: 'Add your own project' }) :
         h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: function () { openNew(); } });
       // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
@@ -291,6 +291,7 @@
       if (!CB.demo) main.appendChild(CB.guide.workspaceGuide(list, CB.justSignedIn));
       else if (!new URLSearchParams(location.search).has('tour')) main.appendChild(h('p',{class:'sample-tour-link'},h('a',{class:'ext',href:CB.guide.tourUrl,text:'Take the dashboard tour →'})));
       main.appendChild(CB.pages.waiting(list));
+      saved.filter(function (p) { return p.unreadable; }).forEach(function (p) { main.appendChild(brokenProject(p.project)); });
       if (!list.length) {
         main.appendChild(h('section', { class: 'portfolio-start' }, h('h2', { text: 'Add your first website' }),
           h('p', { text: 'Type one address. Citebase reads your site and shows what you sell, what to fix and which questions to track.' }), newBtn));
@@ -302,6 +303,14 @@
         openNew();
       }
     }, function (e) { if (current()) failed(e, route); });
+  }
+  // A project whose own record cannot be read: named, apart from the others, with the one thing that still works.
+  function brokenProject(slug) {
+    var current = currentRequest();
+    return h('div', { class: 'livebox', role: 'status' }, h('div', {}, h('b', { text: '“' + slug + '” cannot be opened' }),
+      h('span', { text: 'Its saved details cannot be read. Nothing was deleted, and your other projects are not affected.' })),
+      h('button', { type: 'button', class: 'btn ghost small', text: 'Delete project', 'aria-label': 'Delete project ' + slug,
+        onclick: function () { CB.flows.deleteProject(slug, slug, function () { if (current()) route(); }); } }));
   }
   // Full view: every project's "Needs your yes" in one place. Each button links to that project's own screen.
   function inbox() {
@@ -355,6 +364,9 @@
       if (!mountedProject || mountedProject.data !== d || mountedProject.slug !== slug) {
         page();
         mountedProject = projectShell(slug, d);
+        if ((d.unreadable || []).length) mountedProject.live.before(h('div', { class: 'livebox', role: 'status' }, h('div', {},
+          h('b', { text: 'Some saved results cannot be read' }),
+          h('span', { text: 'Left out of these pages: ' + d.unreadable.join(', ') + '. Nothing was deleted.' }))));
         recount(mountedProject);
       }
       var shell = mountedProject;

@@ -21,6 +21,7 @@ import importer
 import insights
 import signals
 import report
+import saved_records
 import scheduled_import
 import search_demand
 import storage as stg
@@ -77,6 +78,19 @@ def _is_recent(saved_on: str | None) -> bool:
     return bool(day) and (dt.date.today() - day).days <= TOP_UP_DAYS
 
 
+def room_left(held: int) -> list[str]:
+    """Is there a place for the answers of one more check? Asked before any price, because the answers of a check that
+    ran for a full project cannot be saved. Returns the warning to show when it is nearly full."""
+    if held >= stg.MAX_SNAPSHOTS:
+        raise ValueError(f"This project is full: it holds {held} AI checks and {stg.MAX_SNAPSHOTS} is the most. A new check "
+                         "could not be saved, so nothing was started. Make a new project for this website to go on. "
+                         "Everything saved here stays.")
+    if held < stg.NEARLY_FULL:
+        return []
+    return [f"This project is nearly full: it holds {held} of at most {stg.MAX_SNAPSHOTS} AI checks. When it is full, make a "
+            "new project for this website to go on. Everything saved here stays."]
+
+
 async def quote(items: list[dict] | None, pack: str | None, project: str | None = None,
                 platforms: list[str] | None = None) -> dict:
     """Prices jobs. For the AI check of a saved project it prices that project's own question list and returns the
@@ -119,6 +133,8 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
             if skipped:
                 notes.append(f"{', '.join(skipped)} already gave its one answer per question in round '{last}', so "
                              "it is not asked again.")
+    if not round_name:  # a top-up goes into the last round and needs no new place
+        notes = [*notes, *room_left(len(data["meta"]["snapshots"]))]
     plan = tools._ai_check_plan(data["panel"], brand, engines, notes, repeats, "monthly",
                                 tools.search_context(data["meta"].get("settings")))
     priced = await asyncio.to_thread(tools.quote_cost, [
@@ -266,6 +282,7 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
 
     With check_only nothing is stored: the question list, log, export or positions are checked and reviewed, so a
     question list can be put right before it is frozen."""
+    saved_records.check_new(runs, panel, experiments, brand)
     has_signal = bool(server_log or traffic or traffic_csv or ranks or gsc_csv)
     if create_only and (not brand or any((runs, experiments, todo, has_signal, check_only, replace, append, review is not None))):
         raise ValueError("Create a new project with brand details, and optionally its settings, question list and site check. "

@@ -11,6 +11,7 @@ from typing import Any, Literal, Optional, get_args
 from pydantic import BaseModel, Field
 
 import project_work as work
+import saved_records
 import tools
 
 # Every project_work operation belongs to exactly one stage (tests/test_agent_front.py checks this).
@@ -100,7 +101,7 @@ class WhatNextResult(BaseModel):
 def _project_row(row: dict) -> dict:
     keep = ("project", "label", "site", "brand", "rounds", "last_round_saved", "last_site_check", "health_score",
             "pages_checked", "open_todos", "updated", "due")
-    return {k: row.get(k) for k in keep}
+    return {**{k: row.get(k) for k in keep}, **({"unreadable": row["unreadable"]} if row.get("unreadable") else {})}
 
 
 def _action(say: str, tool: str, arguments: dict, why: str, cost: str = NO_FEE) -> dict:
@@ -111,7 +112,7 @@ async def _part(coro, skipped: list[str], name: str):
     """One part that cannot be read must not hide the rest: name it in skipped and carry on."""
     try:
         return await coro
-    except ValueError:
+    except saved_records.SHAPE_ERRORS:
         skipped.append(name)
         return None
 
@@ -123,7 +124,7 @@ async def project_state(slug: str) -> dict:
     import work_focus
     import work_onboarding
 
-    meta = await history._require_project(slug)  # unknown name: the plain message with close names
+    meta = await history.load_meta(slug)  # unknown name: the plain message with close names
     skipped: list[str] = []
     setup = await _part(work_onboarding.execute(slug, "onboarding_get", {}), skipped, "setup")
     alerts = await _part(work_alerts.alerts(slug), skipped, "alerts")
@@ -192,18 +193,20 @@ async def what_next(project: Optional[str] = None) -> dict:
     overview = await history.overview()
     projects = [_project_row(p) for p in overview.get("projects") or []]
     chosen = storage.clean_slug(project) if str(project or "").strip() else None
-    if chosen is None and len(projects) == 1:
-        chosen = projects[0]["project"]
+    open_ones = [p for p in projects if not p.get("unreadable")]
+    if chosen is None and len(open_ones) == 1:
+        chosen = open_ones[0]["project"]
     base = {"projects": projects, "rules": RULES, "playbook": "start"}
-    if chosen is None and not projects:
+    if chosen is None and not open_ones:
         return {**base, "project": None, "state": None, "next_action": _action(
             "Tell me your website and I'll check it. The site check has no Citebase fee.", "audit_site",
             {"url": "<their website>", "project": "<short name, for example the site's name>"},
+            "No saved project can be opened: a site check starts one." if projects else
             "No saved projects yet: a site check starts one.")}
     if chosen is None:
-        latest = projects[0]["project"]
+        latest = open_ones[0]["project"]
         return {**base, "project": None, "state": None, "next_action": _action(
-            f"You have {len(projects)} projects. Which one should we work on? The most recent is '{latest}'.",
+            f"You have {len(open_ones)} projects. Which one should we work on? The most recent is '{latest}'.",
             "what_next", {"project": latest}, "More than one saved project: the user picks one.")}
     state = await project_state(chosen)
     return {**base, "project": chosen, "state": state, "next_action": best_action(chosen, state)}

@@ -256,6 +256,7 @@
       news = null;
       data = {...data, ...(docs ? {docs:docs.outreach_docs || {}} : {}), mode};
       if (missed.length) el.appendChild(h('div', {class:'read-failed', role:'alert'}, K.note('Couldn’t load your ' + missed.join(' or ') + '.'), K.button('Try again', refresh)));
+      if (data.left_out) el.appendChild(K.note((data.left_out === 1 ? 'One contact' : data.left_out + ' contacts') + ' could not be read. The others are below. Nothing was deleted.'));
       const prospects = data.prospects || [], pipe = M.pipeline(prospects), rows = h('div', {class:'c4-sites-list'});
       const head = box.children[0];
       function drawStrip() {

@@ -16,6 +16,7 @@ from decimal import Decimal
 
 import history
 import insights
+import saved_records
 import scheduled_import as si
 import storage
 import tools
@@ -483,7 +484,8 @@ def backlink_alerts(records):
 async def signal_records(project, kind, limit=2):
     be = await storage.get_backend()
     keys = sorted(await be.keys(storage.key(project, "signal", kind) + "."))[-limit:]
-    return [r for r in [await be.get(k) for k in keys] if r]
+    read = [saved_records.dated(await be.get(k), k, kind)[0] for k in keys]  # an odd record is left out, not the page
+    return [r for r in read if r]
 
 
 def _attempt_key(project):

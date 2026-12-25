@@ -20,6 +20,7 @@ PROSPECT_STORE = "citebase-prospect-reports"
 PRIVATE_STORE = "citebase-private-answers"
 MAX_PROJECTS = 100
 MAX_SNAPSHOTS = 160  # about three years of weekly rounds; every round is read for a report, so not unlimited
+NEARLY_FULL = 150  # from here on a check warns first (site/app/flows.js has the same two numbers)
 KEY_PREFIX = "p."
 
 

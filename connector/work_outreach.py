@@ -64,8 +64,12 @@ def domain_block_key(domain):
     return "suppressed.domain." + hashlib.sha256(domain.lower().encode()).hexdigest()
 
 
+def is_prospect_id(pid):
+    return isinstance(pid, str) and len(pid) == 64 and all(c in "0123456789abcdef" for c in pid)
+
+
 def prospect_key(slug, pid):
-    if not isinstance(pid, str) or len(pid) != 64 or any(c not in "0123456789abcdef" for c in pid):
+    if not is_prospect_id(pid):
         raise ValueError("Select a saved prospect.")
     return slug + ".prospect." + pid
 
@@ -88,7 +92,7 @@ class Records:
         if current:
             return current
         legacy = await self.private.get(key)
-        return {**legacy, "revision": 0} if legacy else None
+        return {**legacy, "revision": 0} if isinstance(legacy, dict) and legacy else None
 
     async def write(self, key, data, current, updated, *, lost=None):
         revision = (current or {}).get("revision", 0)
@@ -123,22 +127,30 @@ async def view(store, slug, row):
     blocked = blocked or next((b for b in domain_blocked if b), None)
     if draft:
         approval = draft.get("approval") if "approval" in draft else await store.private.get(key + ".approval")
-        usable = bool(approval and approval["version"] == draft["version"]
+        usable = bool(isinstance(approval, dict) and approval.get("version") and approval["version"] == draft["version"]
                       and approval["expiresAt"] > dt.datetime.now(dt.timezone.utc).isoformat()
                       and row.get("closedDraftVersion") != draft["version"]
                       and not blocked and row["outcome"] != "declined")
         draft = {**work_actions.visible(draft), "approved": usable}
         draft.pop("approval", None)
-    return {**work_actions.visible(row), "suppressed": bool(blocked), "citationVerified": bool(citation and citation.get("email") == row["email"]), "draft": draft}
+    return {**work_actions.visible(row), "suppressed": bool(blocked), "citationVerified": bool(isinstance(citation, dict) and citation.get("email") == row["email"]), "draft": draft}
 
 
-async def rows_for(store, slug):
+def readable(row):
+    return (isinstance(row, dict) and is_prospect_id(row.get("id"))
+            and all(isinstance(row.get(name), str) for name in ("email", "outcome")) and "@" in row["email"])
+
+
+async def rows_for(store, slug, left_out=None):
+    """Every saved contact. One that is half saved or damaged is skipped and its key goes into `left_out`."""
     prefix = slug + ".prospect."
     keys = await store.prospect_keys(prefix)
     results = []
     for start in range(0, len(keys), 12):
         rows = await asyncio.gather(*(store.read(key) for key in keys[start:start + 12]))
-        results.extend(await asyncio.gather(*(view(store, slug, row) for row in rows if row)))
+        if left_out is not None:
+            left_out.extend(key for key, row in zip(keys[start:start + 12], rows) if not readable(row))
+        results.extend(await asyncio.gather(*(view(store, slug, row) for row in rows if readable(row))))
     return results
 
 
@@ -384,8 +396,9 @@ async def execute(project, operation, data):
         if operation == "digest_handoff":
             return await prepare_handoff(store, base, data)
         if operation == "prospects_list":
-            return {"prospects": await rows_for(store, base), "recipientTypes": list(GUIDANCE),
-                    "outcomes": list(OUTCOMES), "guidance": GUIDANCE}
+            left_out = []
+            return {"prospects": await rows_for(store, base, left_out), "recipientTypes": list(GUIDANCE),
+                    "outcomes": list(OUTCOMES), "guidance": GUIDANCE, **({"left_out": len(left_out)} if left_out else {})}
         if operation == "prospect_save":
             return await save_prospect(store, base, data)
         if operation in {"draft_save", "draft_approve"}:

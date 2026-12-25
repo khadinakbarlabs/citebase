@@ -8,6 +8,7 @@ from pathlib import Path
 
 import project_work_journey as dashboard
 import storage
+import work_actions
 import work_outreach
 from playwright.sync_api import expect
 from public_ui_journey import fits_viewport
@@ -123,9 +124,53 @@ def walk(page, base, call, ops):
         check_webflow(page, base, call, shot, width)
         print(f"PASS at {width}px: content drafts open and save; a double-click in Webflow changes nothing, mouse and keyboard can confirm")
     check_inbox(page, base, service, shot)
+    for width in WIDTHS:
+        page.set_viewport_size({"width": width, "height": 900})
+        check_damaged(page, base, call, shot, width)
+        print(f"PASS at {width}px: a damaged record hides only itself and is named; a project nobody can open can still be deleted")
     assert not broken, broken
     page.goto("about:blank")  # nothing is still loading when the browser closes
     raise JourneyComplete
+
+
+async def damage():
+    """What a cut-off save or a hand edit in Apify can leave behind."""
+    be = await storage.get_backend()
+    private, own = await be.private_store(), work_actions.prefix(be, "calm")
+    await be.set("p.broken.meta", "not a project")
+    await be.set("p.calm.runs.baseline", "not a list of answers")
+    await private.set(f"{own}.content.cd-{'a' * 32}.v.000000000001.{'b' * 32}", {"title": "Cut off"})
+    key = next(k for k in await private.keys(own + ".action.") if ".v." in k)
+    await private.set(key, {**await private.get(key), "title": "", "due_date": "next week"})
+
+
+def check_damaged(page, base, call, shot, width):
+    call("project_work", {"project": "calm", "operation": "action_save", "data": {"title": "Ask for a review", "request_id": "review"}})
+    dashboard.saved_project(call, "broken", "Broken Crate")
+    dashboard.in_engine(damage())
+    page.evaluate("() => window.CitebasePrefs.set({...window.CitebasePrefs.get(), view: 'simple'})")
+    page.goto(base + "/app/#/")
+    page.reload()
+    note = page.locator(".livebox").filter(has_text="cannot be opened")
+    expect(note).to_contain_text("“broken” cannot be opened", timeout=15000)
+    expect(page.locator(".portfolio-directory")).to_contain_text("Fresh Start")
+    expect(page.locator(".portfolio-directory")).not_to_contain_text("broken")
+    shot("g1-broken-project")
+    note.get_by_role("button", name="Delete project").click()
+    page.get_by_role("dialog").get_by_role("textbox").fill("broken")
+    page.get_by_role("dialog").get_by_role("button", name="Delete project").click()
+    expect(note).to_have_count(0, timeout=15000)
+    assert not [k for k in dashboard.in_engine(listed("p.broken.")) if k], "the damaged project left records behind"
+
+    page.goto(base + "/app/#/p/calm/todo")
+    drafts = page.locator(".work-card, .card").filter(has=page.get_by_role("heading", name="Content drafts", exact=True)).last
+    expect(drafts).to_contain_text("One draft could not be read.", timeout=15000)
+    expect(page.locator(".livebox").filter(has_text="Some saved results cannot be read")).to_contain_text("AI check baseline")
+    shot("g2-damaged-records", True)
+
+
+async def listed(prefix):
+    return await (await storage.get_backend()).keys(prefix)
 
 
 def check_inbox(page, base, service, shot):

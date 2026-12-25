@@ -386,7 +386,7 @@
     const meta = [item.owner ? h('span',{text:'Owner · '+item.owner}) : null, item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null].filter(Boolean);
     const canPublish = who === 'web' && !item._unsure && (item.after_title || item.after_description) && item.page_url;
     return row(h('div',{class:'c4-fix-head'},
-        h('h4',{},h('span',{class:'todo-dot is-' + (item.status || 'open'), title:status, 'aria-hidden':'true'}),item.title),
+        h('h4',{},h('span',{class:'todo-dot is-' + (item.status || 'open'), title:status, 'aria-hidden':'true'}),String(item.title || '').trim() || 'To-do without a title'),
         h('span',{class:'sr-only',text:'Status: ' + status})),
       meta.length ? h('div',{class:'record-meta'},...meta) : null,
       tags ? actionTagLine(tags, who) : null,
@@ -413,7 +413,7 @@
       onclick:() => { const open = searchRow.hidden; searchRow.hidden = !open; searchBtn.setAttribute('aria-expanded',String(open)); if (open) search.focus(); }},CB.icon('search'));
     const progress = h('div',{class:'todo-progress'}), chips = h('div',{class:'todo-chips'});
     const moreFilters = h('details',{class:'todo-more'},h('summary',{text:'More filters'}));
-    let items = [], refresh, enter = true, kind = 'all', who = 'all';
+    let items = [], refresh, enter = true, kind = 'all', who = 'all', missing = '';
     const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count sr-only'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
     // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
@@ -473,6 +473,8 @@
       // A failed read must not look like an empty list: the card says so and offers "Try again".
       const [list, found] = await Promise.all([get(project,'actions_list').catch(() => { throw new Error('Couldn’t load your to-dos.'); }),
         Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[]}))]);
+      missing = [list.left_out ? (list.left_out === 1 ? 'One to-do' : list.left_out + ' to-dos') + ' could not be read. Nothing was deleted.' : '',
+        list.not_listed ? 'The ' + list.not_listed + ' oldest finished to-dos are not in this list. The project download holds them.' : ''].filter(Boolean).join(' ');
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
       const today = new Date().toISOString().slice(0, 10);
       const targets = await publishTargets(project, list.actions || []);
@@ -485,7 +487,7 @@
       button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See findings'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
     search.oninput = draw;
-    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(tally, progress, chips, moreFilters, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(...(missing ? [note(missing)] : []), tally, progress, chips, moreFilters, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
