@@ -282,7 +282,7 @@
         h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: function () { openNew(); } });
       // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
       var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup', onclick: function () { openNew(); } }) : null;
-      var loadBtn = CB.projectLoad.entry(list, current); // a project back from its backup file
+      var loadBtn = CB.projectLoad.entry(list, current, function () { if (!location.hash || location.hash === '#/') route(); }); // a project back from its backup file
       main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
         list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, loadBtn, newBtn) : null));
       var earlier = main.appendChild(h('div', {}));
