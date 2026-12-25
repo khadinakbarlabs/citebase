@@ -74,8 +74,17 @@ class Visit:
 
     def go(self):
         """Opens the page like somebody who presses a link, and waits until it can be used."""
-        self.page.evaluate("where => { location.hash = where; }", f"#/p/{SLUG}/{self.where}")
-        expect(self.page.get_by_role("heading", level=1).first).to_be_visible()
+        for left in (3, 2, 1, 0):
+            try:
+                if "/app/" not in self.page.url:  # Back led to the sign-in page of Apify: people open Citebase again
+                    self.page.goto(self.base + "/app/")
+                self.page.evaluate("where => { location.hash = where; }", f"#/p/{SLUG}/{self.where}")
+                self.page.get_by_role("heading", level=1).first.wait_for(timeout=PATIENCE)
+                return
+            except Error:  # the page was just being left, after Back or a reload
+                if not left or ("/app/" in self.page.url and self.page.locator("h1").count()):
+                    raise
+                self.page.wait_for_timeout(500)
 
     def field(self):
         """The field, in a window that is opened when it is not there."""
@@ -102,10 +111,6 @@ class Visit:
     def back(self):
         self.page.evaluate("() => history.back()")
         self.page.wait_for_timeout(self.dice.choice([0, 300]))
-        self.page.wait_for_load_state()
-        if "/app/" not in self.page.url:  # back at the sign-in page of Apify, right after signing in: people go forward again
-            self.page.goto(self.base + "/app/")
-            expect(self.page.locator(".account-menu")).to_be_visible()
 
     def reload(self):
         self.page.reload()
@@ -113,6 +118,10 @@ class Visit:
     def another_page(self):
         self.page.evaluate("where => { location.hash = where; }", f"#/p/{SLUG}/{self.dice.choice(['reports', 'home', 'google/keywords'])}")
         self.page.wait_for_timeout(self.dice.choice([0, 400]))
+
+    def be_there(self):
+        if not self.page.url.endswith(f"#/p/{SLUG}/{self.where}"):
+            self.go()
 
     def press_save(self):
         press = SAVED_BY.get(self.place, (None,))[0] or {"new question": "Add", "competitor": "Add competitor"}.get(self.place)
@@ -123,6 +132,7 @@ class Visit:
             button(self.page.locator("dialog[open]").last if self.in_window else self.page.locator("section.cx-list"), press).click()
 
     def no_connection(self):
+        self.be_there()
         self.page.context.set_offline(True)
         try:
             self.press_save()
@@ -131,6 +141,7 @@ class Visit:
             self.page.context.set_offline(False)
 
     def answer_lost(self):
+        self.be_there()
         operation = SAVED_BY.get(self.place, (None, None))[1] or {"new question": "questions_update", "competitor": "onboarding_save"}.get(self.place)
         if operation:
             self.relay.spoil(operation, self.dice.choice(["lost", "saved, answer lost"]))
@@ -139,9 +150,14 @@ class Visit:
         self.relay.heal()
 
     def sign_in_ends(self):
+        self.be_there()
         self.page.context.clear_cookies(name=re.compile("session_"))
         if self.dice.random() < .5:
-            self.press_save()
+            try:
+                self.press_save()
+            except Error:  # something else on the page found out first, and the sign-in page is there already
+                if not button(self.page, "Sign in with Apify").is_visible():
+                    raise
             self.page.wait_for_timeout(300)
         else:
             self.page.reload()
@@ -155,6 +171,7 @@ class Visit:
         button(self.page, "Sign in with Apify").click(timeout=PATIENCE)
         self.page.get_by_role("link", name="Allow").click()
         expect(self.page.locator(".account-menu")).to_be_visible()
+        self.page.wait_for_load_state()
 
     ACCIDENTS = [esc, back, reload, another_page, no_connection, answer_lost, sign_in_ends]
 
@@ -180,8 +197,8 @@ class Visit:
         self.page.evaluate("() => { location.hash = '#/'; }")
         self.go()
         end, shown = time.time() + PATIENCE / 1000, None
-        field = self.field()
         while time.time() < end:
+            field = self.field()
             shown = field.input_value() if field.is_visible() else None
             if shown == self.words:
                 return True
@@ -189,7 +206,7 @@ class Visit:
             if all(line.strip() in saved or line.strip() in (shown or "").split("\n") for line in self.words.split("\n") if line.strip()):
                 return True
             self.page.wait_for_timeout(500)
-        self.tell(f"typed {self.words[:80]!r}, now shows {(shown or '')[:80]!r}")
+        self.tell(f"typed {self.words[:80]!r}, now " + ("the field is hidden" if shown is None else f"shows {shown[:80]!r}"))
         return False
 
     def run(self):
