@@ -108,8 +108,13 @@ class Visit:
     def esc(self):
         self.page.keyboard.press("Escape")
         question = self.page.get_by_role("alertdialog", name="Close without saving?")
-        if question.count():
-            button(question, self.dice.choice(["Keep writing", "Close and keep it"])).click()
+        answer = self.dice.choice(["Keep writing", "Close and keep it"]) if question.count() else None
+        if answer:
+            try:
+                button(question, answer).click()
+            except Error:  # the page behind the window was just being left, and that closed the window first
+                if question.count():
+                    raise
 
     def back(self):
         self.page.evaluate("() => history.back()")
@@ -136,6 +141,7 @@ class Visit:
 
     def no_connection(self):
         self.be_there()
+        self.field().wait_for()  # the line drops while somebody writes, not while the page is still being read
         self.page.context.set_offline(True)
         try:
             self.press_save()
@@ -158,16 +164,20 @@ class Visit:
         if self.dice.random() < .5:
             try:
                 self.press_save()
-            except Error:  # something else on the page found out first, and the sign-in page is there already
-                if not button(self.page, "Sign in with Apify").is_visible():
-                    raise
+            except Error:
+                # Something else on the page found out first. After a page that was left in the middle of a question, session.js
+                # first looks 12 seconds for a sign-in that was just being renewed.
+                button(self.page, "Sign in with Apify").wait_for(timeout=15_000)
             self.page.wait_for_timeout(300)
         else:
             self.page.reload()
         try:
             button(self.page, "Sign in with Apify").wait_for(timeout=4000)
         except Error:  # nothing was asked of the service since: the end shows at the next page
-            self.page.reload()
+            if "/app/" in self.page.url:
+                self.page.reload()
+            else:  # Back was slow and has left Citebase by now
+                self.go()
         self.sign_in_again()
 
     def sign_in_again(self):

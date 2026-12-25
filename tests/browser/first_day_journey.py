@@ -109,9 +109,10 @@ def open_device(browser, base, device, errors):
 def open_page(device, errors):
     page = device.new_page()
     page.set_default_timeout(8000)
-    # Safari's engine on Linux calls it an error of the page when the question "are you there?" gets no answer.
+    # Safari's engine on Linux calls every question that gets no answer an error of the page, also when the walk cut the line
+    # or left the page. The website only asks itself, so no other website ever refuses an answer here.
     page.on("pageerror", lambda error: errors.append(f"{page.url}: {error}")
-            if not str(error).endswith("/favicon.svg due to access control checks.") else None)
+            if not str(error).endswith(" due to access control checks.") else None)
     # Only Google is set up on this website. The Google page asks Bing for its report too and is told that it is off.
     page.on("response", lambda reply: errors.append(f"HTTP {reply.status} {reply.url} {reply.request.post_data}")
             if reply.status >= 400 and not (reply.status == 503 and reply.url.endswith("/api/bing/")) else None)
