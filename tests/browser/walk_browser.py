@@ -2,7 +2,7 @@
 
 CITEBASE_BROWSER_CHANNEL chooses the browser: the installed Chrome by default, firefox, or webkit for Safari's engine, which
 is in every browser on an iPhone (CITEBASE_BROWSER_PATH: another copy of it than Playwright's own). CITEBASE_FAILURES names
-the folder for the pictures; GitHub keeps that folder when a walk-through is red.
+the folder for the pictures; GitHub keeps that folder when a walk-through is red, and its log says what each page showed.
 """
 from contextlib import contextmanager
 import os
@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 
 CHANNEL = os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome")
+IN_THE_LOG = 1500  # characters of a page's words that the log of a red walk-through shows
 
 
 def _keep_pictures(contexts):
@@ -18,7 +19,9 @@ def _keep_pictures(contexts):
     for number, page in enumerate((page for context in contexts for page in context.pages), 1):
         try:
             page.screenshot(path=str(folder / f"{walk}-{number}.png"), full_page=True, timeout=10_000)
-            (folder / f"{walk}-{number}.txt").write_text(page.url + "\n\n" + page.inner_text("body", timeout=3000), encoding="utf-8")
+            shown = page.inner_text("body", timeout=3000)
+            (folder / f"{walk}-{number}.txt").write_text(page.url + "\n\n" + shown, encoding="utf-8")
+            print(f"Page {number} was {page.url} and showed: {' | '.join(shown.split(chr(10)))[:IN_THE_LOG]}", flush=True)
         except Exception as error:  # a page that cannot be drawn must never hide the real failure
             print(f"No picture of page {number}: {error}")
 
