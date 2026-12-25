@@ -103,7 +103,7 @@
       const form = kit.fields([['type', 'Type', 'select', TYPES], ['title', 'Title'], ['target_search', 'Search it should answer (optional)'],
         ['page_url', 'Page on your site (optional)'], ['body', 'Draft text', 'textarea']], draft || {type: 'answer_article'});
       form.controls.body.rows = 14;
-      kit.formDialog(draft ? 'Edit content draft' : 'New content draft', form.nodes, 'Save draft', {forms: [form], base: draft || {}, name: 'draft',
+      kit.formDialog(draft ? 'Edit content draft' : 'New content draft', form.nodes, 'Save draft', {forms: [form], base: draft || {}, name: 'draft', many: true,
         find: async (values, mine) => {
           const saved = (await kit.get(project, 'content_drafts_list')).drafts.find(one => draft ? one.id === draft.id : mine(one));
           return saved ? whole(saved) : null;

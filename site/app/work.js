@@ -186,10 +186,15 @@
       if (e.key !== 'Enter' || e.isComposing || !e.target.matches || !e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=button])')) return;
       e.preventDefault(); dialog.foot.lastElementChild.click();
     });
-    if (record && !record.base.revision && CB.typed && opts.typed) CB.typed.ready().then(saver.wasSaved).then(yes => {
-      if (!yes || !dialog.el.open) return;
-      dialog.typed.discard();
-      error.before(h('p', {class: 'muted', role: 'status', text: 'Your last text was saved after all. This window is ready for a new one.'}));
+    if (record && !record.base.revision && CB.typed && opts.typed) CB.typed.ready().then(saver.wasSaved).then(saved => {
+      if (!saved || !dialog.el.open) return;
+      if (record.many) dialog.typed.discard();
+      else {
+        saver.goOnFrom(saved); dialog.typed.saved();
+        if (record.redraw) record.redraw();
+      }
+      // At the top, where the line about unsaved text stood.
+      error.parentNode.prepend(h('p', {class: 'muted', role: 'status', text: 'Your last text was saved after all. ' + (record.many ? 'This window is ready for a new one.' : 'You can go on from here.')}));
     });
     return dialog;
   }
@@ -248,7 +253,7 @@
       ['editorial_rules','Editorial rules','textarea'], ['buyer_vocabulary','Terms your customers use','textarea'],
       ['confirmed_facts','Confirmed facts, one per line','lines'], ['inferred_facts','Facts still to confirm, one per line','lines']
     ], brief);
-    formDialog('Edit project brief', form.nodes, 'Save brief', {forms: [form], base: brief, name: 'brief',
+    formDialog('Edit project brief', form.nodes, 'Save brief', {forms: [form], base: brief, name: 'brief', redraw: refresh,
       find: async () => (await get(project, 'brief_get')).brief,
       send: (values, over) => write(project, 'brief_save', {...values, expected_revision: over.revision || 0})}, refresh, {typed: project + '/brief'});
   }
@@ -329,7 +334,8 @@
     more.open = !!action.finding_id;
     formDialog(action.id ? 'Review to-do' : windowTitle || 'New to-do', [...main.nodes.slice(0,2),actions(inspect),inspected,
       ...(action.id ? rest : [more])],
-      'Save to-do', {forms: [main, page], base: action, name: 'action', mark, handsBack: true, already: 'This is already on your list.',
+      // A finding has one to-do. Without a finding every save is another one.
+      'Save to-do', {forms: [main, page], base: action, name: 'action', many: !action.finding_id, mark, handsBack: true, already: 'This is already on your list.',
         find: async (values, mine, tries) => {
           const origins = [mark, ...tries].map(one => one.finding_id);
           return (await get(project, 'actions_list')).actions.find(one => action.id ? one.id === action.id : origins.includes(one.finding_id)) || null;
@@ -1180,7 +1186,7 @@
     const parts = isNew ? [form.nodes[1],form.nodes[2],form.nodes[3],group('More details',form.nodes[0],guidance,form.nodes[4],form.nodes[5],form.nodes[6],form.nodes[7],form.nodes[8])]
       : [form.nodes[0],guidance,...form.nodes.slice(1)];
     formDialog(p.id ? 'Update site to contact' : 'Add a site to contact', parts,
-      'Save site',{forms:[form], base:p, name:'prospect', ignore:['lastContact'], already:'This site is already on your list.',
+      'Save site',{forms:[form], base:p, name:'prospect', many:true, ignore:['lastContact'], already:'This site is already on your list.',
         tidy:values => ({...values, email:values.email.toLowerCase()}),
         find:async values => (await get(project,'prospects_list')).prospects.find(one => p.id ? one.id === p.id : one.email === values.email) || null,
         send:(values,over) => write(project,'prospect_save',{...values,id:over.id || undefined,expected_revision:over.revision || 0})},
@@ -1189,7 +1195,7 @@
   function draftEditor(project,p,refresh) {
     const f = fields([['subject','Subject'],['body','Exact message','textarea']],p.draft || {});
     formDialog('Edit outreach draft',[details([['Recipient',p.email]]),...f.nodes],
-      'Save draft',{forms:[f], base:p.draft || {}, name:'draft',
+      'Save draft',{forms:[f], base:p.draft || {}, name:'draft', redraw:refresh,
         find:async () => ((await get(project,'prospects_list')).prospects.find(one => one.id === p.id) || {}).draft || null,
         send:(values,over) => write(project,'draft_save',{prospectId:p.id,expected_revision:over.revision || 0,...values})},
       refresh,{typed:project + '/outreach-draft/' + p.id});
@@ -1225,7 +1231,7 @@
         actions(button('Summary settings',()=>{
           const form = fields([['enabled','Enable the weekly summary','checkbox'],['recipients','Recipient emails, one per line','lines'],
             ['muteUnchanged','Mute unchanged weeks','checkbox']],result);
-          formDialog('Summary settings',[...form.nodes,note(result.handoff)],'Save settings',{forms:[form], base:result, find:() => get(project,'digest_get'),
+          formDialog('Summary settings',[...form.nodes,note(result.handoff)],'Save settings',{forms:[form], base:result, redraw:refresh, find:() => get(project,'digest_get'),
               tidy:values => ({...values, recipients:values.recipients.map(one => one.toLowerCase())}),
               send:(values,over) => write(project,'digest_save',{...values,expected_revision:over.revision || 0})},refresh,{typed:project + '/digest'});
         }),button('Copy client preview', e=>F.copy([v.whatChanged,v.needsDecision,v.nextCheck].filter(Boolean).join('\n'),e.currentTarget)),

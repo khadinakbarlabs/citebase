@@ -98,8 +98,8 @@
   /* ---------- signed out ---------- */
   function signedOut(msg) {
     var leaving = access === 'in' || access === 'demo';
-    // The window somebody was typing in, to say which one to open again.
-    var typing = Array.from(document.querySelectorAll('dialog.dlg')).filter(function (d) { return d.open && d.querySelector('input, textarea, select'); }).pop();
+    // The window with kept words, to say which one to open again. A window that keeps nothing is not named.
+    var typing = Array.from(document.querySelectorAll('dialog.dlg')).filter(function (d) { return d.open && d.dataset.typed && CB.typed.kept(d.dataset.typed); }).pop();
     var kept = !(msg && CB.typed.any()) ? '' : typing ? ' Your text is kept. After you sign in, open “' + typing.getAttribute('aria-label') + '” again and your text is in it.'
       : ' Your text is kept. After you sign in it is there again.';
     access = 'out'; navigation++; clearTimeout(watchTimer); CB.forget();

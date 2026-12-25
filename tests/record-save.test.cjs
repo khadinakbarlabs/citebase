@@ -126,8 +126,23 @@ test('a sign-in that ended and a stop from Apify are passed on as they are', asy
 
 test('after a reload the window knows that its last text was saved after all', async () => {
   const w = world({values: {title: 'A'}});
-  assert.equal(await w.saver.wasSaved(), false);
-  w.tries().push({title: 'A', owner: '', finding_id: 'm1'}); assert.equal(await w.saver.wasSaved(), false);
-  w.saved = {title: 'A', owner: '', revision: 1}; assert.equal(await w.saver.wasSaved(), true);
-  w.typed.title = 'B'; assert.equal(await w.saver.wasSaved(), false);
+  assert.equal(await w.saver.wasSaved(), null);
+  w.tries().push({title: 'A', owner: '', finding_id: 'm1'}); assert.equal(await w.saver.wasSaved(), null);
+  w.saved = {title: 'A', owner: '', revision: 1}; assert.equal(await w.saver.wasSaved(), w.saved);
+  w.typed.title = 'B'; assert.equal(await w.saver.wasSaved(), null);
+});
+
+test('a window goes on from the version that was saved after all, and the next save goes over it', async () => {
+  const w = world({values: {title: 'A'}});
+  w.tries().push({title: 'A', owner: '', finding_id: 'm1'}); w.saved = {title: 'A', owner: 'Ann', revision: 1};
+  w.typed.owner = 'Ann';
+  w.saver.goOnFrom(w.saved);
+  w.tries().length = 0; // the words are saved
+  w.typed.title = 'B';
+  assert.equal((await w.saver.save()).action.title, 'B');
+  assert.deepEqual(w.sent, [{title: 'B', owner: 'Ann', over: 1}]);
+  // Somebody else changed it since: only my own change goes over theirs.
+  w.saver.goOnFrom(w.saved);
+  w.typed.title = 'C'; w.saved = {title: 'B', owner: 'Bea', revision: 3};
+  await assert.rejects(w.saver.save(), e => e.theirs.owner === 'Bea');
 });
