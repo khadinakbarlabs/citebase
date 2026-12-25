@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        walk: [first_day, honest_home, kept_windows, kept_words, onboarding, project_work, right_numbers, right_results, search, setup, setup_trouble, share, signin_end, site_session, small_screens]
+        walk: [clumsy_customer, first_day, honest_home, kept_windows, kept_words, onboarding, project_work, right_numbers, right_results, search, setup, setup_trouble, share, signin_end, site_session, small_screens]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

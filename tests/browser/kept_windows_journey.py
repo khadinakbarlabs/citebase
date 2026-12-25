@@ -457,6 +457,19 @@ def a_slow_answer(page, base, relay):
 
 
 @part
+def typed_and_reloaded_at_once(page, base, _relay):
+    """Apify takes a while to say who this is. Words are kept from the first letter on, not only after that answer."""
+    page.evaluate("""() => { const real = window.fetch; window.fetch = async (url, options) => {
+        if (String(url).includes('/users/me')) await new Promise(done => setTimeout(done, 5000));
+        return real(url, options); }; }""")
+    page.evaluate("where => { location.hash = where; }", f"#/p/{SLUG}/answers/questions")
+    question = page.get_by_role("region", name="Tracked questions", exact=True).get_by_label("New question")
+    question.fill("Which labels stick to wet boxes?")
+    page.reload()
+    expect(question).to_have_value("Which labels stick to wet boxes?")
+
+
+@part
 def red_notices_stay(page, base, _relay):
     open_project(page, base, "home")
     page.evaluate("""() => { for (const n of [1, 2, 3]) CB.toast('Marked as done ' + n); CB.toast('Not saved', true); }""")

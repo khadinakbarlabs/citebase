@@ -961,6 +961,18 @@ test('a sign-in that ended keeps the page and the words for its person, a sign-o
   }
 });
 
+test('the account is asked for once in a sign-in, and again after no answer or a new sign-in', async () => {
+  let up = false;
+  const env = await hostedTab(({url}) => !up ? response({}, 500) : named({url}), steady());
+  assert.equal(await env.cb.whoami(), null);
+  up = true; const before = env.requests.length;
+  assert.deepEqual(await Promise.all([env.cb.whoami(), env.cb.whoami()]), ['owner', 'owner']);
+  assert.equal(await env.cb.whoami(), 'owner');
+  assert.equal(env.requests.length, before + 1);
+  env.cb.forget(); await env.cb.whoami();
+  assert.equal(env.requests.length, before + 2, 'the name of the sign-in before is never given to the next one');
+});
+
 test('a tab that was away finds out about a sign-out on purpose and forgets, and a failed sign-out forgets nothing', async () => {
   const away = await hostedTab(named, () => ({signedIn: false}), {hash: '#/p/coffee/home', values: {'cb.whose': 'mark-of-5', 'cb.t': '', 'cb.r': ''}});
   assert.equal(away.auth, 'out'); assert.deepEqual(away.calls, ['restore', 'forget words']); assert.equal(away.values.has('cb.whose'), false);

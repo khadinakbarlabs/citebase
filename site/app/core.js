@@ -587,13 +587,20 @@
     }
     return CB.token ? 'in' : 'out';
   };
+  // Asked once in each sign-in: the answer cannot change in it. No answer: asked again the next time.
+  var asked = { id: null, name: null };
   CB.whoami = function () {
     if (CB.demo) return Promise.resolve(null);
-    var id = session;
+    if (asked.id === session) return asked.name;
+    var mine = asked = { id: session, name: nameOf(session) };
+    mine.name.then(function (name) { if (!name && asked === mine) asked = { id: null, name: null }; });
+    return mine.name;
+  };
+  function nameOf(id) {
     return apify('GET', 'users/me').then(function (user) { return (user && user.username) || null; })
       .then(function (name) { return name ? recognize(name, id).catch(function () {}).then(function () { return name; }) : null; })
       .catch(function () { return null; });
-  };
+  }
 
   /* ---------- Citebase calls ---------- */
   var readTools = new Set(['get_history', 'quote_cost', 'next_steps', 'get_playbook', 'measure_recommendation_share',

@@ -1473,7 +1473,7 @@
   CB.startAuth().then(function (state) {
     if (state === 'redirecting') return;
     if (state === 'unavailable') { failed(new Error('Could not check your sign-in. Check your connection and try again.'), function () { location.reload(); }); return; }
-    if (state === 'demo' || state === 'in') { access = state; accountBar(); CB.accountSettings.start(); firstPage(); return; }
+    if (state === 'demo' || state === 'in') { access = state; CB.typed.ready(); accountBar(); CB.accountSettings.start(); firstPage(); return; }
     // A signed-out visitor always sees the Citebase sign-in screen first, never a surprise Apify page.
     signedOut(state === 'failed' ? 'Sign-in could not be finished. Please try again.' : state === 'cancelled' ? 'Sign-in was cancelled.'
       : state === 'ended' ? CB.endedMessage : '');
