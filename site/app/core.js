@@ -386,6 +386,7 @@
   };
   CB.signOut = async function () {
     store('cb.out', null); // Retired marker from the old automatic Apify redirect.
+    if (CB.typed) CB.typed.forget();
     // Which app this tab was connecting is nobody else's business (connect-steps.js).
     ['cb.connect.return', 'cb.connect.page', 'cb.connect.problem'].forEach(function (k) { store(k, null); });
     var id = session;

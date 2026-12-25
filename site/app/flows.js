@@ -15,9 +15,35 @@
     // The page this window belongs to. When the address moves to another page, the window closes (see below).
     dlg.dataset.page = pagePath();
     var foot = h('div', { class: 'dlg-foot' });
-    function close() { if (dlg.open) dlg.close(); dlg.remove(); }
-    // opts.leave(close): a window with unsaved work asks first when X or Esc is used.
-    function leave() { if (opts.leave) opts.leave(close); else close(); }
+    var typed = null, asking = null, saving = false;
+    function close() { if (typed) typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
+    // opts.leave(close): a window with its own question for unsaved work. opts.typed: the name under which typed.js keeps
+    // what is typed here; such a window asks before X, Esc or Cancel, and fills the words in again when it is opened later.
+    function leave() {
+      if (saving) return;
+      if (opts.leave) opts.leave(close);
+      else if (asking) goOn();
+      else if (typed && typed.changed()) ask();
+      else close();
+    }
+    function goOn() { asking.remove(); asking = null; Array.from(foot.children).forEach(function (el) { el.hidden = false; }); }
+    function ask() {
+      var stay = h('button', { type: 'button', class: 'btn', text: 'Keep writing', onclick: goOn });
+      Array.from(foot.children).forEach(function (el) { el.hidden = true; });
+      asking = h('div', { class: 'dlg-ask', role: 'alertdialog', 'aria-label': 'Close without saving?' },
+        h('p', {}, h('b', { text: 'Close without saving? ' }), 'Your text stays in this tab for the next time you open this window.'),
+        h('div', { class: 'dlg-ask-row' },
+          h('button', { type: 'button', class: 'btn ghost', text: 'Throw it away', onclick: function () { typed.discard(); close(); } }),
+          h('button', { type: 'button', class: 'btn ghost', text: 'Close and keep it', onclick: close }), stay));
+      foot.appendChild(asking);
+      stay.focus();
+    }
+    // Back, Forward or a link: the page is gone already, so the words are kept and the person is told.
+    function routed() {
+      var words = typed && typed.changed();
+      close();
+      if (words) CB.toast('“' + title + '” was closed. Your text is kept for when you open it again.', { tone: 'info', ms: 7000 });
+    }
     dlg.addEventListener('click', function (event) {
       if (account === CB.sessionId()) return;
       event.preventDefault();
@@ -26,19 +52,21 @@
     }, true);
     (buttons || []).forEach(function (b) {
       var btn = h('button', { type: 'button', class: 'btn' + (b.ghost ? ' ghost' : '') + (b.danger ? ' danger' : ''), text: b.label });
-      btn.addEventListener('click', function () { if (b.onclick) b.onclick(close, btn); else close(); });
+      btn.addEventListener('click', function () { if (b.onclick) b.onclick(close, btn); else leave(); });
       foot.appendChild(btn);
     });
     dlg.appendChild(h('div', { class: 'dlg-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: leave }, CB.icon ? CB.icon('x', 'ic') : '×')));
     var middle = h('div', { class: 'dlg-body' }, body);
     dlg.appendChild(middle);
     answersInSight(dlg, middle, foot);
-    if (buttons && buttons.length) dlg.appendChild(foot);
+    if ((buttons && buttons.length) || opts.typed) dlg.appendChild(foot);
+    if (opts.typed && CB.typed) typed = CB.typed.guard(middle, opts.typed);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); leave(); });
-    dlg.addEventListener('cb-route', close);
+    dlg.addEventListener('cb-route', routed);
     if (CB.a11y) CB.a11y.trap(dlg); // Tab stays inside the window
     document.body.appendChild(dlg); dlg.showModal();
-    return { close: close, el: dlg, foot: foot };
+    // busy(true): something is being saved, so the window waits for the answer. typed: see typed.js, null without words to keep.
+    return { close: close, el: dlg, foot: foot, typed: typed, busy: function (on) { saving = !!on; } };
   };
   // The button row of a window is always in sight, so what a press there says further up or down is scrolled into sight.
   // From the moment the person goes on in the window, nothing moves under their hands.

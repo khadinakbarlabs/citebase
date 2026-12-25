@@ -136,8 +136,22 @@
     };
   }
 
+  // Unsaved words of one account, in this tab only: they are gone with the tab. typed.js decides what is in it.
+  async function typed(account) {
+    if (!account) return null;
+    const key = 'cb.typed.' + await digest([account, 'typed']);
+    return {
+      read() { return stored(key); },
+      write(text) { try { sessionStorage.setItem(key, text); return true; } catch { return false; } },
+      clear() { store(key, null); }
+    };
+  }
+  function forgetTyped() {
+    try { Object.keys(sessionStorage).filter(key => key.startsWith('cb.typed.')).forEach(key => sessionStorage.removeItem(key)); } catch {}
+  }
+
   window.CitebaseSession = {
-    request, start: endpoint + '?start', stored, store, researchReceipt, setupDraft,
+    request, start: endpoint + '?start', stored, store, researchReceipt, setupDraft, typed, forgetTyped,
     onChange(listen) { listeners.add(listen); }
   };
 })();

@@ -134,3 +134,10 @@ p.empty{margin:0}
 .dlg-need .fb-icon{flex:none;margin-top:2px;color:var(--muted)}
 .dlg-need b{display:block;font-size:var(--fs-lg);font-weight:600}
 .dlg-need p{margin:.25rem 0 .9rem;color:var(--ink-2)}
+
+/* Unsaved words: the question before a window closes, and the line that says they are back (typed.js). */
+.dlg-ask{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.dlg-ask p{margin:0;flex:1 1 240px;color:var(--ink);font-size:var(--fs-md)}
+.dlg-ask-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.typed-back{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:8px 12px;border-radius:var(--r-md);background:var(--info-soft);font-size:var(--fs-md)}
+.typed-back span{flex:1 1 200px}

@@ -1,0 +1,99 @@
+'use strict';
+// What a person typed and did not save: it comes back in the same form, for the same account, until it is saved.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {runInNewContext} = require('node:vm');
+const {join} = require('node:path');
+const {webcrypto} = require('node:crypto');
+const {El, all, byText, settle, h} = require('./browser/_dom.cjs');
+
+El.prototype.querySelectorAll = function () { return all(this).slice(1).filter(n => ['input', 'textarea', 'select'].includes(n.tag)); };
+Object.defineProperty(El.prototype, 'type', {get() { return this.attrs.type || (this.tag === 'input' ? 'text' : this.tag); }, configurable: true});
+El.prototype.removeEventListener = function (type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn); };
+El.prototype.dispatchEvent = function (event) { for (let n = this; n; n = n.parentNode) (n.listeners[event.type] || []).forEach(f => f(event)); };
+
+// A browser tab: its storage outlives a reload. `who` signs in; null: Apify does not say who it is.
+function tab() {
+  const kept = new Map();
+  const sessionStorage = new Proxy({getItem: k => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: k => { kept.delete(k); }},
+    {ownKeys: () => [...kept.keys()], getOwnPropertyDescriptor: () => ({enumerable: true, configurable: true})});
+  let account = 0;
+  return {kept, open(who, extra = {}) {
+    const id = ++account, CB = {h, demo: false, sessionId: () => CB.id, id, whoami: async () => who, ...extra};
+    const context = {window: {CB, addEventListener() {}}, sessionStorage, localStorage: {}, crypto: webcrypto, TextEncoder, Event: class { constructor(type) { this.type = type; } }, Date, fetch() {}, navigator: {}};
+    for (const file of ['session.js', 'typed.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), context);
+    return CB;
+  }};
+}
+const form = (title = '', note = '') => h('div', {}, h('input', {name: 'Action', value: title}), h('textarea', {name: 'Note'}, ), h('input', {type: 'password', name: 'Password'}), h('input', {type: 'checkbox', name: 'Done'}));
+const field = (root, name) => all(root).find(n => n.attrs.name === name);
+function type(root, name, value) { const f = field(root, name); if (typeof value === 'boolean') f.checked = value; else f.value = value; f.dispatchEvent({type: 'input'}); }
+
+test('unsaved words come back after a reload, in every kind of field, and the line says so', async () => {
+  const t = tab(); let CB = t.open('ann'), root = form();
+  CB.typed.guard(root, 'shop/todo/new'); await settle();
+  type(root, 'Action', 'Call the printer'); type(root, 'Note', 'Before Friday'); type(root, 'Done', true); type(root, 'Password', 'secret');
+  assert.ok(![...t.kept.values()].join().includes('secret'), 'a password is never kept');
+  CB = t.open('ann'); root = form();
+  const guard = CB.typed.guard(root, 'shop/todo/new'); await settle();
+  assert.deepEqual([field(root, 'Action').value, field(root, 'Note').value, field(root, 'Done').checked, field(root, 'Password').value], ['Call the printer', 'Before Friday', true, '']);
+  assert.ok(root.textContent.includes('Your unsaved text is back.'));
+  assert.ok(guard.changed());
+});
+
+test('another form, another account and a sign-out find nothing', async () => {
+  const t = tab(); let CB = t.open('ann'), root = form();
+  CB.typed.guard(root, 'shop/todo/new'); await settle(); type(root, 'Action', 'Mine');
+  for (const [who, key] of [['ann', 'shop/todo/other'], ['bob', 'shop/todo/new']]) {
+    const other = form(); t.open(who).typed.guard(other, key); await settle();
+    assert.equal(field(other, 'Action').value, '', who + ' ' + key);
+  }
+  t.open('ann').typed.forget();
+  assert.deepEqual([...t.kept.keys()], []);
+});
+
+test('a save forgets the words, and what is typed after it is new', async () => {
+  const t = tab(), CB = t.open('ann'), root = form('Old');
+  const guard = CB.typed.guard(root, 'k'); await settle();
+  type(root, 'Action', 'New'); guard.saved();
+  assert.equal(guard.changed(), false); assert.equal(CB.typed.kept('k'), null);
+  type(root, 'Action', 'Newer'); assert.ok(guard.changed());
+  type(root, 'Action', 'New'); assert.equal(CB.typed.kept('k'), null, 'typed back to what is saved: nothing to keep');
+});
+
+test('throwing it away puts the saved text back', async () => {
+  const t = tab(); let CB = t.open('ann'), root = form('Saved');
+  CB.typed.guard(root, 'k'); await settle(); type(root, 'Action', 'Changed');
+  CB = t.open('ann'); root = form('Saved'); CB.typed.guard(root, 'k'); await settle();
+  await byText(root, 'Throw it away').fire('click');
+  assert.equal(field(root, 'Action').value, 'Saved'); assert.equal(CB.typed.kept('k'), null);
+  assert.ok(!root.textContent.includes('unsaved'));
+});
+
+test('when the saved text changed in the meantime the line says it', async () => {
+  const t = tab(); let CB = t.open('ann'), root = form('Saved');
+  CB.typed.guard(root, 'k'); await settle(); type(root, 'Action', 'Mine');
+  CB = t.open('ann'); root = form('By somebody else'); CB.typed.guard(root, 'k'); await settle();
+  assert.equal(field(root, 'Action').value, 'Mine'); assert.ok(root.textContent.includes('changed in the meantime'));
+});
+
+test('words typed before the account is known win over older ones, and are kept', async () => {
+  const t = tab(); let CB = t.open('ann'), root = form();
+  CB.typed.guard(root, 'k'); await settle(); type(root, 'Action', 'Old words'); type(root, 'Note', 'Old note');
+  let tell; CB = t.open('ann', {whoami: () => new Promise(r => { tell = r; })}); root = form();
+  CB.typed.guard(root, 'k'); type(root, 'Action', 'Typed at once'); tell('ann'); await settle();
+  assert.equal(field(root, 'Action').value, 'Typed at once');
+  const again = form(); t.open('ann').typed.guard(again, 'k'); await settle();
+  assert.equal(field(again, 'Action').value, 'Typed at once');
+});
+
+test('words are a day old at most, and the sample keeps none', async () => {
+  const t = tab(); let CB = t.open('ann'), root = form();
+  CB.typed.guard(root, 'k'); await settle(); type(root, 'Action', 'Old');
+  const [name, text] = [...t.kept][0]; t.kept.set(name, text.replace(/"at":\d+/, '"at":' + (Date.now() - 25 * 36e5)));
+  root = form(); t.open('ann').typed.guard(root, 'k'); await settle();
+  assert.equal(field(root, 'Action').value, '');
+  const u = tab(); root = form(); u.open('ann', {demo: true}).typed.guard(root, 'k'); type(root, 'Action', 'Sample'); await settle();
+  assert.equal(u.kept.size, 0);
+});
