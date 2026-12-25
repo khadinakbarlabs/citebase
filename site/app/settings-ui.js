@@ -125,10 +125,8 @@
   }
   function whoCard() {
     var name = h('dd', { text: 'Loading…' });
-    var out = h('button', { type: 'button', class: 'btn small ghost', onclick: async function () {
-      out.disabled = true;
-      try { await CB.signOut(); } catch (_) { out.disabled = false; CB.toast('Could not sign out. Check your connection and try again.', true); }
-    } }, CB.icon('out', 'ic'), 'Sign out');
+    var says = h('span', { text: 'Sign out' });
+    var out = h('button', { type: 'button', class: 'btn small ghost', onclick: function () { CB.signOutWith(out, says); } }, CB.icon('out', 'ic'), says);
     CB.whoami().then(function (who) { name.textContent = who || (CB.demo ? 'Sample data' : 'Name not available'); });
     return h('section', { class: 'card c6-who', 'aria-label': 'Apify account' }, h('h3', { text: 'Apify account' }),
       h('dl', { class: 'facts' }, h('div', {}, h('dt', { text: 'Signed in as' }), name)),

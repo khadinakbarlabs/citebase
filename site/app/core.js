@@ -473,6 +473,17 @@
       if (result.changed) location.replace(location.pathname);
     }
   };
+  // What a "Sign out" button does. label: where its words are, the button itself unless given.
+  CB.signOutWith = async function (button, label) {
+    label = label || button;
+    var words = label.textContent;
+    button.disabled = true; label.textContent = 'Signing out…';
+    try { await CB.signOut(); }
+    catch (_) {
+      button.disabled = false; label.textContent = words;
+      CB.toast('Could not sign out. Check your connection and try again.', true);
+    }
+  };
   function setHostedSession(result) {
     if (typeof result.accessToken !== 'string' || !result.accessToken || !result.sessionId) throw new Error('Sign-in unavailable.');
     if (stored('cb.sid') !== result.sessionId) {

@@ -76,11 +76,7 @@
         href: CB.cfg.oauth && CB.cfg.oauth.session === false ? './?signin=1' : '/api/session/?start', text: 'Use my data' }));
       return;
     }
-    var signOut = h('button', { class: 'btn link', type: 'button', text: 'Sign out', onclick: async function () {
-      signOut.disabled = true;
-      try { await CB.signOut(); }
-      catch (_) { signOut.disabled = false; CB.toast('Could not sign out. Check your connection and try again.', true); }
-    } });
+    var signOut = h('button', { class: 'btn link', type: 'button', text: 'Sign out', onclick: function () { CB.signOutWith(signOut); } });
     var account = CB.sessionId();
     // Account menu: who is signed in, the Account page and sign out, out of the way of the page.
     var whoName = h('span', {class:'me ps-n', text:'Account'}), face = CB.shell.accountFace(whoName);
