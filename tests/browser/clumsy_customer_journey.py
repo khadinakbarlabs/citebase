@@ -40,9 +40,12 @@ def new_question(page):
 
 def pasted_questions(page):
     card = region(page, "Tracked questions")
-    if not card.get_by_label("Questions, one per line").is_visible():
+    words = card.get_by_label("Questions, one per line")
+    try:
+        words.wait_for(timeout=800)  # the page opens it by itself when words were kept: a press right then would close it
+    except Error:
         button(card, "Paste several").click()
-    return card.get_by_label("Questions, one per line")
+    return words
 
 
 def competitor(page):
