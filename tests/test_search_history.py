@@ -87,7 +87,7 @@ class ResearchGetTests(unittest.IsolatedAsyncioTestCase):
             "rows": [{"term": "alpha crm", "clicks": 30, "impressions": 90, "position": 2.1}],
             "pages": [{"page": "https://alpha.org/", "clicks": 50, "impressions": 900, "position": 6}],
             "page_queries": [{"page": "https://alpha.org/", "term": "alpha crm", "clicks": 30, "impressions": 90, "position": 2}]})
-        series = storage.key("alpha", "google", "gsc-month", hashlib.sha256(b"alpha.org|sc-domain:alpha.org").hexdigest()[:12])
+        series = storage.key("alpha", "google", "gsc-month", hashlib.sha256(b"alpha.org|sc-domain:alpha.org|www").hexdigest()[:12])
         await self.be.set(series + ".2026-08", dict(month("2026-08", 0), impressions=0))           # before the property had data
         await self.be.set(series + ".2026-10", month("2026-10", 40, [("alpha crm", 10)]))
         await self.be.set(series + ".2026-11", month("2026-11", 60, [("alpha login", 25), ("crm tools", 5)]))

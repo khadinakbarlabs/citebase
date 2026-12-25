@@ -1,11 +1,9 @@
 """Offline browser journey: choose what a public page shows, see it first, stop it, and record an email as sent.
 
 Run like project_work_journey.py. Set CITEBASE_SCREENSHOTS to a folder to keep pictures."""
-import asyncio
 import json
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import project_work_journey as dashboard
@@ -16,23 +14,12 @@ from playwright.sync_api import expect
 from public_ui_journey import fits_viewport
 
 QUESTION = "What is the best shared inbox software for a small support team?"
-LINK = "https://api.apify.com/v2/key-value-stores/fixture/records/"
 PRIVATE = (QUESTION, "Missing sitemap", "Rewrote the pricing page", "shared inbox software", "What to do next")
 WIDTHS = (1440, 768, 375)
 
 
 class JourneyComplete(Exception):
     pass
-
-
-def run(coro):
-    """Playwright keeps an event loop in this thread, so the service's own calls run in another one."""
-    with ThreadPoolExecutor(1) as pool:
-        return pool.submit(asyncio.run, coro).result()
-
-
-async def public_url(_self, key):
-    return LINK + key + "?signature=fixture"
 
 
 def seed(call):
@@ -65,8 +52,8 @@ async def approved_email():
 def walk(page, base, call, ops):
     seed(call)
     folder = os.environ.get("CITEBASE_SCREENSHOTS")
-    be = run(storage.get_backend())
-    pages = lambda: {k: v for k, v in be.data.items() if k.startswith("p.desk.report.")}
+    store = dashboard.account.named(storage.STORE_NAME)
+    pages = lambda: {k: v for k, v in store.records.items() if k.startswith("p.desk.report.")}
 
     def shot(name):
         if folder:
@@ -166,7 +153,7 @@ def walk(page, base, call, ops):
     ask.get_by_role("button", name="Stop sharing").click()
     expect(links).to_contain_text("No live links")
     # An older link says it shows everything, and updating it starts from the private choice.
-    be.data["p.desk.report.html"] = "<html>older page</html>"
+    store.records["p.desk.report.html"] = "<html>older page</html>"
     page.reload()
     expect(links).to_contain_text("Everything, because it was made before you could choose")
     links.get_by_role("button", name="Change what the report shows").click()
@@ -190,7 +177,7 @@ def walk(page, base, call, ops):
     window.get_by_role("button", name="Close", exact=True).first.click()
 
     # Everything (JSON) holds the outreach sites and drafts too.
-    pid, draft, citation = run(approved_email())
+    pid, draft, citation = dashboard.in_engine(approved_email())
     with page.expect_download() as got:
         page.get_by_role("button", name="Everything (JSON)").click()
     file = json.loads(Path(got.value.path()).read_text())
@@ -206,8 +193,8 @@ def walk(page, base, call, ops):
     panel.get_by_role("button", name="Approve this exact draft").click()
     expect(panel).to_contain_text("Approved for this version")
     page.keyboard.press("Escape")
-    run(citation.execute("desk", "outreach_claim", {"prospectId": pid, "confirm": True,
-                                                            **{k: draft[k] for k in ("version", "to", "subject", "body")}}))
+    dashboard.in_engine(citation.execute("desk", "outreach_claim", {
+        "prospectId": pid, "confirm": True, **{k: draft[k] for k in ("version", "to", "subject", "body")}}))
     page.evaluate("""([project, id]) => window.CB.work(project, 'prospects_list', {}).then(r =>
       window.CB.citationOutreach.review(project, r.prospects.find(p => p.id === id), () => { window.__refreshed = true; }))""", ["desk", pid])
     review = page.locator("dialog.dlg")
@@ -227,7 +214,6 @@ def walk(page, base, call, ops):
 
 
 if __name__ == "__main__":
-    storage.MemoryBackend.public_url = public_url
     dashboard.check_portfolio = walk
     for name in ("check_public_journey", "check_signin", "check_demo_setup", "check_demo_queue", "check_full_view", "check_share_report"):
         setattr(dashboard, name, lambda *a, **k: None)  # covered by project_work_journey.py

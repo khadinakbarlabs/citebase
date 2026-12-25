@@ -129,7 +129,8 @@ async def run_once() -> None:
             raise ValueError(IMPORT_REQUEST_REQUIRED if tool == "import_ai_results" else
                              PRIVATE_REQUEST_REQUIRED if tool in managed_project.PRIVATE_TOOLS else PRIVATE_STORAGE_REQUIRED)
         await Actor.set_status_message(f"{tool}: working" if tool in runner.TOOL_NAMES else "Citebase is working")
-        with storage.project_store_grant(data.get("project_store_id")), runner.work_schedules.queue_grants(data):
+        with (storage.project_store_grant(data.get("project_store_id")), storage.run_grants(data),
+              runner.work_schedules.queue_grants(data)):
             result = await runner.run_tool(tool, args)
         if tool == "scheduled_check":
             if (result.get("health_score") is None and not (result.get("ai_import") or {}).get("saved_answers")
@@ -140,7 +141,8 @@ async def run_once() -> None:
     except ValueError as err:  # bad input: say what to fix, and end the run honestly as failed
         message = str(err)
         if (at_home and tool in {"get_history", "schedule_checks", "scheduled_check"}
-                and message not in (PRIVATE_STORAGE_REQUIRED, PRIVATE_REQUEST_REQUIRED, IMPORT_REQUEST_REQUIRED)):
+                and message not in (PRIVATE_STORAGE_REQUIRED, PRIVATE_REQUEST_REQUIRED, IMPORT_REQUEST_REQUIRED,
+                                    storage.NEEDS_GRANT, runner.work_schedules.CANNOT_SAVE)):
             message = (PROJECT_REQUEST_FAILED if tool == "get_history" else
                        "Citebase could not finish this project request. Check the signed-in dashboard for its history and Activity.")
         await Actor.push_data({"tool": tool, "ok": False, "result": None, "error": message})

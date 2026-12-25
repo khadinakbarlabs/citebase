@@ -28,6 +28,10 @@
     return { key: key, label: STATE_WORDS[status] || 'Paused' };
   }
 
+  // How the last check ended.
+  var RESULT_WORDS = { completed: 'Finished', partial: 'Partly finished', failed: 'Failed', blocked: 'Did not run', running: 'Running' };
+  function resultWord(status) { return RESULT_WORDS[status] || String(status || '').replace(/_/g, ' '); }
+
   var KINDS = [
     { key: 'site', title: 'Website check', icon: 'wrench', what: 'Reads your pages and looks for new problems.' },
     { key: 'ai', title: 'AI check', icon: 'spark', what: 'Asks AI tools your buying questions and records who they name.' },
@@ -74,7 +78,7 @@
         if (k.key !== 'rivals') {
           card.next = st.key === 'on' ? entry.planned_next_check || entry.next_run || '' : '';
           card.last = (entry.last_occurrence && entry.last_occurrence.scheduled_at) || '';
-          card.lastStatus = (entry.last_occurrence && entry.last_occurrence.status) || '';
+          card.lastStatus = resultWord(entry.last_occurrence && entry.last_occurrence.status);
         }
       }
       // The one button on a card. Pause and Resume belong to the whole schedule, so only the header carries them.
@@ -85,9 +89,11 @@
   /* The top line for the whole schedule: its status and when it runs. null when there is no schedule. */
   function scheduleHeader(entry) {
     if (!entry) return null;
-    var st = stateOf(entry, true);
+    var st = stateOf(entry, true), last = entry.last_occurrence || {};
+    // A schedule confirmed since then has not run yet, so an older problem is not its own.
+    var trouble = /^(blocked|failed|partial)$/.test(last.status) && last.plan_id === entry.plan_id && !!last.reason;
     return { state: st.key, stateLabel: st.label, how: when(entry), next: st.key === 'on' ? entry.planned_next_check || entry.next_run || '' : '',
-      last: (entry.last_occurrence && entry.last_occurrence.scheduled_at) || '',
+      last: last.scheduled_at || '', problem: trouble ? last.reason : '', confirmAgain: trouble && last.fix === 'confirm',
       action: entry.enabled ? 'pause' : (entry.check_status === 'ended' ? null : 'resume') };
   }
 
@@ -134,5 +140,5 @@
   }
 
   CB.settingsModels = { checkCards: checkCards, scheduleHeader: scheduleHeader, asks: asks,
-    assistantCards: assistantCards, landing: landing, signInAllows: signInAllows, when: when, RULES: RULES };
+    assistantCards: assistantCards, landing: landing, signInAllows: signInAllows, when: when, resultWord: resultWord, RULES: RULES };
 })();

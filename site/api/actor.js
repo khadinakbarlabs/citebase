@@ -56,7 +56,33 @@ async function requestBody(req) {
 class StorageReviewError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
-const storageUnavailable = () => new StorageReviewError(409, 'Citebase could not identify one project store. Open Apify Storage to review its sharing.');
+// The one place that finds a project's store for the website, and what it says when it cannot. That happens before
+// anything is read, sent or saved, so all eight apps use the same true sentence. `store` is the reason, one word for the
+// page (site/app/feedback.js): missing (this account's store does not hold the project), refused, busy, or unclear.
+const STORE_PROBLEM = 'Citebase could not open this project in your Apify account. Try again in a minute.';
+const storeProblem = (store, status) => Object.assign(new StorageReviewError(status, STORE_PROBLEM), {store});
+const storageUnavailable = () => storeProblem('unclear', 409);
+// The answer of all eight apps while the store is not set to Restricted: a sign-in is only ever kept in a Restricted store.
+const NOT_RESTRICTED = {store: 'sharing', error: 'This project’s storage in your Apify account is not set to Restricted. Change its access in Apify Storage, then try again.'};
+// The engine's choice (connector/work_storage.py). An account from before 0.5.17 can have two stores: the engine uses the
+// second and has brought every project into it (connector/work_halves.py). Where the second does not know the project, the
+// engine does not use it. Holding the project in both is no reason to refuse it. tests/test_first_day.py compares the two.
+const PROJECT_STORES = ['citebase-projects-v2-me1rsyfkhb634kvyr', 'citebase-projects'];
+async function findStore(project, api) {
+  const me = await api('users/me');
+  if (!me?.id || typeof me.username !== 'string' || !/^[a-zA-Z0-9_.-]+$/.test(me.username)) throw storageUnavailable();
+  const holding = await Promise.all(PROJECT_STORES.map(async name => {
+    const store = await api('key-value-stores/' + me.username + '~' + name);
+    if (!store) return null;
+    if (store.userId !== me.id || store.name !== name || !/^[a-zA-Z0-9]{5,80}$/.test(store.id)) throw storageUnavailable();
+    const meta = await api('key-value-stores/' + store.id + '/records/p.' + project + '.meta');
+    return meta?.project === project ? store : null;
+  }));
+  const store = holding.find(Boolean);
+  // reason: the word _lib/connect-return.js shows a person who came back from a provider with another account.
+  if (!store) throw Object.assign(storeProblem('missing', 409), {reason: 'account'});
+  return {me, store};
+}
 async function projectStorage(tool, args, api) {
   const change = tool === 'dashboard_restrict_storage';
   const allowed = change ? ['project', 'store_id', 'confirmed'] : ['project'];
@@ -66,21 +92,9 @@ async function projectStorage(tool, args, api) {
       typeof args.store_id !== 'string' || !/^[a-zA-Z0-9]{5,80}$/.test(args.store_id)))) {
     throw new StorageReviewError(400, 'Review the saved project and confirm the exact store to change.');
   }
-  const me = await api('users/me');
-  if (!me?.id || typeof me.username !== 'string' || !/^[a-zA-Z0-9_.-]+$/.test(me.username)) throw storageUnavailable();
-  const names = ['citebase-projects', 'citebase-projects-v2-me1rsyfkhb634kvyr'];
-  const stores = await Promise.all(names.map(async name => {
-    const store = await api('key-value-stores/' + me.username + '~' + name);
-    if (!store) return null;
-    if (store.userId !== me.id || store.name !== name || !/^[a-zA-Z0-9]{5,80}$/.test(store.id)) throw storageUnavailable();
-    const meta = await api('key-value-stores/' + store.id + '/records/p.' + args.project + '.meta');
-    return meta?.project === args.project ? store : null;
-  }));
-  const matches = stores.filter(Boolean);
-  // reason: the word _lib/connect-return.js shows a person who came back from a provider with another account.
-  if (!matches.length) throw Object.assign(storageUnavailable(), {reason: 'account'});
-  if (matches.length > 1) throw storageUnavailable();
-  const store = matches[0];
+  const {me, store} = await findStore(args.project, api).catch(error => {
+    throw error?.store ? error : error?.status === 403 ? storeProblem('refused', 403) : storeProblem('busy', 503);
+  });
   const view = access => ({id:store.id, name:store.name, access});
   if (!change) return view(store.generalAccess);
   if (store.id !== args.store_id) throw storageUnavailable();
@@ -159,7 +173,7 @@ module.exports = async function actorHandler(req, res) {
       const result = await operation(body.data.tool, body.data.arguments, (path, options) => apifyStorage(access, path, options));
       return reply(res, 200, {ok:true, result});
     } catch (error) {
-      if (error instanceof StorageReviewError) return fail(res, error.status, error.message);
+      if (error instanceof StorageReviewError) return reply(res, error.status, {ok:false, error:error.message, store:error.store});
       if (balanceAction) return fail(res, 400, 'Could not verify the billing balance. Check the amount, billing dates and private storage in your Apify account.');
       if (settingsAction) return fail(res, 400, 'Could not save or read the look settings in your Apify account.');
       return fail(res, 502, 'Could not verify project storage. Review its current sharing in Apify before retrying.');
@@ -188,3 +202,5 @@ module.exports = async function actorHandler(req, res) {
 };
 module.exports.projectStorage = projectStorage;
 module.exports.apifyStorage = apifyStorage;
+module.exports.NOT_RESTRICTED = NOT_RESTRICTED;
+module.exports.STORE_PROBLEM = STORE_PROBLEM;

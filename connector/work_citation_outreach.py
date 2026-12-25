@@ -190,15 +190,13 @@ def other_routes(url, parsed):
     return {'contact_forms': forms[:5], 'social': {k: v[:5] for k, v in social.items()}}
 
 
-def link_status(url, brand_domain, brand_names):
-    """Re-read a target page: does it now link to the brand's site, or only name the brand?"""
+def link_status(url, is_ours, brand_names):
+    """Re-read a target page: does it now link to the brand, or only name it?"""
     page = page_reader(url)(url)
     if not page:
         return {'readable': False, 'link': None, 'rel': [], 'mention': False}
-    domain = (brand_domain or '').lower().removeprefix('www.')
     for href, rel, _ in page.links:
-        host = (urlsplit(urljoin(url, href)).hostname or '').lower().removeprefix('www.')
-        if domain and (host == domain or host.endswith('.' + domain)):
+        if is_ours(urljoin(url, href)):
             return {'readable': True, 'link': urljoin(url, href)[:1500], 'rel': rel[:5], 'mention': True}
     text = page.page_text().casefold()
     mention = any(len(n) >= 3 and re.search(r'(?<!\w)' + re.escape(n.casefold()) + r'(?!\w)', text)
@@ -373,7 +371,7 @@ async def execute(project, operation, data):
         contact = credited or next((c for c in found['contacts'] if c['email'] == data.get('email')), None)
         if not contact:
             raise ValueError("Select an address explicitly credited by the publisher.")
-        async with history.lock_for(project):
+        async with history.saving(backend, project):
             pid = outreach.prospect_id(contact['email'])
             key = outreach.prospect_key(base, pid)
             previous = await store.read(key)
@@ -386,7 +384,7 @@ async def execute(project, operation, data):
 
     pid = data.get('prospectId')
     key = outreach.prospect_key(base, pid)
-    async with history.lock_for(project):
+    async with history.saving(backend, project):
         version = data.get('version')
         if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{32}', version):
             raise ValueError("Select the exact saved draft version.")
@@ -417,7 +415,8 @@ async def execute(project, operation, data):
         follow_up = await offpage.reserve_send(store, base, await outreach.require_prospect(store, base, pid))
         await store.write(slot, {}, None, {'claimId': attempt, 'status': 'claimed', 'followUp': follow_up,
                                            'sentAt': outreach.today_utc().isoformat(),
-                                           'outcomeBefore': [row['outcome'], row.get('outcomeDate')]})
+                                           'outcomeBefore': [row['outcome'], row.get('outcomeDate')]},
+                          lost="This version may have gone out already. Check the sender's Sent folder.")
         # Repeat suppression and approval checks after election, before releasing the send payload.
         final = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
         if not final['draft'] or not final['draft']['approved'] or final['draft']['version'] != version:

@@ -11,6 +11,7 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 from setup_journey import audit_website
+from walk_browser import CHANNEL, pictures_on_failure
 
 
 def expect_signed_in(page):
@@ -36,7 +37,7 @@ def choose_look(page):
 
 def check_second_browser(pw, base, rules, cookies):
     """The same account in a browser that has never seen Citebase: only the sign-in is shared."""
-    browser = pw.chromium.launch(channel=os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome"),
+    browser = pw.chromium.launch(channel=CHANNEL,
                                  args=["--host-resolver-rules=" + rules, "--no-proxy-server"])
     try:
         ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
@@ -99,7 +100,8 @@ def main():
         try:
             base, tls_port = json.loads(server.stdout.readline())
             assert base.startswith("http://127.0.0.1:")
-            with sync_playwright() as pw:
+            opened = []
+            with sync_playwright() as pw, pictures_on_failure(lambda: opened[-1:]):
                 # Preserve the real 302 and hostnames, including the cross-site OAuth return.
                 # Route both Apify hostnames to our local TLS fixture and disable all other DNS.
                 rules = (f"MAP console.apify.com 127.0.0.1:{tls_port}, MAP api.apify.com 127.0.0.1:{tls_port}, "
@@ -107,9 +109,10 @@ def main():
 
                 def open_browser(*, no_channel=False):
                     ctx = pw.chromium.launch_persistent_context(
-                        profile, channel=os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome"), service_workers="block",
+                        profile, channel=CHANNEL, service_workers="block",
                         ignore_https_errors=True, args=["--host-resolver-rules=" + rules, "--no-proxy-server"]
                     )
+                    opened.append(ctx)
                     if no_channel:
                         ctx.add_init_script("Object.defineProperty(window, 'BroadcastChannel', {value: undefined})")
                     tab = ctx.pages[0]

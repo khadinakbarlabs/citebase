@@ -1,10 +1,10 @@
 """Offline Playwright regression covering setup choices, save errors and research navigation."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from walk_browser import open_browser
 
 ROOT = Path(__file__).resolve().parents[2]
-with sync_playwright() as runner:
-    browser = runner.chromium.launch(channel="chrome")
+with sync_playwright() as runner, open_browser(runner) as browser:
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.set_content('<main></main>')
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))

@@ -26,10 +26,22 @@ CONTENT = {"title", "evidence", "evidence_url", "page_url", "question", "rationa
            "before_title", "after_title", "before_description", "after_description",
            "acceptance_condition", "technical_check", "before_value", "expected_value"}
 REVISION_QUEUE = "citebase-work-revisions-v1"
+LOST_AFTER = 120  # seconds: a record saved longer ago than this that still cannot be read is lost
+LOOK_AGAIN = 1.0
+JUST_SAVED = "Somebody saved this a moment ago and Citebase cannot read it yet. Try again in two minutes."
+LOST_WINDOW = 12  # the same bound the private reads use, so Apify is never sent a burst
 
 
 def now():
     return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def just_now(at):
+    """Was this receipt written in the last moments? Receipts of 0.5.16 and earlier carry no time: they are old."""
+    try:
+        return (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(at)).total_seconds() < LOST_AFTER
+    except (TypeError, ValueError):
+        return False
 
 
 def tag(text):
@@ -61,12 +73,15 @@ class RevisionStore:
         if hasattr(backend, "revision_queue"):
             queue = await backend.revision_queue(REVISION_QUEUE)
         elif not isinstance(backend, storage.MemoryBackend):
-            resource = await storage.open_named_store(backend.client.request_queues().get_or_create,
-                                                      REVISION_QUEUE)
-            queue = backend.client.request_queue(resource.id)
+            from work_storage import run_revision_queue
+            queue = await run_revision_queue(backend, REVISION_QUEUE)
         return cls(private, queue, mutation)
 
     async def winner(self, slot):
+        return (await self.receipt(slot))[0]
+
+    async def receipt(self, slot):
+        """(the elected token, when it was elected), or (None, None) when nobody saved here."""
         if self.read_backend is not None:
             if self.queue_read is None:
                 self.queue_read = asyncio.create_task(self.read_backend.revision_queue(REVISION_QUEUE))
@@ -74,23 +89,52 @@ class RevisionStore:
             if self.queue is None:
                 raise ValueError("The saved revision queue could not be read. Check the account's storage permissions.")
         if self.queue is None:
-            return self.store.data.get("vote." + slot)
+            return self.store.data.get("vote." + slot), None
         from apify.storage_clients._apify._utils import unique_key_to_request_id
         record = await self.queue.get_request(unique_key_to_request_id(slot))
         if record is None:
-            return None
+            return None, None
         token = str(record.url).rsplit("/", 1)[-1]
         if not re.fullmatch("[a-f0-9]{32}", token):
             raise ValueError("The revision receipt is unreadable. Reload this project.")
-        return token
+        return token, getattr(getattr(record, "user_data", None), "at", None)
 
     async def commit(self, slot, token):
         if storage._read_only.get():
             raise ValueError("This project operation only reads saved records.")
         if self.queue is None:
             return self.store.data.setdefault("vote." + slot, token)
-        result = await self.queue.add_request({"uniqueKey": slot, "url": "https://example.invalid/" + token})
+        result = await self.queue.add_request({"uniqueKey": slot, "url": "https://example.invalid/" + token, "userData": {"at": now()}})
         return await self.winner(slot) if result.was_already_present else token
+
+    @staticmethod
+    def once(name, number=1):
+        return tag(name if number == 1 else f"{name}.{number}")
+
+    async def elect(self, name, token, unfinished):
+        """Who may do something that happens once, such as making a project. A save that was cut off after it won left
+        nothing behind: its election stays as it is and the next one counts, so of two simultaneous saves one wins."""
+        number = 1
+        while True:
+            slot = self.once(name, number)
+            held, at = await self.receipt(slot)
+            if held is None or self.queue is None or just_now(at) or not await unfinished():
+                return await self.commit(slot, token)
+            number += 1  # also when this very save was the one that was cut off: another one may have gone past it
+
+    async def under_way(self, name):
+        """Was the last election of something that happens once in the last moments? Then it may still be going on."""
+        number, last = 1, None
+        while (receipt := await self.receipt(self.once(name, number)))[0] is not None:
+            number, last = number + 1, receipt[1]
+        return just_now(last)
+
+    async def forget_once(self, name):
+        """Remove every election of something that happens once."""
+        number = 1
+        while number == 1 or await self.winner(self.once(name, number)) is not None:
+            await self.forget(self.once(name, number))
+            number += 1
 
     async def forget(self, slot):
         """Remove one election. Only a project delete uses this, so its name can be saved again later."""
@@ -102,15 +146,33 @@ class RevisionStore:
         from apify.storage_clients._apify._utils import unique_key_to_request_id
         await self.queue.delete_request(unique_key_to_request_id(slot))
 
-    async def version(self, key, rev):
+    async def saved(self, key, rev):
+        """(is this revision taken, its record). A taken revision without a record has lost it: the record went to a
+        store this account no longer uses, or somebody removed it in Apify."""
         base = f"{key}.v.{rev:012d}"
-        token = await self.winner(tag(base))
+        token, at = await self.receipt(tag(base))
         if token is None:
-            return None
+            return False, None
         value = await self.store.get(base + "." + token)
-        if value is None:
-            raise ValueError("The committed private revision could not be loaded. Reload this project.")
-        return value
+        if value is None and just_now(at):  # another window saved it: stepping over it would hide that person's work
+            await asyncio.sleep(LOOK_AGAIN)
+            value = await self.store.get(base + "." + token)
+            if value is None:
+                raise ValueError(JUST_SAVED)
+        return True, value
+
+    async def version(self, key, rev):
+        return (await self.saved(key, rev))[1]
+
+    async def after_lost(self, key, rev):
+        """From `rev` on, the first revision that can be read or that nobody saved yet: (its number, its record)."""
+        size = 1
+        while True:
+            revs = range(rev, rev + size)
+            for number, (taken, value) in zip(revs, await asyncio.gather(*(self.saved(key, n) for n in revs))):
+                if value is not None or not taken:
+                    return number, value
+            rev, size = rev + size, min(size * 2, LOST_WINDOW)
 
     async def latest(self, key, revisions):
         for rev in sorted(revisions, reverse=True):
@@ -142,28 +204,46 @@ class RevisionStore:
             records.extend((key, value) for (key, _), value in zip(batch, values))
         return records
 
-    async def set(self, key, value):
-        base = f"{key}.v.{value['revision']:012d}"
-        token = uuid.uuid4().hex
-        await self.store.set(base + "." + token, {**value, "_mutation": self.mutation})
-        elected = await self.commit(tag(base), token)
-        if elected != token:
+    async def set(self, key, value, *, lost=None):
+        """Save the next version. A revision whose record is lost stays taken, so the save moves on to the next number:
+        nothing is deleted, and of two simultaneous saves still only one wins.
+
+        `lost` is for a record of something that may have happened already, such as an email handed over: it is the
+        sentence to stop with, because stepping over that record could make it happen twice."""
+        rev = value["revision"]
+        while True:
+            base, token = f"{key}.v.{rev:012d}", uuid.uuid4().hex
+            record = {**renumbered(value, rev), "_mutation": self.mutation}
+            await self.store.set(base + "." + token, record)
+            elected = await self.commit(tag(base), token)
+            if elected == token:
+                return record
             if elected is None:
                 raise ValueError("The revision receipt is unavailable. Reload this project.")
-            previous = await self.version(key, value["revision"])
+            previous = await self.version(key, rev)
             await self.store.delete(base + "." + token)
-            if previous["_mutation"] != self.mutation:
-                raise ValueError("Another edit won this revision. Reload the project and review the latest version.")
-            return previous
-        return {**value, "_mutation": self.mutation}
+            if previous is None and lost:
+                raise ValueError(lost)
+            if previous is None:
+                rev, previous = await self.after_lost(key, rev + 1)
+            if previous is not None:
+                if previous["_mutation"] != self.mutation:
+                    raise ValueError("Another edit won this revision. Reload the project and review the latest version.")
+                return previous
 
     async def replay(self, key, data):
         expected = data.get("expected_revision", 0)
         if type(expected) is int and 0 <= expected < 10**12 - 1:
-            value = await self.version(key, expected + 1)
+            _, value = await self.after_lost(key, expected + 1)
             if value and value.get("_mutation") == self.mutation:
                 return value
         return None
+
+
+def renumbered(value, rev):
+    """The same record under a later number. A field that names the revision being saved moves with it."""
+    return {name: rev if name == "revision" or (name.endswith("_revision") and item == value["revision"]) else item
+            for name, item in value.items()}
 
 
 def visible(record):

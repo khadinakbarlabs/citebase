@@ -38,16 +38,19 @@ def word(source):
 
 
 class SpeedTests(unittest.TestCase):
-    def test_a_site_with_thousands_of_links_is_joined_quickly(self):
-        source, pages = random.Random(7), []
-        for n in range(15):
-            menu = "".join(f'<a href="/products/{word(source)}">Zed {word(source)} {word(source)}</a>' for _ in range(160))
-            cards = "".join(f'<a href="/services/{word(source)}">Zed {word(source)} {word(source)}</a>' for _ in range(80))
-            pages.append(read(f"<html lang=en><nav>{menu}</nav><main>{cards}</main>", f"/p{n}" if n else "/", min(n, 1)))
-        began = time.monotonic()
-        out = build(*pages)
-        self.assertLess(time.monotonic() - began, 2)
-        self.assertTrue(out["offers"])
+    def test_a_site_with_thousands_of_links_is_joined_in_step_with_their_number(self):
+        def cost(links):
+            source, pages, spent = random.Random(7), [], []
+            for n in range(15):
+                menu = "".join(f'<a href="/products/{word(source)}">Zed {word(source)} {word(source)}</a>' for _ in range(links))
+                cards = "".join(f'<a href="/services/{word(source)}">Zed {word(source)} {word(source)}</a>' for _ in range(links // 2))
+                pages.append(read(f"<html lang=en><nav>{menu}</nav><main>{cards}</main>", f"/p{n}" if n else "/", min(n, 1)))
+            for _ in range(3):  # the best of three: other programs only ever add time
+                began = time.thread_time()
+                self.assertTrue(build(*pages)["offers"])
+                spent.append(time.thread_time() - began)
+            return min(spent)
+        self.assertLess(cost(160), 4 * cost(40))  # four times the links, never more than four times the work, on any computer
 
 
 class AddressTests(unittest.TestCase):

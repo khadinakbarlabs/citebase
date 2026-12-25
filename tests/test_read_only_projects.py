@@ -53,7 +53,7 @@ class ProjectReads(unittest.IsolatedAsyncioTestCase):
         return self.resources[value.removeprefix("acct~").removesuffix("-id")]
 
     def enable(self, name, access="RESTRICTED"):
-        self.names[name] = Obj(id=name + "-id", user_id="owner", general_access=access)
+        self.names[name] = Obj(id=name + "-id", name=name, user_id="owner", general_access=access)
 
     async def test_new_account_directory_is_empty_and_specific_project_is_missing(self):
         async with work_auth.legacy_scope("get_history", {}):

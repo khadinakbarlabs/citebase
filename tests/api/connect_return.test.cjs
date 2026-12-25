@@ -42,11 +42,13 @@ wpSite.transport = async url => {
 global.fetch = async (url, options = {}) => {
   url = String(url);
   if (url.startsWith('https://api.apify.com/v2/')) {
-    const path = url.slice(25), store = 'store' + account;
+    const path = url.slice(25), second = 'citebase-projects-v2-me1rsyfkhb634kvyr';
     if (mode === 'apify down') return reply({}, 500);
     if (path === 'users/me') return reply({data: {id: account, username: account}});
     const named = /^key-value-stores\/[^/]+~(.+)$/.exec(path);
-    if (named) return named[1] === 'citebase-projects' || mode === 'two stores' ? reply({data: {id: store, name: named[1], userId: account, generalAccess: 'RESTRICTED'}}) : reply({}, 404);
+    if (path.startsWith('key-value-stores') && mode === 'store refused') return reply({}, 403);
+    if (named) return named[1] === 'citebase-projects' || (named[1] === second && mode === 'two stores') ? reply({data: {id: (named[1] === second ? 'second' : 'store') + account,
+      name: named[1], userId: account, generalAccess: mode === 'not restricted' ? 'FOLLOW_USER_SETTING' : 'RESTRICTED'}}) : reply({}, 404);
     if (options.method === 'PUT') { if (mode === 'apify will not save') return reply({}, 500); records.set(path, JSON.parse(options.body)); return reply({}, 201); }
     // "Other account": the same address name does not exist in the third account.
     if (path.endsWith('/p.my-shop.meta')) return account === 'ownerthree' ? reply({}, 404) : reply({project: 'my-shop', brand: {site: 'https://shop.example'}});
@@ -129,7 +131,8 @@ const CASES = {
   'signed out': {word: 'signed-out', before: () => { signedIn = false; }},
   'another account that has the same project name': {word: 'account', before: () => { account = 'ownertwo'; }},
   'another account without this project': {word: 'account', away: true, before: () => { account = 'ownerthree'; }},
-  'the project sits in two stores': {word: 'failed', before: () => { mode = 'two stores'; }},
+  'Apify refuses the project’s store': {word: 'store', before: () => { mode = 'store refused'; }},
+  'the project’s store is no longer private': {word: 'store', before: () => { mode = 'not restricted'; }},
   'Apify busy': {word: 'apify', before: () => { mode = 'apify down'; }},
   'Apify will not save': {word: 'apify', before: () => { mode = 'apify will not save'; }},
   'no code in the address': {word: 'failed', skip: ['wordpress'], query: (app, state) => ({state})}
@@ -326,6 +329,60 @@ test('switched off or badly set up while someone is away: still a page, not JSON
       assert.equal(res.statusCode, 303, app + ' ' + res.body);
       assert.match(res.headers.Location, /^\/app\/#\//, app);
     } finally { process.env[address] = good; }
+  }
+});
+
+test('an account with both project stores: all eight apps connect, and keep the sign-in where the engine reads', async () => {
+  for (const app of APPS) {
+    fresh(); mode = 'two stores';
+    const b = browser(), {state} = await b.start(app), res = await b.back(app, yes(app, state));
+    assert.equal(res.headers.Location, SITE + '/app/#/p/my-shop/connections', app);
+    const kept = [...records.keys()].filter(key => /records\/(?:oauth\.|wordpress\.)/.test(key));
+    assert.ok(kept.length && kept.every(key => key.startsWith('key-value-stores/secondownerone/')), app + ' ' + kept);
+  }
+});
+
+test('a project store that cannot be opened: one sentence and one reason from all eight apps, and nothing is saved', async () => {
+  const seen = {};
+  for (const [name, reason, status] of [['store refused', 'refused', 403], ['not restricted', 'sharing', 409], ['other account', 'missing', 409], ['apify down', 'busy', 503]]) {
+    for (const app of APPS) for (const body of [{action: 'status'}, {action: 'connect', shop: 'my-store'}]) {
+      if (reason === 'busy' && body.action === 'connect') continue;   // three tries take most of a second for each app
+      fresh();
+      if (name === 'other account') account = 'ownerthree'; else mode = name;
+      const res = await browser().ask(app, 'POST', '/api/' + app + '/', {project: 'my-shop', service: app === 'microsoft' ? 'outlook' : 'gsc', ...body});
+      const {error, store, ...rest} = JSON.parse(res.body);
+      assert.deepEqual([res.statusCode, store, rest], [status, reason, {}], app + ', ' + name + ', ' + body.action);
+      (seen[reason === 'sharing' ? 'sharing' : 'closed'] = seen[reason === 'sharing' ? 'sharing' : 'closed'] || new Set()).add(error);
+      assert.equal(records.size, 0, app);
+    }
+  }
+  for (const sentences of Object.values(seen)) {
+    assert.equal(sentences.size, 1, [...sentences].join(' | '));
+    assert.doesNotMatch([...sentences][0], /reconnect|google|!|\b(charge|cost|price|fee|credit)/i);
+  }
+});
+
+test('a failure after the store was opened keeps the careful sentence of its own app', async () => {
+  for (const app of APPS) {
+    fresh(); mode = 'apify will not save';
+    const res = await browser().ask(app, 'POST', '/api/' + app + '/', {project: 'my-shop', service: app === 'microsoft' ? 'outlook' : 'gsc', action: 'disconnect'});
+    const body = JSON.parse(res.body);
+    assert.equal(body.store, undefined, app + ' ' + res.body);
+  }
+});
+
+test('a saved sign-in that cannot be read (copied from the other store, or an older key) counts as none', async () => {
+  for (const app of APPS) {
+    fresh();
+    const b = browser(), {state} = await b.start(app);
+    await b.back(app, yes(app, state));
+    // The same bytes under the second store: a sign-in is sealed to the store it was saved in.
+    for (const [key, value] of [...records]) records.set(key.replace('storeownerone', 'secondownerone'), value);
+    mode = 'two stores';
+    const ask = action => b.ask(app, 'POST', '/api/' + app + '/', {project: 'my-shop', service: app === 'microsoft' ? 'outlook' : 'gsc', action});
+    const res = await ask('status');
+    assert.deepEqual([res.statusCode, JSON.parse(res.body).connected], [200, false], app + ' ' + res.body);
+    assert.equal((await ask('disconnect')).statusCode, 200, app);
   }
 });
 

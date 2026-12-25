@@ -131,6 +131,16 @@ test('back from Google with several matches, or none: the chooser opens by itsel
  }
 });
 
+test('a report is read again after a week, and after a day when the last one brought nothing',async()=>{
+ const readAgain=async(days,count)=>{
+  const observed_at=new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+  const {calls}=await mount('gsc',{status:{configured:true,connected:true,property:'sc-domain:featuredforge.com',last_import:{property:'sc-domain:featuredforge.com',observed_at,count}},
+   sync:{startDate:'2026-11-01',endDate:'2026-11-28',count:3}});
+  return calls.filter(c=>c.action==='sync').length;
+ };
+ assert.deepEqual([await readAgain(0,0),await readAgain(1,0),await readAgain(3,12),await readAgain(7,12)],[0,1,0,1]);
+});
+
 test('a return meant for another project or service opens nothing',async()=>{
  const {CB,asked}=load(async()=>({ok:true,json:async()=>({configured:true,connected:true,property:null})}));
  CB.connectSteps.leave('gsc','another-project');
@@ -172,8 +182,7 @@ test('a failed step offers Retry and Reconnect; an ended sign-in offers Sign in 
  replies.sync={refused:{error:'Your Google sign-in ended. Sign in again.',expired:true}};
  await click('Import 28 days');
  assert.equal(seen.at(-1).expired,true);
- assert.deepEqual(buttons().slice(-1),['Sign in again']);
- assert.equal(buttons().includes('Retry'),false);
+ assert.deepEqual(buttons(),['Sign in again','Disconnect'],'only what still works, the way back first');
  await click('Sign in again');
  assert.equal(calls.at(-1).action,'connect');assert.deepEqual(asked.went,['https://accounts.google.com/x']);
 });

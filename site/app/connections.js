@@ -51,7 +51,7 @@
   function summary(tones) {
     var count = function (t) { return tones.filter(function (x) { return x === t; }).length; };
     var good = count('good'), action = count('action'), off = count('off'), checking = count('checking');
-    if (!good && !action && !checking) return 'Nothing connected yet';
+    if (!good && !action && !checking) return count('unread') ? '' : 'Nothing connected yet';
     var parts = good ? [good + ' ready'] : [];
     if (action) parts.push(action + (action === 1 ? ' needs action' : ' need action'));
     if (checking) parts.push('checking the rest…');
@@ -97,6 +97,7 @@
   // A sign-in this tab came back from without a connection. Read once; kept while this same address is open, because the
   // page can be drawn again (a finished import, new look settings) before anyone has read it.
   var cameBack = null;
+  var asked = null; // the card whose Try again drew the page again
   function returned(slug) {
     var fresh = CB.connectSteps.problem(slug);
     if (fresh) cameBack = { problem: fresh, address: location.hash };
@@ -109,12 +110,15 @@
     return CB.connectSteps.start(problem.card, slug);
   }
 
-  function render(body, d, slug) {
+  function render(body, d, slug, reload) {
     var h = CB.h, icon = CB.journey.icon, live = Boolean(CB.googleUI && CB.hasProjectWork && !CB.demo);
     if (live) CB.connectSteps.here(slug);
     var cards = [], total = h('p', { class: 'cn-summary', 'aria-live': 'polite' });
     // One short line: how many are ready, need action or are not set up.
     function refreshSummary() { total.textContent = summary(cards.map(function (c) { return c.tone; })); }
+    function checkAgain() { reload(); }
+    // The project's own storage could not be opened: every card has that same trouble, so it is said once, here.
+    var stuck = h('div', { class: 'read-failed', role: 'alert', hidden: true }, h('p'), h('button', { type: 'button', class: 'btn tiny', text: 'Try again', onclick: function () { asked = null; checkAgain(); } }));
 
     function card(opts) {
       var dot = h('span', { class: 'cn-dot', 'aria-hidden': 'true' }), word = h('span', { class: 'cn-word' });
@@ -143,22 +147,31 @@
         what.hidden = !(entry.open && hasMore);
         account.hidden = !account.textContent || !(entry.open && hasMore); sync.hidden = !sync.textContent || !(entry.open && hasMore);
         detail.hidden = !detail.textContent || (calm && !(entry.open && hasMore));
-        if (entry.slot) entry.slot.hidden = calm && !entry.open;
+        // Not checked: no button that guesses whether the app was ever connected.
+        if (entry.slot) entry.slot.hidden = entry.tone === 'unread' || (calm && !entry.open);
       }
       toggle.addEventListener('click', function () { entry.open = !entry.open; layout(); });
       entry.openUp = function () { if (!toggle.hidden) { entry.open = true; layout(); } };
       entry.layout = layout;
-      // Right under the name, whatever state the card is in: what happened, and the way to start again.
+      // Right under the name, whatever state the card is in: what happened, and the way to start again when there is one.
       entry.tell = function (text, again) {
         var line = h('p', { text: text }), retry = h('button', { type: 'button', class: 'btn tiny', text: 'Try again' });
         retry.addEventListener('click', async function () {
           retry.disabled = true;
           try { await again(); } catch (e) { line.textContent = CB.plainMessage(e.message); } finally { retry.disabled = false; }
         });
-        entry.told = h('div', { class: 'cn-detail' }, h('div', { class: 'read-failed', role: 'alert' }, line, retry));
+        if (entry.told) entry.told.remove();
+        entry.told = h('div', { class: 'cn-detail' }, again ? h('div', { class: 'read-failed', role: 'alert' }, line, retry) : h('div', { role: 'status' }, line));
         node.insertBefore(entry.told, node.children[1]);
       };
       entry.set = function (s) {
+        if (s.store) {
+          stuck.firstChild.textContent = s.store; stuck.hidden = false;
+          // A press on this card is answered on this card: the line at the top of the page can be out of sight.
+          if (asked === opts.key || (entry.tone !== 'checking' && entry.tone !== 'unread')) s = Object.assign({}, s, { detail: s.store, retry: function () { asked = opts.key; checkAgain(); } });
+        }
+        else if (s.tone === 'unread' && !s.retry) s = Object.assign({ retry: checkAgain }, s);
+        if (asked === opts.key && !s.store && s.tone !== 'checking') asked = null; // it had its answer: a later visit says it at the top again
         // Connected after all, without leaving the page (WordPress with a code): the old news goes.
         if (entry.told && s.tone === 'good' && (entry.tone === 'off' || entry.tone === 'action')) { entry.told.remove(); entry.told = null; cameBack = null; }
         // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.
@@ -291,6 +304,7 @@
     body.appendChild(h('div', { class: 'cn-page' },
       h('header', { class: 'cn-intro' }, h('h2', { class: 'cn-title', 'aria-describedby': 'cn-lede', title: 'Every place Citebase gets data for this project, and what each one needs.', text: 'Connections' }),
         h('p', { id: 'cn-lede', hidden: true, text: 'Every place Citebase gets data for this project, and what each one needs.' }), total),
+      stuck,
       group('Live connections', 'Read-only. You approve sending. Disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
       group('Through your AI assistant', 'Citebase never reads your inbox.', [replies]),
       group('Data you paste in a chat', 'Paste a file into a chat. No sign-in.', [bots, traffic]),
@@ -326,20 +340,23 @@
     card.slot.appendChild(actions);
     card.set(gmailStatus(null));
     function button(text, run, ghost) {
-      var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn' }, CB.journey.icon('logo-google', 'g-logo sm'), h('span', { text: text }));
+      var mark = text === 'Disconnect' ? null : CB.journey.icon('logo-google', 'g-logo sm'); // the mark leads to Google
+      var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn' }, mark, h('span', { text: text }));
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(gmailStatus({ error: e.message })); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { card.set(gmailStatus({ error: e.message, store: e.store })); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       var state;
-      try { state = await mail.status(slug); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await mail.status(slug); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       if (!active()) return;
       card.set(gmailStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;
       var connect = function () { return mail.connect(slug, active, 'connections'); };
+      // Google does not tell when a sign-in ended, so the way to renew it is always here.
+      if (state.connected) button('Reconnect Gmail', connect, true);
       if (state.connected) button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('gmail', async function () { await mail.disconnect(slug); await load(); });
       }, true);

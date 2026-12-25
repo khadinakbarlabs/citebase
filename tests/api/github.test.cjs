@@ -117,6 +117,12 @@ test('refresh tokens rotate once and a parallel rotation is picked up', async t 
   const rotated = {access: 'ghu_other', access_expires: now + 3600_000, refresh: 'ghr_other'};
   assert.equal((await auth.liveToken(cfg, stale, {save: async () => assert.fail('no save'), reload: async () => rotated}, now)).token, 'ghu_other');
   await assert.rejects(auth.liveToken(cfg, stale, {save: async () => {}, reload: async () => stale}, now), e => e.status === 401);
+  // GitHub that is only down or busy says nothing about the sign-in, so nobody is sent to sign in again for that.
+  for (const answer of [async () => new Response('', {status: 503}), async () => new Response('', {status: 429}), async () => { throw new TypeError('fetch failed'); },
+    async () => { throw new DOMException('too slow', 'TimeoutError'); }]) {
+    t.mock.method(global, 'fetch', answer);
+    await assert.rejects(auth.liveToken(cfg, stale, {save: async () => {}, reload: async () => stale}, now), e => e.status !== 401 && e.code !== 'reauth');
+  }
 });
 
 /* ---------- full flow ---------- */

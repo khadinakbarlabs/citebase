@@ -133,7 +133,7 @@ module.exports = async function wordpressHandler(req, res) {
     if (typeof project !== 'string' || !PROJECT.test(project)) return stop('failed', 400, {error: 'Choose a saved project.'});
     const api = (path, opts) => storage.apifyStorage(access, path, opts);
     const store = await storage.projectStorage('dashboard_storage_review', {project}, api);
-    if (store.access !== 'RESTRICTED') return stop('failed', 409, {error: 'Set this project store to Restricted in Apify before connecting WordPress.'});
+    if (store.access !== 'RESTRICTED') return stop('store', 409, storage.NOT_RESTRICTED);
     const base = 'key-value-stores/' + store.id + '/records/';
     const meta = await api(base + 'p.' + project + '.meta');
     const projectSite = meta?.brand?.site || meta?.brand?.domain;
@@ -364,6 +364,7 @@ module.exports = async function wordpressHandler(req, res) {
     const code = error instanceof site.Upstream ? error.status + ' ' + error.code : error?.code || error?.name || 'error';
     console.error('wordpress:', String(code).replace(/[^\w .-]/g, '').slice(0, 60));
     if (callback) return visit.fail(error);
+    if (error?.store) return json(error.status, {error: error.message, store: error.store});
     if (error instanceof site.Upstream && [401, 403].includes(error.status))
       return json(409, {error: 'WordPress refused this request. Choose Reconnect WordPress. If it keeps happening, check that your account can still edit this site.'});
     return json(400, {error: 'Could not confirm this WordPress step. Check your WordPress drafts before trying again.'});

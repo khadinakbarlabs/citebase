@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
-const {projectStorage,apifyStorage}=require('./actor');
+const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const {dispatch}=require('./_lib/google-mail');
 const reporting=require('./_lib/google-reporting');
 const {pageFilter}=reporting;
@@ -66,7 +66,7 @@ module.exports=async function(req,res){
   if(service==='gbp'&&!gbpEnabled())return stop('failed',body.action==='status'?200:503,{configured:false,error:'Google Business Profile is not switched on for this Citebase website yet.'});
   const api=(path,opts)=>apifyStorage(access,path,opts);
   const store=await projectStorage('dashboard_storage_review',{project},api);
-  if(store.access!=='RESTRICTED')return stop('failed',409,{error:'Set this project store to Restricted in Apify before connecting Google.'});
+  if(store.access!=='RESTRICTED')return stop('store',409,NOT_RESTRICTED);
   const base='key-value-stores/'+store.id+'/records/';
   const meta=await api(base+'p.'+project+'.meta');
   const site=meta?.brand?.site||meta?.brand?.domain;
@@ -92,7 +92,8 @@ module.exports=async function(req,res){
    return json(200,{url:'https://accounts.google.com/o/oauth2/v2/auth?'+params});
   }
   const stored=await api(record);
-  const conn=stored?.ciphertext?crypt(key,binding,stored.ciphertext,true):null;
+  // A sign-in sealed for another store or with an older key cannot be opened: the same as none, so it can be connected again.
+  let conn=null;try{conn=stored?.ciphertext?crypt(key,binding,stored.ciphertext,true):null;}catch{conn=null;}
   // Each encrypted credential write has a fresh IV. Its fingerprint also identifies pre-generation grants.
   const generation=conn?.refresh?crypto.createHash('sha256').update(stored.ciphertext).digest('hex'):null;
   const selectionRecord=record+'.property.'+generation;
@@ -180,7 +181,7 @@ module.exports=async function(req,res){
   }
   const found=service==='gbp'?await business.scan(google,site):await reporting.scan(service,google,site),choices=found.choices;
   await requireActive();
-  if(body.action==='properties')return json(200,{choices:choices.map(({id,label})=>({id,label})),
+  if(body.action==='properties')return json(200,{choices:choices.map(({id,label,other})=>({id,label,...(other?{other}:{})})),
    website:found.website,checked:found.checked,unverified:found.unverified,others:found.others,rest:found.rest||[]});
   const property=body.action==='select'?body.property:await selectedProperty();
   const selected=choices.find(p=>p.id===property);
@@ -219,5 +220,6 @@ module.exports=async function(req,res){
   return json(200,{...summary,property,saved:summary.count>0,...(months?{months_kept:months.kept,months_saved:months.saved}:{})});
  }catch(error){
   if(callback)return visit.fail(error);
+  if(error?.store)return json(error.status,{error:error.message,store:error.store});
   if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});return json(400,{error:'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.'});}
 };

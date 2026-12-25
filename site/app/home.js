@@ -352,8 +352,9 @@
         var gsc = searchReport(d, got.research_get);
         return { projectWork: true, queue: got.outreach_queue, prospects: got.prospects_list ? got.prospects_list.prospects : null,
           actions: got.actions_list ? got.actions_list.actions : null, research: got.research_get, mail: mail, gsc: gsc,
-          // true only when the Google page was read and is empty; undefined when that is not known.
-          gscEmpty: !CB.googleUI || gsc === undefined ? undefined : !hasSearchData(gsc),
+          // true only when the Google page was read and nothing fills it; undefined when that is not known. A connected
+          // Search Console can have no searches yet: asking to connect it again would lead nowhere.
+          gscEmpty: !CB.googleUI || gsc === undefined ? undefined : !hasSearchData(gsc) && !(gsc && gsc.provenance === 'google_sync'),
           missed: ops.filter(function (op) { return !got[op]; }) };
       });
     });

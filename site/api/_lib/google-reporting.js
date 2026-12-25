@@ -9,8 +9,11 @@ function siteUrl(site){
  return url;
 }
 function pathOf(url){return url.pathname.replace(/\/+$/,'');}
+// To its owner "www." and http or https are one website. Google keeps them apart, so every rule here takes both.
+const bareHost=url=>url.hostname.replace(/^www\./,'');
+const hostsOf=url=>[bareHost(url),'www.'+bareHost(url)];
 function ancestor(prefix,site){
- return prefix.origin===site.origin && (pathOf(prefix)===pathOf(site)||site.pathname.startsWith(pathOf(prefix)+'/'));
+ return /^https?:$/.test(prefix.protocol) && bareHost(prefix)===bareHost(site) && prefix.port===site.port && (pathOf(prefix)===pathOf(site)||site.pathname.startsWith(pathOf(prefix)+'/'));
 }
 const escapeRegex=value=>Array.from(value,c=>'\\^$.*+?()[]{}|'.includes(c)?'\\'+c:c).join('');
 function covers(property,site){
@@ -18,7 +21,7 @@ function covers(property,site){
   const url=siteUrl(site);
   if(property.startsWith('sc-domain:')){
    const domain=property.slice(10).toLowerCase();
-   return url.hostname===domain||url.hostname.endsWith('.'+domain);
+   return hostsOf(url).some(host=>host===domain||host.endsWith('.'+domain));
   }
   const prefix=new URL(property);
   return ancestor(prefix,url);
@@ -33,9 +36,12 @@ async function scan(service,api,site){
  if(service==='gsc'){
   const data=await api('https://www.googleapis.com/webmasters/v3/sites');
   const entries=data.siteEntry||[];
-  const matching=entries.filter(p=>covers(p.siteUrl,site));
+  // Best first: a domain property holds every address of the site, then comes the one for the saved address itself.
+  // An address property counts exactly its own spelling, so one for another spelling can be empty: it is marked `other`.
+  const rank=p=>p.siteUrl.startsWith('sc-domain:')?0:new URL(p.siteUrl).origin===siteUrl(site).origin?1:2;
+  const matching=entries.filter(p=>covers(p.siteUrl,site)).sort((a,b)=>rank(a)-rank(b));
   return {website:website(site),checked:entries.length,
-   choices:matching.filter(p=>p.permissionLevel!=='siteUnverifiedUser').map(p=>({id:p.siteUrl,label:p.siteUrl})),
+   choices:matching.filter(p=>p.permissionLevel!=='siteUnverifiedUser').map(p=>({id:p.siteUrl,label:p.siteUrl,...(rank(p)===2?{other:true}:{})})),
    unverified:matching.filter(p=>p.permissionLevel==='siteUnverifiedUser').map(p=>p.siteUrl).slice(0,MAX_OTHERS),
    others:entries.filter(p=>!covers(p.siteUrl,site)&&p.permissionLevel!=='siteUnverifiedUser').map(p=>p.siteUrl).slice(0,MAX_OTHERS),
    rest:[...matching.filter(p=>p.permissionLevel==='siteUnverifiedUser').map(p=>({label:p.siteUrl,why:'unverified'})),
@@ -121,11 +127,11 @@ async function pagePairs(id,api,filter,startDate,endDate){
 }
 // Only pages on the project's website (and under its path, when it has one).
 function pageFilter(site){
- const url=siteUrl(site);
- return {filters:[{dimension:'page',operator:'includingRegex',expression:'^'+escapeRegex(url.origin)+escapeRegex(pathOf(url))+'(/|[?]|$)'}]};
+ const url=siteUrl(site),own=bareHost(url)+(url.port?':'+url.port:'')+pathOf(url);
+ return {filters:[{dimension:'page',operator:'includingRegex',expression:'^https?://(www\\.)?'+escapeRegex(own)+'(/|[?#]|$)'}]};
 }
-async function searchReport(id,api,url,path,day){
- const filter={filters:[{dimension:'page',operator:'includingRegex',expression:'^'+escapeRegex(url.origin)+path+'(/|[?]|$)'}]};
+async function searchReport(id,api,site,day){
+ const filter=pageFilter(site);
  const startDate=day(30),endDate=day(3),previousStart=day(58),previousEnd=day(31);
  const [now,before]=await Promise.all([searchWindow(id,api,filter,startDate,endDate,LIMITS),
   searchWindow(id,api,filter,previousStart,previousEnd,PREVIOUS_LIMITS)]);
@@ -141,10 +147,10 @@ async function report(service,id,api,site,streams){
  const url=siteUrl(site),path=escapeRegex(pathOf(url));
  const day=offset=>new Date(Date.now()-offset*86400000).toISOString().slice(0,10);
  const startDate=day(30),endDate=day(3);
- if(service==='gsc')return searchReport(id,api,url,path,day);
+ if(service==='gsc')return searchReport(id,api,site,day);
  const host=url.hostname;
  if(!streams?.length||url.port)throw Error('Cannot establish exact Analytics stream');
- const filters=[{fieldName:'hostName',stringFilter:{matchType:'EXACT',value:host,caseSensitive:false}},
+ const filters=[{fieldName:'hostName',inListFilter:{values:hostsOf(url),caseSensitive:false}},
   {fieldName:'pagePath',stringFilter:{matchType:'FULL_REGEXP',value:'^'+path+'(/.*|$)',caseSensitive:true}},
   {fieldName:'streamId',inListFilter:{values:streams}}];
  const data=await api('https://analyticsdata.googleapis.com/v1beta/'+id+':runReport',{dateRanges:[{startDate,endDate}],dimensions:[{name:'sessionSource'}],metrics:[{name:'sessions'}],dimensionFilter:{andGroup:{expressions:filters.map(filter=>({filter}))}},limit:'5000'});

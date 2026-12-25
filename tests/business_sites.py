@@ -27,13 +27,16 @@ def page(title, body, *, lang="en", description="", head="", nav="", footer="") 
             f'<meta name="viewport" content="width=device-width">{head}</head><body>{nav}{cookie}<main>{body}</main>{footer}</body></html>')
 
 
-def serve(host: str, pages: dict[str, str], *, robots: str = "User-agent: *\nAllow: /\n"):
-    """Patches the crawler's network calls so `host` answers from `pages`. Returns a context manager; `.seen` lists reads."""
+def serve(host: str, pages: dict[str, str], *, robots: str = "User-agent: *\nAllow: /\n", moved: dict[str, str] | None = None):
+    """Patches the crawler's network calls so `host` answers from `pages`. Returns a context manager; `.seen` lists reads.
+    `moved` holds other addresses, each forwarding all of its pages to one page: {"old.example": "https://new.example/"}."""
     seen: list[str] = []
 
     def fetch(url: str) -> dict:
         parts = sa.urllib.parse.urlsplit(url)
         path = parts.path or "/"
+        if parts.netloc in (moved or {}):
+            return {"url": url, "status": 301, "headers": {"location": moved[parts.netloc]}, "body": b"", "ms": 1}
         if parts.netloc == host and parts.scheme == "https" and path == "/robots.txt":
             return {"url": url, "status": 200, "headers": {"content-type": "text/plain"}, "body": robots.encode(),
                     "ms": 1}

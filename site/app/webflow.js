@@ -30,12 +30,12 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json().catch(function () { return {}; });
-    if (!response.ok && !(action === 'status' && data.configured === false)) throw Error(data.error || 'Webflow is unavailable.');
+    if (!response.ok && !(action === 'status' && data.configured === false)) throw Object.assign(Error(data.error || 'Webflow is unavailable.'), { store: data.store });
     return data;
   }
   var cached = {};
   function status(project, fresh) {
-    if (fresh || !cached[project]) cached[project] = call(project, 'status').catch(function (e) { return { error: e.message, unchecked: true }; });
+    if (fresh || !cached[project]) cached[project] = call(project, 'status').catch(function (e) { delete cached[project]; return { error: e.message, store: e.store, unchecked: true }; });
     return cached[project];
   }
 
@@ -44,7 +44,7 @@
     var b = CB.h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
     b.addEventListener('click', async function () {
       b.disabled = true;
-      try { await run(b); } catch (e) { if (onError) onError(e.message); } finally { b.disabled = false; }
+      try { await run(b); } catch (e) { if (onError) onError(e.message, e); } finally { b.disabled = false; }
     });
     return b;
   }
@@ -166,7 +166,7 @@
           button('Publish', async function () {
             if (!tick.checked) { say('Tick the box first if you want this article live.'); return; }
             await call(project, 'article_publish', { id: a.id, version: a.version, confirm: true, publish_live: true });
-            say('Published. It is now live on your website.'); await loadArticles(); status(project, true);
+            say('Published. It is now live on your website.'); status(project, true); await showArticles();
           }, false, say));
       }
       return row;
@@ -191,12 +191,13 @@
           var article = {};
           Object.keys(inputs).forEach(function (k) { article[k] = inputs[k].value; });
           await call(project, 'article_save', id ? { id: id, article: article } : { article: article });
-          editor.replaceChildren(); say('Saved. Read it once more, then approve it.'); await loadArticles();
+          editor.replaceChildren(); say('Saved. Read it once more, then approve it.'); await showArticles();
         }, false, say), button('Cancel', function () { editor.replaceChildren(); }, true))));
       inputs.title.focus();
     }
     function showFixes() { loadFixes().catch(function (e) { fixes.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); }); }
-    function showArticles() { loadArticles().catch(function (e) { articles.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); }); }
+    // A button that waits for this stays locked until the list is read again. What it did stays said when that fails.
+    function showArticles() { return loadArticles().catch(function (e) { articles.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); }); }
     showFixes(); showArticles();
   }
 
@@ -207,7 +208,7 @@
     card.slot.append(picker, note, actions);
     card.set(webflowStatus(null));
     var active = function () { return actions.isConnected; };
-    var fail = function (message) { card.set(webflowStatus({ error: message })); };
+    var fail = function (message, e) { card.set(webflowStatus({ error: message, store: e.store })); };
     var S = CB.connectSteps;
     // The shared chooser: every Webflow site the account holds, with only the one on this website open to pick.
     function choosing(kind, extra) {
@@ -249,12 +250,13 @@
       }
       actions.append(button('Send to Webflow', function () { sendDialog(project, function () { load(true); }); }),
         button('Change', function () { choose('site'); }, true, fail),
-        button(state.collection ? 'Change blog collection' : 'Choose blog collection', function () { choose('collection'); }, true, fail), disconnect);
+        button(state.collection ? 'Change blog collection' : 'Choose blog collection', function () { choose('collection'); }, true, fail),
+        button('Reconnect Webflow', connect, true, fail), disconnect);
     }
-    load().catch(function (e) { fail(e.message); });
+    load().catch(function (e) { fail(e.message, e); });
   }
 
   // True when Webflow is signed in and a site is chosen (the same rule the "Send to Webflow" button uses).
-  function isConnected(project) { return status(project).then(function (state) { return !!(state && state.connected && state.site); }, function () { return false; }); }
+  function isConnected(project) { return status(project).then(function (state) { return state.unchecked ? null : !!(state.connected && state.site); }, function () { return null; }); }
   CB.webflowUI = { SETTLE_MS: SETTLE_MS, tooSoon: tooSoon, manage: manage, fixButton: fixButton, isConnected: isConnected, sendDialog: sendDialog, status: webflowStatus, sentLabel: sentLabel };
 })();

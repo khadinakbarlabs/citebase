@@ -30,7 +30,9 @@
       foot.appendChild(btn);
     });
     dlg.appendChild(h('div', { class: 'dlg-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: leave }, CB.icon ? CB.icon('x', 'ic') : '×')));
-    dlg.appendChild(h('div', { class: 'dlg-body' }, body));
+    var middle = h('div', { class: 'dlg-body' }, body);
+    dlg.appendChild(middle);
+    answersInSight(dlg, middle, foot);
     if (buttons && buttons.length) dlg.appendChild(foot);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); leave(); });
     dlg.addEventListener('cb-route', close);
@@ -38,6 +40,25 @@
     document.body.appendChild(dlg); dlg.showModal();
     return { close: close, el: dlg, foot: foot };
   };
+  // The button row of a window is always in sight, so what a press there says further up or down is scrolled into sight.
+  // From the moment the person goes on in the window, nothing moves under their hands.
+  function answersInSight(dlg, middle, foot) {
+    if (!window.MutationObserver) return;
+    var says = '[role="alert"], [role="status"], [aria-live]', pressed = false;
+    foot.addEventListener('click', function () { pressed = true; }, true);
+    ['pointerdown', 'keydown', 'wheel', 'click'].forEach(function (act) { // a click comes with every press, also where no pointer is told
+      dlg.addEventListener(act, function (event) { if (!foot.contains(event.target)) pressed = false; }, { capture: true, passive: true });
+    });
+    new MutationObserver(function (changes) {
+      if (pressed) changes.some(function (change) {
+        var node = change.addedNodes[0] || change.target, el = node.nodeType === 1 ? node : node.parentElement;
+        var said = el && (el.closest(says) || el.querySelector(says));
+        if (!said || !middle.contains(said) || !said.textContent.trim()) return false;
+        said.scrollIntoView({ block: 'nearest' });
+        return true;
+      });
+    }).observe(middle, { childList: true, characterData: true, subtree: true });
+  }
   // A window opened from a link (for example Outreach "?open=…") must not stay on top of another page: when the
   // address changes to a different page, by Back, Forward or a link, every window opened on the old page closes.
   // A flow that closes its own window before it moves on is not affected, and a new "?…" on the same page is not a move.
@@ -542,6 +563,15 @@
     });
     input.focus(); input.select();
   };
+  // Schedules the person made in Apify that also do other work: only they can take the deleted project out of them.
+  function stillOn(names) {
+    var one = names.length === 1;
+    F.dialog('Still on in Apify', h('div', { class: 'form del-form' },
+      h('p', {}, (one ? 'A schedule you made in Apify also checks this website: ' : 'Schedules you made in Apify also check this website: '), h('b', { text: names.join(', ') }), '.'),
+      h('p', { text: 'Take this website out of ' + (one ? 'it' : 'them') + ' there, or the next run adds the project again.' }),
+      h('p', {}, h('a', { class: 'ext', href: 'https://console.apify.com/schedules', target: '_blank', rel: 'noopener noreferrer', text: 'Open your schedules in Apify' }))),
+      [{ label: 'Close' }]);
+  }
   F.deleteProject = function (project, name, done) {
     if (sampleOnly()) return;
     var input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
@@ -558,13 +588,14 @@
       running = true; input.disabled = true; busy(btn, true, 'Deleting…');
       CB.clear(status).appendChild(h('p', { class: 'del-busy' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
         'Stopping checks and deleting records. This can take a minute.'));
-      CB.work(project, 'project_delete', { confirm: project }).then(function () {
+      CB.work(project, 'project_delete', { confirm: project }).then(function (r) {
         J.forgetProject(project);
         CB.accountSettings.drop(project);
         close(); CB.refresh(); CB.toast((name || project) + ' deleted');
         // Leave the deleted project's pages. Someone who already moved on stays where they are.
         if (location.hash.split('?')[0].indexOf('#/p/' + project + '/') === 0 || location.hash === '#/p/' + project) location.hash = '#/';
         if (done) done();
+        if (r && (r.schedules_left || []).length) stillOn(r.schedules_left);
       }, function (e) {
         running = false; input.disabled = false; busy(btn, false, 'Delete project'); errorIn(status, e);
       });
@@ -582,7 +613,7 @@
         var c = h('button', { type: 'button', class: 'chip-btn', text: q });
         c.addEventListener('click', function () { qs.value = (qs.value.trim() ? qs.value.trim() + '\n' : '') + q; c.disabled = true; });
         return c; }))) : null;
-    var err = h('p', { class: 'form-err', role: 'alert' }), review = h('div', {});
+    var err = h('p', { class: 'form-err', role: 'alert' }), review = h('div', { role: 'status' });
     var ready = false;
     F.dialog('Add test questions', h('div', { class: 'form' },
       h('p', { class: 'muted', text: 'Write them as a buyer would ask an AI, without your brand name. 20 or more gives a reliable number. The list is frozen once saved, so every check stays comparable.' }),

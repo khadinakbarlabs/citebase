@@ -344,7 +344,7 @@ async def execute(project, operation, data):
     skip = [offpage.brand_site(view), *(view.get("rival_domains") or {})]
     rows = page_rows(actor, items, skip)
     contacts, checks = contact_rows(actor, items)
-    async with history.lock_for(slug):
+    async with history.saving(be, slug):
         current = await load(store, base)
         if data["run_id"] in current.get("runs", []):
             return {"imported": 0, "already": True, "next": "This run was already imported."}

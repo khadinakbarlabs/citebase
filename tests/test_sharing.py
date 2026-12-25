@@ -293,7 +293,7 @@ class DeletingAProject(Case):
 
         async def stop(be, name):
             self.stopped.append(name)
-            return 0
+            return 0, 0, []
 
         with patch("work_schedules.stop_for_delete", side_effect=stop):
             return await work_project.execute(slug, "project_delete", {"confirm": slug})

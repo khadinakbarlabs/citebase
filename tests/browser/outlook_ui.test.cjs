@@ -22,7 +22,7 @@ test('Outlook card status: off until switched on, then set up, then connected wi
   assert.equal(status(null).tone, 'checking');
   assert.deepEqual([status({configured: false}).tone, status({configured: false}).label], ['off', 'Not available']);
   assert.equal(status({configured: true, connected: false}).label, 'Not set up');
-  const err = status({error: 'Microsoft sign-in expired. Choose Reconnect Outlook.'});
+  const err = status({error: 'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.'});
   assert.equal(err.tone, 'action'); assert.match(err.detail, /Reconnect Outlook/);
   const good = status({configured: true, connected: true, account: 'owner@contoso.test'});
   assert.equal(good.tone, 'good'); assert.equal(good.account, 'owner@contoso.test');

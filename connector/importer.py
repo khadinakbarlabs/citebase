@@ -178,7 +178,7 @@ def brand_view(brand) -> dict | None:
         return None
     competitors = [str(c).strip() for c in (brand.get("competitors") or []) if str(c).strip()]
     return {"terms": terms, "domains": domains, "competitors": competitors,
-            "page_only": folder != "", "address": {k: brand.get(k) for k in ("name", "aliases", "site", "domain")}}
+            "page_only": folder != "", "others": bool(brand_scope.other_domains(brand)), "address": {k: brand.get(k) for k in ("name", "aliases", "site", "domain")}}
 
 
 def is_own(link, brand: dict) -> bool:
@@ -186,13 +186,14 @@ def is_own(link, brand: dict) -> bool:
     if brand["page_only"]:
         return brand_scope.is_own_link(url_of(link), brand["address"])
     domain = as_domain(link)
-    return any(domain == d or domain.endswith("." + d) for d in brand["domains"])
+    return any(domain == d or domain.endswith("." + d) for d in brand["domains"]) \
+        or brand["others"] and brand_scope.is_own_link(url_of(link) or as_domain(link), brand["address"])
 
 
 def is_cited(said: bool, links, brand: dict | None) -> bool:
-    """What the check says about links to the brand's website. It only knows the website, so for a page on a shared one
-    the links themselves decide."""
-    if not brand or not brand["page_only"]:
+    """What the check says about links to the brand's website. It knows that one address, so for a page on a shared website
+    and for an old address among the other names the links themselves decide."""
+    if not brand or said and not brand["page_only"] or not (brand["page_only"] or brand["others"]):
         return said
     return any(is_own(link, brand) for link in links if link)
 
@@ -431,6 +432,9 @@ ADAPTERS = {BRAND_MONITOR: adapt_brand_monitor, AI_OVERVIEWS: adapt_ai_overviews
             VISIBILITY: adapt_visibility, CITATIONS: adapt_citations}
 
 
+SAID = ("mentioned", "recommended", "sentiment")  # kept as the check said it, when the answer itself says more
+
+
 def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
     """The row after reading the answer itself: it can show a mention or a clear recommendation the check missed."""
     if not answer:
@@ -439,13 +443,20 @@ def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
     said = wording.verdict(row, list(wording.names(known)), answer, False, known)
     if said["recommended"] and not row["recommended"]:
         return {**row, "mentioned": True, "recommended": True, "sentiment": said["sentiment"], "review": None,
-                "said": {f: row[f] for f in ("mentioned", "recommended", "sentiment")}}
+                "said": {f: row[f] for f in SAID}}
     seen = {**row, "unjudged": True} if said["unjudged"] else row
     if said["mentioned"] and not row["mentioned"]:
         review = row["review"] or review_entry("named in the answer, though the check did not report it", answer, 1)
-        return {**seen, "mentioned": True, "review": review,
-                "said": {f: row[f] for f in ("mentioned", "recommended", "sentiment")}}
+        return {**seen, "mentioned": True, "review": review, "said": {f: row[f] for f in SAID}}
     return seen
+
+
+def linked_alone(row: dict, item: dict, shape: str, view: dict | None) -> dict:
+    """Keeps what the check says without the brand's other web addresses, so taking a wrong one out takes its links back."""
+    if not view or not view["others"]:
+        return row
+    alone = ADAPTERS[shape](item, {**view, "others": False}, Tally({}))["cited"]
+    return row if alone == row["cited"] else {**row, "said": {**{f: row[f] for f in SAID}, **row.get("said", {}), "cited": alone}}
 
 
 # ---------------------------------------------------------------- the whole import
@@ -528,7 +539,7 @@ def convert(items: list[dict], panel: list[dict], snapshot: str, brand: dict | N
             first_text(item, TEXT_KEYS) if shape in (AI_OVERVIEWS, AI_MODE) else "")
         if shape == AI_OVERVIEWS and item.get("aioPresent") is False:
             answer = ""
-        row = read_answer(row, answer[:cl.ANSWER_TEXT_LIMIT], item, brand)
+        row = linked_alone(read_answer(row, answer[:cl.ANSWER_TEXT_LIMIT], item, brand), item, shape, view)
         platform = row["platform"]
         seq[(pid, platform)] += 1
         shapes[shape] += 1

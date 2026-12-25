@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {plainText} = require('./browser/_plain_words.cjs');
 
 function load(projectWork = true) {
   const window = {CB: {hasProjectWork: projectWork}};
@@ -47,6 +48,29 @@ test('a paused schedule shows Paused, no next run, and the header offers Resume'
   assert.equal(M.scheduleHeader(paused).action, 'resume');
   assert.equal(M.scheduleHeader(entry).action, 'pause');
   assert.equal(M.scheduleHeader({...paused, check_status: 'ended'}).action, null);
+});
+
+test('a check that could not save its results says why, until the schedule is confirmed again', () => {
+  const last = {scheduled_at: '2027-02-08T09:00:00Z', status: 'blocked', plan_id: 'one', reason: 'Nothing was checked.', fix: 'confirm'};
+  const shown = change => { const h = M.scheduleHeader({...entry, plan_id: 'one', last_occurrence: {...last, ...change}}); return [h.problem, h.confirmAgain]; };
+  assert.deepEqual(shown({}), ['Nothing was checked.', true]);
+  assert.deepEqual(shown({fix: undefined}), ['Nothing was checked.', false]);
+  assert.deepEqual(shown({plan_id: 'older'}), ['', false]);
+  assert.deepEqual(shown({status: 'completed'}), ['', false]);
+  assert.deepEqual(shown({status: 'partial', fix: undefined}), ['Nothing was checked.', false], 'also for a check that finished in part');
+});
+
+test('every reason of a check that did not run reaches the screen whole, in plain words', () => {
+  const engine = fs.readFileSync(path.join(__dirname, '../connector/work_schedules.py'), 'utf8');
+  const reasons = [...engine.matchAll(/^(?:CANNOT_SAVE_WHY|AI_LEFT_OUT|NO_ANSWER|MONTH_USED) = "(.+)"$/gm)].map(m => m[1]);
+  assert.equal(reasons.length, 4);
+  for (const reason of reasons) assert.equal(plainText(reason), reason);
+});
+
+test('the last result is a word a beginner knows', () => {
+  const shown = status => card(M.checkCards({...entry, last_occurrence: {scheduled_at: '2027-02-08T09:00:00Z', status}}), 'site').lastStatus;
+  assert.deepEqual(['completed', 'partial', 'failed', 'blocked', 'running'].map(shown), ['Finished', 'Partly finished', 'Failed', 'Did not run', 'Running']);
+  assert.equal(shown('some_new_state'), 'some new state');
 });
 
 test('cards, header, menu and sign-in words never speak about charges, whatever the saved plan holds', () => {

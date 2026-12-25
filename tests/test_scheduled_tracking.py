@@ -422,7 +422,7 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
         args = {"project": "acme", "url": "https://example.com", "max_pages": 15, "tracking": plan,
                 "ai_import": {"managed_checks": [{"engine": "chatgpt"}]}}
         key = storage.key("acme", "schedule-events", "20261201T080000Z-x")
-        event = {"status": "partial", "tracking": "partial", "site_health_score": 80, "reconcile_only": True}
+        event = {"status": "partial", "tracking": "partial", "site_health_score": 80, "run_id": "run1", "reconcile_only": True}
         await self.be.set(key, {k: v for k, v in event.items() if k != "reconcile_only"})
         imported = {"status": "imported", "saved_answers": 3, "expected_answers": 3, "saved_datasets": 1,
                     "expected_datasets": 1, "snapshot": "s1"}
@@ -432,7 +432,7 @@ class ScheduledTrackingTests(unittest.IsolatedAsyncioTestCase):
             result = await runner.guarded_check({**args, "schedule_plan_id": "plan1"})
         self.assertEqual(result["tracking"]["status"], "partial")
         saved = await self.be.get(key)
-        self.assertEqual((saved["status"], saved["tracking"]), ("partial", "partial"))
+        self.assertEqual((saved["status"], saved["tracking"], saved["reason"]), ("partial", "partial", ws.MOVED))
 
 
 class PlaysRepeatTests(unittest.TestCase):

@@ -4,7 +4,7 @@
 // explicit publish request from the signed-in owner.
 const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
-const {projectStorage,apifyStorage}=require('./actor');
+const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const content=require('./_lib/webflow-content');
 const signIn=require('./_lib/connect-return');
 
@@ -71,7 +71,7 @@ async function projectContext(access,project,cfg){
  if(typeof project!=='string'||!(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/).test(project))throw new Plain(400,'Choose a saved project.');
  const api=(path,opts)=>apifyStorage(access,path,opts);
  const store=await projectStorage('dashboard_storage_review',{project},api);
- if(store.access!=='RESTRICTED')throw new Plain(409,'Set this project store to Restricted in Apify before connecting Webflow.');
+ if(store.access!=='RESTRICTED')throw Object.assign(new Plain(409,NOT_RESTRICTED.error),{store:NOT_RESTRICTED.store});
  const base='key-value-stores/'+store.id+'/records/';
  const meta=await api(base+'p.'+project+'.meta');
  const website=meta?.brand?.site||meta?.brand?.domain;
@@ -112,7 +112,7 @@ function connect(req,res,ctx){
 /* ---------- connection state ---------- */
 async function loadConnection(ctx){
  const stored=await ctx.api(ctx.record);
- const conn=stored?.ciphertext?crypt(ctx.cfg.key,ctx.binding,stored.ciphertext,true):null;
+ let conn=null;try{conn=stored?.ciphertext?crypt(ctx.cfg.key,ctx.binding,stored.ciphertext,true):null;}catch{conn=null;}
  if(!conn?.token)return {conn:null,choice:{}};
  // Each encrypted write has a fresh IV, so its hash names this exact grant. A new sign-in starts a new choice.
  const generation=crypto.createHash('sha256').update(stored.ciphertext).digest('hex').slice(0,32);
@@ -357,8 +357,8 @@ module.exports=async function webflowHandler(req,res){
   return json(200,await handle(req,res,cfg,access));
  }catch(error){
   if(visit)return visit.fail(error);
+  if(error?.store)return json(error.status,{error:error.message,store:error.store});
   if(error instanceof Plain)return json(error.status,{error:error.message});
-  if(error?.constructor?.name==='StorageReviewError')return json(error.status,{error:error.message});
   return json(400,{error:'Could not confirm this Webflow request. Check Recent sends before trying again, or reconnect Webflow.'});
  }
 };

@@ -2,10 +2,8 @@
 cannot judge, when many rivals are named, and when a project has no country yet.
 
 Run like project_work_journey.py. Set CITEBASE_SCREENSHOTS to a folder to keep pictures."""
-import asyncio
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import project_work_journey as dashboard
@@ -43,15 +41,9 @@ def seed(call, project, rounds, settings=None):
         call("save_results", {"project": project, "settings": settings})
 
 
-def run(coro):
-    """Playwright keeps an event loop in this thread, so the service's own calls run in another one."""
-    with ThreadPoolExecutor(1) as pool:
-        return pool.submit(asyncio.run, coro).result()
-
-
 def as_saved_before_this_rule(project):
     """What an older release left behind: every answer counted as a recommendation, under the older counting rule."""
-    data = run(storage.get_backend()).data
+    data = dashboard.account.named(storage.STORE_NAME).records
     for key, value in list(data.items()):
         if key == f"p.{project}.meta":
             data[key] = {**value, "scored": {**value["scored"], "rule": 1}}

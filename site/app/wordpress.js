@@ -34,7 +34,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Error(data.error || 'WordPress is unavailable.');
+    if (!response.ok) throw Object.assign(Error(data.error || 'WordPress is unavailable.'), { store: data.store });
     return data;
   }
 
@@ -175,7 +175,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       if (!actions.isConnected) return;
       card.set(status(state)); actions.replaceChildren(); recent.replaceChildren(); hint.textContent = '';
       if (state.configured === false) return;
@@ -193,18 +193,18 @@
         return;
       }
       if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
-        draftForm(project, state.website, function (sent) { msg.textContent = sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.'; load(); });
+        draftForm(project, state.website, function (sent) { CB.toast(sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.', { tone: 'ok', ms: 9000 }); load(); });
       }));
-      // A healthy connection offers Change; one for the wrong website keeps the word its warning uses.
-      actions.append(button(state.site && state.site.matches === false ? 'Reconnect WordPress' : 'Change', connect, true), button('Disconnect', function () {
-        CB.connectSteps.confirmDisconnect('wordpress', async function () { var r = await call(project, 'disconnect'); await load(); msg.textContent = r.note; });
+      // The name every message uses, also after WordPress ended the sign-in while the card still says Connected.
+      actions.append(button('Reconnect WordPress', connect, true), button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('wordpress', async function () { card.tell((await call(project, 'disconnect')).note); await load(); });
       }, true));
       var published = (state.recent || []).filter(function (e) { return e.kind === 'publish'; }).map(function (e) { return e.post_id; });
       (state.recent || []).forEach(function (e) {
         var link = CB.safeUrl(e.kind === 'draft' ? e.edit_url : e.url);
         var row = h('li', {}, h('span', { text: KIND[e.kind] + ' · ' + CB.day(e.at) + ' · ' }), link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: e.title }) : h('span', { text: e.title }));
         if (e.kind === 'draft' && published.indexOf(e.post_id) < 0) row.append(' ', button('Publish', function () {
-          return publishDialog(project, e.post_id, function (done) { msg.textContent = 'Published. It is live at ' + (done.url || 'your site') + '.'; load(); });
+          return publishDialog(project, e.post_id, function (done) { CB.toast('Published. It is live at ' + (done.url || 'your site') + '.', { tone: 'ok', ms: 9000 }); load(); });
         }, true));
         recent.append(row);
       });
@@ -217,7 +217,7 @@
   var connected = {};
   function isConnected(project) {
     if (!connected[project]) connected[project] = call(project, 'status')
-      .then(function (s) { return Boolean(s.connected && s.site && s.site.matches !== false); }, function () { return false; });
+      .then(function (s) { return Boolean(s.connected && s.site && s.site.matches !== false); }, function () { delete connected[project]; return null; });
     return connected[project];
   }
   function fixButton(project, item, refresh) {

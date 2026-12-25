@@ -26,7 +26,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: action, project: project }) });
     var data = await response.json();
-    if (!response.ok) throw Error(data.error || 'Slack is unavailable.');
+    if (!response.ok) throw Object.assign(Error(data.error || 'Slack is unavailable.'), { store: data.store });
     return data;
   }
 
@@ -54,7 +54,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       if (!active()) return;
       card.set(slackStatus(state)); box.replaceChildren();
       if (state.configured === false) return;
@@ -62,13 +62,14 @@
       if (CB.connectSteps.arrived('slack', slug) && state.connected) { say('Connected: ' + slackStatus(state).account); if (card.openUp) card.openUp(); }
       if (!state.connected || state.needs_reconnect || state.error) button(state.connected || state.error ? 'Reconnect Slack' : 'Add to Slack', connect);
       if (state.connected && !state.needs_reconnect) button('Send test message', async function () {
-        var r = await call(slug, 'test'); say('Test message sent to ' + (r.channel || 'your channel') + '.'); await load();
+        var r = await call(slug, 'test'); CB.toast('Test message sent to ' + (r.channel || 'your channel') + '.', { tone: 'ok', ms: 9000 }); await load();
       });
       if (state.connected && !state.needs_reconnect) button('Change', connect, true);
       if (state.connected) button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('slack', async function () {
-          await call(slug, 'disconnect'); await load();
-          say('Disconnected. Citebase stopped sending. To remove the app from Slack too, open Slack’s app settings.');
+          await call(slug, 'disconnect');
+          card.tell('Disconnected. Citebase stopped sending. To remove the app from Slack too, open Slack’s app settings.');
+          await load();
         });
       }, true);
     }

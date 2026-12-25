@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.17
+- The first project of a new Apify account is kept. Before, it could be saved and then not be opened again, and no app could be connected to it.
+- Accounts whose records ended up in two stores are joined once, by themselves, the next time Citebase runs. Nothing is deleted. An app that was connected before asks to be connected once more.
+- A first save that is cut off no longer blocks that website. The same save works again at once, a changed one after two minutes, and the site check comes along.
+- The first to-do, contact, goal and email review of an account are saved, and a record that got lost no longer blocks the ones after it.
+- Deleting a project clears every store that holds a part of it, and only then says that it is deleted. A schedule made by hand for that project is switched off, and the same website added again starts with its whole month of checks. Something saved in another window during the delete leaves nothing behind.
+- An automatic check starts no paid step unless its results can be saved, and what one step already brought in is saved even when a later step fails.
+- When an automatic check does not run, it says why. After a change of the brand, the questions or the country its AI part waits until the schedule is confirmed once more, and the other parts go on; before, it stopped without a word. Confirming brings back the questions, search terms and rivals that were chosen.
+- A schedule that Apify did not make at the first try can be confirmed again. Before, that project could not get one any more.
+- `audit_site` and new projects use the address the website really answers on. When the typed address forwards to another one, both count as yours, also in the list of sources, the outreach queue and the check for won links. A domain that forwards to your page on a shared website stays your domain. A domain that only leads to a part of itself, such as its own shop address, stays yours as a whole, and one page checked by an assistant is not taken for the website.
+- Taking a wrong address out of a project also takes back the links that were counted for it.
+- Saved months from Search Console are read once more, with and without www together.
+- Dashboard: works in Safari and in every browser on an iPhone. Before, every page after signing in was refused there.
+- Dashboard: on phones, typing in a field no longer zooms the page, date and time fields fit the screen, and the buttons of a window stay in sight.
+- Dashboard: "No connection" shows only when Citebase cannot be reached.
+- Dashboard: a press on a connection card is always answered on that card. A sign-in that ended says so and can be renewed without disconnecting first, and a Search Console without searches yet shows as connected.
+
 ## 0.5.16
 - A brand whose address is one page on a shared website (an app store, a marketplace, a code host) is scored on that page only. The shared site's own name and links no longer count for it, so scores of such projects can fall.
 - The change since the round before compares only the questions and AI tools both rounds have. Each round in `get_history` returns `since_last` with what was compared, what had no answers and what was added. Alerts and shared reports use the same rule.

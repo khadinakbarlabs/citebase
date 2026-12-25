@@ -1,0 +1,127 @@
+"""The dashboard on small screens: fields an iPhone does not zoom into, the last button of every window in sight and in
+reach of the keyboard, Close never covered by what scrolls below it, drop-downs of one height, a "No connection" strip only
+while our own server is silent, and no confetti over 0%.
+
+Run like project_work_journey.py. CITEBASE_BROWSER_CHANNEL=webkit walks through it in Safari's engine."""
+import project_work_journey as dashboard
+from honest_home_journey import JourneyComplete, seed
+from playwright.sync_api import expect
+from public_ui_journey import fits_viewport
+from walk_browser import CHANNEL
+
+SCREENS = ((375, 812), (320, 568), (1366, 657), (683, 328))  # the last one is a laptop at 200% zoom
+FIELDS = """(least) => [...document.querySelectorAll('input:not([type=checkbox], [type=radio]), select, textarea')]
+  .filter(e => e.checkVisibility() && parseFloat(getComputedStyle(e).fontSize) < least)
+  .map(e => e.outerHTML.slice(0, 90))"""
+LOW = """(least) => [...document.querySelectorAll('select:not(.project-switch)')]
+  .filter(e => e.checkVisibility() && Math.round(e.getBoundingClientRect().height) < least)
+  .map(e => Math.round(e.getBoundingClientRect().height) + 'px ' + e.outerHTML.slice(0, 90))"""
+IN_SIGHT = """(button) => { const r = button.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return r.top >= 0 && r.bottom <= innerHeight && button.contains(top) }"""
+COVERED = """(button) => { const box = button.closest('dialog'), covered = [];
+  for (let y = 0; y <= box.scrollHeight - box.clientHeight; y += 8) {
+    box.scrollTop = y;
+    const r = button.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!button.contains(top)) covered.push(y + ': ' + top.outerHTML.slice(0, 60));
+  }
+  box.scrollTop = 0;
+  return covered }"""
+
+
+def windows(page, base):
+    """Every kind of window, long and short: (address, what to press, its name, its last button)."""
+    def press(name):
+        return lambda: page.get_by_role("button", name=name, exact=True).locator("visible=true").first.click()
+
+    def brief():
+        page.locator("details.c6-more > summary").click()
+        press("Set project brief")()
+
+    return (("home", press("Run AI check"), "AI check", "Start the AI check"),
+            ("todo", press("New to-do"), "New to-do", "Save to-do"),
+            ("todo", press("New content draft"), "New content draft", "Save draft"),
+            ("settings/schedules", brief, "Edit project brief", "Save brief"),
+            ("outreach", press("Add a site to contact"), "Add a site to contact", "Save site"),
+            ("reports", press("Make a share link"), "Share a report", "Create public link"))
+
+
+def check_windows(page, base):
+    for width, height in SCREENS:
+        page.set_viewport_size({"width": width, "height": height})
+        for where, press, name, last in windows(page, base):
+            page.goto(base + "/app/#/")
+            page.goto(f"{base}/app/#/p/desk/{where}")
+            press()
+            window = page.get_by_role("dialog", name=name, exact=True)
+            button = window.get_by_role("button", name=last, exact=True)
+            expect(button).to_be_enabled()
+            page.wait_for_timeout(300)  # the window's own small movement ends
+            assert button.evaluate(IN_SIGHT), f"{last} is out of sight at {width}x{height}"
+            if width == 375:
+                assert not page.evaluate(FIELDS, 16), (name, page.evaluate(FIELDS, 16))
+            if name == "AI check" and CHANNEL != "webkit":
+                for _ in range(40):  # Safari's own setting decides whether Tab stops at buttons
+                    page.keyboard.press("Tab")
+                    if button.evaluate("(b) => b === document.activeElement"):
+                        break
+                expect(button).to_be_focused()
+            close = window.get_by_role("button", name="Close", exact=True).first
+            assert not close.evaluate(COVERED), (name, width, close.evaluate(COVERED))
+            close.click()
+
+
+def check_fields(page, base):
+    for width, least, low in ((375, 16, 44), (768, 16, 44), (1366, 0, 40)):
+        page.set_viewport_size({"width": width, "height": 800})
+        for where in ("", "p/desk/home", "p/desk/todo", "p/desk/answers/questions", "p/desk/answers", "p/desk/site", "p/desk/google",
+                      "p/desk/outreach", "p/desk/settings", "schedules", "account"):
+            page.goto(f"{base}/app/#/{where}")
+            page.wait_for_timeout(500)
+            page.locator("main details").evaluate_all("(all) => all.forEach(d => { d.open = true })")
+            assert not page.evaluate(FIELDS, least), (width, where, page.evaluate(FIELDS, least))
+            assert not page.evaluate(LOW, low), (width, where, page.evaluate(LOW, low))
+            page.locator("main details").evaluate_all("(all) => all.forEach(d => { d.open = false })")
+            fits_viewport(page)
+
+
+def check_connection(page, base):
+    page.set_viewport_size({"width": 375, "height": 812})
+    strip = page.get_by_text("No connection. Changes will not save until it is back.", exact=True)
+    page.goto(base + "/app/#/p/desk/home")
+    page.evaluate("() => { Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => false }); dispatchEvent(new Event('offline')); }")
+    page.wait_for_timeout(2500)
+    expect(strip).to_have_count(0)  # the browser says offline, our server answers
+    page.context.set_offline(True)
+    page.evaluate("() => dispatchEvent(new Event('offline'))")
+    expect(strip).to_be_visible(timeout=6000)
+    page.evaluate("() => scrollTo(0, 300)")
+    page.wait_for_timeout(300)
+    box, bar = strip.bounding_box(), page.locator("#side").bounding_box()
+    assert box["y"] >= bar["y"] + bar["height"] - 1, (box, bar)  # below the top bar, not over it and not under it
+    page.context.set_offline(False)
+    expect(strip).to_have_count(0, timeout=8000)
+
+
+def walk(page, base, call, ops):
+    seed(call, "desk")
+    call("save_results", {"project": "desk", "settings": {"country": "us", "language": "en"}})  # or the AI check asks where the buyers are
+    dashboard.saved_project(call, "zero", "Zero Percent", ["Which shared inbox is best?"])
+    check_windows(page, base)
+    check_fields(page, base)
+    page.goto(base + "/app/#/p/zero/home")
+    first = page.get_by_role("region", name="AI tools do not recommend you yet.")
+    expect(first).to_be_visible()
+    expect(first.locator(".fr-confetti")).to_have_count(0)
+    check_connection(page, base)
+    raise JourneyComplete
+
+
+if __name__ == "__main__":
+    dashboard.check_portfolio = walk
+    for name in ("check_public_journey", "check_signin", "check_demo_setup", "check_demo_queue", "check_full_view", "check_share_report"):
+        setattr(dashboard, name, lambda *a, **k: None)  # covered by project_work_journey.py
+    dashboard.check_account_billing = lambda *a, **k: None
+    try:
+        dashboard.main()
+    except JourneyComplete:
+        print("PASS small screens: fields, windows, drop-downs, the connection strip and the first result")

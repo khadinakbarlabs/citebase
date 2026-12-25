@@ -7,7 +7,6 @@ import json
 import os
 import sys
 import threading
-import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -474,12 +473,11 @@ class HostileTests(unittest.TestCase):
                 self.assertNotIn("vil.", json.dumps(reading(with_(rivals=[{"name": name, "domain": domain}]))[0]))
 
     def test_slow_websites_do_not_hold_the_report_or_the_program(self):
-        stop = threading.Event()
-        with mock.patch.object(business_ai, "CHECK_S", 0.2), mock.patch.object(business_ai, "answers",
-                                                                             lambda domain: stop.wait(20)):
-            started = time.monotonic()
+        stop, answered = threading.Event(), []
+        with mock.patch.object(business_ai, "CHECK_S", 0.2), mock.patch.object(
+                business_ai, "answers", lambda domain: answered.append(stop.wait(20))):
             self.assertEqual(business_ai._working([f"slow{n}.example" for n in range(6)]), set())
-            self.assertLess(time.monotonic() - started, 2)
+            self.assertEqual(answered, [])  # it went on while every website was still silent
             left = [t for t in threading.enumerate() if t is not threading.main_thread() and "slow" in t.name]
             self.assertTrue(left and all(t.daemon for t in left))  # they never keep a finished run alive
         stop.set()

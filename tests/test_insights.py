@@ -1,6 +1,10 @@
+from pathlib import Path
+import sys
 import unittest
 
-from connector import insights
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "connector"))
+
+import insights  # noqa: E402
 
 
 def run(pid, platform="chatgpt", snap="r1", cited="", comps="", mentioned=False, recommended=False, linked=False):
@@ -159,9 +163,9 @@ class SignalHardening(unittest.TestCase):
         from connector import signals
         line = '1.2.3.4 - - [10/Nov/2026:13:55:36 +0000] "GET /' + "a" * 150000
         good = ('1.2.3.4 - - [10/Nov/2026:13:55:36 +0000] "GET /pricing HTTP/1.1" 200 5 "-" "GPTBot/1.0"')
-        start = time.time()
+        start = time.thread_time()
         out = signals.summarise_bot_log(line + "\n" + good)
-        self.assertLess(time.time() - start, 2)
+        self.assertLess(time.thread_time() - start, 2)
         self.assertEqual(out["bots"][0]["bot"], "GPTBot")
 
     def test_paths_with_ids_are_not_kept(self):

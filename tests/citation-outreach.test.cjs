@@ -44,6 +44,23 @@ test('ambiguous delivery exposes reconciliation only', async () => {
   assert(!nodes(body).some(n=>n.text?.startsWith('Send this email') || n.text==='Review in Gmail compose'));
 });
 
+test('a sign-in that ended before the send says that nothing went out, with the button for it', async () => {
+  for (const name of ['Gmail','Outlook']) {
+    const signIns = [], refuse = async () => { throw Object.assign(Error('Your sign-in ended.'),{expired:true}); };
+    const {body,draft,CB} = await setup(refuse);
+    CB.googleUI.gmail.connect = async (...args) => { signIns.push(['Gmail',args[0]]); };
+    CB.outlookUI = {state:async () => ({configured:true,connected:true}),send:refuse,connect:async (...args) => { signIns.push(['Outlook',args[0],args[2]]); }};
+    CB.citationOutreach.review('example',{sourceUrl:'https://example.org/article',readerFit:'Question',id:'pid',draft});
+    await new Promise(resolve=>setImmediate(resolve)); await new Promise(resolve=>setImmediate(resolve));
+    const window = body.children[body.children.length-1];
+    await nodes(window).find(n=>n.text===(name==='Gmail' ? 'Send this email to ' : 'Send from Outlook to ')+draft.to).onclick();
+    assert(says(window,'Nothing was sent. Your '+name+' sign-in ended.'),JSON.stringify(nodes(window).map(n=>n.text)));
+    assert(!says(window,'before taking further action') && !nodes(window).some(n=>n.text==='Check handoff status'));
+    await nodes(window).find(n=>n.text==='Sign in to '+name+' again').onclick();
+    assert.deepEqual(signIns,[name==='Gmail' ? ['Gmail','example'] : ['Outlook','example','outreach']]);
+  }
+});
+
 test('cross-tab session change invalidates detached Gmail controls and deferred callbacks', async () => {
   let resolveClaim;
   const {body,calls,CB} = await setup(()=>{throw Error('Unexpected send');});

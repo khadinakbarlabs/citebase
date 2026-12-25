@@ -111,10 +111,12 @@ class StandInTests(unittest.TestCase):
         self.assertIsNotNone(checked({"/": firm})["health_score"])
 
     def test_a_hostile_page_costs_no_time(self):
-        began = time.perf_counter()
-        for text in ("." * 2_000_000, "site is currently " * 80, ("our website is under " + "scheduled " * 60) * 3, "メンテナンス中" * 60_000):
-            site_standin.kind_of("x", [], text, 200)
-        self.assertLess(time.perf_counter() - began, 2.0)
+        began = time.thread_time()  # this thread's own work: other programs on a busy computer do not count
+        with mock.patch.object(site_standin, "_sentences", wraps=site_standin._sentences) as split:
+            for text in ("." * 2_000_000, "site is currently " * 80, ("our website is under " + "scheduled " * 60) * 3, "メンテナンス中" * 60_000):
+                site_standin.kind_of("x", [], text, 200)
+        self.assertLess(time.thread_time() - began, 2.0)
+        self.assertLessEqual(max(len(call.args[0]) for call in split.call_args_list), site_standin.MAX_LETTERS)
 
 
 class PortTests(unittest.TestCase):

@@ -1,0 +1,48 @@
+"""The browser of a walk-through, and a picture of every open page when a walk-through fails.
+
+CITEBASE_BROWSER_CHANNEL chooses the browser: the installed Chrome by default, firefox, or webkit for Safari's engine, which
+is in every browser on an iPhone (CITEBASE_BROWSER_PATH: another copy of it than Playwright's own). CITEBASE_FAILURES names
+the folder for the pictures; GitHub keeps that folder when a walk-through is red, and its log says what each page showed.
+"""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import sys
+
+CHANNEL = os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome")
+IN_THE_LOG = 1500  # characters of a page's words that the log of a red walk-through shows
+
+
+def _keep_pictures(contexts):
+    folder, walk = Path(os.environ["CITEBASE_FAILURES"]), Path(sys.argv[0]).stem.removesuffix("_journey")
+    folder.mkdir(parents=True, exist_ok=True)
+    for number, page in enumerate((page for context in contexts for page in context.pages), 1):
+        try:
+            page.screenshot(path=str(folder / f"{walk}-{number}.png"), full_page=True, timeout=10_000)
+            shown = page.inner_text("body", timeout=3000)
+            (folder / f"{walk}-{number}.txt").write_text(page.url + "\n\n" + shown, encoding="utf-8")
+            print(f"Page {number} was {page.url} and showed: {' | '.join(shown.split(chr(10)))[:IN_THE_LOG]}", flush=True)
+        except Exception as error:  # a page that cannot be drawn must never hide the real failure
+            print(f"No picture of page {number}: {error}")
+
+
+@contextmanager
+def pictures_on_failure(contexts):
+    """`contexts()` gives the browser contexts that are open when it fails."""
+    try:
+        yield
+    except Exception as error:
+        # JourneyComplete is how a walk-through that covers one part says that it is done.
+        if os.environ.get("CITEBASE_FAILURES") and type(error).__name__ != "JourneyComplete":
+            _keep_pictures(contexts())
+        raise
+
+
+@contextmanager
+def open_browser(playwright):
+    if CHANNEL in ("webkit", "firefox"):
+        browser = getattr(playwright, CHANNEL).launch(executable_path=os.environ.get("CITEBASE_BROWSER_PATH"))
+    else:
+        browser = playwright.chromium.launch(channel=CHANNEL)
+    with pictures_on_failure(lambda: browser.contexts):
+        yield browser

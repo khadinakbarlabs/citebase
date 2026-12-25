@@ -105,6 +105,11 @@
         controls.replaceChildren(h('p',{text:'Preparing your ' + provider + ' handoff…'}));
         try { await send(); }
         catch (err) {
+          // Refused before the email was handed over: there is nothing to look for, only a sign-in to renew.
+          if (err.expired) {
+            return controls.replaceChildren(h('p',{text:'Nothing was sent. Your ' + provider + ' sign-in ended.'}),
+              action('Sign in to ' + provider + ' again',() => provider === 'Outlook' ? outlook.connect(project,active,'outreach') : gmail.connect(project,active)));
+          }
           controls.replaceChildren(h('p',{text:'Check ' + (provider === 'Outlook' ? 'Outlook Sent Items' : 'Gmail Sent') + ' and the project receipt before taking further action.'}),
             action('Check handoff status',async () => {
               if (!await reconcile()) status.textContent = 'No saved handoff was found. Reopen the draft to review it again.';

@@ -30,6 +30,17 @@ class OutreachTests(unittest.IsolatedAsyncioTestCase):
     async def call(self, op, project="alpha", **data):
         return await work_outreach.execute(project, op, data)
 
+    async def test_the_three_things_the_short_form_asks_for_are_enough(self):
+        short = {"recipientType": "customer", "email": "ali@example.org", "sourceUrl": "https://example.org/review",
+                 "readerFit": "Readers asked for local data", "asset": "", "contactProvenance": ""}
+        saved = (await self.call("prospect_save", **short))["prospect"]
+        self.assertEqual((saved["asset"], saved["contactProvenance"]), ("", ""))
+        later = (await self.call("prospect_save", id=saved["id"], asset="Survey", expected_revision=saved["revision"]))["prospect"]
+        self.assertEqual(later["asset"], "Survey")
+        for missing in ("sourceUrl", "readerFit"):
+            with self.assertRaises(ValueError):
+                await self.call("prospect_save", **{**short, "email": "bea@example.org", missing: ""})
+
     async def test_exact_version_and_recipient_suppression(self):
         prospect = (await self.call("prospect_save", **PROSPECT))["prospect"]
         pid = prospect["id"]

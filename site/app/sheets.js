@@ -25,7 +25,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ project: project, service: 'sheets', action: action }, extra || {})) });
     var data = await response.json().catch(function () { return {}; });
-    if (!response.ok) throw new Error(data.error || 'Google Sheets is unavailable.');
+    if (!response.ok) throw Object.assign(Error(data.error || 'Google Sheets is unavailable.'), { store: data.store, expired: data.expired === true });
     return data;
   }
   var api = {
@@ -49,21 +49,29 @@
   function controls(project, opts) {
     opts = opts || {};
     var h = CB.h, box = h('div', { class: 'sheets-export' }), note = h('p', { class: 'small-note', 'aria-live': 'polite' });
-    var actions = h('div', { class: 'actions' }), link = h('p', { class: 'sheets-link' });
+    var actions = h('div', { class: 'actions' }), link = h('p', { class: 'sheets-link' }), again = null;
     box.append(actions, note, link);
     var report = function (state) { if (opts.setState) opts.setState(state); };
     function button(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { note.textContent = e.message; report({ error: e.message }); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { failed(e); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
+      return b;
     }
+    // The card on Connections says the reason itself. Anywhere else it stands here, with the button for it.
+    function failed(e) {
+      note.textContent = opts.compact ? e.message : '';
+      if (opts.compact && e.expired && !(again && again.isConnected)) again = reconnect();
+      report({ error: e.message, store: e.store });
+    }
+    function reconnect() { return button('Reconnect Google Sheets', function () { return api.connect(project, opts.returnTo); }, true); }
     function showLink(url) { link.replaceChildren(); var a = sheetLink(url); if (a) link.appendChild(a); }
     async function load() {
       var state;
-      try { state = await api.status(project); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await api.status(project); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url);
       note.textContent = '';
       if (state.configured === false) { if (opts.compact) note.textContent = sheetsStatus(state).detail; return; }
@@ -79,6 +87,7 @@
         showLink(r.url);
         report(await api.status(project).catch(function () { return state; }));
       }, opts.compact);
+      if (!opts.compact) reconnect();
       if (!opts.compact) button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('sheets', async function () { await api.disconnect(project); await load(); });
       }, true);

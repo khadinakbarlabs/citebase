@@ -142,6 +142,8 @@ class WorkInsightsTests(unittest.TestCase):
         asyncio.run(history.save_results("acme", [], brand={"domain": "acme.test"}))
         view = self.call("changes_list")["questions"][0]
         self.assertEqual(view["destination_page"], "https://acme.test/plans")
+        asyncio.run(history.save_results("acme", [], brand={"domain": "moved.test", "aliases": ["acme.test"]}))
+        self.assertEqual(self.call("changes_list")["questions"][0]["destination_page"], "https://acme.test/plans", "an old address that still counts")
         self.assertIn("https://publisher.test/review", [s["url"] for s in view["cited_sources"]])
         self.assertNotIn("secret", str(asyncio.run(history.load_project("acme"))))
 

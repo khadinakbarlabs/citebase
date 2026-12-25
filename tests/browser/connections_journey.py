@@ -408,7 +408,7 @@ def check_connection_steps(page, base, slug, errors):
     expect(wp).to_contain_text("Site: Clinic Blog (example.com) · editor")
     expect(wp).to_contain_text("Connected: Clinic Blog (example.com) · editor")
     expect(page.locator(".toast2", has_text="WordPress connected: example.com")).to_be_visible()
-    expect(wp.get_by_role("button", name="Change", exact=True)).to_be_visible()
+    expect(wp.get_by_role("button", name="Reconnect WordPress")).to_be_visible()
     shot("steps-9-wordpress-connected-desktop", phone=True)
     wp.get_by_role("button", name="Disconnect", exact=True).click()
     ask = window("Disconnect WordPress?")
@@ -428,6 +428,7 @@ def check_connection_steps(page, base, slug, errors):
     fits_viewport(page)
     shot("steps-1-needs-choice-phone")
     page.set_viewport_size({"width": 1366, "height": 900})
+    check_store_problem(page, base, slug, errors, shot)
 
     # 8. The sample walks the same steps with stand-in data, says so, sends nothing and connects nothing.
     before = len(calls)
@@ -454,3 +455,51 @@ def check_connection_steps(page, base, slug, errors):
     for pattern, handler in (("**/api/google/", google_api), ("**/signin-stub/**", signin), ("**/api/wordpress/", wordpress_api),
                              ("https://example.com/wp-admin/**", wordpress_approval)):
         page.unroute(pattern, handler)
+
+
+STORE_CLOSED = "Citebase could not open this project in your Apify account. Try again in a minute."
+
+
+def check_store_problem(page, base, slug, errors, shot):
+    """The project's own storage cannot be opened: one line above the cards, no card that asks to reconnect, one way back."""
+    apps, closed = re.compile(r"/api/(google|bing|microsoft|github|slack|shopify|webflow|wordpress)/(\?.*)?$"), [True]
+
+    def refuse(route):
+        if closed[0]:
+            route.fulfill(status=403, json={"error": STORE_CLOSED, "store": "refused"})
+        else:
+            route.fulfill(json={"configured": True, "connected": False, "website": "example.com"})
+
+    page.route(apps, refuse)
+    page.goto(base + "/app/#/p/" + slug + "/settings/connections")
+    page.reload()
+    main = page.locator("main")
+    cards = page.locator('.cn-card[data-tone="unread"]')
+    expect(cards).to_have_count(13)
+    expect(main.get_by_role("alert")).to_have_count(1)
+    expect(main.get_by_role("alert")).to_contain_text(STORE_CLOSED)
+    expect(main.get_by_role("button", name=re.compile("^(Reconnect|Connect|Add to Slack)"))).to_have_count(0)
+    expect(page.locator(".cn-summary")).not_to_contain_text("Nothing connected yet")
+    for width in (1366, 375):
+        page.set_viewport_size({"width": width, "height": 812})
+        fits_viewport(page)
+        shot(f"store-problem-{width}")
+    page.set_viewport_size({"width": 1366, "height": 900})
+    # The Google page and Traffic say the same, with their own way to ask again, and never ask for a sign-in.
+    for tab in ("google", "google/traffic", "outreach"):
+        page.goto(base + "/app/#/p/" + slug + "/" + tab)
+        page.reload()
+        page.wait_for_load_state("networkidle")
+        main.evaluate("m => m.querySelectorAll('details').forEach(d => { d.open = true; })")
+        expect(main.get_by_text(STORE_CLOSED).first).to_be_visible()
+        expect(main.get_by_text(re.compile("reconnect", re.I))).to_have_count(0)
+    page.goto(base + "/app/#/p/" + slug + "/settings/connections")
+    expect(main.get_by_role("alert")).to_contain_text(STORE_CLOSED)
+    closed[0] = False
+    main.get_by_role("alert").get_by_role("button", name="Try again").click()
+    expect(main.get_by_role("alert")).to_have_count(0)
+    expect(cards).to_have_count(0)
+    expect(page.locator('[data-connection="gsc"]').get_by_role("button", name="Connect Search Console")).to_be_visible()
+    page.unroute(apps, refuse)
+    # Chrome writes one line for each refused request; nothing else may have gone wrong.
+    errors[:] = [e for e in errors if not (re.search("HTTP 403 |status of 403", e) and "/api/" in e)]

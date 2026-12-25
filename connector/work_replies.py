@@ -241,7 +241,7 @@ async def execute(project, operation, data):
         raise ValueError("Provide the operation fields as an object.")
     base = work_actions.prefix(backend, slug)
     store = await outreach.Records.open(backend, operation, data)
-    async with history.lock_for(slug):
+    async with history.saving(backend, slug):
         if operation == "replies_to_check":
             work_actions.valid_keys(data, ())
             return await to_check(store, base)

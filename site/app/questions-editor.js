@@ -169,7 +169,7 @@
           tracked.length > 1 ? iconButton('x', 'qe-remove', 'Remove question: ' + text, function () { open = { id: q.prompt_id, mode: 'remove' }; after = null; draw(); }) : null));
     }
     function addOne(full) {
-      var field = h('input', { type: 'text', class: 'qe-new', maxlength: String(MAX_LENGTH), placeholder: full ? 'List is full' : 'Add a question buyers ask AI', 'aria-label': 'New question', disabled: full });
+      var field = h('input', { type: 'text', class: 'qe-new', maxlength: String(MAX_LENGTH), placeholder: full ? 'List is full' : 'Add a buyer question', 'aria-label': 'New question', disabled: full });
       var add = h('button', { type: 'button', class: 'btn small', text: 'Add', 'aria-label': 'Add question', disabled: full });
       var submit = function () {
         var problem = wordingError(field.value);

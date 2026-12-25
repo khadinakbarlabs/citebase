@@ -93,7 +93,15 @@ input[type="text"], input[type="search"], input[type="url"], input[type="email"]
 input[type="checkbox"], input[type="radio"] { accent-color: var(--solid); }
 
 /* ---------- dialogs ---------- */
-dialog.dlg { border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--lifted); }
+dialog.dlg { max-height: calc(100dvh - 48px); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--lifted); }
+/* The title row and the button row of a window stay in sight and the rest scrolls between them, so its main button never
+   hides below the edge. Below 300px (400% zoom) the window scrolls in one piece, or no room would be left between them. */
+@media (min-height: 300px) {
+  dialog.dlg { scroll-padding: 72px 0 112px; }
+  dialog.dlg > :is(.dlg-head, .dlg-foot) { position: sticky; z-index: 2; background: var(--card); } /* above a switch, which is 1 */
+  dialog.dlg > .dlg-head { top: 0; }
+  dialog.dlg > .dlg-foot { bottom: 0; }
+}
 dialog.dlg::backdrop, .cz-panel::backdrop { background: rgb(17 17 24 / .45); backdrop-filter: none; }
 .dlg-head { padding: 18px 20px 6px; }
 .dlg-head h2 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.02em; }

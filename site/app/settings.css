@@ -34,6 +34,9 @@
 .c6-card-foot{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.2rem}
 .c6-head-card{margin-bottom:1rem}
 .c6-head-card .btn{justify-self:start;margin-top:.3rem}
+.c6-head-card .btn+.btn{margin-left:8px}
+.c6-problem{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;padding:12px 16px;border-radius:var(--r-sm);background:var(--warn-soft);font-size:var(--fs-md);line-height:1.5}
+.c6-problem .ic{flex:none;width:16px;height:16px;margin-top:4px;color:var(--warn)}
 .c6-empty{display:flex;gap:.9rem;align-items:flex-start;margin-bottom:1rem}
 .c6-empty h3{margin:0 0 .3rem}
 .c6-empty .btn{margin-top:.5rem}

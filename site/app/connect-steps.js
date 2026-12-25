@@ -10,6 +10,8 @@
   var SEARCH_FROM = 8; // a search box shows from this many rows
   var RETURN_KEY = 'cb.connect.return', PAGE_KEY = 'cb.connect.page', PROBLEM_KEY = 'cb.connect.problem', RETURN_MS = 15 * 60 * 1000;
   var MATCH = 'Matches your site';
+  // Search Console counts an address property for exactly its own spelling ("www." or not, http or https).
+  var SPELLING = 'Counts only this spelling';
   var WHY = { other: 'Different website', unverified: 'Not verified yet' };
 
   /* ---------- pure helpers ---------- */
@@ -19,12 +21,13 @@
     var rest = Array.isArray(found.rest) ? found.rest
       : (found.unverified || []).map(function (label) { return { label: label, why: 'unverified' }; })
         .concat((found.others || []).map(function (label) { return { label: label, why: 'other' }; }));
-    return (found.choices || []).map(function (c) { return { id: c.id, label: String(c.label || c.id), match: true }; })
+    return (found.choices || []).map(function (c) { return { id: c.id, label: String(c.label || c.id), match: true, note: c.other ? SPELLING : undefined }; })
       .concat(rest.filter(function (r) { return r && r.label; })
         .map(function (r) { return { id: null, label: String(r.label), match: false, why: WHY[r.why] || WHY.other }; }));
   }
-  // The one choice that matches, when there is exactly one: it is picked without asking.
-  function single(found) { var c = (found && found.choices) || []; return c.length === 1 ? c[0] : null; }
+  // The one choice that matches, when there is exactly one: it is picked without asking. One for another spelling of the
+  // address can be empty, so that is the person's own choice.
+  function single(found) { var c = (found && found.choices) || []; return c.length === 1 && !c[0].other ? c[0] : null; }
   function search(list, query) {
     var q = String(query || '').trim().toLowerCase();
     return q ? list.filter(function (r) { return r.label.toLowerCase().indexOf(q) >= 0; }) : list;
@@ -108,6 +111,7 @@
     account: function () { return 'The Citebase account changed before this finished.' + NOTHING; },
     provider: function (who) { return (who === 'WordPress' ? 'Your WordPress site' : who || 'The other side') + ' did not answer.' + NOTHING; },
     apify: function () { return 'Your Apify account did not answer in time. Wait a minute, then try again.'; },
+    store: function () { return 'Citebase could not open this project in your Apify account.' + NOTHING; },
     access: function (who) { return (who || 'The other side') + ' did not give Citebase the access it needs.' + NOTHING; },
     site: function () { return 'That WordPress site is not this project\u2019s website.' + NOTHING; },
     host: function () { return 'Your web host blocked the WordPress sign-in.' + NOTHING; },
@@ -202,7 +206,7 @@
         input.checked = row.match && row.id === state.picked;
         input.addEventListener('change', function () { state.picked = row.id; if (opts.onPick) opts.onPick(row); });
         list.appendChild(h('label', { class: 'cs-row' + (row.match ? '' : ' is-off') }, input, h('span', { class: 'cs-row-name', text: row.label }),
-          row.match ? (opts.plain ? null : h('span', { class: 'cs-tag', text: MATCH })) : h('span', { class: 'cs-why', text: row.why })));
+          row.match ? (opts.plain ? null : h('span', { class: 'cs-tag', text: row.note || MATCH })) : h('span', { class: 'cs-why', text: row.why })));
       });
       none.textContent = shown.length ? '' : 'Nothing matches that search.';
     }
@@ -234,7 +238,7 @@
       });
       return b;
     }
-    function swap() { dialog.close(); return opts.switchAccount(); }
+    function swap() { return opts.switchAccount().catch(fail); } // the window stays: a sign-in that cannot start is told here
     function head(step) {
       var logo = opts.app && CB.logo ? CB.logo(opts.app, 20) : null;
       CB.clear(body).append(h('div', { class: 'cs-top' }, logo ? h('span', { class: 'cs-logo', 'aria-hidden': 'true' }, logo) : '', indicator(step, opts.steps)));

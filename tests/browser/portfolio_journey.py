@@ -86,7 +86,7 @@ def check_portfolio(page, base, call, ops):
     form.get_by_role("button", name="Open it").click()
     expect(page).to_have_url(base + "/app/#/p/harbor-example/home")
     expect(page.get_by_role("heading", name="Harbor Studio", exact=True)).to_be_visible()
-    check_interrupted_creation(page, base, ops)
+    check_interrupted_creation(page, base, call, ops)
     check_rename_and_delete(page, base, call, ops)
     check_older_actor(page, base, ops)
     check_audit_billing(page.context, base)
@@ -169,15 +169,14 @@ def check_rename_and_delete(page, base, call, ops):
     page.unroute(api_url, refuse_once)
 
 
-def check_interrupted_creation(page, base, ops):
-    """A lost first reply can point to a real record. Never repeat the save or chain an audit."""
+def check_interrupted_creation(page, base, call, ops):
+    """A lost first reply can point to a real record. The project is never made twice, and its site check gets in."""
     api_url = base + "/run"
     slug = "saved-once-example"
 
     def lose_confirmation(route):
         req = route.request.post_data_json
-        if req["tool"] == "save_results" and req["arguments"].get("project") == slug:
-            assert req["arguments"].get("create_only") is True
+        if req["tool"] == "save_results" and req["arguments"].get("create_only") and req["arguments"].get("project") == slug:
             response = route.fetch()
             assert response.ok and response.json()["result"]["created"]
             route.fulfill(json={"ok": False, "error": "The save confirmation was interrupted."})
@@ -193,9 +192,12 @@ def check_interrupted_creation(page, base, ops):
     dialog.get_by_role("button", name="Save project").click()
     expect(page).to_have_url(base + f"/app/#/p/{slug}/home")
     expect(page.get_by_role("dialog")).to_have_count(0)
-    writes = [r["arguments"].get("operation") or r["tool"] for r in ops[offset:]
-              if r["tool"] == "save_results" or r["arguments"].get("operation") == "business_save"]
-    assert writes[:2] == ["save_results", "business_save"] and writes.count("save_results") == 1, writes
+    writes = [r["arguments"] for r in ops[offset:] if r["tool"] == "save_results" or r["arguments"].get("operation") == "business_save"]
+    # Made once. Nobody could know whether the site check got in, so it alone is sent again, and then the business facts.
+    assert writes[0]["create_only"] is True and writes[0]["audit"], writes[0]
+    assert writes[1] == {"project": slug, "audit": writes[0]["audit"]}, writes[1]
+    assert writes[2:] and all(w.get("operation") == "business_save" for w in writes[2:]), writes[2:]
+    assert len(call("get_history", {"project": slug})["audits"]) == 1
     # The route stays: it only touches this one save. Removing a page's last route while its reads are still in
     # flight lets the browser answer them first, and the shared handler then fails with "Route is already handled".
 

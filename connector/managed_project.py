@@ -10,7 +10,6 @@ PRIVATE_TOOLS = {"project_work", "get_history", "save_results", "import_ai_resul
 DATASET_GRANT = "source_dataset_ids"  # read-only grant: Apify widens this run's token to exactly these datasets
 SCHEDULE_WRITES = {"schedule_apply", "schedule_pause", "schedule_resume"}
 INTERACTIVE_ORIGINS = {"MCP", "API", "WEB", "CLI"}
-GRANTS = {"private_store_id": storage.PRIVATE_STORE, "revisions_queue_id": "citebase-work-revisions-v1"}
 INPUT_HELP = ("Use call-actor with the tool and its argument object in the encrypted private_request field. Leave "
               "arguments empty. private_request works with what_next, project_work and its stage tools "
               "(project_setup, project_research, project_tracking, project_content, project_outreach), get_history, "
@@ -22,11 +21,6 @@ GRANT_SHAPE_HELP = ("source_dataset_ids takes 1 to 20 dataset ids from finished 
 GRANT_HELP = ("List the finished runs' dataset ids in source_dataset_ids next to private_request (not inside it), so "
               "this run may read them. Citebase reads only the datasets listed there. Do not start the runs again.")
 WORKING = "Citebase is working on your saved-project request."
-GRANT_STORES_HELP = (
-    "This run may not open one of this account's older Citebase stores (made by the dashboard, not by an Actor run). "
-    "Select them in the run input and send it again: project_store_id (citebase-projects), private_store_id "
-    "(citebase-private-answers...) and revisions_queue_id (citebase-work-revisions-v1...); when two of a kind exist, "
-    "pick the one ending in this Actor's id. Or use the signed-in dashboard.")
 REVIEW_HELP = "Check the saved project and private result before retrying. The previous attempt may have made a change."
 
 
@@ -35,11 +29,11 @@ async def verified_run(actor, data):
     tool = data.get("tool")
     if (not isinstance(tool, str) or tool not in PRIVATE_TOOLS or not isinstance(data.get("private_request"), dict)
             or data.get("arguments") not in (None, {})
-            or set(data) - {"tool", "private_request", "arguments", "project_store_id", DATASET_GRANT, *GRANTS}):
+            or set(data) - {"tool", "private_request", "arguments", "project_store_id", DATASET_GRANT, *storage.RUN_GRANTS}):
         raise ValueError(INPUT_HELP)
     if DATASET_GRANT in data:
         granted_datasets(tool, data)
-    for field in GRANTS:
+    for field in storage.RUN_GRANTS:
         if field in data and (not isinstance(data[field], str) or not re.fullmatch(r"[a-zA-Z0-9]{5,80}", data[field])):
             raise ValueError(INPUT_HELP)
     if not actor.is_at_home() or not all((config.actor_id, config.actor_run_id, config.user_id, config.token)):
@@ -113,7 +107,7 @@ async def dispatch(client, tool, args, data, receipt_store):
     if tool in ("project_work", *agent_front.STAGE_TOOLS) and args.get("operation") in SCHEDULE_WRITES:
         raise ValueError("Use the signed-in dashboard to apply, pause or resume this schedule with your schedule permissions.")
     args = with_granted_datasets(tool, args, data)
-    grants = {name: data[field] for field, name in GRANTS.items() if data.get(field)}
+    grants = {name: data[field] for field, name in storage.RUN_GRANTS.items() if data.get(field)}
     with work_auth.batch_caller(client, owner=receipt_store.user_id, grants=grants), storage.project_store_grant(data.get("project_store_id")):
         async with work_auth.legacy_scope(tool, args):
             if tool == "save_results" and not args.get("check_only"):
@@ -149,7 +143,7 @@ async def private_record(client, run, data, log=None):
     except Exception as error:
         if log is not None:
             log.warning("Private request stopped: " + failure_trace(error))
-        reason = (GRANT_STORES_HELP if getattr(error, "status_code", None) in (401, 403) else REVIEW_HELP)
+        reason = (storage.NEEDS_GRANT if getattr(error, "status_code", None) in (401, 403) else REVIEW_HELP)
         record = {"ok": False, "error": reason}
     await resource.set_record(key, record)
     return pointer, record["ok"]

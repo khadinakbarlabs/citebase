@@ -418,7 +418,8 @@
 
   // A small menu that closes on a choice, Escape, or a move elsewhere. Used by the project page and the project cards.
   function toolMenu(summary, cls) {
-    var list = h('div', { class: 'project-tool-list' }), menu = h('details', { class: 'project-tools' + (cls ? ' ' + cls : '') }, summary, list);
+    // Safari does not focus a pressed button but what is around it. The list takes that focus, so the menu stays open for the press.
+    var list = h('div', { class: 'project-tool-list', tabindex: '-1' }), menu = h('details', { class: 'project-tools' + (cls ? ' ' + cls : '') }, summary, list);
     menu.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && menu.open) { menu.open = false; summary.focus(); event.preventDefault(); }
     });

@@ -6,21 +6,21 @@
   'use strict';
   var CB = window.CB = window.CB || {};
   var B = CB.businessModel, Q = CB.questionDrafts;
-  var VERSION = 1, KEEP_DAYS = 30, MAX_QUESTIONS = 50, MIN_QUESTION = 8, MAX_QUESTION = 300, MAX_NAME = 40, QUICK_PAGES = 1, FULL_PAGES = 15;
+  var VERSION = 1, KEEP_DAYS = 30, MAX_QUESTIONS = 50, MIN_QUESTION = 8, MAX_QUESTION = 300, MAX_NAME = 40, MAX_ADDRESS = 200, QUICK_PAGES = 1, FULL_PAGES = 15;
   var PROJECT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
   // Facts every service keeps, with the project's brand and settings.
   var ALWAYS_KEPT = ['name', 'other_names', 'country', 'language'];
   // Fields kept with the project. rivals are saved apart: only the ones a person ticked are competitors.
   var FIELDS = ['name', 'other_names', 'summary', 'kind', 'offers', 'audiences', 'places', 'country', 'language', 'profiles', 'topics'];
 
-  function hostOf(address) { try { return new URL(address).hostname.toLowerCase().replace(/^www\./, ''); } catch (_) { return ''; } }
+  function hostOf(address) { try { return new URL(address).hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, ''); } catch (_) { return ''; } }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function put(draft, change) { return Object.assign({}, draft, change); }
 
   /* ---------- reading ---------- */
   // ai: whether the person wants the optional AI reading; null while nobody asked. byAi: the facts below came from one.
   function start(address) {
-    return { v: VERSION, address: address, at: 0, scope: '', audit: null, business: B.clean(null), edits: {}, questions: [], rivals: [], project: '', known: null, ai: null, byAi: false };
+    return { v: VERSION, address: address, at: 0, scope: '', audit: null, business: B.clean(null), edits: {}, questions: [], rivals: [], project: '', known: null, ai: null, byAi: false, keep: false };
   }
   function wantAi(draft, choice) { return choice === true || choice === false ? put(draft, { ai: choice }) : draft; }
   // What one read asks the service for. withAi: AI reads along. The quick read of the home page never has it, so one
@@ -44,6 +44,33 @@
       return all;
     }, Object.assign({}, facts));
   }
+  // The front page of a website, also in one language (the service's own rule, _LOCALE in connector/business.py), and a
+  // sign-in page.
+  var FRONT = /^\/(?:[a-z]{2}(?:[-_][a-z]{2})?|global|intl?|index\.\w+|home)?\/?$|^\/[a-z]{2}\/[a-z]{2}\/?$/i, SIGN_IN = /^(?:accounts?|auth|login|signin|sso)\./;
+  function inside(host, other) { return host === other || host.slice(-other.length - 1) === '.' + other; }
+  // The website this project is about, once the service has followed the typed address: {address, host, old, led}.
+  // "www." or https is the same website; the typed folder stays. Another domain is the website from now on, and old is
+  // the domain that leads to it. An address that leads to one page inside another website, or to a sign-in page, stays
+  // as it was typed, and so does one the person chose to keep. led: the host the read ended on.
+  function website(draft) {
+    var audit = readable(draft.audit) ? draft.audit : {}, typed = draft.address, url = new URL(typed), from = hostOf(typed);
+    var end = B.link(audit.site), led = hostOf(end), stay = { address: typed, host: from, old: '', led: led };
+    if (draft.keep || !led || SIGN_IN.test(led)) return stay;
+    if (led === from) {
+      var same = new URL(end).origin + url.pathname + url.search;
+      return same.length > MAX_ADDRESS ? stay : { address: same, host: from, old: '', led: led };
+    }
+    // business.site carries the business's own folder on a website many share. That website never becomes its domain.
+    var part = B.link((audit.business || {}).site), first = B.link((audit.key_pages || [])[0]);
+    var folder = hostOf(part) === led && new URL(part).pathname !== '/' ? part : '';
+    if (!folder && !(hostOf(first) === led && FRONT.test(new URL(first).pathname))) return stay;
+    return { address: folder || end, host: folder || inside(led, from) ? from : led, old: inside(led, from) || inside(from, led) || url.pathname !== '/' ? '' : from, led: led };
+  }
+  // Some websites send visitors from one country elsewhere: the person can stay with the address they typed.
+  function keepTyped(draft) {
+    var old = website(draft).old, names = draft.business.other_names.filter(function (n) { return !B.same(n, old); });
+    return put(draft, { keep: true, business: Object.assign({}, draft.business, { other_names: names }) });
+  }
   function pagesOf(audit) { return (audit && audit.pages_checked) || 0; }
   function aiOf(audit) { return B.aiReading(audit && audit.business); }
   // Reading again must not lose anything: a cut-short read that covers less than the report leaves the report as it is,
@@ -52,8 +79,12 @@
     if (!read) return draft;
     var finished = read.scope === 'site' && read.audit.status === 'ok', ai = aiOf(read.audit), byAi = !!ai && ai.used;
     if (draft.audit && !finished && pagesOf(read.audit) < pagesOf(draft.audit)) return draft;
-    return put(draft, { audit: read.audit, business: draft.byAi && !byAi ? filled(draft.business, read.business) : read.business, byAi: draft.byAi || byAi, scope: read.scope,
+    var next = put(draft, { audit: read.audit, business: draft.byAi && !byAi ? filled(draft.business, read.business) : read.business, byAi: draft.byAi || byAi, scope: read.scope,
       questions: mergeQuestions(draft.questions, read.business.questions), rivals: mergeRivals(draft.rivals, read.business.rivals) });
+    // Answers still name and link the old domain, so it counts as one of the names. The person sees it and can drop it.
+    var old = website(next).old, names = next.business.other_names;
+    if (!old || names.some(function (n) { return B.same(n, old); })) return next;
+    return put(next, { business: Object.assign({}, next.business, { other_names: names.slice(0, B.MAX.other_names - 1).concat(old) }) });
   }
   // One quiet sentence when the AI reading was wanted and did not work, or was left out because the service did not say in
   // time that it can: {text, refused}, else null. A read of only the home page never has AI, and says so itself.
@@ -204,15 +235,15 @@
         return { name: B.tidy(r.name, B.MAX.short), url: B.link(r.url), why: B.tidy(r.why, B.MAX.why), on: r.on === true, own: r.own === true };
       }),
       known: Array.isArray(raw.known) ? raw.known.filter(function (p) { return PROJECT.test(p); }) : null,
-      project: PROJECT.test(raw.project || '') ? raw.project : '', ai: typeof raw.ai === 'boolean' ? raw.ai : null, byAi: raw.byAi === true };
+      project: PROJECT.test(raw.project || '') ? raw.project : '', ai: typeof raw.ai === 'boolean' ? raw.ai : null, byAi: raw.byAi === true, keep: raw.keep === true };
   }
 
   /* ---------- saving ---------- */
   function saveProblem(draft) { return B.tidy(view(draft).name) ? null : { field: 'name', message: 'Add your business name first.' }; }
   function saveArgs(draft, project, createOnly) {
-    var shown = view(draft), settings = {}, args = { project: project };
+    var shown = view(draft), site = website(draft), settings = {}, args = { project: project };
     if (createOnly) args.create_only = true;
-    args.brand = { name: B.tidy(shown.name, B.MAX.name), domain: hostOf(draft.address), site: draft.address, aliases: shown.other_names.slice(),
+    args.brand = { name: B.tidy(shown.name, B.MAX.name), domain: site.host, site: site.address, aliases: shown.other_names.slice(),
       competitors: pickedRivals(draft).map(function (r) { return r.name; }) };
     if (shown.country) settings.country = shown.country.code;
     if (shown.language) settings.language = shown.language.code;
@@ -230,7 +261,8 @@
     var shown = view(draft), read = {};
     var mine = { rivals: pickedRivals(draft).map(function (r) { return { name: r.name, url: r.url, why: r.why }; }) };
     FIELDS.forEach(function (field) {
-      if (field in draft.edits) mine[field] = draft.edits[field];
+      // The person typed the old domain, so the names with it in are theirs: a later read of the new site keeps them.
+      if (field in draft.edits || (field === 'other_names' && website(draft).old)) mine[field] = shown[field];
       else if (!B.isEmpty(shown[field])) read[field] = shown[field];
     });
     return [{ source: 'site', business: read }, { source: 'person', business: mine }].filter(function (part) { return Object.keys(part.business).length; });
@@ -254,26 +286,37 @@
   }
 
   /* ---------- a website that is already saved ---------- */
-  function ofSite(projects, address) {
-    var host = hostOf(address);
-    return (projects || []).filter(function (p) { return !!host && !!p.site && hostOf(B.link(p.site) || 'https://' + p.site) === host; });
+  function folderOf(address) { return new URL(address).pathname.replace(/\/+$/, '').toLowerCase(); }
+  // places: a whole website ("oat.example"), or one folder of a website that many businesses share ("etsy.com/shop/oat").
+  function ofSite(projects, places) {
+    return (projects || []).filter(function (p) {
+      var site = p.site ? B.link(p.site) || 'https://' + p.site : '', host = hostOf(site);
+      return !!host && (places.indexOf(host) >= 0 || places.indexOf(host + folderOf(site)) >= 0);
+    });
   }
-  function findSite(projects, address) { return ofSite(projects, address)[0] || null; }
+  // A project of this website can be saved under the typed address or under the one it leads to. The typed one counts as a
+  // whole. Two domains can lead to two shops on one website, so where it leads counts with its folder.
+  function placesOf(draft) {
+    var typed = hostOf(draft.address), site = website(draft).address;
+    return [typed].concat(hostOf(site) === typed ? [] : hostOf(site) + folderOf(site));
+  }
+  // The saved project of a typed address. draft: what this browser kept of the same address, which knows where it leads.
+  function findSite(projects, address, draft) { return ofSite(projects, draft ? placesOf(draft) : [hostOf(address)])[0] || null; }
   // Notes which projects of this website exist when a setup starts: a new one that turns up later is another tab's.
   function knowing(draft, projects) {
-    var known = ofSite(projects, draft.address).map(function (p) { return p.project; });
+    var known = ofSite(projects, placesOf(draft)).map(function (p) { return p.project; });
     return put(draft, { known: known, project: known.indexOf(draft.project) < 0 ? draft.project : '' });
   }
   // Where this report goes when it is saved: {create: name}, {finish: name} for the project this setup already made, or
   // {elsewhere: project} when another tab saved the website. kept: the draft in this browser now; the tab that finishes
   // a setup clears it. tried: the name this window sent before.
   function placeFor(draft, kept, projects, tried) {
-    var mine = ofSite(projects, draft.address), own = mine.filter(function (p) { return !!draft.project && p.project === draft.project; })[0];
+    var mine = ofSite(projects, placesOf(draft)), own = mine.filter(function (p) { return !!draft.project && p.project === draft.project; })[0];
     if (own) return tried === own.project || (kept && kept.project === own.project) ? { finish: own.project } : { elsewhere: own, sure: true };
     var other = mine.filter(function (p) { return (draft.known || []).indexOf(p.project) < 0; })[0];
-    if (other) return { elsewhere: other, sure: !!draft.known };
+    if (other) return { elsewhere: other, sure: !!draft.known && !!findSite([other], draft.address) };
     var free = draft.project && !(projects || []).some(function (p) { return p.project === draft.project; });
-    return { create: free ? draft.project : freeName(projects, draft.address) };
+    return { create: free ? draft.project : freeName(projects, website(draft).address) };
   }
   // The short name in the project's address: letters, numbers and dashes, 3 to 40 long, and not taken yet.
   function freeName(projects, address) {
@@ -295,7 +338,7 @@
     return 'The website did not answer. Check the address, or try again in a minute.';
   }
 
-  CB.setupModel = { QUICK_PAGES: QUICK_PAGES, FULL_PAGES: FULL_PAGES, MAX_QUESTIONS: MAX_QUESTIONS, KEEP_DAYS: KEEP_DAYS, hostOf: hostOf, start: start, readable: readable, reading: reading, withRead: withRead,
+  CB.setupModel = { QUICK_PAGES: QUICK_PAGES, FULL_PAGES: FULL_PAGES, MAX_QUESTIONS: MAX_QUESTIONS, KEEP_DAYS: KEEP_DAYS, hostOf: hostOf, website: website, keepTyped: keepTyped, start: start, readable: readable, reading: reading, withRead: withRead,
     wantAi: wantAi, readArgs: readArgs, aiNote: aiNote,
     view: view, edit: edit, setQuestion: setQuestion, dropQuestion: dropQuestion, questionError: questionError, lengthError: lengthError, addQuestions: addQuestions, picked: picked,
     questionGroups: questionGroups, namesBusiness: namesBusiness, setRival: setRival, dropRival: dropRival, addRival: addRival, pickedRivals: pickedRivals,

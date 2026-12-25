@@ -4,81 +4,13 @@ const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 const {plainText} = require('./browser/_plain_words.cjs');
-
-// A small DOM: enough for work.js forms, lists and dialogs.
-class El {
-  constructor(tag) {
-    this.tag = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.dataset = {};
-    this.parentNode = null; this.hidden = false; this.disabled = false; this.checked = false; this._value = '';
-  }
-  get firstChild() { return this.children[0] || null; }
-  get lastElementChild() { return this.children[this.children.length - 1] || null; }
-  get childElementCount() { return this.children.length; }
-  get textContent() { return (this._text || '') + this.children.map(c => c.textContent).join(''); }
-  set textContent(v) { this.children = []; this._text = String(v); }
-  get value() {
-    if (this.tag !== 'select' || this._valueSet) return this._value;
-    const options = this.children.filter(c => c.tag === 'option');
-    const picked = options.find(o => o.selected) || options[0];
-    return picked ? picked.attrs.value : '';
-  }
-  set value(v) { this._value = String(v); this._valueSet = true; }
-  appendChild(node) { if (node.parentNode) node.parentNode.removeChild(node); node.parentNode = this; this.children.push(node); return node; }
-  append(...nodes) { nodes.forEach(n => this.appendChild(typeof n === 'string' ? text(n) : n)); }
-  removeChild(node) { this.children = this.children.filter(c => c !== node); node.parentNode = null; return node; }
-  insertBefore(node, next) { const at = this.children.indexOf(next); node.parentNode = this; this.children.splice(at < 0 ? this.children.length : at, 0, node); return node; }
-  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
-  replaceChildren(...nodes) { this.children.slice().forEach(c => this.removeChild(c)); this.append(...nodes); }
-  setAttribute(k, v) {
-    this.attrs[k] = String(v);
-    if (k === 'checked') this.checked = true;
-    if (k === 'selected') this.selected = true;
-    if (k === 'readonly') this.readOnly = true;
-    if (k === 'value') this._value = String(v);
-  }
-  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  removeAttribute(k) { delete this.attrs[k]; }
-  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
-  async fire(type) {
-    const event = {currentTarget: this, target: this, preventDefault() {}};
-    for (const fn of [...(this.listeners[type] || []), ...(this['on' + type] ? [this['on' + type]] : [])]) await fn(event);
-  }
-  get classList() {
-    const names = () => (this.attrs.class || '').split(' ').filter(Boolean);
-    return {contains: name => names().includes(name), add: name => { this.classList.toggle(name, true); },
-      toggle: (name, on) => { this.attrs.class = [...names().filter(n => n !== name), ...(on ? [name] : [])].join(' '); }};
-  }
-  reportValidity() { return true; }
-  closest() { return null; }
-  focus() {}
-}
-function text(value) { const node = new El('#text'); node._text = String(value); return node; }
-const all = root => [root, ...root.children.flatMap(all)];
-// Prefer the innermost match: a wrapper holding only one button has the same text.
-const byText = (root, value) => all(root).filter(n => n.tag !== '#text' && n.textContent === value).pop();
-const byLabel = (root, label) => all(root).find(n => n.attrs['aria-label'] === label);
-const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+const {El, text, all, byText, byLabel, settle, h, clear} = require('./browser/_dom.cjs');
 
 function load(work) {
   const document = {body: new El('body'), createElement: tag => new El(tag), createTextNode: text};
-  function setAttrs(el, attrs) {
-    Object.keys(attrs || {}).forEach(k => {
-      const v = attrs[k];
-      if (v == null || v === false) return;
-      if (k === 'text') el.textContent = v;
-      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
-      else el.setAttribute(k, v === true ? '' : v);
-    });
-  }
-  function add(el, kid) {
-    if (kid == null || kid === false) return;
-    if (Array.isArray(kid)) { kid.forEach(k => add(el, k)); return; }
-    el.appendChild(typeof kid === 'string' || typeof kid === 'number' ? text(kid) : kid);
-  }
   const dialogs = [], copied = [], calls = [];
   const CB = {
-    h(tag, attrs, ...kids) { const el = new El(tag); setAttrs(el, attrs); kids.forEach(k => add(el, k)); return el; },
-    clear(el) { el.children.slice().forEach(c => el.removeChild(c)); el._text = ''; return el; },
+    h, clear,
     sessionId: () => 1, plainText, demo: false, cfg: {}, ENGINES: [['chatgpt', 'ChatGPT', 'e1']],
     num: n => String(n), day: d => String(d), engine: e => e, safeUrl: u => u, nav: {href: (slug, tab) => '#/p/' + slug + '/' + tab},
     host: u => new URL(u).host, toast() {}, summaryBar: () => null,
@@ -95,7 +27,7 @@ function load(work) {
     }
   };
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
-  runInNewContext(readFileSync(join(__dirname, '../site/app/work.js'), 'utf8'), context);
+  for (const file of ['settings-models.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
   // The Outreach page is drawn by outreach-page.js from the forms work.js shares; its side panel is a small stand-in here.
   const panels = [];
   CB.sidePanel = {open(opts) {
@@ -134,6 +66,8 @@ test('alerts render worst first with up to five items, next step and severity la
   assert(first.textContent.includes('Needs attention'));
   assert(first.textContent.includes('Refresh the page.'));
   assert(rows[1].textContent.includes('Worth a look') && rows[1].textContent.includes('Open schedule'));
+  // The page that shows the reason and the button to put it right, not the list of all projects.
+  assert.equal(all(rows[1]).find(n => n.tag === 'a').attrs.href, '#/p/acme/schedules');
   assert(rows[2].textContent.includes('Good news'));
 });
 
@@ -415,6 +349,34 @@ test('saving a schedule again keeps the monthly limit that was saved before', as
   assert.equal(byLabel(siteOnly.form.body, 'Most checks a month (optional)').parentNode.parentNode.hidden, false);
 });
 
+test('confirming a schedule again keeps its search terms, and a question removed since then does not block it', async () => {
+  const saved = {plan_id: 'p0', scope: 'site_and_ai', frequency: 'weekly', timezone: 'UTC', max_pages: 15, prompt_ids: ['q1', 'q2'], repeats: 1,
+    engines: ['chatgpt'], checks_per_occurrence: 6, monthly_allowance: 40, tracking: {search_engines: ['google'], linking_sites: 25,
+      search_terms: ['large, healthy plants', 'pots'], rivals: ['hill.example'], rival_searches: 10}};
+  const again = (chosen, change) => planCheck(change || (() => {}), saved, {}, loaded => loaded.UI.scheduleTools.editor('acme', () => {}, {...saved, chosen},
+    [{prompt_id: 'q3', question: 'Who delivers plants?'}]));
+  const picked = {prompt_ids: ['q1'], rank_terms: ['large, healthy plants', 'pots'], rival_domains: ['hill.example']};
+  const {sent} = await again(picked);
+  assert.deepEqual([[...sent.prompt_ids], [...sent.rank_terms], [...sent.rival_domains]], [['q1'], picked.rank_terms, ['hill.example']], 'a comma does not split a term');
+  const edited = await again(picked, body => { byLabel(body, 'Search terms to track (optional, up to 30, comma or one per line)').value = 'ferns, moss'; });
+  assert.deepEqual([...edited.sent.rank_terms], ['ferns', 'moss']);
+  // Left blank on purpose: it goes on following the project, also after a new question, term or rival.
+  const follows = await again({prompt_ids: null, rank_terms: null, rival_domains: null});
+  assert(follows.sent.track_ranks && follows.sent.track_rivals && follows.sent.include_ai);
+  for (const name of ['prompt_ids', 'rank_terms', 'rival_domains']) assert(!(name in follows.sent), name);
+  // Every picked question is gone: all saved questions, not a list that is refused.
+  assert(!('prompt_ids' in (await again({...picked, prompt_ids: []})).sent));
+});
+
+test('a number of checks that was left blank stays blank, so another check can be turned on', async () => {
+  const saved = {plan_id: 'p0', checks_per_occurrence: 1, monthly_allowance: 1};
+  for (const [which, box] of [['positions', 'track_ranks'], ['links', 'track_backlinks'], ['ai', 'include_ai']]) {
+    const {sent, form} = await planCheck(() => {}, saved, {}, loaded => loaded.UI.scheduleTools.editor('acme', () => {}, {...saved, max_pages: 15}, [], null, which));
+    assert.equal(byLabel(form.body, 'Most checks a month (optional)').value, '');
+    assert(sent[box] === true && !('monthly_allowance' in sent), which);
+  }
+});
+
 const LOST = 'This removes the monthly limit you saved for this schedule.';
 const lostLine = body => all(body).filter(n => n.tag !== '#text' && n.textContent.startsWith(LOST)).pop();
 const tick = async (body, label, on) => { const box = byLabel(body, label); box.checked = on; await box.fire('change'); };
@@ -575,6 +537,50 @@ test('sample project answers the new screens', () => {
   assert(!('tracking' in plain) && !('max_month_usd' in plain));
 });
 
+test('why the last automatic check went wrong is in view on both pages, with the button that puts it right', async () => {
+  const entry = last => ({project: 'acme', plan_id: 'p0', schedule_id: 's0', enabled: true, check_status: 'active', scope: 'site_and_ai', frequency: 'monthly', timezone: 'UTC',
+    cadence: 'Day 1 of every month at 08:00', checks_per_occurrence: 4, monthly_allowance: 40, checks_remaining: 36, engines: ['chatgpt'], last_occurrence: last});
+  const wrong = {status: 'blocked', plan_id: 'p0', scheduled_at: '2026-12-25T08:00:00Z', reason: 'The questions changed.', fix: 'confirm'};
+  const on = (name, value) => Object.defineProperty(El.prototype, name, {value, configurable: true});
+  on('isConnected', true);
+  on('querySelector', function (tag) { return all(this).find(n => n !== this && n.tag === tag) || null; });
+  try {
+    for (const [last, shown] of [[wrong, true], [{...wrong, fix: undefined}, false], [{...wrong, plan_id: 'older'}, false], [{status: 'completed', plan_id: 'p0'}, false]]) {
+      const {CB, dialogs} = load(op => op === 'schedule_list' ? {schedules: [entry(last)]} : {});
+      Object.assign(CB, {hasProjectWork: true, icon: () => new El('svg'), short: d => String(d)});
+      for (const file of ['settings-ui.js', 'pages.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window: {CB}, location: {hash: ''}, URLSearchParams, Intl});
+      const settings = new El('div'), page = new El('main');
+      CB.settingsUI.automatic(settings, {questions: []}, 'acme', () => {});
+      CB.pages.schedules(page, [{project: 'acme'}]);
+      await settle();
+      const problem = last.plan_id === 'p0' && !!last.reason;
+      assert.equal(all(settings).some(n => n.attrs.class === 'c6-problem'), problem);
+      assert.equal(!!all(page).find(n => n.attrs.class === 'sched-more').open, problem, 'the reason is written inside the details');
+      const again = byText(settings, 'Confirm the schedule again');
+      assert.equal(!!again, shown);
+      if (!again) continue;
+      await again.fire('click');
+      await settle();
+      assert.equal(dialogs.length, 1);
+      assert.ok(byLabel(dialogs[0].body, 'Questions'), 'the window of the schedule opens');
+    }
+  } finally { delete El.prototype.isConnected; delete El.prototype.querySelector; }
+});
+
+test('a month with a few checks left, but not a full set, says what one set needs', async () => {
+  for (const [left, words] of [[5, '5 of 23 checks remaining. One set needs 23'], [0, '0 of 23 checks remaining']]) {
+    const {CB} = load(op => op === 'schedule_list' ? {schedules: [{project: 'acme', plan_id: 'p0', schedule_id: 's0', enabled: true, scope: 'site_and_ai',
+      check_status: 'allowance_reached', frequency: 'daily', timezone: 'UTC', cadence: 'Every day at 08:00', engines: ['chatgpt'],
+      checks_per_occurrence: 23, monthly_allowance: 23, checks_remaining: left}]} : {});
+    const page = new El('main');
+    CB.workUI.schedules(page, [{project: 'acme'}]);
+    await settle();
+    const month = all(page).find(n => n.tag === 'dt' && n.textContent === 'This UTC month');
+    assert.ok(page.textContent.includes('This UTC month' + words), page.textContent.slice(0, 900));
+    assert.equal(!!month, true);
+  }
+});
+
 test('Connections: replies that cannot be read say so with a retry, never "not used yet"', async () => {
   let down = true;
   const {CB, calls} = load(() => {
@@ -605,6 +611,36 @@ test('Connections: replies that cannot be read say so with a retry, never "not u
   assert.equal(failed(), undefined);
   assert.equal(badge(), 'Working');
   assert.deepEqual(calls.map(c => c[0]), ['prospects_list', 'prospects_list']);
+});
+
+test('Connections: a project store that cannot be opened is said once at the top, and no card guesses "Reconnect"', async () => {
+  const SAYS = require('../site/api/actor.js').STORE_PROBLEM;
+  const {CB} = load(() => ({prospects: []}));
+  let store = 'refused', drawn = 0;
+  Object.assign(CB, require('./browser/_plain_words.cjs'), {hasProjectWork: true, journey: {icon: () => new El('svg')}, logo: null,
+    connectSteps: {here() {}, problem: () => null, trouble: () => null},
+    googleUI: {panel: (slug, opts) => { opts.onState({error: SAYS, store, unchecked: true}); return new El('div'); },
+      gmail: {status: async () => { if (store) throw Object.assign(Error(SAYS), {store}); return {configured: true, connected: true, account: 'me@shop.example'}; }}}});
+  Object.defineProperty(El.prototype, 'isConnected', {value: true, configurable: true});
+  try {
+    ['replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+      {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
+    const body = new El('div');
+    CB.connectionsUI.render(body, {}, 'acme', () => { drawn++; });
+    await settle();
+    const banner = all(body).filter(n => n.attrs.role === 'alert' && !n.hidden);
+    assert.equal(banner.length, 1, 'once');
+    assert.equal(banner[0].textContent, SAYS + 'Try again');
+    for (const key of ['gsc', 'ga4', 'gbp', 'gmail']) {
+      const card = all(body).find(n => n.attrs['data-connection'] === key);
+      assert.equal(card.dataset.tone, 'unread', key);
+      assert.equal(all(card).find(n => n.attrs.class === 'cn-manage').hidden, true, key + ': its buttons are out of view');
+      assert.equal(all(card).find(n => n.attrs.class === 'cn-more').hidden, true, key + ': the sentence is not repeated');
+    }
+    assert.notEqual(all(body).find(n => n.attrs.class === 'cn-summary').textContent, 'Nothing connected yet', 'nobody knows that');
+    await byText(banner[0], 'Try again').fire('click');
+    assert.equal(drawn, 1, 'the page is asked again');
+  } finally { delete El.prototype.isConnected; }
 });
 
 test('content drafts: "New content draft" and "Edit" both open their window and save', async () => {

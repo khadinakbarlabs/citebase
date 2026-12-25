@@ -17,7 +17,7 @@ const MAX_OPEN = 5;
 const PROJECT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 // `google` stands for "one of the Google cards" when a visit does not say which.
 const CARDS = ['google', 'gsc', 'ga4', 'gbp', 'gmail', 'docs', 'sheets', 'bing', 'github', 'shopify', 'slack', 'outlook', 'webflow', 'wordpress'];
-const REASONS = ['cancelled', 'expired', 'signed-out', 'account', 'provider', 'apify', 'access', 'site', 'host', 'failed'];
+const REASONS = ['cancelled', 'expired', 'signed-out', 'account', 'provider', 'apify', 'store', 'access', 'site', 'host', 'failed'];
 
 /* ---------- sealed cookies ---------- */
 // AES-256-GCM, bound to the app, so a cookie of one connection is worthless to another.
@@ -81,8 +81,9 @@ function fromProvider(error) {
 }
 function reasonFor(error) {
   if (error?.reason) return error.reason;
-  // Citebase's own project storage in Apify. 409: the project's store could not be told apart, so trying later does not help.
-  if (error?.constructor?.name === 'StorageReviewError') return error.status === 409 ? 'failed' : 'apify';
+  // The project's own store (site/api/actor.js): too busy to answer, or not to be opened. Its other errors come from a save.
+  if (error?.store) return error.store === 'busy' ? 'apify' : 'store';
+  if (error?.constructor?.name === 'StorageReviewError') return 'apify';
   // Provider calls are marked by fromProvider(), so an unmarked lost connection is Apify's.
   return error?.name === 'TimeoutError' || error?.message === 'fetch failed' ? 'apify' : 'failed';
 }

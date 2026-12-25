@@ -125,6 +125,12 @@ test('an expired Microsoft sign-in asks to reconnect',async t=>{
  const enc=Buffer.concat([c.update(JSON.stringify({refresh:'old',address:null})),c.final()]);
  records.set(RECORD,{ciphertext:Buffer.concat([iv,c.getAuthTag(),enc]).toString('base64url')});
  t.mock.method(global,'fetch',async()=>new Response('{"error":"invalid_grant"}',{status:400}));
- const r=await post('replies');
- assert.equal(r.statusCode,409);assert.match(r.data.error,/Reconnect Outlook/);
+ let r=await post('replies');
+ assert.equal(r.statusCode,409);assert.deepEqual(r.data,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.',expired:true});
+ // A Microsoft that is only slow or down is not a sign-in that ended: nobody is sent to sign in again for that.
+ for(const answer of [async()=>new Response('{}',{status:503}),async()=>new Response('{}',{status:429}),async()=>{throw new TypeError('fetch failed');}]){
+  t.mock.method(global,'fetch',answer);
+  r=await post('replies');
+  assert.equal(r.statusCode,503);assert.equal(r.data.error,'Microsoft did not answer just now. Try again in a minute.');
+ }
 });

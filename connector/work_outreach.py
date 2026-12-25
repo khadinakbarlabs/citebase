@@ -90,14 +90,14 @@ class Records:
         legacy = await self.private.get(key)
         return {**legacy, "revision": 0} if legacy else None
 
-    async def write(self, key, data, current, updated):
+    async def write(self, key, data, current, updated, *, lost=None):
         revision = (current or {}).get("revision", 0)
         expected = data.get("expected_revision", 0)
-        if (current and type(expected) is int and revision == expected + 1
+        if (current and type(expected) is int and revision > expected
                 and current.get("_mutation") == self.revisions.mutation):
             return current  # lost acknowledgement of the same exact edit
         work_actions.validate_revision(data, revision)
-        return await self.revisions.set(key, {**updated, "revision": revision + 1})
+        return await self.revisions.set(key, {**updated, "revision": revision + 1}, lost=lost)
 
     async def prospect_keys(self, prefix):
         # Include old plain records as well as elected revisions. Draft and approval keys are excluded.
@@ -169,7 +169,9 @@ async def save_prospect(store, slug, data, system=None):
     row = {"id": pid, "email": address, "recipientType": kind, "outcome": outcome,
            "sourceUrl": fact_checks.clean_source(text(fields, "sourceUrl", 1500)), "proofUrl": proof,
            "lastContact": date(last) if last else "", "outcomeDate": today, "updated": today,
-           **{name: text(fields, name) for name in ("readerFit", "asset", "contactProvenance")},
+           "readerFit": text(fields, "readerFit"),
+           # The form says these two can wait, so an address without them is saved as it is.
+           **{name: fact_checks.field(fields, name, 1200) for name in ("asset", "contactProvenance")},
            "replyNote": fact_checks.field(fields, "replyNote", 500)}
     for name in SYSTEM_FIELDS:
         if (old or {}).get(name) is not None:
@@ -372,13 +374,13 @@ async def execute(project, operation, data):
         actions = (await work_actions.execute(slug, "actions_list", {}))["actions"]
         audit_keys = await backend.keys(storage.key(slug, "audit") + ".")
         key = base + ".weekly-digest"
-        async with history.lock_for(slug):
+        async with history.saving(backend, slug):
             settings = await store.read(key) or DEFAULT_DIGEST
             if operation == "digest_save":
                 updated = digest_settings(data)
                 settings = await store.write(key, data, settings, updated)
             return await digest_state(backend, store, base, settings, meta, audit_keys, actions)
-    async with history.lock_for(slug):
+    async with history.saving(backend, slug):
         if operation == "digest_handoff":
             return await prepare_handoff(store, base, data)
         if operation == "prospects_list":

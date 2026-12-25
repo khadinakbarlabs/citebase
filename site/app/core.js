@@ -568,8 +568,8 @@
     var relay = actor && hosted && CB.hasProjectWork && url === canonicalActorRun;
     if (relay) {
       // The Standby gateway does not allow a browser preflight with the project's caller header.
+      // No init.mode here: with 'same-origin' Safari sends "Origin: null" from this no-referrer page, and the relay refuses it.
       url = '/api/actor/';
-      init.mode = 'same-origin';
       init.credentials = 'same-origin';
       init.cache = 'no-store';
       init.headers['X-Citebase-Session'] = '1';

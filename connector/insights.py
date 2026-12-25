@@ -11,8 +11,8 @@ import re
 from collections import Counter, defaultdict
 from typing import Any
 
+import like_for_like  # first: it puts scripts/ on the path
 import brand_scope
-import like_for_like
 
 BUYING = ("awareness", "consideration")
 MIN_BUYING, MIN_CONTROL = 20, 5
@@ -49,6 +49,11 @@ def _same_site(domain: str, own: str) -> bool:
     return bool(own) and (domain == own or domain.endswith("." + own))
 
 
+def is_own_site(site: str, brand: dict | None) -> bool:
+    """The brand's website, or an old address of it that counts as the brand's too."""
+    return any(_same_site(_host(site), own) for own in (own_host(brand), *brand_scope.other_domains(brand)))
+
+
 def _truthy(value: Any) -> bool:
     return value in (True, 1, "1", "true", "True", "yes")
 
@@ -69,7 +74,6 @@ def citation_gap(runs: list[dict], panel: list[dict], brand: dict | None, snapsh
         return None
     types = {p["prompt_id"]: p.get("type") for p in panel}
     prompts = {p["prompt_id"]: p.get("prompt", "") for p in panel}
-    own = own_host(brand)
     rows = [r for r in runs if r["snapshot"] == snapshot and types.get(r["prompt_id"]) in BUYING]
     if not rows:
         return None
@@ -77,7 +81,7 @@ def citation_gap(runs: list[dict], panel: list[dict], brand: dict | None, snapsh
     with_sources = 0
     for row in rows:
         domains = [_host(d) for d in _items(row.get("cited_domains"))]
-        domains = [d for d in dict.fromkeys(domains) if d and not _same_site(d, own)
+        domains = [d for d in dict.fromkeys(domains) if d and not is_own_site(d, brand)
                    and not any(_same_site(d, e) for e in EVERYWHERE)]
         if not domains:
             continue

@@ -29,7 +29,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Error(data.error || 'Shopify is unavailable right now.');
+    if (!response.ok) throw Object.assign(Error(data.error || 'Shopify is unavailable right now.'), { store: data.store });
     return data;
   }
 
@@ -63,7 +63,7 @@
     }
     async function load() {
       var state;
-      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, unchecked: true }; }
+      try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       if (!active()) return;
       card.set(status(state));
       box.replaceChildren();

@@ -1,10 +1,9 @@
 """Offline Playwright regression for the Search tab: full sync, older query-only sync, no sync, phone width."""
-import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from walk_browser import open_browser
 
 ROOT = Path(__file__).resolve().parents[2]
-CHANNEL = os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome")
 ROWS = [{"term": "acme crm", "clicks": 30, "impressions": 100, "position": 1.2},
         {"term": "crm for teams", "clicks": 2, "impressions": 400, "position": 8},
         {"term": "best crm", "clicks": 1, "impressions": 900, "position": 12}] + \
@@ -22,13 +21,23 @@ FULL = {"provenance": "google_sync", "property": "sc-domain:acme.test", "start_d
 OLD = {"provenance": "google_sync", "property": "sc-domain:acme.test", "start_date": "2026-02-01", "end_date": "2026-02-28", "rows": ROWS[:3]}
 
 
-def mount(page, report, failing=False):
+# Google ended this sign-in: the import says so, and the page asks where to come back to.
+ENDED = """() => { window.asked = []; CB.token = 't'; window.fetch = async (url, request) => {
+    const {action, ...rest} = JSON.parse(request.body); asked.push([action, rest.return_to]);
+    const [status, reply] = action === 'status' ? [200, {configured: true, connected: true, property: 'sc-domain:acme.test', last_import: {observed_at: '2026-02-01', start_date: '2026-01-04', end_date: '2026-01-31', count: 9}}]
+      : action === 'sync' ? [409, {error: 'Your Google sign-in ended. Sign in again.', expired: true}] : [503, {error: 'Google did not answer.'}];
+    return new Response(JSON.stringify(reply), {status}); }; }"""
+
+
+def mount(page, report, failing=False, google=False):
     page.set_content('<html><body><div id="tip" hidden></div><main class="tabbody"></main></body></html>')
     page.add_style_tag(path=str(ROOT / "site/appearance.css"))
     for css in ("app.css", "journey.css", "search.css"):
         page.add_style_tag(path=str(ROOT / "site/app" / css))
-    for script in ("core.js", "journey.js", "search-data.js", "search.js"):
+    for script in ("core.js", "journey.js", "search-data.js", "search.js", *(("icons.js", "feedback.js", "connect-steps.js", "google.js") if google else ())):
         page.add_script_tag(path=str(ROOT / "site/app" / script))
+    if google:
+        page.evaluate(ENDED)
     page.evaluate("""([report, failing]) => {
       CB.demo = false; CB.hasProjectWork = true;
       CB.work = async (slug, op) => { if (failing) throw Error('down'); if (op !== 'research_get') throw Error(op); return {first_party: {gsc: report, ga4: null}}; };
@@ -36,8 +45,7 @@ def mount(page, report, failing=False):
     }""", [report, failing])
 
 
-with sync_playwright() as runner:
-    browser = runner.chromium.launch(channel=CHANNEL)
+with sync_playwright() as runner, open_browser(runner) as browser:
     page = browser.new_page(viewport={"width": 1100, "height": 900})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -87,6 +95,13 @@ with sync_playwright() as runner:
     page.locator(".sr-table").get_by_role("button", name="Position").click()
     expect(page.locator(".sr-table tbody tr").first).to_contain_text("crm for teams")
     assert "null" not in page.locator("main").inner_text()
+
+    # A sign-in renewed in the fold comes back to Connections, where its card finishes the rest: here the fold is shut again.
+    mount(page, FULL, google=True)
+    page.get_by_text("Search Console connection and sync").click()
+    page.get_by_role("button", name="Sign in again").click()
+    expect(page.get_by_text("Google did not answer.")).to_be_visible()
+    assert page.evaluate("asked").pop() == ["connect", "connections"], page.evaluate("asked")
 
     mount(page, OLD)
     expect(page.get_by_text("Sync again to add trend", exact=False)).to_be_visible()

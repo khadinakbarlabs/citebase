@@ -86,7 +86,7 @@ module.exports = async function bingHandler(req, res) {
     if (typeof project !== 'string' || !PROJECT.test(project)) return stop('failed', 400, {error: 'Choose a saved project.'});
     const api = (path, opts) => storage.apifyStorage(access, path, opts);
     const store = await storage.projectStorage('dashboard_storage_review', {project}, api);
-    if (store.access !== 'RESTRICTED') return stop('failed', 409, {error: 'Set this project store to Restricted in Apify before connecting Bing.'});
+    if (store.access !== 'RESTRICTED') return stop('store', 409, storage.NOT_RESTRICTED);
     const base = 'key-value-stores/' + store.id + '/records/';
     const meta = await api(base + 'p.' + project + '.meta');
     const site = meta?.brand?.site || meta?.brand?.domain;
@@ -112,7 +112,8 @@ module.exports = async function bingHandler(req, res) {
     }
 
     const stored = await api(record);
-    const conn = stored?.ciphertext ? crypt(key, binding, stored.ciphertext, true) : null;
+    let conn = null;
+    try { conn = stored?.ciphertext ? crypt(key, binding, stored.ciphertext, true) : null; } catch { conn = null; }
     // Each write has a fresh IV, so the ciphertext fingerprint names this exact grant.
     const generation = conn?.refresh ? crypto.createHash('sha256').update(stored.ciphertext).digest('hex') : null;
     const selectionRecord = record + '.site.' + generation;
@@ -162,6 +163,7 @@ module.exports = async function bingHandler(req, res) {
     if (error?.code === 'GRANT_CHANGED') return json(409, {error: error.message});
     console.error('bing:', String(error?.message || error).slice(0, 120));
     if (callback) return visit.fail(error);
+    if (error?.store) return json(error.status, {error: error.message, store: error.store});
     return json(400, {error: 'Could not confirm this Bing operation. Check project history before retrying an import, or reconnect Bing.'});
   }
 };

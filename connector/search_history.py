@@ -63,8 +63,8 @@ async def saved_months(be, slug: str, site: str | None, prop: str | None) -> lis
     """Saved whole months for this website and Search Console property, oldest first."""
     if not site or not prop:
         return []
-    # Same series id as the dashboard's sync (google-months.js prefixFor): only this website and property.
-    series = hashlib.sha256(f"{site}|{prop}".encode()).hexdigest()[:12]
+    # Same series id as the dashboard's sync (google-months.js prefixFor): only this website and property, counted this way.
+    series = hashlib.sha256(f"{site}|{prop}|www".encode()).hexdigest()[:12]
     prefix = storage.key(slug, "google", "gsc-month", series) + "."
     keys = [k for k in await be.keys(prefix) if MONTH.match(k.rsplit(".", 1)[-1])]
     keys = sorted(keys, key=lambda k: k.rsplit(".", 1)[-1], reverse=True)[:MAX_KEYS]

@@ -3,12 +3,11 @@
 A project has two names. Its own name (`label`) is only for the person's list of projects. The brand name is what
 Citebase looks for in AI answers, so a rename never touches it. The name in storage keys (the slug) never changes.
 A delete stops the project's automatic checks first, then removes its public pages, its private records, its saved
-connections and its project records. The project's own record goes last, so an interrupted delete still shows the
-project and can simply be sent again.
+connections and its project records, and looks again until none is left. The project's own record goes last, so an
+interrupted delete still shows the project and can simply be sent again.
 """
 from __future__ import annotations
 
-import asyncio
 import re
 import unicodedata
 
@@ -18,15 +17,19 @@ import sharing
 import storage
 import work_actions
 import work_schedules
+from work_halves import in_batches
 
 OPERATIONS = {"project_rename", "project_delete", "names_preview"}
 MAX_NAME = 80
-BATCH = 12  # the same bound the private reads use, so Apify is never sent a burst
+SWEEPS = 3
+LEFT = "Some of this project's records are still there, so it stays on your list. Delete it again in a minute."
 # Dashboard connections live beside the project records: 'oauth.<app>.<project>.<part>' and 'wordpress.<project>.site'.
 CONNECTION_KEY = re.compile(r"^(?:oauth\.([a-z0-9-]+)|(wordpress))\.([a-z0-9-]+)\.")
 VERSION_KEY = re.compile(r"^(.+\.v\.\d{12})\.[a-f0-9]{32}$")
 NOT_REVOKED = ("Apps you connected stay authorised on their own side until you remove Citebase there, for example in "
                "your Google account or WordPress admin.")
+STILL_ON = ("These schedules you made in Apify also do other work, so they stay on: {names}. Take this project out of them in "
+            "Apify Console, or their next run adds it again.")
 
 
 def clean_name(value):
@@ -62,9 +65,18 @@ async def names_preview(slug, data):
     return await rescore.preview(be, slug, saved["meta"], {**(saved["meta"].get("brand") or {}), **names}, saved["panel"])
 
 
-async def in_batches(items, run):
-    for start in range(0, len(items), BATCH):
-        await asyncio.gather(*(run(item) for item in items[start:start + BATCH]))
+async def sweep(store, listed, drop):
+    """Delete, then look again until nothing is left. Returns the names of what was removed."""
+    removed = {}
+    for _ in range(SWEEPS):
+        keys = await listed(store)
+        if not keys:
+            return list(removed)
+        await in_batches(keys, drop)
+        removed.update(dict.fromkeys(keys))
+    if await listed(store):
+        raise ValueError(LEFT)
+    return list(removed)
 
 
 def connection_keys(keys, slug):
@@ -88,46 +100,65 @@ async def delete(slug, data):
         meta_key = storage.key(slug, "meta")
         meta = await be.get(meta_key)
         prospects = await sharing.find_prospects(be, slug)
+        # An account can have two stores of one kind (see work_halves.py): everything below clears each of them.
+        projects = await be.every_store(storage.STORE_NAME)
+        privates = await be.every_store(storage.PRIVATE_STORE)
+        queues = await be.every_queue(work_actions.REVISION_QUEUE)
         # 1) Automatic checks stop first. A failure here raises, and nothing has been removed yet.
-        stopped = await work_schedules.stop_for_delete(be, slug)
+        stopped, switched_off, left = await work_schedules.stop_for_delete(be, slug)
         # 2) Public pages.
         await in_batches(prospects, lambda page: page[0].delete(page[1]))
+
         # 3) Private records, each with its revision receipt, so the same name can be used again later.
-        private = await be.private_store()
-        revisions = await work_actions.RevisionStore.open(be, private, "project-delete")
-        private_keys = await private.keys(own)
+        async def forget(store, name):
+            for queue in queues:
+                await work_actions.RevisionStore(store, queue, "project-delete").forget(work_actions.tag(name))
 
-        async def drop_private(key):
-            versioned = VERSION_KEY.match(key)
-            if versioned:
-                await revisions.forget(work_actions.tag(versioned[1]))
-            await private.delete(key)
+        async def forget_once(store, name):
+            for queue in queues:
+                await work_actions.RevisionStore(store, queue, "project-delete").forget_once(name)
 
-        await in_batches(private_keys, drop_private)
-        base = work_actions.prefix(be, slug)
-        first = work_actions.RevisionStore(be, revisions.queue, "project-delete")  # the project's first-save receipts
-        for name in (".create", ".first-panel"):
-            await first.forget(work_actions.tag(base + name))
+        def drop_from(store):
+            async def drop(key):
+                versioned = VERSION_KEY.match(key)
+                if versioned:
+                    await forget(store, versioned[1])
+                await store.delete(key)
+            return drop
+
+        private_removed = 0
+        for store in privates:
+            private_removed += len(await sweep(store, lambda s: s.keys(own), drop_from(store)))
         # 4) Project records and saved connections. The project's own record is removed last.
-        project_keys = [k for k in await be.keys(own) if k != meta_key]
-        await work_schedules.forget_creations(be, slug, project_keys)
-        links_removed = len(prospects) + sum(k.startswith(sharing.prefix(slug)) for k in project_keys)
-        links = connection_keys(await be.keys("oauth."), slug) | connection_keys(await be.keys("wordpress."), slug)
-        await in_batches(project_keys + sorted(links), be.delete)
+        removed, links = [], {}
+        for store in projects:
+            in_use = store is be or store.project_store_id == be.project_store_id
+            for name in (".create", ".first-panel"):  # the project's first-save receipts
+                await forget_once(store, work_actions.prefix(store, slug) + name)
+            if in_use:
+                await work_schedules.forget_creations(be, slug, await be.keys(own))
+
+            async def listed(half, in_use=in_use):
+                apps = connection_keys(await half.keys("oauth."), slug) | connection_keys(await half.keys("wordpress."), slug)
+                links.update(apps)
+                return [k for k in await half.keys(own) if not (in_use and k == meta_key)] + sorted(apps)
+            removed += await sweep(store, listed, store.delete)
         if meta is not None:
             await be.delete(meta_key)
         # A page saved by a check that was already running. From here on such a save sees no project and removes itself.
-        await in_batches(await be.keys(sharing.prefix(slug)), be.delete)
-    removed = len(project_keys) + (meta is not None)
-    gone = meta is None and not (private_keys or project_keys or links or stopped or links_removed)
+        await sweep(be, lambda s: s.keys(sharing.prefix(slug)), be.delete)
+    records = [k for k in removed if k not in links]
+    links_removed = len(prospects) + sum(k.startswith(sharing.prefix(slug)) for k in records)
+    gone = meta is None and not (private_removed or removed or stopped or switched_off or links_removed)
     return {
         "project": slug, "deleted": not gone, "already_removed": gone,
         "name": (meta or {}).get("label") or ((meta or {}).get("brand") or {}).get("name"),
-        "records_removed": removed, "private_records_removed": len(private_keys),
+        "records_removed": len(records) + (meta is not None), "private_records_removed": private_removed,
         "share_links_removed": links_removed,
         "connections_removed": sorted(set(links.values())),
-        "automatic_checks": "stopped" if stopped else "none", "schedules_removed": stopped,
-        "app_permissions_revoked": False, "note": NOT_REVOKED,
+        "automatic_checks": "stopped" if stopped or switched_off else "none", "schedules_removed": stopped,
+        "schedules_switched_off": switched_off, "schedules_left": left,
+        "app_permissions_revoked": False, "note": " ".join([NOT_REVOKED, *([STILL_ON.format(names=", ".join(left))] if left else [])]),
     }
 
 

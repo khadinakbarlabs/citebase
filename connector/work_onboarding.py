@@ -584,7 +584,7 @@ async def _execute(project, operation, data):
         revision = data.get("revision", state["revision"] if operation == "onboarding_suggest" else None)
         if type(revision) is not int:
             raise ValueError("Supply the project setup revision.")
-        if saved and saved.get("_mutation") == mutation and revision in (state["revision"] - 1, state["revision"]):
+        if saved and saved.get("_mutation") == mutation and revision <= state["revision"]:
             if operation == "questions_update":
                 return await publish_questions(be, project, panel, {**state, "questions": saved["questions"]})
             if state.get("competitors_revision") or operation == "onboarding_save":

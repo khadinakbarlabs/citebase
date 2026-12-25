@@ -145,7 +145,7 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
         handles = {"owner~new":named("new"), "owner~other":named("other"), "fresh001":NS(update=update)}
         create = AsyncMock(return_value=fresh)
         client = NS(request_queue=handles.__getitem__, request_queues=lambda: NS(get_or_create=create))
-        be = NS(client=client,selection=Selection("owner","owner",None,client))
+        be = NS(client=client,selection=Selection("owner","owner",client,client))
         self.assertEqual((await ws.caller_queue(be, "other")).general_access, "ANYONE_WITH_ID_CAN_READ")
         create.assert_not_awaited()
         self.assertEqual((await ws.caller_queue(be, "new")).general_access, "RESTRICTED")
@@ -330,7 +330,51 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["schedule_id"], recovered["schedule_id"])
         self.create.assert_awaited_once()
 
-    async def test_definite_create_denial_requires_a_fresh_confirmation_but_timeout_never_reposts(self):
+    async def test_a_creation_that_apify_never_made_is_sent_again_on_the_next_press(self):
+        """One busy answer used to block automatic checks for that project for good."""
+        args = {"plan_id": self.preview["plan_id"], "confirmed": True}
+        creator = self.create.side_effect
+        for error in (TimeoutError(), *(type("Busy", (Exception,), {"status_code": code})() for code in (429, 500, 503))):
+            with self.subTest(error=repr(error)):
+                self.create.side_effect = error
+                with self.assertRaises(type(error)):
+                    await ws.execute("acme", "schedule_apply", args)
+        self.create.side_effect = creator
+        with self.subTest("another plan"):
+            other = await ws.execute("acme", "schedule_preview", {"frequency": "daily"})
+            row = await ws.execute("acme", "schedule_apply", {**args, "plan_id": other["plan_id"]})
+            self.assertEqual((row["plan_id"], len(self.schedules)), (other["plan_id"], 1))
+        with self.subTest("the same plan"):
+            self.schedules.clear()
+            await self.be.delete(storage.key("acme", "schedule"))
+            row = await ws.execute("acme", "schedule_apply", args)
+            self.assertEqual((row["plan_id"], len(self.schedules)), (args["plan_id"], 1))
+
+    async def test_a_creation_whose_answer_was_lost_is_found_and_not_sent_again(self):
+        args = {"plan_id": self.preview["plan_id"], "confirmed": True}
+        creator = self.create.side_effect
+
+        async def lost(**fields):
+            await creator(**fields)
+            raise TimeoutError
+        self.create.side_effect = lost
+        with self.assertRaises(TimeoutError):
+            await ws.execute("acme", "schedule_apply", args)
+        row = await ws.execute("acme", "schedule_apply", args)
+        self.assertEqual((row["schedule_id"], len(self.schedules)), ("id001", 1))
+        self.create.assert_awaited_once()
+
+    async def test_another_schedule_of_that_name_is_named_and_left_alone(self):
+        args = {"plan_id": self.preview["plan_id"], "confirmed": True}
+        self.schedules["old"] = NS(id="old", name="citebase-acme", actions=[], timezone="UTC", cron_expression="0 1 * * *", is_exclusive=True)
+        for press in ("first", "second"):
+            with self.subTest(press), self.assertRaisesRegex(ValueError, "'citebase-acme'.*Delete it in Apify Console"):
+                await ws.execute("acme", "schedule_apply", args)
+        self.create.assert_not_awaited()
+        self.schedules.clear()
+        self.assertEqual((await ws.execute("acme", "schedule_apply", args))["check_status"], "active")
+
+    async def test_definite_create_denial_requires_a_fresh_confirmation(self):
         opts = {"frequency": "weekly", "timezone": "Asia/Karachi", "monthly_allowance": 2}
         old = self.preview["plan_id"]
         args = {"plan_id": old, "confirmed": True}
@@ -343,17 +387,8 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
         self.create.assert_awaited_once()
         new = await ws.execute("acme", "schedule_preview", opts)
         self.assertNotEqual(new["plan_id"], old)
-        args["plan_id"] = new["plan_id"]
-        self.create.side_effect = TimeoutError()
-        with self.assertRaises(TimeoutError):
-            await ws.execute("acme", "schedule_apply", args)
         self.create.side_effect = creator
-        self.assertEqual((await ws.execute("acme", "schedule_preview", opts))["plan_id"], args["plan_id"])
-        with self.assertRaisesRegex(ValueError, "already attempted"):
-            await ws.execute("acme", "schedule_apply", args)
-        different = await ws.execute("acme", "schedule_preview", {"frequency": "daily"})
-        with self.assertRaisesRegex(ValueError, "already attempted"):
-            await ws.execute("acme", "schedule_apply", {**args, "plan_id": different["plan_id"]})
+        self.assertEqual((await ws.execute("acme", "schedule_apply", {**args, "plan_id": new["plan_id"]}))["plan_id"], new["plan_id"])
         self.assertEqual(self.create.await_count, 2)
 
     async def test_delayed_start_debits_current_utc_month(self):
@@ -427,7 +462,7 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
         self.create.assert_awaited_once()
 
     async def test_expired_signed_in_view_pauses_apify_and_never_resumes(self):
-        date = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+        date = (dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=1)).isoformat()
         updated = await ws.execute("acme", "schedule_preview", {"frequency": "daily", "stop_date": date})
         args = {"plan_id": updated["plan_id"], "confirmed": True}
         await ws.execute("acme", "schedule_apply", args)
@@ -484,4 +519,6 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
                 async with ws.schedule_lock(be, "acme"):
                     raise ValueError("simulated")
         queue.delete_request_lock.assert_awaited_once_with("mutex")
-        self.assertEqual(queue.list_and_lock_head.await_args.kwargs["lock_duration"], dt.timedelta(minutes=5))
+        lease = queue.list_and_lock_head.await_args.kwargs["lock_duration"].total_seconds()
+        self.assertGreater(lease, ws.HOLD)
+        self.assertGreater(ws.ASK_AGAIN * ws.PATIENCE, lease, "a running check waits longer than a lock can live")

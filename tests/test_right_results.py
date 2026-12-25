@@ -139,9 +139,9 @@ class RecommendedTests(unittest.TestCase):
 
     def test_hostile_text_is_read_quickly(self):
         for text in ("A" * 8000, "Best A" * 1300, "the best a b c d tool " * 360, "I'd recommend Mail Otter because it " + "never " * 1300):
-            began = time.perf_counter()
+            began = time.thread_time()
             said(text)
-            self.assertLess(time.perf_counter() - began, 1, text[:30])
+            self.assertLess(time.thread_time() - began, 1, text[:30])
 
     def test_malformed_names_never_stop_an_import(self):
         self.assertEqual(list(wording.names({"name": "abc", "aliases": 5})), ["abc"])

@@ -227,8 +227,9 @@ def cost(tracking):
     return round(sum(j["cap"] for j in (tracking or {}).get("jobs", [])), 6)
 
 
-async def start_and_wait(backend, project, jobs):
-    """Start each approved child once per schedule occurrence, keep a receipt, and wait for them."""
+async def start_and_wait(backend, project, jobs, *, reconcile_only=False):
+    """Start each approved child once per schedule occurrence, keep a receipt, and wait for them. `reconcile_only`: start
+    nothing, wait for those a check had started before Apify moved it."""
     run_id = si.scheduled_run_id()
     if not run_id or not re.fullmatch(r"[A-Za-z0-9-]{1,26}", run_id):
         raise ValueError("Tracking checks start only from an Apify schedule.")
@@ -245,19 +246,27 @@ async def start_and_wait(backend, project, jobs):
     if receipt.get("authorization") != authorization:
         raise ValueError("The approved tracking checks changed. Review the started runs in Activity.")
     ids = list(receipt["runs"])
+    if reconcile_only:
+        ids = [rid or NOT_STARTED for rid in ids] + [NOT_STARTED] * (len(jobs) - len(ids))
     real = [rid for rid in ids if rid != NOT_STARTED]
     if len(ids) > len(jobs) or any(rid is None for rid in ids) or len(real) != len(set(real)):
         raise ValueError("A previous tracking start could not be confirmed. Review Activity before starting it again.")
     try:
         async with asyncio.timeout(si.WAIT_SECONDS):
             if len(ids) < len(jobs):
-                from work_schedules import Ledger
+                from work_schedules import Ledger, still_wanted
                 ledger = await Ledger.open(backend)
                 for job in jobs[len(ids):]:
-                    claimed, _ = await ledger.claim(["tracking", *occurrence, len(ids)])
-                    if not claimed:
-                        raise ValueError("This tracking check was already reserved. Review Activity.")
-                    await backend.set(receipt_key, {**receipt, "runs": [*ids, None]})
+                    try:
+                        await still_wanted(backend, project, parent.meta.schedule_id)
+                        claimed, _ = await ledger.claim(["tracking", *occurrence, len(ids)])
+                        if not claimed:
+                            raise ValueError("This tracking check was already reserved. Review Activity.")
+                        await history.note(backend, project, receipt_key, {**receipt, "runs": [*ids, None]})
+                    except Exception:
+                        if not any(rid != NOT_STARTED for rid in ids):
+                            raise
+                        break  # what already started is paid for: wait for it and save it
                     try:
                         run = await backend.child_client.actor(ACTOR_IDS[job["actor"]]).start(
                             run_input=job["input"], max_total_charge_usd=Decimal(str(job["cap"])),
@@ -271,7 +280,7 @@ async def start_and_wait(backend, project, jobs):
                         ids.append(NOT_STARTED)  # Apify refused it, so nothing ran or was charged; the rest go on
                     else:
                         ids.append(run.id)
-                    await backend.set(receipt_key, {**receipt, "runs": list(ids)})
+                    await history.note(backend, project, receipt_key, {**receipt, "runs": list(ids)})
             started = [(job, rid) for job, rid in zip(jobs, ids) if rid and rid != NOT_STARTED]
             runs = await asyncio.gather(*(client.run(rid).wait_for_finish(
                 wait_duration=dt.timedelta(seconds=si.WAIT_SECONDS)) for _, rid in started))
@@ -494,10 +503,10 @@ async def rivals_due(project):
 
 
 async def save_ranks(project, rows):
-    await history.save_signal(project, "ranks", insights.summarise_ranks(rows))
+    await history.save_signal(project, "ranks", insights.summarise_ranks(rows), create=False)
 
 
-async def run(project, tracking):
+async def run(project, tracking, *, reconcile_only=False):
     """Run the approved tracking checks for this schedule occurrence and save what came back."""
     jobs = validate(tracking)
     out = {"status": "completed", "ranks": None, "backlinks": None}
@@ -509,7 +518,7 @@ async def run(project, tracking):
     be = await storage.get_backend()
     if any(j["kind"] in RIVAL_KINDS for j in jobs) and not await be.get(_attempt_key(project)):
         await be.set(_attempt_key(project), {"run_id": si.scheduled_run_id(), "date": history.today()})
-    found = await start_and_wait(be, project, jobs)
+    found = await start_and_wait(be, project, jobs, reconcile_only=reconcile_only)
     by_kind = {j["kind"]: j for j in jobs}
     if "rival_traffic" in by_kind:  # saved first: these are bought once a month, so nothing later may lose them
         parts = [found.get(job_key(j)) for j in jobs if j["kind"] in RIVAL_KINDS]
@@ -518,7 +527,7 @@ async def run(project, tracking):
             out["rivals"] = {"status": "failed"}
         else:
             snapshot = rival_snapshot(found, jobs, tracking)
-            await history.save_signal(project, "rival_snapshot", snapshot)
+            await history.save_signal(project, "rival_snapshot", snapshot, create=False)
             out["rivals"] = {"status": "saved", "rivals": len(snapshot["rivals"])}
             if any(part is None for part in parts):
                 out["status"] = "partial"
@@ -544,7 +553,7 @@ async def run(project, tracking):
             out["status"] = "partial"
         else:
             summary = backlink_summary(summary_items, domain_items, by_kind["referring_domains"]["max_items"])
-            await history.save_signal(project, "backlinks", summary)
+            await history.save_signal(project, "backlinks", summary, create=False)
             records = await signal_records(project, "backlinks")
             out["backlinks"] = {"referring_domains": summary["referring_domains"], "backlinks": summary["backlinks"],
                                 "tracked_sites": len(summary["sites"]), "alert": backlink_alerts(records)}

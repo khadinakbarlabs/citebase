@@ -263,10 +263,10 @@ async def plan(slug, view, sources, plays, data, plays_mod):
         if found or skipped else "No target sites yet. Run research and plays_plan first, then read sources_list.")}
 
 
-async def save_message(store, base, slug, data, plays_mod):
+async def save_message(be, store, base, slug, data, plays_mod):
     work_actions.valid_keys(data, ("profileUrl", "domain", "message", "expected_revision"))
     message = check_message(data.get("message"))
-    async with history.lock_for(slug):
+    async with history.saving(be, slug):
         current = await plays_mod.load(store, base)
         people = list(current.get("people", []))
         index = next((i for i, p in enumerate(people) if p["profileUrl"] == data.get("profileUrl")
@@ -291,7 +291,7 @@ async def execute(project, operation, data):
     base = work_actions.prefix(be, slug)
     store = await outreach.Records.open(be, operation, data)
     if operation == "people_message":
-        return await save_message(store, base, slug, data, plays_mod)
+        return await save_message(be, store, base, slug, data, plays_mod)
     if operation not in ("people_plan", "people_list"):
         raise ValueError("Select a supported decision-maker operation.")
     view = await offpage.research_view(slug)  # takes the project lock itself, so read it first

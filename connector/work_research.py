@@ -587,5 +587,4 @@ async def execute(project, operation, data):
         if sum(map(len, updated.values())) > 1500:
             raise ValueError("Project research storage is full.")
         updated["revision"] = view["revision"] + 1
-        await store.set(key, updated)
-        return report(content, updated)
+        return report(content, await store.set(key, updated))

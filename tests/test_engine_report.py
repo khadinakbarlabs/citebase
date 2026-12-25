@@ -33,6 +33,11 @@ class EngineReportTests(unittest.TestCase):
     def setUp(self):
         self.report = er.engine_report(RUNS, SNAPS, BRAND)
 
+    def test_an_old_address_is_yours_too(self):
+        rows = [{**RUNS[0], "cited_domains": "oldexample.example;www.example.com;g2.com"}]
+        sites = next(e for e in er.engine_report(rows, SNAPS, {**BRAND, "aliases": ["oldexample.example"]})["engines"] if e["engine"] == "chatgpt")["top_cited_sites"]
+        self.assertEqual({s["site"]: s["yours"] for s in sites}, {"oldexample.example": True, "example.com": True, "g2.com": False})
+
     def test_no_round_means_no_report(self):
         self.assertIsNone(er.engine_report([], [], BRAND))
 

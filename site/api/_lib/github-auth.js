@@ -101,6 +101,8 @@ async function liveToken(cfg, conn, {save, reload}, now = Date.now()) {
   catch (error) {
     const latest = await reload();
     if (usable(latest, now) && latest.refresh !== conn.refresh) return {conn: latest, token: latest.access};
+    // Only GitHub's own no ends a sign-in. GitHub being slow, busy or down does not.
+    if (!(error instanceof GitHubError && (error.status === 400 || error.status === 401))) throw error;
     throw new GitHubError('Reconnect GitHub', 401, error.code || 'reauth');
   }
   const next = {...conn, ...fresh, refresh: fresh.refresh || conn.refresh};

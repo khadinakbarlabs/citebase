@@ -42,7 +42,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var result = await response.json();
-    if (!response.ok) { var error = Error(result.error || 'Bing reporting is unavailable.'); error.expired = result.expired === true; throw error; }
+    if (!response.ok) { var error = Error(result.error || 'Bing reporting is unavailable.'); error.expired = result.expired === true; error.store = result.store; throw error; }
     return result;
   }
 
@@ -61,11 +61,20 @@
     }
     // A failed step keeps its reason in view and offers the way out: try again, or sign in again when the sign-in ended.
     function failed(e) {
+      if (e.store) return unread(e);
       statusLine.textContent = e.message; report({ error: e.message, expired: e.expired });
+      // Nothing else works after a sign-in that ended, so nothing else is offered.
+      if (e.expired) { actions.replaceChildren(); button('Sign in again', connect, true); button('Disconnect', disconnect); return; }
       if (recovering) return;
       recovering = true;
-      if (!e.expired) button('Retry', load);
-      button(e.expired ? 'Sign in again' : 'Reconnect', connect);
+      button('Retry', load); button('Reconnect', connect);
+    }
+    // A check that failed says nothing about the sign-in: it only offers to check again.
+    function unread(e) {
+      var state = { error: e.message, store: e.store, unchecked: true };
+      actions.replaceChildren(); report(state);
+      if (opts.returnTo === 'connections') return; // the card around it says why
+      statusLine.textContent = CB.checkFailed(state); button('Try again', function () { return load().catch(unread); });
     }
     function button(text, run, primary) {
       var b = h('button', { type: 'button', class: primary ? 'btn' : 'btn ghost', text: text });
@@ -75,18 +84,19 @@
       });
       actions.append(b);
     }
-    async function imported() { if (CB.refresh) CB.refresh(); if (opts.onImport) opts.onImport(); report(await call(project, 'status')); }
+    // The import is in. A check after it that gets no answer does not undo that.
+    async function imported() { if (CB.refresh) CB.refresh(); if (opts.onImport) opts.onImport(); await call(project, 'status').then(report, function () {}); }
     // The chooser lists every Bing site the account holds; only a verified one that covers this website can be picked.
     function choosing(extra) {
       return Object.assign({ app: 'bing', title: 'Choose site', noun: 'site', nouns: 'sites', account: 'Microsoft account', current: chosen,
         load: function () { return call(project, 'sites'); }, save: function (id) { return call(project, 'select', { site: id }); },
         help: emptyHelp, switchAccount: connect,
-        onSaved: async function (row) { await load(); note.textContent = 'Connected: ' + row.label; } }, extra || {});
+        onSaved: async function (row) { await load().catch(unread); note.textContent = 'Connected: ' + row.label; } }, extra || {});
     }
     function choose() { S.choose(choosing()); }
     function disconnect() {
       S.confirmDisconnect('bing', async function () {
-        await call(project, 'disconnect'); await load();
+        await call(project, 'disconnect'); await load().catch(unread);
         statusLine.textContent = 'Disconnected from this project. You can also remove Citebase in Bing Webmaster Tools settings.';
       });
     }
@@ -117,12 +127,12 @@
       });
       if (!autoTried && ageDays(state.last_import && state.last_import.observed_at) >= SYNC_EVERY_DAYS) {
         autoTried = true;
-        call(project, 'sync').then(function () { return imported(); }).catch(function () { /* the manual button stays */ });
+        call(project, 'sync').then(function () { return imported(); }).catch(function (e) { if (e.expired) failed(e); }); // any other trouble: the button to import stays
       }
       button('Change', choose); button('Disconnect', disconnect);
     }
     if (CB.demo) { statusLine.textContent = 'Sign in to connect your own Bing account.'; return box; }
-    load().catch(function (e) { statusLine.textContent = e.message; report({ error: e.message, unchecked: true }); });
+    load().catch(unread);
     return box;
   }
 

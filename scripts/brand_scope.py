@@ -111,9 +111,19 @@ def _usable(word: str) -> str:
     return word if len(word) >= MIN_LABEL and word not in GENERAL_WORDS else ""
 
 
+def _aliases(brand: dict) -> list:
+    return list(brand["aliases"]) if isinstance(brand.get("aliases"), (list, tuple)) else []
+
+
 def _given_names(brand: dict) -> list[str]:
-    aliases = brand.get("aliases") if isinstance(brand.get("aliases"), (list, tuple)) else []
-    return [k for k in map(key, (n for n in (brand.get("name"), *aliases) if not split_address(n)[0])) if k]
+    return [k for k in map(key, (n for n in (brand.get("name"), *_aliases(brand)) if not split_address(n)[0])) if k]
+
+
+def other_domains(brand: dict | None) -> list[str]:
+    """Whole domains among the brand's other names, such as an old address that forwards to the website. A page on another
+    website, or a website many businesses share, is never one."""
+    found = [split_address(name) for name in _aliases(brand if isinstance(brand, dict) else {})]
+    return [host for host, path in found if host and not path and not is_shared(host)]
 
 
 def _is_named_after(host: str, names: list[str]) -> bool:
@@ -138,8 +148,14 @@ def own(brand: dict | None) -> tuple[str, str | None]:
     while folders and _SITE_FOLDER.match(folders[0]):
         folders = folders[1:]  # /us-en/home is the home page in one language
     if not folders or folders[0] in GENERAL_WORDS or not names or _is_named_after(host, names):
-        return host, ""
+        return _whole(host, addresses[1][0]), ""
     return host, path
+
+
+def _whole(host: str, domain: str) -> str:
+    """A domain that leads to a part of itself (shop., us.) is the brand's as a whole. The word in front of a website
+    builder's address (oat.myshopify.com) is all that is theirs."""
+    return domain if domain and host.endswith("." + domain) and _shared_front(host) and not is_shared(domain) else host
 
 
 def address_terms(brand: dict | None) -> list[str]:
@@ -156,6 +172,8 @@ def is_own_link(url, brand: dict | None) -> bool:
     """True when a link leads to the brand's own website, or into its own folder on a shared one."""
     host, folder = own(brand)
     link_host, link_path = split_address(url)
+    if any(link_host == other or link_host.endswith("." + other) for other in other_domains(brand)):
+        return True
     if not host or folder is None or not link_host:
         return False
     if folder:

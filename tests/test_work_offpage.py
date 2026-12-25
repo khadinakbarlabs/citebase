@@ -56,6 +56,21 @@ class PageTypeTests(unittest.TestCase):
         self.assertEqual(by_url["https://c.com/old"]["priority"], "low")
 
 
+    def test_an_old_address_that_counts_as_yours_is_nobody_to_write_to(self):
+        view = {"brand": {"name": "Acme", "aliases": ["oldacme.example"]}, "pages": [{"term": "crm", "url": "https://oldacme.example/story", "position": 3}],
+                "citations": [{"term": "Best CRM?", "engine": "ChatGPT", "url": "https://b.com/guide"}]}
+        plays = [{"url": u, "play": "unlinked-mention", "type": "article", "channel": "email", "action": "Ask for a link"} for u in ("https://www.oldacme.example/about", "https://c.com/post")]
+        found, own = offpage.build_sources(view, [], "acme.io", [], plays)
+        self.assertEqual((sorted(s["url"] for s in found), own), (["https://b.com/guide", "https://c.com/post"], 1))
+
+
+    def test_of_a_website_many_share_only_the_brands_own_page_is_ours(self):
+        shop = {"name": "Oat", "domain": "oat.example", "site": "https://www.etsy.com/shop/oat"}
+        for url, ours in (("https://www.etsy.com/shop/oat", True), ("https://oat.example/a", True), ("https://www.etsy.com/listing/77/board", False)):
+            self.assertEqual(offpage.is_ours(url, shop, "oat.example"), ours, url)
+        self.assertFalse(offpage.is_ours("https://linktr.ee/jane", {"name": "Oat", "domain": "linktr.ee"}, "linktr.ee"))
+
+
 class LimitTests(unittest.TestCase):
     def test_ramp(self):
         settings = dict(offpage.DEFAULT_SETTINGS)
@@ -168,10 +183,12 @@ class ArticleTests(unittest.TestCase):
     def test_link_status(self):
         pages = {"/robots.txt": "", "/linked": '<p>Try <a rel="nofollow" href="https://www.acme.io/">Acme</a></p>',
                  "/named": "<p>We also like Acme for small teams.</p>", "/none": "<p>Nothing here. Acmeville.</p>"}
+        def ours(url):
+            return offpage.is_ours(url, {"name": "Acme", "site": "https://acme.io"}, "acme.io")
         with fake_site(pages):
-            linked = citation.link_status("https://example.org/linked", "acme.io", ["Acme"])
-            named = citation.link_status("https://example.org/named", "acme.io", ["Acme"])
-            none = citation.link_status("https://example.org/none", "acme.io", ["Acme"])
+            linked = citation.link_status("https://example.org/linked", ours, ["Acme"])
+            named = citation.link_status("https://example.org/named", ours, ["Acme"])
+            none = citation.link_status("https://example.org/none", ours, ["Acme"])
         self.assertEqual((linked["link"], linked["rel"]), ("https://www.acme.io/", ["nofollow"]))
         self.assertEqual((named["link"], named["mention"]), (None, True))
         self.assertEqual((none["readable"], none["mention"]), (True, False))
@@ -371,6 +388,15 @@ class SendFlowTests(unittest.IsolatedAsyncioTestCase):
         view = {"brand": {"name": "Acme", "site": "https://" + offpage.host_of(PROSPECT["sourceUrl"])}}
         self.assertEqual((await offpage.link_check(view, store, self.base, {"prospectId": pid}, "alpha"))["checked"], [])
 
+    async def test_a_link_to_the_old_address_is_a_won_link(self):
+        pid = await self.ready()
+        await self.send(pid, await self.approve(pid))
+        store = await outreach.Records.open(self.backend, "link_check", {})
+        view = {"brand": {"name": "Acme", "site": "https://acme.io", "aliases": ["oldacme.example"]}}
+        with fake_site({"/robots.txt": "", "/review": '<a href="https://www.oldacme.example/story">Acme</a>'}):
+            checked = (await offpage.link_check(view, store, self.base, {"prospectId": pid}, "alpha"))["checked"]
+        self.assertEqual([(c["won"], c["link"]) for c in checked], [(True, "https://www.oldacme.example/story")])
+
     async def test_ramp_counts_from_first_send(self):
         ids = [await self.ready(f"p{i}@site{i}.org") for i in range(6)]
         for pid in ids[:5]:
@@ -426,8 +452,8 @@ class SendFlowTests(unittest.IsolatedAsyncioTestCase):
         replies = [{"readable": True, "link": "https://acme.io/", "rel": [], "mention": True},
                    {"readable": True, "link": None, "rel": [], "mention": True}]
 
-        def status(url, domain, names):
-            self.assertEqual((url, domain, names), (PROSPECT["sourceUrl"], "acme.io", ["Acme"]))
+        def status(url, ours, names):
+            self.assertEqual((url, ours("https://acme.io/a"), ours("https://rival.example/"), names), (PROSPECT["sourceUrl"], True, False, ["Acme"]))
             return replies.pop(0)
         store = await outreach.Records.open(self.backend, "link_check", {})
         with patch.object(citation, "link_status", status):

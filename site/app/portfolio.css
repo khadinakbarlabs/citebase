@@ -224,3 +224,4 @@
 .drop-check.drop-ok::marker { color: var(--good); }
 .content-queue h4 { margin: .6rem 0 .25rem; font-size: var(--fs-md); }
 .content-queue li { overflow-wrap: anywhere; }
+@media (max-width: 360px) { .portfolio-sort > span { display: none; } } /* the drop-down's own words need the room */
