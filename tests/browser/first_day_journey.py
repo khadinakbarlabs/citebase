@@ -137,9 +137,10 @@ def open_project(page, base, where):
 
 
 def in_directory(page, base):
-    """The saved project on the Projects page, read again from the account."""
+    """The saved project on the Projects page, read again from the account. The page is left first: a new address and a reload
+    at once throw the first request away, and Safari's engine on Linux calls that an error of the page."""
+    page.goto("about:blank")
     page.goto(base + "/app/#/")
-    page.reload()
     return page.get_by_role("list", name="Saved projects").get_by_role("heading", name=NAME, exact=True)
 
 

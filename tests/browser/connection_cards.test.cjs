@@ -214,12 +214,22 @@ test('a Google sign-in started outside Connections comes back to the card that f
   assert.deepEqual(back, ['connections', 'connections']);
   // The empty Google page keeps its panel open, so it can finish there.
   Object.assign(ui.CB, {lineChart: () => new El('svg'), work: async () => ({first_party: {}}), bingUI: null});
-  runInNewContext(readFileSync(join(__dirname, '../../site/app/search.js'), 'utf8'), ui.context);
+  for (const file of ['search-data.js', 'search.js']) runInNewContext(readFileSync(join(__dirname, '../../site/app', file), 'utf8'), ui.context);
   const body = new El('div');
   await ui.CB.searchUI.render(body, {}, 'shop');
   await settle();
   await byText(body, 'Connect Search Console').fire('click');
   assert.equal(back.pop(), 'search');
+  // With a report on the page, the panel is folded away under it and would come back closed.
+  ui.CB.work = async () => ({first_party: {gsc: {provenance: 'google_sync', clicks: 12, impressions: 340, rows: [], daily: []}}});
+  const full = new El('div');
+  await ui.CB.searchUI.render(full, {}, 'shop');
+  const fold = all(full).find(n => n.tag === 'details' && n.textContent.includes('Search Console connection'));
+  fold.open = true;
+  await fold.fire('toggle');
+  await settle();
+  await byText(fold, 'Connect Search Console').fire('click');
+  assert.equal(back.pop(), 'connections');
 });
 
 test('both ways to send an email pass on that the sign-in ended', async () => {
