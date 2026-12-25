@@ -33,10 +33,15 @@ class CutOffSave(day.FirstDay):
         """More than two minutes on: whatever was running then has ended."""
         return mock.patch.object(work_actions, "LOST_AFTER", 0 if when else 120)
 
-    async def attempt(self, tool, args):
+    async def request(self, tool, args):
+        """One request on a practice account that is open already: several of them can run side by side."""
+        async with day.work_auth.legacy_scope(tool, args):
+            return await day.runner.run_tool(tool, args)
+
+    async def attempt(self, tool, args, ask=None):
         """What the person is told: None when it was saved, otherwise the sentence, or '' when no answer came."""
         try:
-            await self.ask(tool, copy.deepcopy(args))
+            await (ask or self.ask)(tool, copy.deepcopy(args))
         except CutOff:
             return ""
         except ConnectionError:
@@ -262,8 +267,8 @@ class ANewProject(CutOffSave):
                       for i, name in enumerate(("One", "Two"))]
             others = [[*others, day.NEW][i] for i in pair]  # the third one is the window whose save was cut off, unchanged
             with mock.patch.object(work_actions, "just_now", lambda at: at not in old and real(at)), \
-                    mock.patch.object(history, "lock_for", lambda slug: asyncio.Lock()):
-                said = await asyncio.gather(*(self.attempt("save_results", o) for o in others))
+                    mock.patch.object(history, "lock_for", lambda slug: asyncio.Lock()), self.account.signed_in():
+                said = await asyncio.gather(*(self.attempt("save_results", o, self.request) for o in others))
             self.assertEqual(sorted(s is None for s in said), [False, True], (cut, pair, said))
             won = others[said.index(None)]
             saved = await self.ask("get_history", {"project": "shop"})
@@ -323,10 +328,6 @@ class AfterADelete(CutOffSave):
     async def asyncSetUp(self):
         await self.ask("save_results", day.NEW)
         await self.work("brief_save", goal="First goal", expected_revision=0)
-
-    async def request(self, tool, args):
-        async with day.work_auth.legacy_scope(tool, args):
-            return await day.runner.run_tool(tool, args)
 
     async def behind_a_delete(self, tool, args):
         """Both arrive while the project is busy, the delete first. Returns what the later one is told."""

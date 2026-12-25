@@ -259,6 +259,8 @@ class Account:
                     patch.object(work_auth, "Actor", actor), patch.object(storage, "account_client", return_value=client):
                 time.tzset()  # the clock of Apify's computers, wherever these tests run
                 yield
+                # Two that overlap would put each other's stand-ins back, and later tests would meet this account.
+                assert apify.Actor is actor, "Open the practice account once around requests that run side by side"
         finally:
             time.tzset()
             storage.set_backend(None)
