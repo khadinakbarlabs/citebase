@@ -286,8 +286,9 @@
         h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: function () { openNew(); } });
       // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
       var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup', onclick: function () { openNew(); } }) : null;
+      var loadBtn = CB.projectLoad.entry(list, current); // a project back from its backup file
       main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
-        list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, newBtn) : null));
+        list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, loadBtn, newBtn) : null));
       var earlier = main.appendChild(h('div', {}));
       CB.setupFlow.offer(earlier, openNew);
       var suggest = CB.fullUI.suggestion(list.length);
@@ -297,7 +298,7 @@
       main.appendChild(CB.pages.waiting(list));
       if (!list.length) {
         main.appendChild(h('section', { class: 'portfolio-start' }, h('h2', { text: 'Add your first website' }),
-          h('p', { text: 'Type one address. Citebase reads your site and shows what you sell, what to fix and which questions to track.' }), newBtn));
+          h('p', { text: 'Type one address. Citebase reads your site and shows what you sell, what to fix and which questions to track.' }), h('div', { class: 'portfolio-start-go' }, newBtn, loadBtn)));
       } else if (CB.fullUI.isFull()) main.appendChild(CB.fullUI.directory(list, { projectUrl: projectUrl }));
       else main.appendChild(projectDirectory(list));
       // Setup for each project lives in one place: the setup card inside the project (setup-card.js).

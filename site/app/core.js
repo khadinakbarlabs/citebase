@@ -618,7 +618,7 @@
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
     'content_draft_save', 'project_rename', 'project_delete', 'check_job_save', 'check_job_clear',
     'plays_import', 'outreach_settings', 'outreach_finish', 'dnc_save', 'doc_link_save', 'doc_import_save',
-    'outlook_replies_save', 'people_message', 'share_stop', 'business_save']);
+    'outlook_replies_save', 'people_message', 'share_stop', 'business_save', 'project_restore']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))
       || (tool === 'save_results' && args.check_only === true);

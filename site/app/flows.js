@@ -652,15 +652,18 @@
     if (sampleOnly()) return;
     var input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
     var status = h('div', { class: 'del-status', role: 'status' });
+    var backup = CB.projectFile.offer(project, function () { check(); });
     var body = h('div', { class: 'form del-form' },
       h('p', {}, 'This deletes ', h('b', { text: name || project }), ' for good.'),
       h('ul', { class: 'del-list' }, ['Results and history', 'Questions and rivals', 'To-dos and outreach drafts',
         'Public report links stop working', 'Automatic checks are stopped', 'App connections are removed'].map(function (t) { return h('li', { text: t }); })),
       h('p', { class: 'muted', text: 'Connected apps stay authorised on their side until you remove Citebase there.' }),
-      h('p', { class: 'del-warn', text: 'This cannot be undone.' }),
+      backup.el,
+      h('p', { class: 'del-warn', text: 'Without a backup file this cannot be undone.' }),
       h('label', { class: 'field' }, h('span', {}, 'Type ', h('code', { text: project }), ' to confirm'), input), status);
     var d = F.dialog('Delete project', body, [{ label: 'Cancel', ghost: true }, { label: 'Delete project', danger: true, onclick: function (close, btn) {
-      if (input.value.trim() !== project) return;
+      if (backup.busy() || input.value.trim() !== project) return;
+      input.disabled = true; backup.lock(true);
       CB.clear(status).appendChild(h('p', { class: 'del-busy' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
         'Stopping checks and deleting records. This can take a minute.'));
       d.hold(btn, 'Deleting…', function () { return CB.work(project, 'project_delete', { confirm: project }); }).then(function (r) {
@@ -671,11 +674,12 @@
         if (location.hash.split('?')[0].indexOf('#/p/' + project + '/') === 0 || location.hash === '#/p/' + project) location.hash = '#/';
         if (done) done();
         if (r && (r.schedules_left || []).length) stillOn(r.schedules_left);
-      }, function (e) { errorIn(status, e); });
+      }, function (e) { input.disabled = false; backup.lock(false); errorIn(status, e); });
     } }]); // no name for typed.js: the name typed here is a yes, not a text to keep
     var go = d.foot.lastChild;
-    go.disabled = true;
-    input.addEventListener('input', function () { go.disabled = input.value.trim() !== project; });
+    function check() { go.disabled = backup.busy() || input.value.trim() !== project; }
+    check();
+    input.addEventListener('input', check);
     input.focus();
   };
   F.addQuestions = function (project, done, suggestions) {

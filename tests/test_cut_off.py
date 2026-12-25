@@ -471,6 +471,7 @@ class AfterADelete(CutOffSave):
             "sharing.py": {"publish", "refresh"}, "work_sharing.py": {"share_stop"},  # a page without a project removes itself
             "work_actions.py": {"execute"}, "work_business.py": {"execute"}, "work_check_jobs.py": {"execute"},
             "work_onboarding.py": {"_execute"}, "work_research.py": {"execute"}, "work_project.py": {"rename", "delete"},
+            "work_restore.py": {"begin", "part", "finish", "cancel"},  # it makes a project, so there is none to look for
             "work_halves.py": {"join", "projects"}, "work_offpage.py": {"execute"}}  # a do-not-contact wish belongs to the whole account
         for file in sorted((Path(__file__).resolve().parents[1] / "connector").glob("*.py")):
             for function in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
