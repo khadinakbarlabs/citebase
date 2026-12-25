@@ -25,6 +25,7 @@ import scheduled_import
 import search_demand
 import storage as stg
 import tools
+import work_restore
 import work_schedules
 
 SAVED = {"save_results", "get_history", "make_report", "import_ai_results", "schedule_checks"}
@@ -174,6 +175,8 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
         site = str(brand.get("site") or brand.get("domain") or "").strip()
         if not site:
             raise ValueError(f"Project '{slug}' has no website saved yet. Pass the website address as url.")
+    if slug and not known and create:
+        await work_restore.make_way(slug)
     async with AUDIT_SLOTS:
         result = await asyncio.to_thread(tools.run_audit, site, max_pages, ai_reading=ai_reading)
     result["saved"] = None
@@ -309,6 +312,8 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
         hist.checked_audit(audit_result)  # refuse a bad site check before the rounds are written, not after
     if check_only:
         return await _check_only(project, runs, panel_rows, brand, review, bots, visits, rank_rows, demand)
+    if new:
+        await work_restore.make_way(project)
     if runs or panel or experiments or brand or settings or todo:
         out = await hist.save_results(project, runs or [], panel, experiments, brand, replace, append, settings, todo,
                                       create_only=create_only, create=new)
@@ -537,6 +542,8 @@ async def import_results(project: str, items: list[dict] | None, snapshot: str, 
     converted["saved"] = None
     converted["dataset_ids"] = source_ids or None
     if save:
+        if data is None:
+            await work_restore.make_way(slug)
         contributed = {r.get("source_dataset_id") for r in converted["runs"]}
         saved_sources = [ds for ds in source_ids if ds in contributed]
         if len(saved_sources) != len(source_ids):

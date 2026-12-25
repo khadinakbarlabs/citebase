@@ -29,6 +29,19 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .del-form .field code { font-size: inherit; font-weight: 600; color: var(--ink); }
 .del-busy { display: flex; align-items: center; font-size: var(--fs-md); color: var(--ink-2); }
 .del-status:empty { display: none; }
+.del-backup { display: grid; justify-items: start; gap: 8px; padding-block: 12px; border-block: 1px solid var(--line); }
+/* Load a backup (project-load.js). */
+.load-form p { margin: 0; }
+.load-preview { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.load-preview strong { font-size: var(--fs-lg); font-weight: 600; }
+.load-preview p { color: var(--ink-2); font-size: var(--fs-md); }
+.load-other { justify-self: start; }
+.load-bar { height: 8px; border-radius: var(--r-md); background: var(--grid); overflow: hidden; }
+.load-bar i { display: block; height: 100%; background: var(--solid); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s ease; }
+.load-error:empty { display: none; }
+.portfolio-start-go { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .load-bar i { transition: none; } }
+@media (pointer: coarse) { body :is(.del-backup .btn, .load-window .dlg-foot .btn, .btn.load-other, .btn.load-entry) { min-height: 44px !important; } } /* full.css says 40px with the same word */
 .btn.danger:disabled { opacity: .45; cursor: not-allowed; }
 .project-layout { display: block; }
 .jr-badge { border-radius: var(--r-md); font-weight: 600; box-shadow: none; letter-spacing: 0; }

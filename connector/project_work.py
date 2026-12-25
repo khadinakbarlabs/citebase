@@ -26,7 +26,7 @@ Operation = Literal[
     "outlook_replies_save",
     "check_job_get", "check_job_save", "check_job_clear",
     "project_rename", "project_delete", "names_preview",
-    "share_get", "share_stop", "project_export",
+    "share_get", "share_stop", "project_export", "project_restore",
 ]
 MODULES = {
     "work_onboarding": {"onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update"},
@@ -53,6 +53,7 @@ MODULES = {
     "work_project": {"project_rename", "project_delete", "names_preview"},
     "work_sharing": {"share_get", "share_stop"},
     "work_export": {"project_export"},
+    "work_restore": {"project_restore"},
 }
 
 
