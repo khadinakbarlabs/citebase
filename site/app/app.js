@@ -102,6 +102,10 @@
   /* ---------- signed out ---------- */
   function signedOut(msg) {
     var leaving = access === 'in' || access === 'demo';
+    // The window somebody was typing in, to say which one to open again.
+    var typing = Array.from(document.querySelectorAll('dialog.dlg')).filter(function (d) { return d.open && d.querySelector('input, textarea, select'); }).pop();
+    var kept = !(msg && CB.typed.any()) ? '' : typing ? ' Your text is kept. After you sign in, open “' + typing.getAttribute('aria-label') + '” again and your text is in it.'
+      : ' Your text is kept. After you sign in it is there again.';
     access = 'out'; navigation++; clearTimeout(watchTimer); CB.forget();
     view = initialView(); viewProject = null;
     Array.from(document.querySelectorAll('dialog.dlg')).reverse().forEach(function (dialog) {
@@ -120,7 +124,7 @@
       h('div', { class: 'signin-pitch' },
         h('span', { class: 'eyebrow', text: 'Citebase dashboard' }),
         h('h1', { id: 'signin-title' }, 'Do AI tools ', h('em', { text: 'recommend' }), ' your business?'),
-        msg ? h('p', { class: 'signin-notice', role: 'status', text: msg }) : null,
+        msg ? h('p', { class: 'signin-notice', role: 'status', text: msg + kept }) : null,
         h('p', { class: 'lead', text: 'People now ask ChatGPT, Gemini and Google what to buy. Citebase shows what they say about you, and helps you get named more often.' }),
         h('ul', { class: 'signin-points' }, ['See what AI tools say about you and your rivals', 'A plain to-do list: what to fix and who can do it',
           'You approve changes and emails before they go out'].map(function (text) {
@@ -1400,10 +1404,41 @@
     }
   }
   window.addEventListener('hashchange', route);
+  // Checking a sign-in takes a moment, and longer when its key has to be renewed. The page is never without words.
+  var SLOW_CHECK_MS = 4000, BACK_WAIT_MS = 4000;
+  function waitingFor(text) {
+    page(); document.body.classList.add('shell-ready');
+    var note = h('span', { class: 'load-note' });
+    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note)));
+    setTimeout(function () { note.textContent = 'This is taking longer than usual. The page goes on by itself.'; }, SLOW_CHECK_MS);
+  }
+  // After a sign-in that ended by itself: back to the page the person was on, once the account is known to be theirs.
+  function firstPage() {
+    if (CB.justSignedIn || CB.hasPlace()) tellKeptText();
+    if (!CB.hasPlace()) { route(); return; }
+    waitingFor('Opening the page you were on');
+    var before = navigation;
+    function untouched() { return !/^#\/./.test(location.hash) && !document.querySelector('dialog[open]'); }
+    var enough = setTimeout(function () { if (navigation === before) route(); }, BACK_WAIT_MS);
+    CB.comeBack().then(function (address) {
+      clearTimeout(enough);
+      if (access !== 'in') return;
+      if (address && untouched()) { history.replaceState(null, '', location.pathname + address); route(); }
+      else if (navigation === before) route();
+    });
+  }
+  function tellKeptText() {
+    if (!CB.typed.any()) return;
+    // The words of another account are forgotten before its name arrives here (core.js, recognize).
+    CB.whoami().then(function (name) {
+      if (name && access === 'in' && CB.typed.any()) CB.toast('Your unsaved text is kept. Open the same window again and your text is in it.', { tone: 'info', ms: 9000 });
+    });
+  }
+  if (!CB.demo) waitingFor('Checking your sign-in');
   CB.startAuth().then(function (state) {
     if (state === 'redirecting') return;
     if (state === 'unavailable') { failed(new Error('Could not check your sign-in. Check your connection and try again.'), function () { location.reload(); }); return; }
-    if (state === 'demo' || state === 'in') { access = state; accountBar(); CB.accountSettings.start(); route(); return; }
+    if (state === 'demo' || state === 'in') { access = state; accountBar(); CB.accountSettings.start(); firstPage(); return; }
     // A signed-out visitor always sees the Citebase sign-in screen first, never a surprise Apify page.
     signedOut(state === 'failed' ? 'Sign-in could not be finished. Please try again.' : state === 'cancelled' ? 'Sign-in was cancelled.'
       : state === 'ended' ? CB.endedMessage : '');

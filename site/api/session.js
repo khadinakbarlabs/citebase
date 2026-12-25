@@ -8,6 +8,10 @@ const TOKEN = 'https://console-backend.apify.com/oauth/apps/token';
 const ME = 'https://api.apify.com/v2/users/me';
 const LIFETIME = 90 * 24 * 60 * 60;
 const FLOW_LIFETIME = 10 * 60;
+// Apify swaps the renewal key when it answers, so an answer nobody waits for ends the sign-in: wait long for it.
+// scripts/build_site.py gives this function 60 seconds.
+const GRANT_WAIT_MS = 25000;
+const EARLY = 5 * 60;  // A page may ask for the next key this many seconds before the present one runs out.
 const now = () => Math.floor(Date.now() / 1000);
 const nonce = size => randomBytes(size).toString('base64url');
 
@@ -54,6 +58,14 @@ function activeId(req) {
   return /^[A-Za-z0-9_-]{22}$/.test(id) ? id : null;
 }
 function rejectedCookie(session) { return 'rejected_' + session.id + '_' + session.version; }
+// This generation's renewal key was refused while its access key still worked: use that one to its end.
+function spentCookie(session) { return 'spent_' + session.id + '_' + session.version; }
+// One line in the server log for each way a sign-in ends or fails to renew. Fixed words and numbers only:
+// never a name, an ID, a key or the text of an error.
+function note(what, session) {
+  const hours = session ? Math.max(0, Math.floor((now() - session.until + LIFETIME) / 3600)) : null;
+  console.log('citebase sign-in: ' + what + (session ? ' (' + hours + ' h old, renewed ' + (session.version - 1) + ' times)' : ''));
+}
 function rejectGeneration(res, session) {
   // Another tab may already have rotated the same grant. Mark only the rejected generation.
   // Never delete a session or binding using an old response.
@@ -64,12 +76,14 @@ function clearSession(res, id, explicit = false, previous) {
   // Older tabs may still carry pre-upgrade credentials. They must not silently undo a sign-out.
   const cookies = [cookie('migrated', '1', LIFETIME)];
   if (id) cookies.push(cookie('session_' + id, '', 0));
-  if (previous) cookies.push(cookie(rejectedCookie(previous), '', 0));
+  if (previous) cookies.push(cookie(rejectedCookie(previous), '', 0), cookie(spentCookie(previous), '', 0));
   if (explicit) cookies.push(cookie('login', '', 0), cookie('flow', '', 0));
   res.setHeader('Set-Cookie', cookies);
 }
 function json(res, status, data) {
   res.statusCode = status;
+  // The page measures the hour with this clock, not with the computer's.
+  res.setHeader('X-Citebase-Time', String(now()));
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(data));
 }
@@ -89,14 +103,20 @@ function sameSecret(left, right, max) {
 function needsRefresh(session) {
   return session.expires !== null && session.expires <= now() + 5;
 }
+function unavailable(why) { return Object.assign(Error('Apify sign-in unavailable'), {why}); }
 async function grant(parameters) {
-  const response = await fetch(TOKEN, {method:'POST', redirect:'error', signal:AbortSignal.timeout(12000),
-    headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams({...parameters, client_id:config.clientId}).toString()});
-  const data = await response.json();
+  let response, data;
+  try {
+    response = await fetch(TOKEN, {method:'POST', redirect:'error', signal:AbortSignal.timeout(GRANT_WAIT_MS),
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({...parameters, client_id:config.clientId}).toString()});
+    data = await response.json();
+  } catch (error) {
+    throw unavailable(error?.name === 'TimeoutError' ? 'Apify took too long' : response ? 'Apify sent an unreadable answer' : 'Apify could not be reached');
+  }
   if ([400, 401].includes(response.status) && data.error === 'invalid_grant') return null;
   if (!response.ok || !usable(data.access_token) || (data.refresh_token && !usable(data.refresh_token))) {
-    throw Error('Apify sign-in unavailable');
+    throw unavailable('Apify answered ' + response.status);
   }
   return data;
 }
@@ -126,7 +146,7 @@ function issue(res, tokens, previous, replaced) {
   // the active browser ID. A late rotation can only update its own account-scoped cookie.
   const cookies = [cookie('session_' + session.id, blob, session.until - now())];
   if (!previous) cookies.push(cookie('login', session.id, LIFETIME), cookie('flow', '', 0), cookie('migrated', '1', LIFETIME));
-  if (replaced) cookies.push(cookie('session_' + replaced.id, '', 0), cookie(rejectedCookie(replaced), '', 0));
+  if (replaced) cookies.push(cookie('session_' + replaced.id, '', 0), cookie(rejectedCookie(replaced), '', 0), cookie(spentCookie(replaced), '', 0));
   res.setHeader('Set-Cookie', cookies);
   return session;
 }
@@ -157,8 +177,30 @@ function sessionFor(req) {
   const id = activeId(req);
   const raw = id && readCookie(req, 'session_' + id);
   const prior = opened('session', raw);
-  const active = prior && prior.id === id && !readCookie(req, rejectedCookie(prior)) ? prior : null;
+  const live = prior && prior.id === id && !readCookie(req, rejectedCookie(prior)) ? prior : null;
+  const active = live && readCookie(req, spentCookie(live)) ? {...live, refresh:''} : live;
   return {id, raw, prior, active};
+}
+// Asks Apify for the next key. Gives the session to go on with, or null when the sign-in is over.
+async function renewed(res, session, early) {
+  let tokens = null, trouble = null;
+  if (session.refresh) {
+    try { tokens = await grant({grant_type:'refresh_token', refresh_token:session.refresh}); }
+    catch (error) { trouble = error; }
+  }
+  if (tokens) return issue(res, tokens, session);
+  if (trouble) note('renewal failed, ' + (trouble.why || 'no reason known'), session);
+  // Asked for before it was due: the present key was not refused by anybody, so the person carries on with it.
+  if (early) {
+    if (trouble) return session;
+    note('renewal refused by Apify, the present key is used to its end', session);
+    res.setHeader('Set-Cookie', cookie(spentCookie(session), '1', session.expires - now()));
+    return {...session, refresh:''};
+  }
+  if (trouble) throw trouble;
+  note(session.refresh ? 'ended, Apify refused the renewal' : 'ended, the key ran out and nothing can renew it', session);
+  rejectGeneration(res, session);
+  return null;
 }
 function trustedPost(req) {
   return req.headers.origin === config.origin && req.headers['x-citebase-session'] === '1'
@@ -186,6 +228,7 @@ module.exports = async function sessionHandler(req, res) {
     const action = body.action;
     if (action === 'logout') {
       if (id && body.sessionId !== id) return json(res, 409, {error:'Account changed.'});
+      if (id) note('ended, signed out on purpose', prior);
       clearSession(res, id, true, prior);
       return sessionReply(res, null);
     }
@@ -215,13 +258,20 @@ module.exports = async function sessionHandler(req, res) {
         if (tokens) return sessionReply(res, issue(res, tokens), action, true);
         clearSession(res, id);
       }
+      // A refused renewal was written down when it happened.
+      if (id && action !== 'status' && !prior) note(raw ? 'ended, the saved sign-in is over 90 days old or cannot be opened' : 'ended, the saved sign-in is gone from the browser');
       // An explicit sign-out clears the login cookie, so only a lost sign-in reports `ended`.
       return sessionReply(res, null, action, false, Boolean(id));
     }
-    if (needsRefresh(session) || (action === 'refresh' && body.version === session.version)) {
-      const tokens = session.refresh ? await grant({grant_type:'refresh_token', refresh_token:session.refresh}) : null;
-      if (!tokens) { rejectGeneration(res, session); return sessionReply(res, null, action, false, true); }
-      session = issue(res, tokens, session);
+    const over = needsRefresh(session);
+    // A page that was reloaded may have left a renewal running. The next page only looks whether its cookie has arrived:
+    // using the old key a second time can end the whole sign-in at Apify.
+    if (over && body.look === true && session.refresh) return json(res, 200, {signedIn:false, renewing:true});
+    const early = !over && body.early === true;
+    const due = !early || (session.refresh && session.expires !== null && session.expires <= now() + EARLY);
+    if (over || (action === 'refresh' && body.version === session.version && due)) {
+      session = await renewed(res, session, early);
+      if (!session) return sessionReply(res, null, action, false, true);
     }
     return sessionReply(res, session, action);
   } catch {

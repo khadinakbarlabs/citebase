@@ -5,8 +5,11 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
-const {webcrypto} = require('node:crypto');
+const {createHash} = require('node:crypto');
 const {El, all, byText, settle, h} = require('./browser/_dom.cjs');
+
+// The browser's hashing without its helper threads: how long it takes must not depend on how busy the computer is.
+const crypto = {subtle: {digest: async (_, bytes) => new Uint8Array(createHash('sha256').update(bytes).digest()).buffer}};
 
 El.prototype.querySelectorAll = function () { return all(this).slice(1).filter(n => ['input', 'textarea', 'select'].includes(n.tag)); };
 Object.defineProperty(El.prototype, 'type', {get() { return this.attrs.type || (this.tag === 'input' ? 'text' : this.tag); }, configurable: true});
@@ -21,7 +24,7 @@ function tab() {
   let account = 0;
   return {kept, open(who, extra = {}) {
     const id = ++account, CB = {h, demo: false, sessionId: () => CB.id, id, whoami: async () => who, ...extra};
-    const context = {window: {CB, addEventListener() {}}, sessionStorage, localStorage: {}, crypto: webcrypto, TextEncoder, Event: class { constructor(type) { this.type = type; } }, Date, fetch() {}, navigator: {}};
+    const context = {window: {CB, addEventListener() {}}, sessionStorage, localStorage: {}, crypto, TextEncoder, Event: class { constructor(type) { this.type = type; } }, Date, fetch() {}, navigator: {}};
     for (const file of ['session.js', 'typed.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), context);
     return CB;
   }};

@@ -10,11 +10,20 @@ const dir = process.argv[2];
 let handle, relay, base;
 let consents = 0, starts = 0;
 let refuse = {tool:'', times:0};  // Apify refuses a new sign-in's first requests for a while
+// What signin_end_journey.py changes while it runs. over: Apify ends every sign-in. shift: the seconds that passed.
+// owner: who signs in next. delay: how long a renewal takes. lose: answers to a renewal that never reach the browser.
+const lab = {over:false, shift:0, owner:0, delay:0, lose:0, renewed:0, refused:0, lines:[]};
+const grants = new Map();  // owner -> the one renewal key that works
+let serial = 0;
+const realNow = Date.now.bind(Date), realLog = console.log;
+Date.now = () => realNow() + lab.shift * 1000;
+console.log = (...parts) => { if (String(parts[0]).startsWith('citebase sign-in')) lab.lines.push(parts.join(' ')); else realLog(...parts); };
+const OWNER = /^Bearer fixture-access-(\d+)(?:-r\d+)?$/;
 const directories = new Map();
 const stores = new Map();  // id -> {store, records}
 const STORE_NAMES = ['citebase-dashboard-settings'];
 function storageReply(url,init) {
-  const owner = /^Bearer fixture-access-(\d+)$/.exec(init.headers.Authorization || '')?.[1];
+  const owner = OWNER.exec(init.headers.Authorization || '')?.[1];
   if (!owner) return Response.json({}, {status:401});
   const username='fixture-owner-'+owner, path = new URL(url).pathname.slice(4);
   const data = value => Response.json({data:value});
@@ -44,11 +53,12 @@ function storageReply(url,init) {
 }
 function actorReply(init) {
   const applied = init.headers['X-Citebase-Authorization'];
-  if (!/^Bearer fixture-access-\d+$/.test(applied) || applied !== init.headers['X-Apify-Authorization']) {
+  if (lab.over || !OWNER.test(applied) || applied !== init.headers['X-Apify-Authorization']) {
     return Response.json({error:'unauthorized'}, {status:401});
   }
-  if (!directories.has(applied)) directories.set(applied, new Map());
-  const projects = directories.get(applied), {tool, arguments:args} = JSON.parse(init.body);
+  const person = OWNER.exec(applied)[1];
+  if (!directories.has(person)) directories.set(person, new Map());
+  const projects = directories.get(person), {tool, arguments:args} = JSON.parse(init.body);
   if (refuse.times > 0 && refuse.tool === tool) {
     refuse.times--;
     return Response.json({error:{type:'insufficient-permissions',message:'The Actor cannot be run.'}}, {status:403});
@@ -73,12 +83,23 @@ global.fetch = async (url, init) => {
   if (url === 'https://khadinakbar--citebase.apify.actor/run' && init.method === 'POST') return actorReply(init);
   if (url !== 'https://console-backend.apify.com/oauth/apps/token') throw Error('Unexpected outbound request');
   const body = new URLSearchParams(init.body);
+  if (body.get('grant_type') === 'refresh_token') {
+    const old = body.get('refresh_token'), owner = /^fixture-refresh-(\d+)/.exec(old)?.[1];
+    // Like many services: a renewal key works once, and using it again ends the whole sign-in.
+    if (lab.over || grants.get(owner) !== old) { grants.delete(owner); lab.refused++; return Response.json({error:'invalid_grant'}, {status:400}); }
+    const next = {access_token:'fixture-access-' + owner + '-r' + (++serial), refresh_token:'fixture-refresh-' + owner + '-r' + serial, expires_in:3600};
+    grants.set(owner, next.refresh_token); lab.renewed++;
+    if (lab.delay) await new Promise(done => setTimeout(done, lab.delay));
+    return Response.json(next);
+  }
   const login = /^local-consent-(\d+)$/.exec(body.get('code'));
   if (body.get('grant_type') !== 'authorization_code' || !body.get('code_verifier')
       || !login || Number(login[1]) !== consents || body.get('redirect_uri') !== base + '/app/') {
     return Response.json({error:'invalid_grant'}, {status:400});
   }
-  return Response.json({access_token:'fixture-access-' + login[1], refresh_token:'fixture-refresh-' + login[1], expires_in:3600});
+  const owner = String(lab.owner || login[1]);
+  grants.set(owner, 'fixture-refresh-' + owner);
+  return Response.json({access_token:'fixture-access-' + owner, refresh_token:'fixture-refresh-' + owner, expires_in:3600});
 };
 const mime = {'.js':'text/javascript', '.css':'text/css', '.html':'text/html', '.json':'application/json', '.svg':'image/svg+xml'};
 const server = http.createServer(async (req, res) => {
@@ -88,11 +109,17 @@ const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     req.body = Buffer.concat(chunks).toString();
+    const before = lab.renewed, end = res.end.bind(res);
+    res.end = (...parts) => { if (!lab.lose || lab.renewed === before) return end(...parts); lab.lose--; req.socket.destroy(); return res; };
     return handle(req, res);
   }
   if (url.pathname === '/fixture-refuse') {
     refuse = {tool:url.searchParams.get('tool'), times:Number(url.searchParams.get('times'))};
     return res.end('ok');
+  }
+  if (url.pathname === '/fixture-lab') {
+    for (const [name, value] of url.searchParams) lab[name] = JSON.parse(value);
+    return res.end(JSON.stringify(lab));
   }
   if (url.pathname === '/fixture-count') return res.end(JSON.stringify({consents, starts}));
   const file = path.resolve(dir, '.' + url.pathname + (url.pathname.endsWith('/') ? 'index.html' : ''));
@@ -120,9 +147,9 @@ const apify = https.createServer({cert:readFileSync(certificate), key:readFileSy
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    const owner = /^Bearer fixture-access-(\d+)$/.exec(req.headers.authorization || '');
+    const owner = OWNER.exec(req.headers.authorization || '');
     if (paid && req.method === 'POST') starts++;
-    res.writeHead(owner ? 200 : 401, {'Content-Type':'application/json'});
+    res.writeHead(owner && !lab.over ? 200 : 401, {'Content-Type':'application/json'});
     const data = url.pathname === '/v2/users/me' ? {username:'fixture-owner-' + owner?.[1]}
       : url.pathname === '/v2/actor-runs' ? {items:[],total:0} : {};
     return res.end(JSON.stringify({data}));

@@ -85,6 +85,18 @@ test('an equal account copy changes nothing on the page', async () => {
   assert.equal(again.waiting(), 0);
 });
 
+test('the same choices listed in another order are not saved again when a page opens', async () => {
+  const cloud = account(A), first = browser(cloud);
+  await first.open(); first.choose({accent:'rose', projects:'table'}); await first.pause();
+  cloud.settings.prefs = Object.fromEntries(Object.entries(cloud.settings.prefs).reverse());
+  for (const storage of [first.storage, memory()]) {
+    const tab = browser(cloud, {storage});
+    await tab.open(); await tab.pause();
+    assert.equal(tab.prefs.get().accent, 'rose');
+  }
+  assert.equal(cloud.saves().length, 1);
+});
+
 test('a visitor who never chose anything gets nothing stored anywhere', async () => {
   const cloud = account(A), tab = browser(cloud);
   await tab.open(); await tab.pause();

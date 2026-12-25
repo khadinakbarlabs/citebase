@@ -14,7 +14,9 @@
     return !!store && !CB.demo && CB.hasProjectWork && (CB.cfg.oauth || {}).session !== false && CB.api === 'https://khadinakbar--citebase.apify.actor';
   }
   function mine() { return session !== null && session === CB.sessionId(); }
-  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  // The account's copy can list the same choices in another order. That is no difference, so nothing is saved for it.
+  function inOrder(v) { return v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().map(function (k) { return [k, v[k]]; }) : v; }
+  function same(a, b) { return JSON.stringify(inOrder(a)) === JSON.stringify(inOrder(b)); }
   // What was changed on this page since `from`, so it can be laid over a copy that arrived later.
   function changes(from, now) {
     var out = {};

@@ -203,6 +203,7 @@ def main():
                     window.addEventListener(type, e => e.stopImmediatePropagation(), true)""")
                 stale.goto(base + "/app/")
                 expect(stale.get_by_text("fixture-owner-1", exact=True)).to_be_visible()
+                stale.wait_for_load_state("networkidle")  # A read still on its way would tell this tab about the sign-out.
                 sign_out(page)
                 expect(page.get_by_role("button", name="Sign in with Apify")).to_be_visible()
                 expect(other.get_by_role("button", name="Sign in with Apify")).to_be_visible()

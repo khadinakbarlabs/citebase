@@ -53,6 +53,14 @@
     if (window.CitebaseSession) window.CitebaseSession.forgetTyped();
   }
 
+  // Whether this tab holds unsaved words at all, also after the sign-in ended: the sign-in page says so.
+  function any() {
+    if (CB.demo || !window.CitebaseSession) return false;
+    return window.CitebaseSession.typedLeft().some(function (text) {
+      try { return Object.keys(fresh(JSON.parse(text), Date.now())).length > 0; } catch (_) { return false; }
+    });
+  }
+
   /* ---------- one form ---------- */
   function ticks(field) { return field.type === 'checkbox' || field.type === 'radio'; }
   function valueOf(field) { return ticks(field) ? !!field.checked : String(field.value); }
@@ -128,5 +136,5 @@
     };
   }
 
-  CB.typed = { guard: guard, keep: keep, kept: kept, drop: drop, forget: forget, ready: open };
+  CB.typed = { guard: guard, keep: keep, kept: kept, drop: drop, any: any, forget: forget, ready: open };
 })();
