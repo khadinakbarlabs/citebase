@@ -337,12 +337,14 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     assert sent("onboarding_save")[-1]["competitors"] == ["Rival Bakes", "Crust & Co"]
     shot("competitors", card)
 
-    # Rename and change the website in the row. Escape leaves it as it was; Save keeps the row's place and focus.
+    # Rename and change the website in the row. Escape throws nothing away, Cancel does; Save keeps the row's place and focus.
     card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True).click()
     new_name = card.get_by_label("Name for Crust & Co", exact=True)
     expect(new_name).to_be_focused()
     new_name.fill("Something else")
     new_name.press("Escape")
+    expect(new_name).to_have_value("Something else")
+    card.get_by_role("form", name="Edit Crust & Co").get_by_role("button", name="Cancel").click()
     expect(card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True)).to_be_focused()
     expect(rows.filter(has_text="Something else")).to_have_count(0)
     card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True).click()

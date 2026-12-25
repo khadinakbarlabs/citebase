@@ -456,6 +456,225 @@ def a_slow_answer(page, base, relay):
     expect(window.get_by_label("Action", exact=True)).to_have_value("No answer at all")
 
 
+def cursor_in(field, name=""):
+    expect(field, name).to_be_focused()
+
+
+@part
+def esc_again_and_again(page, base, relay):
+    """The question comes and goes with Esc, the cursor is back in the text, and the browser never closes the window itself."""
+    open_project(page, base, "todo")
+    window = to_do(page)
+    field = window.get_by_label("Action", exact=True)
+    field.fill("Esc words")
+    question = window.get_by_role("alertdialog", name=QUESTION)
+    for _ in range(3):
+        page.keyboard.press("Escape")
+        expect(question).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(question).to_have_count(0)
+        cursor_in(field)
+        expect(window).to_be_visible()
+    # A phone's Back gesture can close a window without asking it. The words are kept, the person hears it, and nothing of
+    # the window stays behind.
+    page.evaluate("() => document.querySelector('dialog[open]').close()")
+    gone(page.locator("dialog.dlg"))
+    expect(page.locator(".toast2").last).to_have_text(re.compile("“New to-do” was closed. Your text is kept"))
+    window = to_do(page)
+    expect(field).to_have_value("Esc words")
+    relay.spoil("action_save", "hold")
+    button(window, "Save to-do").click()
+    for _ in range(4):
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(100)
+        expect(window).to_be_visible()
+    expect(window.get_by_text("Still saving. Keep this window open.")).to_be_visible()
+    notices = page.locator(".toast2").count()
+    page.evaluate("() => document.querySelector('dialog[open]').close()")
+    gone(page.locator("dialog.dlg"))
+    expect(page.locator(".toast2").last).to_contain_text("Still saving “New to-do”")
+    relay.let_go()
+    expect(page.locator(".toast2").last).to_have_text("“New to-do” is saved.")
+    # An hour later on another page nothing of the old windows is told.
+    open_project(page, base, "reports")
+    page.wait_for_timeout(500)
+    expect(page.locator(".toast2").filter(has_text="was closed")).to_have_count(min(notices, 1))
+
+
+@part
+def rename_with_enter(page, base, relay):
+    """Enter saves, but not behind the back of the question whether to close."""
+    open_project(page, base, "home")
+    window = flow("CB.flows.renameProject(project, 'Parcel Pigeon')", "Rename project")(page)
+    field = window.get_by_role("textbox")
+    field.fill("Pigeon Two")
+    page.keyboard.press("Escape")
+    question = window.get_by_role("alertdialog", name=QUESTION)
+    expect(question).to_be_visible()
+    field.click()
+    relay.spoil("project_rename", "lost", times=9)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    assert "project_rename" not in relay.asked, "Enter saved while the question was open"
+    expect(question.get_by_role("button")).to_have_text(["Throw it away", "Close and keep it", "Keep writing"])
+    button(question, "Keep writing").click()
+    cursor_in(field)
+    page.keyboard.press("Enter")
+    expect(window.get_by_role("alert").filter(has_text=re.compile("."))).to_be_visible()
+    expect(window.locator(".dlg-foot .btn")).to_have_text(["Cancel", "Save"])
+    relay.heal()
+    page.keyboard.press("Enter")
+    gone(window)
+    expect(page.locator(".toast2").last).to_have_text("Renamed to Pigeon Two")
+    work(page, "project_rename", name="Parcel Pigeon")
+
+
+@part
+def one_of_a_kind_goes_on(page, base, relay):
+    """There is one summary. When its save turns out to be done after all, the window goes on from it, never from an empty one."""
+    where, opened, label, _ = WINDOWS["summary settings"]
+    open_project(page, base, "reports")
+    open_project(page, base, where)
+    window = opened(page)
+    emails = box(window, label)
+    emails.fill("ann@shop.example")
+    relay.spoil("digest_save")
+    relay.spoil("digest_get", "lost")
+    button(window, "Save settings").click()
+    expect(window.locator(".form-err")).to_contain_text("Your text is still here")
+    relay.heal()
+    page.keyboard.press("Escape")
+    button(window, "Close and keep it").click()
+    again = button(page, "Summary settings").first  # the page behind it still shows what it knew before
+    again.click()
+    expect(window.get_by_text("Your last text was saved after all. You can go on from here.")).to_be_visible()
+    picture(page, "goes-on")
+    expect(emails).to_have_value("ann@shop.example")
+    expect(window.get_by_text(BACK)).to_have_count(0)
+    page.keyboard.press("Escape")  # nothing is unsaved
+    gone(window)
+    again.click()  # the page behind it knows it too
+    expect(emails).to_have_value("ann@shop.example")
+    emails.fill("ann@shop.example\nbea@shop.example")
+    button(window, "Save settings").click()
+    gone(window)
+    assert work(page, "digest_get")["recipients"] == ["ann@shop.example", "bea@shop.example"]
+
+
+ABOUT = "About this website"
+
+
+@part
+def facts_while_saving(page, base, relay):
+    """What the business is and sells: nothing can be typed into a form that is being saved, and after a failure the
+    cursor is back where it was."""
+    open_project(page, base, "settings/setup")
+    about = page.get_by_role("region", name=ABOUT)
+    row = about.locator("[data-fact=summary]")
+    row.get_by_role("button").first.click()
+    text = row.locator("textarea")
+    text.fill("We sell labels")
+    relay.spoil("business_save", "hold")
+    button(row, "Save").click()
+    expect(row.get_by_text("Saving…")).to_be_visible()
+    middle = text.bounding_box()
+    page.mouse.click(middle["x"] + middle["width"] / 2, middle["y"] + middle["height"] / 2)
+    page.keyboard.type(" to small shops")
+    expect(text).to_have_value("We sell labels")
+    # Another fact can be written meanwhile, and the cursor stays there when the save is done.
+    other = about.locator("[data-fact=audiences]")
+    other.get_by_role("button").first.click()
+    other.get_by_role("textbox").fill("Shops")
+    relay.let_go()
+    expect(row).to_contain_text("We sell labels")
+    expect(text).to_have_count(0)
+    cursor_in(other.get_by_role("textbox"))
+    button(other, "Cancel").click()
+    about.locator(".bz-add").first.click()
+    form = about.locator("form.bz-form")
+    form.get_by_label("Name").fill("Thermal labels")
+    details = form.get_by_label("Details")
+    details.fill("4x6")
+    relay.spoil("business_save", "lost")
+    details.press("Enter")
+    expect(form.get_by_role("alert").filter(has_text=re.compile("."))).to_be_visible()
+    cursor_in(details)
+    page.keyboard.press("End")
+    page.keyboard.type(", 500 on a roll")
+    details.press("Enter")
+    expect(about.locator(".bz-offers")).to_contain_text("4x6, 500 on a roll")
+    expect(form).to_have_count(0)
+
+
+@part
+def a_saved_fact_rests(page, base, relay):
+    """The answer to a save got lost and the page was reloaded. What is saved already does not open its form at every visit."""
+    open_project(page, base, "settings/setup")
+    about = page.get_by_role("region", name=ABOUT)
+    about.locator(".bz-add").first.click()
+    form = about.locator("form[aria-label='Add something you sell']")
+    form.get_by_label("Name").fill("Box  labels")
+    relay.spoil("business_save")
+    button(form, "Add").click()
+    expect(form.get_by_role("alert").filter(has_text=re.compile("."))).to_be_visible()
+    page.reload()
+    expect(about.locator(".bz-offers")).to_contain_text("Box labels")
+    row = about.locator("[data-fact=audiences]")
+    row.get_by_role("button").first.click()
+    row.get_by_role("textbox").fill("market sellers,  Craft shops ,")
+    relay.spoil("business_save")
+    button(row, "Save").click()
+    expect(row.get_by_role("alert").filter(has_text=re.compile("."))).to_be_visible()
+    # This one was never sent: its words are not saved anywhere, so its form does open again.
+    about.locator("[data-fact=places]").get_by_role("button").first.click()
+    about.locator("[data-fact=places]").get_by_role("textbox").fill("Leeds")
+    for reload in (True, False):
+        if reload:
+            page.reload()
+        else:
+            open_project(page, base, "reports")
+            open_project(page, base, "settings/setup")
+        expect(about.locator("[data-fact=places]").get_by_role("textbox")).to_have_value("Leeds")
+        expect(row).to_contain_text("Market sellers, Craft shops")
+        expect(row.locator("form")).to_have_count(0)
+        expect(about.locator(".bz-offers")).to_contain_text("Box labels")
+        expect(about.locator(".bz-offers form")).to_have_count(0)
+    kept = page.evaluate("project => ['fact/audiences', 'offer-new', 'fact/places'].map(part => !!CB.typed.kept(project + '/business/' + part))", SLUG)
+    assert kept == [False, False, True], kept
+    button(about.locator("[data-fact=places]"), "Cancel").click()
+
+
+@part
+def esc_in_a_form_on_the_page(page, base, _relay):
+    """Esc throws no words away. Cancel does, on purpose. Without new words Esc closes the form."""
+    open_project(page, base, "settings/setup")
+    about = page.get_by_role("region", name=ABOUT)
+    about.locator(".bz-add").first.click()
+    form = about.locator("form.bz-form")
+    name = form.get_by_label("Name")
+    name.fill("Label rolls")
+    page.keyboard.press("Escape")
+    expect(name).to_have_value("Label rolls")
+    cursor_in(name)
+    button(form, "Cancel").click()
+    expect(form).to_have_count(0)
+    about.locator(".bz-add").first.click()
+    expect(name).to_have_value("")
+    page.keyboard.press("Escape")
+    expect(form).to_have_count(0)
+    open_project(page, base, "answers/questions")
+    card = page.get_by_role("region", name="Tracked questions", exact=True)
+    card.get_by_role("button", name=re.compile("^Edit question")).first.click()
+    wording = card.get_by_label(re.compile("^New wording for"))
+    before = wording.input_value()
+    wording.fill(before + " in Leeds")
+    page.keyboard.press("Escape")
+    expect(wording).to_have_value(before + " in Leeds")
+    wording.fill(before)
+    page.keyboard.press("Escape")
+    expect(wording).to_have_count(0)
+
+
 @part
 def typed_and_reloaded_at_once(page, base, _relay):
     """Apify takes a while to say who this is. Words are kept from the first letter on, not only after that answer."""
@@ -478,6 +697,29 @@ def red_notices_stay(page, base, _relay):
     page.evaluate("""() => { for (const n of [4, 5, 6]) CB.toast('Marked as done ' + n); CB.toast('Copied'); CB.toast('Copied'); }""")
     expect(notices.first).to_have_text("Not saved")
     expect(notices.filter(has_text="Copied")).to_have_count(1)
+
+
+@part
+def a_deleted_project_leaves_no_words(page, base, _relay):
+    """A new project at the same address is a new project."""
+    open_project(page, base, "settings/schedules")
+    window = brief(page)
+    window.get_by_label("Business goal").fill("Old shop words")
+    page.keyboard.press("Escape")
+    button(window, "Close and keep it").click()
+    page.evaluate("CB.typed.keep('parcel-pigeon-two/brief', {'Business goal': {now: 'Its neighbour', was: ''}})")
+    page.evaluate("project => CB.flows.deleteProject(project, 'Parcel Pigeon')", SLUG)
+    window = window_of(page, "Delete project")
+    window.get_by_role("textbox").fill(SLUG)
+    button(window, "Delete project").click()
+    gone(window)
+    new_project(page, base)
+    assert page.evaluate("CB.typed.kept('parcel-pigeon-two/brief')"), "the words of another project went too"
+    open_project(page, base, "settings/schedules")
+    window = brief(page)
+    page.wait_for_timeout(300)
+    expect(window.get_by_label("Business goal")).to_have_value("")
+    expect(window.get_by_text(BACK)).to_have_count(0)
 
 
 def walk(browser, name, options, parts):

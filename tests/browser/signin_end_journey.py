@@ -126,6 +126,63 @@ def check_words(browser, lab, opened):
     print("PASS signing out on purpose leaves nothing, also in the other tab")
 
 
+def check_named_window(browser, lab, opened):
+    """The sentence names a window only when that window has the words."""
+    with person(browser, lab, opened) as (_, page):
+        named(page, 1)
+        go(page, "#/account")
+        page.evaluate(OPEN_WINDOW)
+        page.get_by_label("Action").fill("Kept words")
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Close and keep it").click()
+        page.evaluate("CB.flows.deleteProject('acme', 'Acme')")
+        page.get_by_role("dialog").get_by_role("textbox").fill("acm")
+        lab.set(over=True, shift=HOUR + 60)
+        page.evaluate("CB.work('acme', 'action_save', {}).catch(() => {})")
+        expect(page.locator(".signin-notice")).to_have_text("Your sign-in ended. Sign in again to continue. Your text is kept. After you sign in it is there again.")
+    print("PASS the sentence after a sign-in that ended names only a window that has kept words")
+
+
+def session_cookies(ctx): return [cookie["name"] for cookie in ctx.cookies() if re.search("_(session|login)", cookie["name"])]
+
+
+def check_sign_out_during_renewal(browser, lab, opened):
+    """A renewal takes seconds. Signing out does not wait for it, and its late answer brings nobody back."""
+    for closed in (True, False):
+        with person(browser, lab, opened) as (ctx, page):
+            named(page, 1)
+            second = ctx.new_page()
+            second.goto(lab.base + "/app/")
+            named(second, 1)
+            lab.set(shift=HOUR - 240, delay=5000)
+            page.evaluate("() => dispatchEvent(new Event('focus'))")  # the answer brings the service's clock
+            page.wait_for_timeout(500)
+            page.evaluate("() => { CB.refresh(); CB.history().catch(() => {}); }")
+            page.wait_for_timeout(400)
+            assert lab.set()["renewed"] == 1, "no renewal is under way"
+            page.evaluate("""() => { const real = window.fetch; window.fetch = async (url, init) => {
+                if (init && String(init.body).includes('"logout"')) await new Promise(done => setTimeout(done, 400));
+                return real(url, init); }; }""")
+            page.locator("summary.account-trigger").click()
+            page.get_by_role("button", name="Sign out").click()
+            expect(page.get_by_role("button", name="Signing out…")).to_be_visible(timeout=1000)
+            for tab in (page, second):
+                expect(tab.locator(".signin-notice")).to_have_text("You are signed out.", timeout=2500)
+            if closed:
+                page.close()
+                second.close()
+            ctx.new_page().wait_for_timeout(5500)
+            if not closed:
+                assert session_cookies(ctx) == [], session_cookies(ctx)
+            later = ctx.new_page()
+            later.goto(lab.base + "/app/")
+            expect(later.get_by_role("button", name="Sign in with Apify")).to_be_visible()
+            later.wait_for_timeout(500)
+            assert session_cookies(ctx) == [], session_cookies(ctx)
+            assert lab.set()["lines"][-1].startswith("citebase sign-in: ended, signed out on purpose")
+    print("PASS signing out during a renewal is done at once, and the late renewal leaves nothing for the next person")
+
+
 def check_reload(browser, lab, opened):
     with person(browser, lab, opened) as (_, page):
         named(page, 1)
@@ -226,7 +283,7 @@ def main():
                 rules = (f"MAP console.apify.com 127.0.0.1:{tls_port}, MAP api.apify.com 127.0.0.1:{tls_port}, "
                          "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost")
                 browser = pw.chromium.launch(channel=CHANNEL, args=["--host-resolver-rules=" + rules, "--no-proxy-server"])
-                for check in (check_words, check_reload, check_renewals, check_lost_renewal): check(browser, Lab(base), opened)
+                for check in (check_words, check_named_window, check_sign_out_during_renewal, check_reload, check_renewals, check_lost_renewal): check(browser, Lab(base), opened)
                 browser.close()
         finally:
             server.terminate()

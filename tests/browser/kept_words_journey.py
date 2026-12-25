@@ -194,6 +194,20 @@ def check_rivals(page, base, call, trouble):
     card.get_by_role("button", name="Save", exact=True).click()
     expect(card.get_by_role("link", name="deskly.com")).to_be_visible()
     assert [(r["name"], r["domain"]) for r in work(call, "onboarding_get")["competitors"]] == [("Deskly", "deskly.com"), ("Letter Loft", "letterloft.com")]
+    # Esc throws no new words away. An edit that was saved although nobody heard so does not open again at every visit.
+    card.get_by_role("button", name="Edit competitor: Deskly").click()
+    edited = card.get_by_label("Website for Deskly")
+    edited.fill("deskly.example.org")
+    edited.press("Escape")
+    expect(edited).to_have_value("deskly.example.org")
+    trouble.rules.update(onboarding_save=["lost"], onboarding_get=["fail"] * 4)
+    card.get_by_role("button", name="Save", exact=True).click()
+    expect(card.locator(".cx-status")).to_contain_text("Your text is still here.")
+    trouble.rules.clear()
+    page.reload()
+    expect(card.get_by_role("link", name="deskly.example.org")).to_be_visible()
+    page.wait_for_timeout(500)
+    expect(edited).to_have_count(0)
 
 
 def check_setup_page(page, base, call, trouble):
