@@ -7,6 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 import history
 import insights
+import saved_records
 import storage
 import tools
 import turns
@@ -150,8 +151,7 @@ async def suggest(be, project, state, meta, data, store):
             if len(terms) == 12:
                 break
     terms.extend(retained)
-    rank_keys = await be.keys(storage.key(project, "signal", "ranks") + ".")
-    ranks = await be.get(max(rank_keys)) if rank_keys else {}
+    ranks = await history.latest_signal(be, project, "ranks") or {}
     terms.extend(candidate("term", row["keyword"], "ranks", "Observed in the saved search position report.")
                  for row in ranks.get("rows", []) if row.get("keyword"))
     snapshots = meta.get("snapshots") or {}
@@ -570,6 +570,8 @@ async def _execute(project, operation, data):
     async with history.lock_for(project) if suggesting else history.alone(be, project):
         meta = await history._require_project(project)
         panel = await be.get(storage.key(project, "panel")) or []
+        if reading:  # an odd record must not close the setup page; a change still stops at it
+            meta, panel = saved_records.meta(meta, project)[0], saved_records.panel(panel)[0]
         private = await be.existing_private_store() if reading else await be.private_store()
         state = initial(meta, panel)
         if private is None:

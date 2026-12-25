@@ -149,11 +149,12 @@ async def delete(slug, data):
         # removes what it wrote.
         await sweep(be, lambda s: s.keys(own), be.delete)
     records = [k for k in removed if k not in links]
+    brand = meta.get("brand") if isinstance(meta, dict) else None  # a record nobody can read can still be deleted
     links_removed = len(prospects) + sum(k.startswith(sharing.prefix(slug)) for k in records)
     gone = meta is None and not (private_removed or removed or stopped or switched_off or links_removed)
     return {
         "project": slug, "deleted": not gone, "already_removed": gone,
-        "name": (meta or {}).get("label") or ((meta or {}).get("brand") or {}).get("name"),
+        "name": (isinstance(meta, dict) and meta.get("label")) or (brand.get("name") if isinstance(brand, dict) else None),
         "records_removed": len(records) + (meta is not None), "private_records_removed": private_removed,
         "share_links_removed": links_removed,
         "connections_removed": sorted(set(links.values())),

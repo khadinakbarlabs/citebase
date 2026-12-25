@@ -187,8 +187,7 @@ async def execute(project, operation, data):
     slug = storage.clean_slug(project)
     be = await storage.get_backend()
     project_data = await history.load_project(slug)
-    keys = await be.keys(storage.key(slug, "signal", "search") + ".")
-    demand = await be.get(keys[-1]) if keys else None
+    demand = await history.latest_signal(be, slug, "search")
     brand = project_data["meta"].get("brand") or {}
     site = brand.get("site") or brand.get("domain")
     gsc = await work_research.first_party_signal(be, slug, site, "gsc") if site else None

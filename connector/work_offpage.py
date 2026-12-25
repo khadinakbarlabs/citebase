@@ -342,7 +342,7 @@ def link_check_due(row, today):
 
 async def research_view(project):
     import work_research
-    return await work_research.execute(project, "research_get", {})
+    return await work_research.execute(project, "research_get", {}, links=True)
 
 
 def brand_site(view):

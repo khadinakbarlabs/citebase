@@ -171,6 +171,7 @@
   border-top: 1px solid var(--line);
   padding: .12rem clamp(1rem, 2.8cqi, 1.6rem);
 }
+.focus-left { margin: 0; padding: 8px clamp(1rem, 2.8cqi, 1.6rem) 16px; font: 400 var(--fs-sm)/1.5 var(--sans); color: var(--muted); }
 .focus-foot-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem .75rem; font: 400 var(--fs-xs)/1.4 var(--sans); color: var(--muted); }
 .focus-count:not(:empty) { font-weight:500; color: var(--ink-2); }
 .focus-more { padding: .25rem .2rem; border: 0; border-radius: var(--r-xs); color: var(--ink); background: transparent; cursor: pointer; }

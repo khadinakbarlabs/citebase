@@ -179,10 +179,16 @@ test('the Actor relay bounds chunked input and output even with a misleading len
       return new Response(body,{status:200, headers:length ? {'Content-Length':length} : {}});
     };
     const tooLarge = await send();
-    assert.equal(tooLarge.status,502); assert.match(tooLarge.json.error,/narrow/i); assert.match(tooLarge.json.error,/Activity/);
+    assert.equal(tooLarge.status,502); assert.match(tooLarge.json.error,/Nothing was changed or lost.*Everything \(JSON\)/);
     assert.equal(cancelled,true); assert.ok(emitted < 15); assert.equal(tooLarge.headers['x-citebase-not-dispatched'],undefined);
   }
   assert.equal(calls,4);
+  // Only a call that looks something up may say that nothing changed.
+  const said = async body => (await send({body})).json.error;
+  const work = operation => ({tool:'project_work',arguments:{project:'shop',operation,data:{note:'"operation":"research_get"'}}});
+  assert.match(await said(work('research_get')), /Nothing was changed/);
+  for (const body of [work('action_save'), work('project_delete'), {tool:'save_results',arguments:{}}])
+    assert.match(await said(body), /may have been saved.*look before you send it again/);
 });
 
 test('a rotating refresh cannot be duplicated or mixed with another account', async () => {

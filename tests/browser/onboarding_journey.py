@@ -41,6 +41,64 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     expect(page.locator('.gr-table').get_by_text('channel-4999',exact=True)).to_be_visible()
     expect(page.get_by_text('Observed query',exact=True)).to_be_visible()
     assert page.evaluate('calls.at(-1).use_recommended && calls.at(-1).revision===2')
+
+    # The answers per AI tool and the cited pages come in parts. An engine from before that sends both lists whole.
+    show = """({engine, fail}) => {
+      const rows=n=>Array.from({length:n},(_,i)=>({engine:i%2?'Claude':'ChatGPT',term:'Question '+i,brand:'Bakery',answers:1,mentions:1,snapshot:'week',observed_at:'2026-12-01'}));
+      const all={ai:rows(230),citations:rows(3).map((r,i)=>({...r,url:'https://news.example/'+i}))}, total=230;
+      window.asked=[]; window.grown=0; window.down=fail;
+      CB.work=async (slug,op,data)=>{
+        if(op==='onboarding_get')return {stage:'research',revision:1,competitors:[],terms:[]};
+        if(op!=='research_get')return {};
+        asked.push(data);
+        if(engine==='old'){
+          if(data.lists)throw Error('Use only the supported fields for this project operation.');
+          return {...all,keywords:[]};
+        }
+        if(down){down=false;throw Error('Could not reach Citebase.');}
+        const start=data.offset||0, wants=data.lists||[], size=total+grown;
+        const about=k=>({total:k==='ai'?size:3,next:!wants.includes(k)?0:k==='ai'&&start+100<size?start+100:null});
+        return {keywords:[],ai:wants.includes('ai')?all.ai.slice(start,start+100).map(r=>({...r,cited_pages:7})):[],citations:wants.includes('citations')?all.citations:[],
+          long_lists:{ai:{...about('ai'),tools:['ChatGPT','Claude']},citations:about('citations'),how:'x'}};
+      };
+      document.body.innerHTML='<main></main>';
+      CB.onboarding(document.querySelector('main'),{brand:{site:'https://example.org'}},'sample');
+    }"""
+    ai = page.locator("section.setup-card").filter(has=page.get_by_role("heading", name="AI rank by AI tool", exact=True))
+    page.evaluate(show, {"engine": "new", "fail": False})
+    expect(ai.get_by_text("No saved answers from Gemini.")).to_be_visible()
+    expect(page.locator(".setup-metrics")).to_contain_text("230")
+    expect(ai.locator(".setup-record").first).to_contain_text("Cited pages7")
+    ai.get_by_text("Show 224 more records").click()
+    expect(ai.get_by_text("Showing the newest 100 of 230.")).to_be_visible()
+    more = ai.get_by_role("button", name="Show more")
+    more.click()
+    expect(ai.locator(".setup-record")).to_have_count(200)
+    page.evaluate("down=true")
+    more.click()  # a lost answer keeps what is there and can be asked again
+    expect(ai.get_by_text("Could not reach Citebase.")).to_be_visible()
+    more.click()
+    expect(ai.get_by_text("All 230 are shown.")).to_be_visible()
+    expect(ai.locator(".setup-record")).to_have_count(230)
+    expect(more).to_have_count(0)
+    assert page.evaluate("asked.map(d=>d.offset||0)") == [0, 100, 200, 200]
+    # A new AI check came in between two parts: the list starts again from the newest, without doubles.
+    page.evaluate(show, {"engine": "new", "fail": False})
+    ai.get_by_text("Show 224 more records").click()
+    page.evaluate("grown=5")
+    more.click()
+    expect(ai.get_by_text("Show 229 more records")).to_be_visible()
+    expect(ai.locator(".setup-record")).to_have_count(100)
+    # The first answer was lost: never an empty list that looks like "no answers".
+    page.evaluate(show, {"engine": "new", "fail": True})
+    expect(page.get_by_text("Could not reach Citebase.")).to_be_visible()
+    expect(ai).to_have_count(0)
+    page.get_by_role("button", name="Retry research").click()
+    expect(ai.locator(".setup-record")).to_have_count(100)
+    page.evaluate(show, {"engine": "old", "fail": False})
+    expect(ai.locator(".setup-record")).to_have_count(230)
+    expect(ai.get_by_role("button", name="Show more")).to_have_count(0)
+    assert page.evaluate("asked.length") == 2
     browser.close()
 
 # Exercise the production router, creation dialog and connector with in-memory account storage.

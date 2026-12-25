@@ -9,6 +9,7 @@ import re
 from urllib.parse import unquote
 
 import history
+import saved_records
 import storage
 import work_actions
 import work_insights
@@ -18,7 +19,7 @@ CHANNELS = ("technical", "answers", "off_page", "search")
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 20
 SAVED_VERDICTS = (0, 1, "0", "1", "true", "false", "True", "False", "yes", "no")
-INCOMPLETE = "The saved project records are incomplete or inconsistent. Reload the project and check its saved evidence."
+NOT_NOW = "The saved to-dos could not be read just now. Try again."
 EMAIL = re.compile(r"[\w.+%-]+@[\w.-]+\.[\w-]+")
 PHONE = re.compile(r"(?<!\w)(?:\+?\d[ .()\-]*){9,15}\d(?!\w)")
 INLINE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
@@ -80,60 +81,65 @@ def source_url(value):
     return url
 
 
-async def latest_dated(be, keys):
-    if not keys:
-        return None
-    key = max(keys)
-    record = await be.get(key)
-    day = key.rsplit(".", 1)[-1]
-    if not isinstance(record, dict) or record.get("date") != day or not work_insights._date(day):
-        raise ValueError(INCOMPLETE)
-    return record
+async def latest_dated(be, keys, sound, left_out):
+    """The newest record that can be read. The ones passed over on the way are named."""
+    for key in sorted(keys, reverse=True):
+        record, bad = sound(await be.get(key), key)
+        left_out += bad
+        if record:
+            return record
+    return None
 
 
-async def evidence(be, slug, meta):
+def site_check(saved, key):
+    """A site check that found something out. One that could not read the site is no evidence about it."""
+    record, bad = saved_records.audit(saved, key)
+    if record and record.get("status") == "unreadable":
+        return None, [f"site check of {record['date']}"]
+    return record, bad
+
+
+async def evidence(be, slug, meta, left_out=None):
     """Read the latest audit/export and keep only the newest observed answer round.
 
     Older projects index rounds by first save, which can differ from the actual answer date
     after a backfill. Inspect each round once, eight at a time, without opening answer wording.
     """
+    left_out = [] if left_out is None else left_out
     prefix = storage.key(slug, "runs") + "."
     panel, run_keys, audit_keys, search_keys = await asyncio.gather(
         be.get(storage.key(slug, "panel")), be.keys(prefix), be.keys(storage.key(slug, "audit") + "."),
         be.keys(storage.key(slug, "signal", "search") + "."))
-    panel = [] if panel is None else panel
-    if not isinstance(panel, list) or any(not isinstance(q, dict) or not q.get("prompt_id")
-                                          or not q.get("prompt") for q in panel):
-        raise ValueError(INCOMPLETE)
+    panel, bad = saved_records.panel(panel)
+    left_out += bad
     prompt_ids = {q["prompt_id"] for q in panel}
-    indexed = meta.get("snapshots", {})
+    indexed = meta.get("snapshots") or {}
     found = {k[len(prefix):] for k in run_keys}
-    if (not isinstance(indexed, dict) or set(indexed) - found or len(found) > storage.MAX_SNAPSHOTS
-            or len(prompt_ids) != len(panel)):
-        raise ValueError(INCOMPLETE)
-    if meta.get("last_audit") and storage.key(slug, "audit", meta["last_audit"]["date"]) not in audit_keys:
-        raise ValueError(INCOMPLETE)
-    audit, demand = await asyncio.gather(latest_dated(be, audit_keys), latest_dated(be, search_keys))
-    if audit and audit.get("status") == "unreadable":
-        raise ValueError(INCOMPLETE)
+    audit, demand = await asyncio.gather(
+        latest_dated(be, audit_keys, site_check, left_out),
+        latest_dated(be, search_keys, lambda r, k: saved_records.dated(r, k, "search report"), left_out))
     labels = [*indexed, *sorted(found - set(indexed))]
     latest, latest_day, latest_rows = None, None, []
     for i in range(0, len(labels), 8):
         batch = labels[i:i + 8]
         values = await asyncio.gather(*(be.get(prefix + label) for label in batch))
         for label, rows in zip(batch, values):
-            if (not isinstance(rows, list) or not rows
-                    or any(not isinstance(r, dict) or r.get("snapshot") != label or not r.get("prompt_id")
-                           or not r.get("platform") or r.get("recommended") not in SAVED_VERDICTS for r in rows)):
-                raise ValueError(INCOMPLETE)
-            # Answers to questions that were since removed or reworded are left out, as everywhere else.
-            rows = [r for r in rows if r["prompt_id"] in prompt_ids]
+            rows, bad = saved_records.answers(rows, label)
+            left_out += bad
+            # Answers to questions that were since removed or reworded are left out, as everywhere else. So is one whose
+            # verdict is not a yes or a no: counted, it would read as a lost recommendation.
+            tracked = [r for r in rows if r["prompt_id"] in prompt_ids]
+            rows = [r for r in tracked if r.get("recommended") in SAVED_VERDICTS]
+            if len(rows) < len(tracked):
+                missing = len(tracked) - len(rows)
+                left_out.append(f"{missing} answer{'' if missing == 1 else 's'} without a verdict in the AI check {label}")
             if not rows:
                 continue
             day = max((day for r in rows if (day := work_insights._date(r.get("date")))), default=None)
             day = day or work_insights._date(indexed.get(label))
             if day is None:
-                raise ValueError(INCOMPLETE)
+                left_out.append(f"date of the AI check {label}")
+                continue
             if latest_day is None or day >= latest_day:
                 latest, latest_day, latest_rows = label, day, rows
     dates = {latest: latest_day.isoformat()} if latest else {}
@@ -151,7 +157,7 @@ def action_summary(row):
     return summary
 
 
-async def actions(be, slug, meta):
+async def actions(be, slug, meta, left_out):
     key = work_actions.prefix(be, slug) + ".action"
     legacy = work_actions.legacy_actions(meta, key)
     rows = dict(legacy)
@@ -164,7 +170,7 @@ async def actions(be, slug, meta):
     if not isinstance(be, storage.MemoryBackend):
         queue = await be.revision_queue(work_actions.REVISION_QUEUE)
         if queue is None:
-            raise ValueError(INCOMPLETE)
+            raise ValueError(NOT_NOW)
     reader = work_actions.RevisionStore(private, queue, "read")
     versions = defaultdict(list)
     for candidate in candidates:
@@ -174,25 +180,23 @@ async def actions(be, slug, meta):
         for saved_key, row in await reader.entries(chain.from_iterable(batch)):
             if row is None:  # a staged record has no effect until its revision wins
                 continue
-            ident = row["id"]
-            if not re.fullmatch(r"(?:act|legacy)-[a-f0-9]{32}", ident) or saved_key != key + "." + ident:
-                raise ValueError(INCOMPLETE)
-            rows[ident] = action_summary(work_actions.effective_legacy_action(row, legacy.get(ident)))
+            ident = row.get("id")
+            if (not isinstance(ident, str) or not re.fullmatch(r"(?:act|legacy)-[a-f0-9]{32}", ident)
+                    or saved_key != key + "." + ident):
+                left_out.append("one to-do")
+                continue
+            rows[ident] = action_summary(work_actions.effective_legacy_action(work_actions.whole(row), legacy.get(ident)))
     return rows.values()
 
 
 def action_item(action, today, finding):
-    status = action["status"]
-    title = excerpt(action["title"])
-    if not title or status not in work_actions.STATES:
-        raise ValueError(INCOMPLETE)
+    status = action["status"] if action["status"] in work_actions.STATES else "open"
+    title = excerpt(action["title"]) or "To-do without a title"
     checked = action.get("recheck") or {}
     outcome = checked.get("status")
     if status in {"done", "skipped"} or outcome == "verified":
         return None
-    due = action.get("due_date")
-    if due:
-        work_insights._filter_date(due)
+    due = action.get("due_date") if saved_records.is_day(action.get("due_date")) else None  # an odd date has no place in the order
     changes = [name for key, name in (("after_title", "title"), ("after_description", "description"),
                                        ("technical_check", "technical change")) if action.get(key)]
     if changes and action.get("page_url"):
@@ -276,26 +280,26 @@ async def execute(project, operation, data):
     meta = await be.get(storage.key(project, "meta"))
     if meta is None:
         raise ValueError("Choose an existing project in this account.")
-    if not isinstance(meta, dict) or not meta or meta.get("project", project) != project:
-        raise ValueError(INCOMPLETE)
+    meta, left_out = saved_records.meta(meta, project)
     today = history.today()
-    try:
-        saved, findings = await asyncio.gather(actions(be, project, meta), evidence(be, project, meta))
-        by_finding = {}
-        for finding in sorted(findings, key=finding_order):
-            if finding["id"] not in by_finding:
-                by_finding[finding["id"]] = opportunity_item(finding, project)
-        linked = {row.get("finding_id") for row in saved if row.get("finding_id")}
-        assigned = {row["id"] for row in saved if row.get("owner")}
-        items = [item for action in saved if (item := action_item(action, today, by_finding.get(action.get("finding_id"), {})))]
-        items.sort(key=lambda item: (PRIORITIES.index(item["priority"]), item.get("due_date", "9999-12-31"),
-                                     item["id"] not in assigned, item["title"].casefold(), item["id"]))
-        # A saved action consumes its finding, including when the action is complete or dismissed.
-        items.extend(finding for ident, finding in by_finding.items() if ident not in linked)
-    except (KeyError, TypeError, AttributeError):
-        raise ValueError(INCOMPLETE) from None
+    # A read that fails raises here and stays an error: only a record that arrived and makes no sense is left out.
+    saved, findings = await asyncio.gather(actions(be, project, meta, left_out), evidence(be, project, meta, left_out))
+    by_finding = {}
+    for finding in sorted(findings, key=finding_order):
+        if finding["id"] not in by_finding:
+            item = opportunity_item(finding, project)
+            if item["title"] and item["reason"] and item["next_step"]:
+                by_finding[finding["id"]] = item
+    linked = {row.get("finding_id") for row in saved if row.get("finding_id")}
+    assigned = {row["id"] for row in saved if row.get("owner")}
+    items = [item for action in saved if (item := action_item(action, today, by_finding.get(action.get("finding_id"), {})))]
+    items.sort(key=lambda item: (PRIORITIES.index(item["priority"]), item.get("due_date", "9999-12-31"),
+                                 item["id"] not in assigned, item["title"].casefold(), item["id"]))
+    # A saved action consumes its finding, including when the action is complete or dismissed.
+    items.extend(finding for ident, finding in by_finding.items() if ident not in linked)
     counts = dict.fromkeys(PRIORITIES, 0)
     for item in items:
         counts[item["priority"]] += 1
     matched = [item for item in items if not selected or item["priority"] == selected]
-    return {"items": matched[:limit], "counts": counts, "total": len(items), "matched_total": len(matched), "as_of": today}
+    return {"items": matched[:limit], "counts": counts, "total": len(items), "matched_total": len(matched), "as_of": today,
+            **({"left_out": saved_records.noted(left_out)} if left_out else {})}

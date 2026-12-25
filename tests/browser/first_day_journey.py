@@ -325,7 +325,7 @@ def walk(browser, name, options, shots=None):
             in_directory(page, base)
             page.screenshot(path=str(Path(shots) / f"first-day-{name.split()[-1]}.png"))
         made = sorted(kind for who, kind, named in account.made if who == ENGINE)
-        assert made == ["queue", "store", "store"], account.made
+        assert made == ["queue", "queue", "store", "store"], account.made  # the queues: revisions, and who saves next
         delete_for_good(page, base, account)
         new_project(page, base)
         expect(in_directory(page, base)).to_be_visible()

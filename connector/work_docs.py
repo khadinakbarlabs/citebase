@@ -26,6 +26,7 @@ KINDS = ("content", "outreach")
 MAX_BODY = 60_000
 MAX_TITLE = 200
 MAX_DRAFTS = 200
+LIST_TEXT = 2_500_000  # bytes of draft text in one list: the dashboard's relay carries 4 MB per answer
 OUTREACH_BODY = 8000
 DOC_ID = re.compile(r"[A-Za-z0-9_-]{20,128}")
 DRAFT_ID = re.compile(r"cd-[0-9a-f]{32}")
@@ -95,6 +96,27 @@ def present(draft: dict, link: dict | None) -> dict:
     return {**work_actions.visible(draft), "label": TYPES[draft["type"]], "google_doc": link}
 
 
+def readable(draft) -> bool:
+    return (isinstance(draft, dict) and type(draft.get("revision")) is int and str(draft.get("type")) in TYPES
+            and all(isinstance(draft.get(name), str) for name in ("id", "title", "body", "status")))
+
+
+def listed(drafts: list[dict], links: dict) -> dict:
+    """The drafts for the list, newest first. 200 long texts do not fit in one answer, so past LIST_TEXT the older ones
+    come without `body`, and without `revision` so that nothing can be saved over a text the page never had."""
+    rows, size = [], 0
+    for draft in drafts:
+        row = present(draft, links.get("content." + draft["id"]))
+        size += len(json.dumps(draft["body"], ensure_ascii=False).encode())
+        if size > LIST_TEXT:
+            row = {k: v for k, v in row.items() if k not in ("body", "revision")}
+        rows.append(row)
+    if size <= LIST_TEXT:
+        return {"drafts": rows}
+    return {"drafts": rows, "note": "Older drafts are listed without their text. Read one with doc_draft_get, kind "
+                                    "'content' and its id."}
+
+
 def blank_draft(ident: str) -> dict:
     return {"id": ident, "type": "answer_article", "title": "", "body": "", "status": "in_progress",
             "target_search": "", "page_url": "", "edited_in": "", "checks": None, "revision": 0}
@@ -132,7 +154,7 @@ async def content_save(store, base, data, meta):
     saved = await store.get(key)
     if supplied and not saved:
         raise ValueError("Choose a saved content draft.")
-    if not saved and len(await store.records(base + ".content.")) >= MAX_DRAFTS:
+    if not saved and sum(d is not None for d in await store.records(base + ".content.")) >= MAX_DRAFTS:
         raise ValueError(f"This project already has {MAX_DRAFTS} content drafts.")
     current = saved or blank_draft(ident)
     work_actions.validate_revision(data, current["revision"])
@@ -160,7 +182,7 @@ async def links_for(store, base) -> dict:
     links = {}
     for key in await store.store.keys(base + ".gdoc."):
         value = await store.store.get(key)
-        if value:
+        if isinstance(value, dict) and value:
             links[key[len(base) + len(".gdoc."):]] = value
     return links
 
@@ -258,9 +280,11 @@ async def execute(project, operation, data):
     store = await work_actions.RevisionStore.open(be, await be.private_store(), mutation)
     if operation == "content_drafts_list":
         work_actions.valid_keys(data, ())
-        drafts = sorted(await store.records(base + ".content."), key=lambda d: d.get("updated_at", ""), reverse=True)
+        saved = await store.records(base + ".content.")
+        drafts = sorted(filter(readable, saved), key=lambda d: str(d.get("updated_at") or ""), reverse=True)
         links = await links_for(store, base)
-        return {"drafts": [present(d, links.get("content." + d["id"])) for d in drafts], "types": TYPES,
+        left_out = len(saved) - len(drafts)  # half saved or damaged: the others are still shown
+        return {**listed(drafts, links), "types": TYPES, **({"left_out": left_out} if left_out else {}),
                 "outreach_docs": {k.split(".", 1)[1]: v for k, v in links.items() if k.startswith("outreach.")}}
     if operation == "content_draft_save":
         async with history.saving(be, slug):

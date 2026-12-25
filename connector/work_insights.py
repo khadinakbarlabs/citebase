@@ -12,6 +12,7 @@ from urllib.parse import quote
 import fact_checks
 import history
 import insights
+import saved_records
 import storage
 import work_actions
 
@@ -256,7 +257,9 @@ def _opportunities(data, demand, filters):
                     "Check whether a relevant page answers this question with verifiable facts.",
                     "Read the saved answers alongside the existing page.", question=q["question"], url=url,
                     observations=judged, snapshot=label)
-    for gap in (demand or {}).get("gaps", []):
+    for gap in (demand or {}).get("gaps") or []:
+        if not (isinstance(gap, dict) and saved_records.words(gap.get("query")) and isinstance(gap.get("impressions"), (int, float))):
+            continue
         add("search", "Review a low-click search", "Search Console export", demand["date"],
             f"{int(gap['impressions'])} impressions in the export", "Review the title and page intent for the query.",
             "Inspect the existing Search Console export.", question=gap["query"], observations=int(gap["impressions"]))
@@ -445,7 +448,6 @@ async def execute(project, operation, data):
         elif operation == "runs_list":
             result = {"runs": await _runs(be, project_data, data)}
         else:
-            keys = await be.keys(storage.key(slug, "signal", "search") + ".")
-            demand = await be.get(keys[-1]) if keys else None
+            demand = await history.latest_signal(be, slug, "search")
             result = {"opportunities": _opportunities(project_data, demand, data)}
     return {"project": slug, **result}

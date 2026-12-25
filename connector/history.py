@@ -25,6 +25,7 @@ import insights
 import like_for_like
 import rescore
 import same_business
+import saved_records
 import scheduled_import
 import storage as stg
 import tools
@@ -316,7 +317,8 @@ async def setup_competitors(be, slug):
 async def with_setup_competitors(be, slug, meta):
     revision, names = await setup_competitors(be, slug)
     if revision > meta.get("_competitors_revision", 0):
-        return {**meta, "brand": {**meta.get("brand", {}), "competitors": names}}
+        brand = meta.get("brand") if isinstance(meta.get("brand"), dict) else {}
+        return {**meta, "brand": {**brand, "competitors": names}}
     return meta
 
 
@@ -369,8 +371,10 @@ async def drop_leftovers(be, slug, made_meanwhile=None):
 async def _require_project(slug: str) -> dict:
     be = await stg.get_backend()
     meta = await be.get(stg.key(slug, "meta"))
-    if not meta:
+    if meta is None:
         raise ValueError(unknown_project(slug, await list_projects()))
+    if not isinstance(meta, dict) or not meta:
+        raise saved_records.Unreadable(slug)
     return await with_setup_competitors(be, slug, meta)
 
 
@@ -723,14 +727,36 @@ async def save_signal(project: str, kind: str, summary: dict, *, create: bool = 
             "warnings": new_project_warnings(slug, created, others)}
 
 
-async def latest_signals(slug: str) -> dict[str, list[dict]]:
-    """Every saved summary per kind, oldest first: {'bots': [...], 'traffic': [...]}."""
+SIGNAL_NAMES = {"bots": "server log", "traffic": "visits report", "ranks": "search positions", "search": "search report",
+                "backlinks": "link check", "rival_snapshot": "rival check"}
+
+
+async def read_signals(slug: str) -> tuple[dict[str, list[dict]], list[str]]:
+    """Every saved summary per kind, oldest first, and the names of those that cannot be read."""
     be = await stg.get_backend()
     out: dict[str, list[dict]] = {}
+    bad: list[str] = []
     for kind in SIGNAL_KINDS:
         keys = await be.keys(stg.key(slug, "signal", kind) + ".")
-        out[kind] = [r for r in await asyncio.gather(*[be.get(k) for k in keys]) if r]
-    return out
+        records = zip(keys, await asyncio.gather(*[be.get(k) for k in keys]))
+        read = [saved_records.dated(r, k, SIGNAL_NAMES[kind]) for k, r in records if r is not None]
+        out[kind] = [record for record, _ in read if record]
+        bad += [name for _, names in read for name in names]
+    return out, bad
+
+
+async def latest_signal(be, slug: str, kind: str) -> dict | None:
+    """The newest saved summary of one kind that can be read, or None."""
+    for key in sorted(await be.keys(stg.key(slug, "signal", kind) + "."), reverse=True):
+        record, _ = saved_records.dated(await be.get(key), key, SIGNAL_NAMES[kind])
+        if record:
+            return record
+    return None
+
+
+async def latest_signals(slug: str) -> dict[str, list[dict]]:
+    """Every saved summary per kind, oldest first: {'bots': [...], 'traffic': [...]}."""
+    return (await read_signals(slug))[0]
 
 
 def signal_lines(signals: dict[str, list[dict]]) -> list[str]:
@@ -833,7 +859,8 @@ def rival_snapshot_view(records: list[dict]) -> dict | None:
 
 async def load_meta(project: str) -> dict:
     """A saved project's details (brand, settings, to-dos, round dates). Raises ValueError when it is not saved."""
-    return await _require_project(stg.clean_slug(project))
+    slug = stg.clean_slug(project)
+    return saved_records.meta(await _require_project(slug), slug)[0]
 
 
 async def latest_audit(project: str) -> dict | None:
@@ -842,34 +869,47 @@ async def latest_audit(project: str) -> dict | None:
     await _require_project(slug)
     be = await stg.get_backend()
     keys = await be.keys(stg.key(slug, "audit") + ".")
-    return await be.get(keys[-1]) if keys else None
+    for key in reversed(keys):  # one that cannot be read must not hide the check before it
+        record, _ = saved_records.audit(await be.get(key), key)
+        if record:
+            return record
+    return None
 
 
 async def load_project(project: str) -> dict[str, Any]:
+    """Everything the project's pages read. `unreadable` names the saved records that were left out."""
     be = await stg.get_backend()
     slug = stg.clean_slug(project)
-    meta = await _require_project(slug)
+    meta, bad = saved_records.meta(await _require_project(slug), slug)
     runs_prefix = stg.key(slug, "runs")
-    in_meta = list(meta.get("snapshots", {}))  # save order
+    in_meta = list(meta.get("snapshots") or {})  # save order
     found = {k[len(runs_prefix) + 1:] for k in await be.keys(runs_prefix + ".")}
     labels = in_meta + sorted(found - set(in_meta))  # rounds meta lost track of come last
     audit_keys = await be.keys(stg.key(slug, "audit") + ".")
     panel, exps, *fetched = await asyncio.gather(
         be.get(stg.key(slug, "panel")), be.get(stg.key(slug, "experiments")),
         *[be.get(stg.key(slug, "runs", label)) for label in labels], *[be.get(k) for k in audit_keys])
+    panel, broken = saved_records.panel(panel)
+    bad += broken
+    exps, broken = saved_records.changes(exps)
+    bad += broken
     run_rows: list[dict] = []
     answered: dict[str, str] = {}
     # Answers to a question that was since removed or reworded stay stored, but every view and comparison reads
     # only the questions the project tracks now. Without this, one removed question would break the whole project.
-    tracked = {q["prompt_id"] for q in panel or []}
+    tracked = {q["prompt_id"] for q in panel}
     for label, rows in zip(labels, fetched[:len(labels)]):
-        run_rows += [r for r in rows or [] if r.get("prompt_id") in tracked]
-        answered[label] = max((str(r.get("date") or "") for r in rows or []), default="")
+        rows, broken = saved_records.answers(rows, label)
+        bad += broken
+        run_rows += [r for r in rows if r["prompt_id"] in tracked]
+        answered[label] = max((str(r.get("date") or "") for r in rows), default="")
     # A round that `meta` lost track of (a save that stopped half way) is dated by its own answers. Falling back to
     # the project's creation date would sort the newest round first and make an old one look current.
-    snapshots = {label: meta.get("snapshots", {}).get(label) or answered[label] or today() for label in labels}
-    return {"slug": slug, "meta": {**meta, "snapshots": snapshots}, "panel": panel or [], "runs": run_rows,
-            "experiments": exps or [], "audits": [a for a in fetched[len(labels):] if a]}
+    snapshots = {label: (meta.get("snapshots") or {}).get(label) or answered[label] or today() for label in labels}
+    audits = [saved_records.audit(a, k) for k, a in zip(audit_keys, fetched[len(labels):]) if a is not None]
+    bad += [name for _, names in audits for name in names]
+    return {"slug": slug, "meta": {**meta, "snapshots": snapshots}, "panel": panel, "runs": run_rows,
+            "experiments": exps, "audits": [a for a, _ in audits if a], "unreadable": saved_records.noted(bad)}
 
 
 def _share_text(snap: dict) -> str:
@@ -969,7 +1009,14 @@ async def overview() -> dict:
     metas = await asyncio.gather(*[be.get(stg.key(n, "meta")) for n in names])
     projects = []
     for name, meta in zip(names, metas):
-        meta = dict(meta or {})
+        try:
+            meta, _ = saved_records.meta(meta, name) if meta is not None else ({}, [])
+        except saved_records.Unreadable as err:  # it stays on the list under its own name, so it can be deleted
+            projects.append({"project": name, "site": None, "brand": None, "label": None, "rounds": 0, "updated": None,
+                             "due": [], "imported_dataset_ids": [], "attributed_runs": {}, "last_round_saved": None,
+                             "last_site_check": None, "health_score": None, "pages_checked": None, "open_todos": 0,
+                             "unreadable": str(err)})
+            continue
         rounds = meta.get("snapshots") or {}
         if not meta.get("last_audit"):  # projects saved before the last check was kept in meta: read it from the keys
             prefix = stg.key(name, "audit") + "."
@@ -988,12 +1035,14 @@ async def overview() -> dict:
                          "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") in ("open", "in_progress", "approved")),
                          "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta)})
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)
+    broken = [p["project"] for p in projects if p.get("unreadable")]
     lines = ["# Your saved projects"]
     if projects:
         lines += ["", "| Project | Site | AI rounds | Last AI round | Last site check | Health | Due now |", "|---|---|---|---|---|---|---|"]
         lines += [f"| {p['project']} | {p['site'] or 'not set'} | {p['rounds']} | {p['last_round_saved'] or 'none'} | "
                   f"{p['last_site_check'] or 'none'} | {p['health_score'] if p['health_score'] is not None else 'n/a'} | "
                   f"{' '.join(p['due']) or 'nothing'} |" for p in projects]
+        lines += ["", *(p["unreadable"] for p in projects if p.get("unreadable"))] if broken else []
         nxt = ("Ask which project to continue, then call get_history with that name. Mention anything due now.")
     else:
         lines += ["", "Nothing saved yet."]
@@ -1058,8 +1107,10 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     if changes and (changes["fixed"] or changes["new"]):
         lines += ["", f"Since the site check on {changes['since']}: {len(changes['fixed'])} fixed, {len(changes['new'])} "
                       f"new, {len(changes['still_open'])} still open."]
-    signals = await latest_signals(data["slug"])
-    lines += signal_lines(signals)
+    signals, broken = await read_signals(data["slug"])
+    bad, part = [*data["unreadable"], *broken], saved_records.attempt
+    for kind in ("bots", "traffic", "search", "ranks"):
+        lines += part(bad, SIGNAL_NAMES[kind], signal_lines, {kind: signals[kind]}, instead=[])
     todo = meta.get("todo") or []
     open_items = [t["step"] for t in todo if t.get("status") == "open"]
     if open_items:
@@ -1073,6 +1124,12 @@ async def history(project: str | None = None, answer_review: dict | None = None)
                "first for the caps).")
     else:
         nxt = "Nothing is due. Offer next_steps with this project name to pick one thing to work on."
+    ranks = part(bad, SIGNAL_NAMES["ranks"], ranks_view, signals["ranks"])
+    backlinks = part(bad, SIGNAL_NAMES["backlinks"], backlinks_view, signals["backlinks"])
+    rival_snapshot = part(bad, SIGNAL_NAMES["rival_snapshot"], rival_snapshot_view, signals["rival_snapshot"])
+    left_out = saved_records.noted(bad)
+    if left_out:
+        lines += ["", saved_records.left_out_line(left_out)]
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
             "snapshots": snaps, "audits": audits, "latest_audit": latest_audit, "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
@@ -1080,9 +1137,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "ai_bot_visits": signals["bots"][-1] if signals["bots"] else None,
             "ai_traffic": signals["traffic"][-1] if signals["traffic"] else None,
             "search_demand": signals["search"][-1] if signals["search"] else None,
-            "ranks": ranks_view(signals["ranks"]),
-            "backlinks": backlinks_view(signals["backlinks"]),
-            "rival_snapshot": rival_snapshot_view(signals["rival_snapshot"]),
+            "ranks": ranks, "backlinks": backlinks, "rival_snapshot": rival_snapshot,
             "questions": question_view(data, snaps),
             "engine_report": engine_report.engine_report(data["runs"], snaps, meta.get("brand")),
             "scheduled_alert": alert,
@@ -1091,11 +1146,14 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "rivals": insights.rivals(data["runs"], data["panel"], meta.get("brand"), [x["snapshot"] for x in snaps]),
             "citation_gap": insights.citation_gap(data["runs"], data["panel"], meta.get("brand"),
                                                   snaps[-1]["snapshot"] if snaps else None),
+            **({"unreadable": left_out} if left_out else {}),
             "projects": None, "markdown": "\n".join(lines), "next": nxt}
 
 
 def measure_loaded(data: dict, baseline: str = "", current: str = "") -> dict:
     """Recommendation Share report from an already loaded project (CPU work: call from a thread)."""
+    if not data["runs"] and data.get("unreadable"):
+        raise ValueError(saved_records.left_out_line(data["unreadable"]) + " So there is nothing to measure.")
     if not data["runs"]:
         raise ValueError("This project has no saved AI-answer results yet. Save some with save_results first.")
     exp_rows = tools.normalise_experiments(data["experiments"])
