@@ -176,7 +176,7 @@
       }
       field.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') { event.preventDefault(); submit(); }
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!open.words.changed()) cancel(); } // Esc throws no new words away
       });
       open.field = field;
       open.node = h('li', { class: 'qe-row is-open' }, field,
@@ -245,6 +245,7 @@
     if (CB.typed) CB.typed.ready().then(function () {
       var q = open || busy ? null : (state.questions || []).filter(function (q) { return CB.typed.kept(editKey(q)); })[0];
       if (q) { open = { id: q.prompt_id, mode: 'edit', quiet: true }; draw(); }
+      if (q && !CB.typed.kept(editKey(q))) { shut(); draw(); } // its words are saved already
     });
     return root;
   }

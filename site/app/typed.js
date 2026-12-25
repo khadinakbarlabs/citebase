@@ -50,6 +50,8 @@
     forms = Object.assign({}, forms); delete forms[key];
     write();
   }
+  // Everything of one project: its forms are all named "<project>/…".
+  function dropProject(project) { Object.keys(forms).filter(function (key) { return key.indexOf(project + '/') === 0; }).forEach(drop); }
   // Signing out on purpose: the next person at this computer finds nothing. A sign-in that ended by itself keeps the words.
   function forget() {
     forms = {}; box = null; opening = null; session = null;
@@ -120,6 +122,8 @@
         if (words[f.name].was !== null && words[f.name].was !== start[f.name]) moved = true;
         put(f.field, words[f.name].now);
       });
+      // Every kept word is what is saved already, and no save is unconfirmed: nothing waits here any more.
+      if (!tries.length && Object.keys(words).every(function (name) { return name in start && words[name].now === start[name]; })) { drop(key); return; }
       if (!back.length) return;
       hush();
       line = h('div', { class: 'typed-back', role: 'status' },
@@ -157,5 +161,5 @@
     };
   }
 
-  CB.typed = { guard: guard, keep: keep, kept: kept, drop: drop, any: any, forget: forget, ready: open };
+  CB.typed = { guard: guard, keep: keep, kept: kept, drop: drop, dropProject: dropProject, any: any, forget: forget, ready: open };
 })();
