@@ -67,14 +67,14 @@
   /* ---------- stop sharing ---------- */
   function stop(project, link, done) {
     var status = h('div', {});
-    CB.flows.dialog('Stop sharing', h('div', {},
+    var d = CB.flows.dialog('Stop sharing', h('div', {},
       h('p', { text: link.kind === 'prospect' ? 'This takes the prospect page down.' : 'This takes the report page down.' }),
       h('p', { text: 'Anyone who opens the link will find nothing there. If you share again later, you get a new link.' }), status),
     [{ label: 'Keep sharing', ghost: true }, { label: 'Stop sharing', danger: true, onclick: function (close, btn) {
-      busy(btn, true, 'Stopping…'); CB.clear(status);
-      CB.work(project, 'share_stop', { id: link.id }).then(function (state) {
+      CB.clear(status);
+      d.hold(btn, 'Stopping…', function () { return CB.work(project, 'share_stop', { id: link.id }); }).then(function (state) {
         close(); CB.toast('Sharing stopped. The link no longer works.'); announce(project); if (done) done(state);
-      }, function (e) { busy(btn, false, 'Stop sharing'); status.appendChild(problem(e)); announce(project); });
+      }, function (e) { status.appendChild(problem(e)); announce(project); });
     } }]);
   }
 
@@ -136,6 +136,7 @@
         state = r; parts = r.parts || []; on = new Set(startingChoice(r));
         page = preview(r.html); CB.clear(frame).appendChild(page.el);
         drawLive(); drawRows(); draw();
+        d.watch(project + '/share', rows); // the switches are here only now
       }, function (e) { CB.clear(frame).appendChild(problem(e, load)); });
     }
     function save(btn) {
@@ -149,14 +150,15 @@
       }
       function after(next, text) {
         if (next) state = Object.assign({}, state, next);
-        hold(false); btn.disabled = false; drawLive(text); draw(); announce(project);
+        d.busy(); hold(false); btn.disabled = false; drawLive(text); draw(); announce(project);
       }
-      hold(true); busy(btn, true, had ? 'Updating…' : 'Creating…'); CB.clear(status);
+      hold(true); busy(btn, true, had ? 'Updating…' : 'Creating…'); d.busy(btn.textContent); CB.clear(status);
       CB.tool('make_report', { project: project, show: keys }).then(function (r) {
         return CB.work(project, 'share_get', {}).then(function (next) { return next; }, function () {
           return { links: [{ id: r.stored_key, kind: 'report', url: r.share_url, shows: r.shows || keys, older: false }] };
         });
       }).then(function (next) {
+        if (d.typed) d.typed.saved();
         after(next, had ? 'The page is updated. The link stays the same.' : 'Your public link is ready.');
         if (!d.el.isConnected) return;
         live.scrollIntoView({ block: 'nearest' }); live.querySelector('button').focus();
@@ -183,13 +185,13 @@
     var body = h('div', {}, h('p', { text: 'This makes a public page for ' + name + '. It will show:' }),
       h('ul', {}, h('li', { text: 'The brand name: ' + name }), h('li', { text: forProspect ? 'Your latest AI results, as totals only. No questions, answers or to-dos.' : 'Your AI results' })),
       h('p', { text: 'Anyone with the link can open it.' + (CB.hasProjectWork ? ' You can stop sharing it at any time on the Reports page.' : '') }), status);
-    CB.flows.dialog(title, body, [{ label: 'Cancel', ghost: true }, { label: 'Create public link', onclick: function (close, btn) {
-      busy(btn, true, 'Creating…'); CB.clear(status);
-      CB.tool('make_report', forProspect ? { project: project, prospect: true } : { project: project, show: ['ai'] }).then(function (r) {
+    var d = CB.flows.dialog(title, body, [{ label: 'Cancel', ghost: true }, { label: 'Create public link', onclick: function (close, btn) {
+      CB.clear(status);
+      d.hold(btn, 'Creating…', function () { return CB.tool('make_report', forProspect ? { project: project, prospect: true } : { project: project, show: ['ai'] }); }).then(function (r) {
         var url = CB.safeUrl(r.share_url);
         btn.remove(); announce(project);
         status.appendChild(url ? ready(url, 'Your public link is ready.') : h('p', { role: 'status', text: 'The report was saved, but no link could be made.' }));
-      }, function (e) { busy(btn, false, 'Create public link'); status.appendChild(problem(e)); announce(project); });
+      }, function (e) { status.appendChild(problem(e)); announce(project); });
     } }]);
   }
 

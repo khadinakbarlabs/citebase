@@ -354,6 +354,9 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
               and (req.post_data_json or {}).get("action") == "status"):
             # To-do asks whether a publishing connection exists when a to-do has new page wording; both are off here.
             route.fulfill(json={"configured": False})
+        elif req.method == "GET" and parts.netloc == "api.apify.com" and parts.path == "/v2/users/me":
+            # Every window with a form asks whose words it keeps.
+            route.fulfill(json={"data": {"username": "fixture"}})
         elif signed_in and req.method == "GET" and parts.netloc == "api.apify.com" and parts.path in {
             "/v2/users/me", "/v2/users/me/limits", "/v2/actor-runs"
         }:
@@ -836,6 +839,9 @@ def main():
             go("schedules")
             planning()
             btn("Plan a check").click()
+            # The choices of the plan that was cancelled above are still there. This one starts from new.
+            expect(page.get_by_text("Your unsaved text is back.")).to_be_visible()
+            btn("Throw it away").click()
             label("Frequency").select_option("weekly")
             label("Day of the week").select_option("4")
             label("Local start time").fill("15:45")

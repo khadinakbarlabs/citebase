@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 const {plainText} = require('./browser/_plain_words.cjs');
-const {El, text, all, byText, byLabel, settle, h, clear} = require('./browser/_dom.cjs');
+const {El, text, all, byText, byLabel, settle, h, clear, standInWindow} = require('./browser/_dom.cjs');
 
 function load(work) {
   const document = {body: new El('body'), createElement: tag => new El(tag), createTextNode: text};
@@ -20,14 +20,14 @@ function load(work) {
     history: async () => ({questions: []}),
     flows: {
       dialog(title, body, buttons) {
-        const dialog = {title, body, buttons: buttons || [], el: {open: true}, foot: new El('div'), close() { this.el.open = false; }};
+        const dialog = standInWindow(title, body, buttons);
         dialogs.push(dialog); return dialog;
       },
       copy(value) { copied.push(value); }, aboutLink: () => CB.h('a', {text: 'About this check'})
     }
   };
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
-  for (const file of ['settings-models.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
+  for (const file of ['settings-models.js', 'record-save.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
   // The Outreach page is drawn by outreach-page.js from the forms work.js shares; its side panel is a small stand-in here.
   const panels = [];
   CB.sidePanel = {open(opts) {

@@ -103,8 +103,10 @@
       const form = kit.fields([['type', 'Type', 'select', TYPES], ['title', 'Title'], ['target_search', 'Search it should answer (optional)'],
         ['page_url', 'Page on your site (optional)'], ['body', 'Draft text', 'textarea']], draft || {type: 'answer_article'});
       form.controls.body.rows = 14;
-      kit.formDialog(draft ? 'Edit content draft' : 'New content draft', form.nodes, 'Save draft', () =>
-        kit.write(project, 'content_draft_save', Object.assign(form.data(), draft ? {id: draft.id, expected_revision: draft.revision} : {})), refresh);
+      kit.formDialog(draft ? 'Edit content draft' : 'New content draft', form.nodes, 'Save draft', {forms: [form], base: draft || {}, name: 'draft',
+        find: async (values, mine) => (await kit.get(project, 'content_drafts_list')).drafts.find(one => draft ? one.id === draft.id : mine(one)) || null,
+        send: (values, over) => kit.write(project, 'content_draft_save', Object.assign({}, values, over.id ? {id: over.id, expected_revision: over.revision} : {}))},
+      refresh, {typed: project + '/content-draft/' + (draft ? draft.id : 'new')});
     }
     function row(d, refresh) {
       const facts = kit.details([['Type', d.label], ['Status', STATUS[d.status] || d.status],

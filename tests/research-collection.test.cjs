@@ -52,7 +52,7 @@ function fixture(ambiguous = false, limits = {limits:{maxMonthlyUsageUsd:100},cu
       return workHandlers.import?.(args) || {revision:4};
     },
     flows:{dialog:(_, body) => ({body, el:{open:true}, foot:new Node('div',{},[]),
-      close() { this.el.open = false; }}), aboutLink:() => new Node('a',{text:'About this check'},[])}
+      hold:(btn, word, work) => work(), close() { this.el.open = false; }}), aboutLink:() => new Node('a',{text:'About this check'},[])}
   };
   const dialog = CB.flows.dialog;
   let lastDialog;

@@ -8,6 +8,7 @@
   F.setupAddress = 'https://citebase.dev/mcp';
 
   /* ---------- dialog and small helpers ---------- */
+  var SLOW_MS = 6000, HOLD_MS = 60000; // when a save is called slow, and how long a window waits for it
   F.dialog = function (title, body, buttons, opts) {
     opts = opts || {};
     var account = CB.sessionId();
@@ -15,34 +16,78 @@
     // The page this window belongs to. When the address moves to another page, the window closes (see below).
     dlg.dataset.page = pagePath();
     var foot = h('div', { class: 'dlg-foot' });
-    var typed = null, asking = null, saving = false;
-    function close() { if (typed) typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
+    var api = { close: close, el: dlg, foot: foot, typed: null, busy: busy, hold: hold, leave: leave, watch: watch };
+    var asking = null, saving = false, given = false, still = '', timers = [], waiting = h('p', { class: 'dlg-wait', role: 'alert' });
+    function close() { busy(); if (api.typed) api.typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
     // opts.leave(close): a window with its own question for unsaved work. opts.typed: the name under which typed.js keeps
     // what is typed here; such a window asks before X, Esc or Cancel, and fills the words in again when it is opened later.
-    function leave() {
-      if (saving) return;
-      if (opts.leave) opts.leave(close);
+    // then: what to do instead of closing the window, for a form inside it that is left.
+    function leave(then) {
+      if (typeof then !== 'function') then = close;
+      if (saving) wait(still);
+      else if (given) close();
+      else if (opts.leave) opts.leave(then);
       else if (asking) goOn();
-      else if (typed && typed.changed()) ask();
-      else close();
+      else if (api.typed && api.typed.changed()) ask(then);
+      else then();
     }
     function goOn() { asking.remove(); asking = null; Array.from(foot.children).forEach(function (el) { el.hidden = false; }); }
-    function ask() {
-      var stay = h('button', { type: 'button', class: 'btn', text: 'Keep writing', onclick: goOn });
+    function ask(then) {
+      var was = document.activeElement;
+      var stay = h('button', { type: 'button', class: 'btn', text: 'Keep writing', onclick: function () { goOn(); if (was && was.focus) was.focus(); } });
+      function go() { goOn(); then(); }
       Array.from(foot.children).forEach(function (el) { el.hidden = true; });
       asking = h('div', { class: 'dlg-ask', role: 'alertdialog', 'aria-label': 'Close without saving?' },
-        h('p', {}, h('b', { text: 'Close without saving? ' }), 'Your text stays in this tab for the next time you open this window.'),
+        h('p', {}, h('b', { text: 'Close without saving?' }), ' If you keep your text, it is here when you come back.'),
         h('div', { class: 'dlg-ask-row' },
-          h('button', { type: 'button', class: 'btn ghost', text: 'Throw it away', onclick: function () { typed.discard(); close(); } }),
-          h('button', { type: 'button', class: 'btn ghost', text: 'Close and keep it', onclick: close }), stay));
+          h('button', { type: 'button', class: 'btn ghost', text: 'Throw it away', onclick: function () { api.typed.discard(); go(); } }),
+          h('button', { type: 'button', class: 'btn ghost', text: 'Close and keep it', onclick: go }), stay));
       foot.appendChild(asking);
       stay.focus();
     }
+    // The fields of a window, or of one form inside it, under the name of their record. Again with another name: the words
+    // of the first one stay kept.
+    function watch(key, root) {
+      if (api.typed) api.typed.stop();
+      return api.typed = key && CB.typed ? CB.typed.guard(root || middle, key) : null;
+    }
     // Back, Forward or a link: the page is gone already, so the words are kept and the person is told.
     function routed() {
-      var words = typed && typed.changed();
+      var words = api.typed && api.typed.changed(), sending = saving;
       close();
-      if (words) CB.toast('“' + title + '” was closed. Your text is kept for when you open it again.', { tone: 'info', ms: 7000 });
+      if (sending) CB.toast(still.split('. ')[0] + ' “' + title + '”.', { tone: 'info' });
+      else if (words) CB.toast('“' + title + '” was closed. Your text is kept for when you open it again.', { tone: 'info', ms: 7000 });
+    }
+
+    /* ---------- while it saves ---------- */
+    function wait(text) { waiting.textContent = text; foot.insertBefore(waiting, foot.firstChild); }
+    // busy('Saving…'): the window waits for the answer. busy(): it is there. An answer that never comes must not lock anybody in, so after a while it can be closed.
+    function busy(word) {
+      timers.forEach(clearTimeout);
+      timers = []; saving = !!word; given = false; waiting.remove(); middle.inert = saving;
+      if (!saving) return;
+      still = 'Still ' + word.replace('…', '').toLowerCase() + '. Keep this window open.';
+      timers = [setTimeout(wait, SLOW_MS, still), setTimeout(function () {
+        saving = false; given = true;
+        wait('No answer yet. You can close this window' + (api.typed ? ', your text is kept.' : '.'));
+      }, HOLD_MS)];
+    }
+    // The work behind the main button. The button says so at once, a second press does nothing, and whatever the answer is,
+    // the window opens up again. When it was closed meanwhile (Back), a failure is said in the corner.
+    async function hold(btn, word, work) {
+      if (btn.disabled) return new Promise(function () { /* The first press gives the answer. */ });
+      var was = btn.textContent, answer, at;
+      try { answer = Promise.resolve(work()); } catch (e) { answer = Promise.reject(e); }
+      at = document.activeElement;
+      btn.disabled = true; btn.textContent = word; busy(word);
+      try { return await answer; }
+      catch (e) {
+        if (!dlg.isConnected && account === CB.sessionId()) CB.toast('“' + title + '”: ' + e.message + (api.typed ? ' Your text is kept.' : ''), true);
+        throw e;
+      } finally {
+        busy(); btn.disabled = false; btn.textContent = was;
+        if (dlg.isConnected && at && dlg.contains(at)) at.focus({ preventScroll: true });
+      }
     }
     dlg.addEventListener('click', function (event) {
       if (account === CB.sessionId()) return;
@@ -60,13 +105,12 @@
     dlg.appendChild(middle);
     answersInSight(dlg, middle, foot);
     if ((buttons && buttons.length) || opts.typed) dlg.appendChild(foot);
-    if (opts.typed && CB.typed) typed = CB.typed.guard(middle, opts.typed);
+    if (opts.typed) watch(opts.typed);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); leave(); });
     dlg.addEventListener('cb-route', routed);
     if (CB.a11y) CB.a11y.trap(dlg); // Tab stays inside the window
     document.body.appendChild(dlg); dlg.showModal();
-    // busy(true): something is being saved, so the window waits for the answer. typed: see typed.js, null without words to keep.
-    return { close: close, el: dlg, foot: foot, typed: typed, busy: function (on) { saving = !!on; } };
+    return api; // typed: see typed.js, null without words to keep
   };
   // The button row of a window is always in sight, so what a press there says further up or down is scrolled into sight.
   // From the moment the person goes on in the window, nothing moves under their hands.
@@ -213,11 +257,13 @@
       var cap = pages.valueAsNumber;
       if (!Number.isInteger(cap) || cap < 1 || cap > 30) { err.textContent = 'Choose a whole number from 1 to 30.'; pages.focus(); return; }
       fields.disabled = true; fields.hidden = true; busy(btn, true, 'Auditing site…');
+      if (dialog.typed) dialog.typed.stop(); // nothing to ask about from here; the address stays kept until the audit is saved
       var pr = progress(['Reading up to ' + cap + (cap === 1 ? ' page' : ' pages') + ' on ' + CB.host(url)]);
       pr.el.setAttribute('aria-live', 'polite'); pr.set(0, 'doing'); status.appendChild(pr.el);
       try {
         var result = await runSiteAudit(project, url, cap);
         if (account !== CB.sessionId()) return;
+        if (dialog.typed) dialog.typed.saved();
         if (dialog.el.isConnected) CB.clear(status).appendChild(auditReceipt(result));
       } catch (error) {
         if (account !== CB.sessionId()) return;
@@ -225,7 +271,7 @@
       }
       completed = true; busy(btn, false, 'View site audit');
       if (done) done();
-    } }]);
+    } }], { typed: project + '/site-audit' });
     dialog.foot.insertBefore(F.aboutLink(), dialog.foot.firstChild);
     body.addEventListener('submit', function (event) { event.preventDefault(); dialog.foot.lastElementChild.click(); });
   };
@@ -495,15 +541,16 @@
     var round = h('input', { type: 'text', value: new Date().toISOString().slice(0, 10) });
     var add = h('input', { type: 'checkbox' });
     var err = h('p', { class: 'form-err', role: 'alert' });
-    F.dialog('Import results', h('div', { class: 'form' },
+    var ids = runs.map(function (r) { return r.defaultDatasetId; });
+    var d = F.dialog('Import results', h('div', { class: 'form' },
       h('p', { class: 'muted', text: runs.length + ' finished run' + (runs.length > 1 ? 's' : '') + ' will be read from your Apify account and saved as one AI check.' }),
       field('Project', sel), field('Check name', round, 'For example 2026-11-14.'), h('label', { class: 'check' }, add, ' Add to this check if it already exists'), err),
       [{ label: 'Cancel', ghost: true }, { label: 'Import', onclick: function (close, btn) {
-        busy(btn, true, 'Importing…');
-        CB.tool('import_ai_results', { project: sel.value, dataset_ids: runs.map(function (r) { return r.defaultDatasetId; }), save: true, snapshot: round.value.trim(), append: add.checked })
-          .then(function (r) { close(); CB.refresh(); CB.toast('Imported ' + ((r.summary && r.summary.rows) || '') + ' answers'); if (done) done(sel.value); },
-            function (e) { busy(btn, false, 'Import'); err.textContent = e.message; });
-      } }]);
+        err.textContent = '';
+        d.hold(btn, 'Importing…', function () { return CB.tool('import_ai_results', { project: sel.value, dataset_ids: ids, save: true, snapshot: round.value.trim(), append: add.checked }); })
+          .then(function (r) { if (d.typed) d.typed.saved(); close(); CB.refresh(); CB.toast('Imported ' + ((r.summary && r.summary.rows) || '') + ' answers'); if (done) done(sel.value); },
+            function (e) { err.textContent = e.message; });
+      } }], { typed: 'import/' + ids.join(',') });
   };
 
   F.schedule = function (project, done) {
@@ -577,14 +624,15 @@
       var name = input.value.replace(/\s+/g, ' ').trim();
       if (!name) { err.textContent = 'Type a name.'; input.focus(); return; }
       if (name === current) { close(); return; }
-      err.textContent = ''; busy(btn, true, 'Saving…');
-      CB.work(project, 'project_rename', { name: name }).then(function (r) {
+      err.textContent = '';
+      d.hold(btn, 'Saving…', function () { return CB.work(project, 'project_rename', { name: name }); }).then(function (r) {
+        if (d.typed) d.typed.saved();
         close(); CB.refresh(); CB.toast('Renamed to ' + r.name); if (done) done(r.name);
-      }, function (e) { busy(btn, false, 'Save'); err.textContent = e.message; });
+      }, function (e) { err.textContent = e.message; });
     }
     var d = F.dialog('Rename project', h('div', { class: 'form' },
       field('Project name', input, 'Only you see this name. Your links and the brand name Citebase looks for stay the same.'), err),
-      [{ label: 'Cancel', ghost: true }, { label: 'Save', onclick: save }]);
+      [{ label: 'Cancel', ghost: true }, { label: 'Save', onclick: save }], { typed: project + '/name' });
     input.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault(); save(d.close, d.foot.lastChild);
@@ -603,7 +651,7 @@
   F.deleteProject = function (project, name, done) {
     if (sampleOnly()) return;
     var input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
-    var status = h('div', { class: 'del-status', role: 'status' }), running = false;
+    var status = h('div', { class: 'del-status', role: 'status' });
     var body = h('div', { class: 'form del-form' },
       h('p', {}, 'This deletes ', h('b', { text: name || project }), ' for good.'),
       h('ul', { class: 'del-list' }, ['Results and history', 'Questions and rivals', 'To-dos and outreach drafts',
@@ -612,11 +660,10 @@
       h('p', { class: 'del-warn', text: 'This cannot be undone.' }),
       h('label', { class: 'field' }, h('span', {}, 'Type ', h('code', { text: project }), ' to confirm'), input), status);
     var d = F.dialog('Delete project', body, [{ label: 'Cancel', ghost: true }, { label: 'Delete project', danger: true, onclick: function (close, btn) {
-      if (running || input.value.trim() !== project) return;
-      running = true; input.disabled = true; busy(btn, true, 'Deleting…');
+      if (input.value.trim() !== project) return;
       CB.clear(status).appendChild(h('p', { class: 'del-busy' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
         'Stopping checks and deleting records. This can take a minute.'));
-      CB.work(project, 'project_delete', { confirm: project }).then(function (r) {
+      d.hold(btn, 'Deleting…', function () { return CB.work(project, 'project_delete', { confirm: project }); }).then(function (r) {
         J.forgetProject(project);
         CB.accountSettings.drop(project);
         close(); CB.refresh(); CB.toast((name || project) + ' deleted');
@@ -624,26 +671,24 @@
         if (location.hash.split('?')[0].indexOf('#/p/' + project + '/') === 0 || location.hash === '#/p/' + project) location.hash = '#/';
         if (done) done();
         if (r && (r.schedules_left || []).length) stillOn(r.schedules_left);
-      }, function (e) {
-        running = false; input.disabled = false; busy(btn, false, 'Delete project'); errorIn(status, e);
-      });
-    } }]);
+      }, function (e) { errorIn(status, e); });
+    } }]); // no name for typed.js: the name typed here is a yes, not a text to keep
     var go = d.foot.lastChild;
     go.disabled = true;
-    input.addEventListener('input', function () { if (!running) go.disabled = input.value.trim() !== project; });
+    input.addEventListener('input', function () { go.disabled = input.value.trim() !== project; });
     input.focus();
   };
   F.addQuestions = function (project, done, suggestions) {
     if (sampleOnly()) return;
-    var qs = h('textarea', { rows: '10', placeholder: 'One buying question per line' });
+    var qs = h('textarea', { rows: '10', placeholder: 'One buying question per line', 'aria-label': 'Questions, one per line' });
     var ideas = (suggestions || []).length ? h('div', { class: 'ideas' }, h('p', { class: 'muted', text: 'Ideas from what people search (Search Console). Click to add:' }),
       h('div', { class: 'chipline' }, suggestions.map(function (q) {
         var c = h('button', { type: 'button', class: 'chip-btn', text: q });
-        c.addEventListener('click', function () { qs.value = (qs.value.trim() ? qs.value.trim() + '\n' : '') + q; c.disabled = true; });
+        c.addEventListener('click', function () { qs.value = (qs.value.trim() ? qs.value.trim() + '\n' : '') + q; c.disabled = true; qs.dispatchEvent(new Event('input', { bubbles: true })); });
         return c; }))) : null;
     var err = h('p', { class: 'form-err', role: 'alert' }), review = h('div', { role: 'status' });
     var ready = false;
-    F.dialog('Add test questions', h('div', { class: 'form' },
+    var d = F.dialog('Add test questions', h('div', { class: 'form' },
       h('p', { class: 'muted', text: 'Write them as a buyer would ask an AI, without your brand name. 20 or more gives a reliable number. The list is frozen once saved, so every check stays comparable.' }),
       ideas, qs, review, err), [{ label: 'Cancel', ghost: true }, { label: 'Check the list', onclick: function (close, btn) {
         var list = lines(qs.value).slice(0, 60);
@@ -651,9 +696,8 @@
         var panel = list.map(function (q, i) { return { prompt_id: 'q' + (i + 1), prompt: q, type: 'consideration' }; });
         err.textContent = '';
         if (ready) {
-          busy(btn, true, 'Saving…');
-          CB.tool('save_results', { project: project, panel: panel }).then(function () { close(); CB.refresh(); CB.toast('Questions saved'); if (done) done(); },
-            function (e) { busy(btn, false, 'Save'); err.textContent = e.message; });
+          d.hold(btn, 'Saving…', function () { return CB.tool('save_results', { project: project, panel: panel }); }).then(function () { if (d.typed) d.typed.saved(); close(); CB.refresh(); CB.toast('Questions saved'); if (done) done(); },
+            function (e) { err.textContent = e.message; });
           return;
         }
         busy(btn, true, 'Checking…');
@@ -663,6 +707,6 @@
           review.appendChild(notes.length ? h('ul', { class: 'notes' }, notes.map(function (w) { return h('li', { text: w }); })) : h('p', { class: 'ok', text: 'Looks good.' }));
           ready = true; busy(btn, false, notes.length ? 'Save anyway' : 'Save');
         }, function (e) { busy(btn, false, 'Check the list'); err.textContent = e.message; });
-      } }], { wide: true });
+      } }], { wide: true, typed: project + '/first-questions' });
   };
 })();

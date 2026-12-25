@@ -22,7 +22,7 @@
   const note = text => h('p', {class:'muted', text});
   const field = (label, input) => h('label', {class:'field'}, h('span', {text:label}), input);
 
-  function importDialog(save, mode, active) {
+  function importDialog(save, mode, active, project) {
     const status = h('p', {'aria-live':'polite'});
     const id = h('input', {type:'text', autocomplete:'off', placeholder:'Paste an Apify run ID'});
     const source = h('input', {type:'text', placeholder:'For example, Search Console'});
@@ -44,6 +44,7 @@
       try {
         if (file.files[0].size > 1000000) throw new Error('Choose a JSON file under 1 MB.');
         payload.value = await file.files[0].text();
+        payload.dispatchEvent(new Event('input', {bubbles:true}));
         status.textContent = '';
       } catch (error) { status.textContent = error.message; }
       finally { reading = false; }
@@ -54,11 +55,10 @@
         field('Evidence source', source), field('Measurement date', observed), field('Choose a JSON file', file),
         field('Evidence rows', payload), format, status);
     const dialog = CB.flows.dialog(mode === 'run' ? 'Import an Apify run' : 'Import a measurement export',
-      body, [{label:'Cancel', ghost:true}]);
+      body, [{label:'Cancel', ghost:true}], {typed:project + '/import-' + mode});
     const submit = button('Save measurements', async () => {
       if (submit.disabled || reading || !active()) return;
-      submit.disabled = true;
-      status.textContent = 'Checking and saving your measurements…';
+      status.textContent = '';
       try {
         let args;
         if (mode === 'run') {
@@ -73,11 +73,10 @@
               !Object.values(rows).some(list => list.length)) throw new Error('Include measurement rows under keywords, competitors, pages, ai, or citations.');
           args = {...rows, source:source.value.trim(), observed_at:observed.value};
         }
-        await save(args);
+        await dialog.hold(submit, 'Saving…', () => save(args));
+        if (dialog.typed) dialog.typed.saved();
         dialog.close();
-      } catch (error) {
-        status.textContent = error.message;
-      } finally { submit.disabled = false; }
+      } catch (error) { status.textContent = error.message; }
     });
     dialog.foot.appendChild(submit);
   }
@@ -303,8 +302,8 @@
       root.appendChild(note('You can also import keyword volume, rankings, or traffic measurements from an existing source.'));
     }
     root.appendChild(h('div', {class:'actions'},
-      button('Import an Apify run', () => importDialog(async args => notify(await save(args)), 'run', active), 'btn ghost'),
-      button('Import a measurement export', () => importDialog(async args => notify(await save(args)), 'export', active), 'btn ghost')));
+      button('Import an Apify run', () => importDialog(async args => notify(await save(args)), 'run', active, project), 'btn ghost'),
+      button('Import a measurement export', () => importDialog(async args => notify(await save(args)), 'export', active, project), 'btn ghost')));
     root.appendChild(reported);
     if (CB.demo) {
       accessStatus = 'Sign in with Apify to start a measurement.';

@@ -97,3 +97,40 @@ test('words are a day old at most, and the sample keeps none', async () => {
   const u = tab(); root = form(); u.open('ann', {demo: true}).typed.guard(root, 'k'); type(root, 'Action', 'Sample'); await settle();
   assert.equal(u.kept.size, 0);
 });
+
+test('what is being sent is noted until its end is known, also over a reload', async () => {
+  const t = tab(); let CB = t.open('ann'), root = form();
+  let guard = CB.typed.guard(root, 'k'); await settle(); type(root, 'Action', 'First');
+  guard.trying({title: 'First'});
+  guard.trying({title: 'Refused'})(); // the service said no: nothing was saved
+  CB = t.open('ann'); root = form(); guard = CB.typed.guard(root, 'k'); await settle();
+  assert.equal(guard.tries().map(one => one.title).join(), 'First');
+  guard.saved();
+  assert.deepEqual([guard.tries().length, CB.typed.kept('k')], [0, null]);
+  guard.trying({title: 'Second'}); guard.discard();
+  assert.deepEqual([guard.tries().length, CB.typed.kept('k')], [0, null]);
+});
+
+test('a late answer for a closed window leaves the newer words of the next one alone', async () => {
+  const CB = tab().open('ann'), one = form(), two = form();
+  const first = CB.typed.guard(one, 'k'); await settle(); type(one, 'Action', 'Sent'); first.stop();
+  const second = CB.typed.guard(two, 'k'); type(two, 'Action', 'Written since');
+  first.saved();
+  assert.equal(CB.typed.kept('k').Action.now, 'Written since');
+  type(two, 'Action', 'Sent'); second.stop(); first.saved();
+  assert.equal(CB.typed.kept('k'), null);
+});
+
+test('a late answer never touches the words of the next account', async () => {
+  const CB = tab().open('ann'), root = form(), guard = CB.typed.guard(root, 'k'); await settle(); type(root, 'Action', 'Ann');
+  CB.id = 99; CB.typed.keep('k', {Action: {now: 'Ann', was: ''}});
+  guard.saved();
+  assert.ok(CB.typed.kept('k'));
+});
+
+test('words come back into sight, also inside a closed part', async () => {
+  const t = tab(), fold = root => { const box = {open: false, parentElement: null}; field(root, 'Note').closest = what => what === 'details' ? box : null; return box; };
+  let root = form(); fold(root); t.open('ann').typed.guard(root, 'k'); await settle(); type(root, 'Note', 'Deep inside');
+  root = form(); const box = fold(root); t.open('ann').typed.guard(root, 'k'); await settle();
+  assert.equal(field(root, 'Note').value, 'Deep inside'); assert.equal(box.open, true);
+});
