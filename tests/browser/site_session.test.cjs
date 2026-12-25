@@ -605,3 +605,80 @@ test('a page opened during an early renewal works on with the present key and do
   assert.equal((await old.open().request('exchange', {code:'one-time-code', state})).signedIn, true);
   assert.equal(old.kept.size, 0, 'a new sign-in ends the wait for an older one');
 });
+
+// Tabs of one browser: one queue of Web Locks and one channel between them, as in a real one.
+function tabs(tab) {
+  const channels = new Set(), waiting = new Map();
+  const locks = {request(name, run) {
+    const job = (waiting.get(name) || Promise.resolve()).then(run);
+    waiting.set(name, job.catch(() => {}));
+    return job;
+  }};
+  class BroadcastChannel {
+    constructor() { channels.add(this); }
+    postMessage(data) { channels.forEach(other => { if (other !== this && other.onmessage) other.onmessage({data}); }); }
+  }
+  return {open() {
+    const window = {addEventListener() {}};
+    vm.runInNewContext(readFileSync(path.join(root,'site/app/session.js'),'utf8'), {
+      window, navigator:{locks}, BroadcastChannel, setTimeout, sessionStorage:{getItem(){return ''},removeItem(){},setItem(){}},
+      localStorage:{getItem(){return null},setItem(){},removeItem(){}},
+      fetch:async (url, init) => {
+        const {action,...input} = JSON.parse(init.body), r = await tab.request(action, input);
+        return {ok:r.status === 200, status:r.status, json:async () => r.json, headers:{get:name => r.headers[name.toLowerCase()]}};
+      }
+    });
+    return window.CitebaseSession;
+  }};
+}
+const sealed = tab => [...tab.cookies.keys()].filter(name => /_(session|spent|rejected)_/.test(name));
+
+test('signing out does not wait for a renewal, and the late renewal leaves no sign-in behind', async () => {
+  const tab = browser(), first = await login(tab), both = tabs(tab), one = both.open(), two = both.open();
+  let finish;
+  provider(() => new Promise(done => { finish = () => done([200, {access_token:'late', refresh_token:'late-refresh', expires_in:3600}]); }));
+  await at(3400, async () => {
+    const late = one.request('refresh', early(first));
+    await new Promise(setImmediate);
+    let out = null;
+    one.request('logout', {sessionId:first.sessionId}).then(result => { out = result; });
+    for (let turn = 0; turn < 20 && !out; turn++) await new Promise(setImmediate);
+    assert.deepEqual(out && out.signedIn, false, 'signing out waited for the renewal');
+    finish();
+    assert.equal((await late).signedIn, false, 'the page is not handed a key any more');
+    assert.deepEqual(sealed(tab), [], 'and the browser keeps none');
+    assert.equal((await two.request('restore')).signedIn, false);
+  });
+});
+
+test('a tab that was just being opened while another one signed out is signed out too', async () => {
+  const tab = browser(), first = await login(tab), both = tabs(tab), one = both.open(), two = both.open();
+  let finish;
+  provider(() => new Promise(done => { finish = () => done([200, {access_token:'late', refresh_token:'late-refresh', expires_in:3600}]); }));
+  await at(3700, async () => {
+    const opening = two.request('restore');
+    await new Promise(setImmediate);
+    await one.request('logout', {sessionId:first.sessionId});
+    finish();
+    const result = await opening;
+    assert.equal(result.signedIn, false); assert.equal(result.accessToken, undefined);
+    assert.deepEqual(sealed(tab), []);
+  });
+});
+
+test('what a late renewal left in the browser is taken out by the next page that is opened, for whoever that is', async () => {
+  for (const next of [null, {access_token:'other', refresh_token:'other-refresh', expires_in:3600}]) {
+    const tab = browser(), first = await login(tab);
+    let finish;
+    provider(() => new Promise(done => { finish = done; }));
+    const late = tab.request('refresh', {sessionId:first.sessionId, version:first.version});
+    await tab.request('logout', {sessionId:first.sessionId});
+    const now = next && await login(tab, next);
+    finish([200, {access_token:'late', refresh_token:'late-refresh', expires_in:3600}]);
+    await late;
+    assert.equal(sealed(tab).length, next ? 2 : 1, 'the tab was closed: nobody could clean up yet');
+    assert.equal((await tab.request('restore')).json.signedIn, Boolean(next));
+    assert.deepEqual(sealed(tab).map(name => name.split('_session_')[1]), next ? [now.sessionId] : []);
+    assert.equal((await tab.request('restore')).json.accessToken, next ? 'other' : undefined);
+  }
+});

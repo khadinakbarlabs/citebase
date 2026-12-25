@@ -76,11 +76,7 @@
         href: CB.cfg.oauth && CB.cfg.oauth.session === false ? './?signin=1' : '/api/session/?start', text: 'Use my data' }));
       return;
     }
-    var signOut = h('button', { class: 'btn link', type: 'button', text: 'Sign out', onclick: async function () {
-      signOut.disabled = true;
-      try { await CB.signOut(); }
-      catch (_) { signOut.disabled = false; CB.toast('Could not sign out. Check your connection and try again.', true); }
-    } });
+    var signOut = h('button', { class: 'btn link', type: 'button', text: 'Sign out', onclick: function () { CB.signOutWith(signOut); } });
     var account = CB.sessionId();
     // Account menu: who is signed in, the Account page and sign out, out of the way of the page.
     var whoName = h('span', {class:'me ps-n', text:'Account'}), face = CB.shell.accountFace(whoName);
@@ -102,8 +98,8 @@
   /* ---------- signed out ---------- */
   function signedOut(msg) {
     var leaving = access === 'in' || access === 'demo';
-    // The window somebody was typing in, to say which one to open again.
-    var typing = Array.from(document.querySelectorAll('dialog.dlg')).filter(function (d) { return d.open && d.querySelector('input, textarea, select'); }).pop();
+    // The window with kept words, to say which one to open again. A window that keeps nothing is not named.
+    var typing = Array.from(document.querySelectorAll('dialog.dlg')).filter(function (d) { return d.open && d.dataset.typed && CB.typed.kept(d.dataset.typed); }).pop();
     var kept = !(msg && CB.typed.any()) ? '' : typing ? ' Your text is kept. After you sign in, open “' + typing.getAttribute('aria-label') + '” again and your text is in it.'
       : ' Your text is kept. After you sign in it is there again.';
     access = 'out'; navigation++; clearTimeout(watchTimer); CB.forget();
@@ -286,7 +282,7 @@
         h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: function () { openNew(); } });
       // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
       var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup', onclick: function () { openNew(); } }) : null;
-      var loadBtn = CB.projectLoad.entry(list, current); // a project back from its backup file
+      var loadBtn = CB.projectLoad.entry(list, current, function () { if (!location.hash || location.hash === '#/') route(); }); // a project back from its backup file
       main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
         list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, loadBtn, newBtn) : null));
       var earlier = main.appendChild(h('div', {}));

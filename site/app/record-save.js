@@ -24,11 +24,14 @@
        ignore   optional: fields the engine fills in itself
        already  optional: what to say when a new one turns out to be saved before
        handsBack  the engine answers a new one that was saved before with that earlier version, not with a refusal }
-     words: gives the keeper of the window's words (typed.js). Gives {save(), over(record), wasSaved()}. */
+     words: gives the keeper of the window's words (typed.js). Gives {save(), over(record), wasSaved(), goOnFrom(record)}.
+     For work.js only: many: there can be more of these, so after one is saved the window is ready for the next. Without it
+     there is one of its kind, such as the brief. redraw(): draws the page behind the window again. */
   CB.recordSave = function (record, words) {
     const keeper = () => words() || NO_KEEPER;
     const now = () => { const all = Object.assign({}, ...record.forms.map(form => form.now())); return record.tidy ? record.tidy(all) : all; };
-    const start = now(), names = Object.keys(start).filter(name => !(record.ignore || []).includes(name));
+    let start = now();
+    const names = Object.keys(start).filter(name => !(record.ignore || []).includes(name));
     const same = (a, b) => names.every(name => equal(a[name], b[name]));
     const mine = saved => keeper().tries().some(sent => same(sent, saved));
     const part = reply => record.name ? reply[record.name] : reply;
@@ -95,12 +98,14 @@
       differences: saved => { const values = now(); return record.forms.flatMap(form => form.spec)
         .filter(([name]) => names.includes(name) && !equal(values[name], saved[name]))
         .map(([name, label, , options]) => ({label, text: said(saved[name], options)})); },
-      // After a reload: are the words that came back saved already?
+      // After a reload: the saved version when the words that came back are saved already, else null.
       async wasSaved() {
-        if (!keeper().tries().length) return false;
+        if (!keeper().tries().length) return null;
         const saved = await newest(now()).catch(() => null);
-        return !!saved && same(now(), saved);
-      }
+        return saved && same(now(), saved) ? saved : null;
+      },
+      // The window goes on from this version, as if it was opened on it.
+      goOnFrom(saved) { over = saved; theirs = null; start = now(); }
     };
   };
   function said(value, options) {

@@ -216,7 +216,7 @@
       var form = h('form', { class: 'cx-edit', 'aria-label': 'Edit ' + row.name }, name, site,
         h('button', { type: 'submit', class: 'btn tiny', text: 'Save' }), h('button', { type: 'button', class: 'btn tiny ghost', text: 'Cancel', onclick: cancel }), err);
       form.addEventListener('submit', submit);
-      form.addEventListener('keydown', function (event) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); } });
+      form.addEventListener('keydown', function (event) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!open.words.changed()) cancel(); } }); // Esc throws no new words away
       open.field = name; open.site = site;
       open.node = h('li', { class: 'cx-tile is-open', 'data-rival': row.name }, J().badge(row.name), form);
       open.words = CB.addBox.guard(form, editKey(row.name));
@@ -350,6 +350,7 @@
       if (CB.typed) CB.typed.ready().then(function () {
         var row = open || busy ? null : rowsFrom(state, d).filter(function (r) { return CB.typed.kept(editKey(r.name)); })[0];
         if (row) { open = { id: row.name, mode: 'edit', quiet: true }; drawList(); }
+        if (row && !CB.typed.kept(editKey(row.name))) { shut(); drawList(); } // its words are saved already
       });
     });
   }

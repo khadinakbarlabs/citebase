@@ -4,7 +4,13 @@
   const endpoint = '/api/session/';
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('citebase-account') : null;
   const listeners = new Set();
-  if (channel) channel.onmessage = event => listeners.forEach(listen => listen(event.data || {}));
+  // The sign-ins that ended while this page is open. A new sign-in always has another ID.
+  const over = new Set();
+  if (channel) channel.onmessage = event => {
+    const told = event.data || {};
+    if (told.kind === 'out' && told.sessionId) over.add(told.sessionId);
+    listeners.forEach(listen => listen(told));
+  };
   else window.addEventListener('storage', event => {
     if (event.key === 'cb.session-event' && event.newValue) listeners.forEach(listen => listen({kind:'check'}));
   });
@@ -89,6 +95,12 @@
       if (!reply.open) noteAsking(false);
       const result = reply.result;
       if (result.changed) return result;
+      if (action === 'logout' && fields.sessionId) over.add(fields.sessionId);
+      if (result.signedIn && over.has(result.sessionId)) {
+        // Asked for before the sign-out and answered after it: nobody gets this key, and its cookie goes too.
+        await post({action:'logout', sessionId:result.sessionId}).catch(() => { /* The next page that is opened takes it out. */ });
+        return {signedIn:false};
+      }
       if (['status', 'restore', 'exchange', 'logout'].includes(action)) {
         if (result.migrated) store('cb.sid', result.sessionId);
         store('cb.t', null); store('cb.r', null);
@@ -99,7 +111,8 @@
       return result;
     }
     // Rotating refresh tokens are shared by windows. Dispatch only after the previous Set-Cookie is applied.
-    return navigator.locks ? navigator.locks.request('citebase-account', send) : send();
+    // Signing out waits for nobody: a renewal can take 25 seconds, and the person may be gone by then.
+    return navigator.locks && action !== 'logout' ? navigator.locks.request('citebase-account', send) : send();
   }
   const receiptTtl = 30 * 24 * 60 * 60 * 1000;
   const receiptStates = new Set(['starting', 'uncertain', 'READY', 'RUNNING', 'SUCCEEDED',

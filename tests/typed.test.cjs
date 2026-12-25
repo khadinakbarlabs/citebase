@@ -148,3 +148,26 @@ test('a form that was looked after once is let go when the place is open', async
   const now = form(); CB.typed.guard(now, 'shop/todo/new');
   assert.equal(field(now, 'Action').value, 'Typed later');
 });
+
+test('words that are saved already are not kept any more, unless a save of them is still unconfirmed', async () => {
+  for (const unsure of [false, true]) {
+    const t = tab(); let CB = t.open('ann'), root = form('Old');
+    const guard = CB.typed.guard(root, 'k'); await settle();
+    type(root, 'Action', 'New'); if (unsure) guard.trying({Action: 'New'});
+    CB = t.open('ann'); CB.typed.guard(form('New'), 'k'); await settle();
+    assert.equal(!!CB.typed.kept('k'), unsure); assert.equal(CB.typed.any(), unsure);
+  }
+  // A field that is not on the page yet may still get its words back.
+  const t = tab(); let CB = t.open('ann'), root = form();
+  CB.typed.guard(root, 'k'); await settle(); type(root, 'Note', 'Before Friday');
+  CB = t.open('ann'); CB.typed.guard(h('div', {}, h('input', {name: 'Action', value: ''})), 'k'); await settle();
+  assert.ok(CB.typed.kept('k'));
+});
+
+test('a deleted project takes its words with it, and only its own', async () => {
+  const t = tab(), CB = t.open('ann'); await CB.typed.ready();
+  for (const key of ['shop/brief', 'shop/business/fact/summary', 'shop-2/brief', 'import/1']) CB.typed.keep(key, {Goal: {now: 'x', was: ''}});
+  CB.typed.dropProject('shop');
+  const again = t.open('ann'); await again.typed.ready();
+  assert.deepEqual(['shop/brief', 'shop/business/fact/summary', 'shop-2/brief', 'import/1'].map(key => !!again.typed.kept(key)), [false, false, true, true]);
+});

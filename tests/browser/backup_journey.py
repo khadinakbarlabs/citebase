@@ -146,6 +146,54 @@ def wrong_files(page, window, file, name):
     fingers(page, window)
 
 
+def stopped_too_late(page, between, base, file):
+    """Stop is pressed when the service has just finished, or when nobody can ask it: the page says what is true."""
+    held = []
+
+    def finished(route, words):
+        if '"finish"' in words and not held:
+            held.append(route.fetch())  # done; its answer is still on its way
+            return True
+        return False
+
+    def finished_and_silent(route, words):
+        if '"cancel"' in words:
+            route.abort()
+            return True
+        return finished(route, words)
+    for act, says in ((finished, "The project was already added."), (finished_and_silent, "It is not known whether the project was added.")):
+        held.clear()
+        between.act = act
+        window = load_window(page)
+        choose(page, window, file)
+        button(window, "Load project").click()
+        wait_until(page, lambda: held)
+        button(window, "Stop loading").click()
+        button(window, "Yes, stop loading").click()
+        expect(window).to_have_count(0)
+        expect(page.locator(".toast2").last).to_contain_text(says, timeout=20_000)
+        expect(page.get_by_text("No project was added")).to_have_count(0)
+        between.act = None
+        if act is finished:  # the list shows it without a reload
+            expect(page.get_by_role("list", name="Saved projects").get_by_role("heading")).to_have_text(["Shop Co"])
+        projects(page, base)
+        page.get_by_label("Rename or delete Shop Co").click()
+        button(page, "Delete project").click()
+        window = page.get_by_role("dialog", name="Delete project")
+        window.get_by_role("textbox").fill("shop")
+        button(window, "Delete project").click()
+        expect(window).to_have_count(0, timeout=60_000)
+        expect(page.get_by_role("heading", name="Add your first website")).to_be_visible()
+
+
+def wait_until(page, true):
+    for _ in range(600):
+        if true():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError("it did not come")
+
+
 def load(page, between, base, file, name):
     both_looks(page, name + "-empty-account")
     window = load_window(page)
@@ -181,6 +229,9 @@ def load(page, between, base, file, name):
     expect(page.get_by_text("Loading stopped. No project was added.")).to_be_visible()
     projects(page, base)
     expect(page.get_by_role("heading", name="Add your first website")).to_be_visible()
+
+    stopped_too_late(page, between, base, file)
+    between.act = slow
 
     # Another page opened half-way: the same.
     window = load_window(page)

@@ -57,6 +57,13 @@ function activeId(req) {
   const id = readCookie(req, 'login');
   return /^[A-Za-z0-9_-]{22}$/.test(id) ? id : null;
 }
+// What a sign-in leaves in the browser when its renewal was answered after the sign-out or after somebody else signed in.
+// Without the login cookie it signs nobody in. It is still taken out, so nothing of it waits for the next person.
+function leftBehind(req, id) {
+  const names = new RegExp('^(' + cookieName('') + '(?:session|rejected|spent)_([A-Za-z0-9_-]{22})(?:_\\d+)?)=');
+  return (req.headers.cookie || '').split(';').map(part => names.exec(part.trim())).filter(found => found && found[2] !== id)
+    .map(found => cookie(found[1].slice(cookieName('').length), '', 0));
+}
 function rejectedCookie(session) { return 'rejected_' + session.id + '_' + session.version; }
 // This generation's renewal key was refused while its access key still worked: use that one to its end.
 function spentCookie(session) { return 'spent_' + session.id + '_' + session.version; }
@@ -72,9 +79,9 @@ function rejectGeneration(res, session) {
   res.setHeader('Set-Cookie', cookie(rejectedCookie(session), '1', session.until - now()));
   res.setHeader('X-Citebase-Session-Recheck', '1');
 }
-function clearSession(res, id, explicit = false, previous) {
+function clearSession(res, id, explicit = false, previous, others = []) {
   // Older tabs may still carry pre-upgrade credentials. They must not silently undo a sign-out.
-  const cookies = [cookie('migrated', '1', LIFETIME)];
+  const cookies = [cookie('migrated', '1', LIFETIME), ...others];
   if (id) cookies.push(cookie('session_' + id, '', 0));
   if (previous) cookies.push(cookie(rejectedCookie(previous), '', 0), cookie(spentCookie(previous), '', 0));
   if (explicit) cookies.push(cookie('login', '', 0), cookie('flow', '', 0));
@@ -229,7 +236,7 @@ module.exports = async function sessionHandler(req, res) {
     if (action === 'logout') {
       if (id && body.sessionId !== id) return json(res, 409, {error:'Account changed.'});
       if (id) note('ended, signed out on purpose', prior);
-      clearSession(res, id, true, prior);
+      clearSession(res, id, true, prior, leftBehind(req, id));
       return sessionReply(res, null);
     }
     if (action === 'exchange' || action === 'cancel') {
@@ -252,6 +259,8 @@ module.exports = async function sessionHandler(req, res) {
       return json(res, 409, {error:'Account changed.'});
     }
     if (action === 'refresh' && !Number.isInteger(body.version)) return json(res, 400, {error:'Invalid session version.'});
+    const others = action === 'restore' ? leftBehind(req, id) : [];
+    if (others.length) res.setHeader('Set-Cookie', others); // an answer below with cookies of its own goes first; the next page tries again
     if (!session) {
       if (['status', 'restore'].includes(action) && !raw && !readCookie(req, 'migrated') && (body.legacyAccess || body.legacyRefresh)) {
         const tokens = await legacyGrant(body);

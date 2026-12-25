@@ -123,7 +123,8 @@
   }
 
   /* ---------- the window ---------- */
-  function open(list, opened) {
+  // opened(slug): goes to the project. changed(): draws the list of projects again.
+  function open(list, opened, changed) {
     var state = 'choose', file = null, text = '', stop = false, target = null, planned = null, turn = 0;
     var picker = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: picked });
     picker.addEventListener('cancel', function (e) { e.stopPropagation(); }); // no file chosen: only the window itself may close the window
@@ -137,18 +138,32 @@
     window.addEventListener('beforeunload', warn);
     function warn(e) { if (state === 'loading') { e.preventDefault(); e.returnValue = ''; } }
     // What arrived of a file that nobody goes on with is removed. If that fails, the next load does it: it is never shown.
-    function drop() {
+    // The service may have finished just before. Gives 'none', 'added' or 'unknown' when it gave no answer.
+    async function drop() {
       var was = target;
       target = null;
-      return was ? CB.work(was.slug, 'project_restore', { step: 'cancel', id: was.id }).catch(function () {}) : Promise.resolve();
+      if (!was) return 'none';
+      try {
+        var left = await CB.work(was.slug, 'project_restore', { step: 'cancel', id: was.id });
+        if (left.cancelled) return 'none';
+        return ((await CB.history('', true)).projects || []).some(function (p) { return p.project === was.slug; }) ? 'added' : 'none';
+      } catch (_) { return 'unknown'; }
+    }
+    // Says how a load that nobody goes on with ended, once that is known. wasLoading: the person is waiting to hear it.
+    async function sayEnd(wasLoading) {
+      var account = CB.sessionId(), how = await drop();
+      if (account !== CB.sessionId()) return;
+      if (how === 'added') { CB.toast('The project was already added. You find it on your list.', { tone: 'info', ms: 9000 }); CB.refresh(); changed(); }
+      else if (wasLoading && how === 'none') CB.toast('Loading stopped. No project was added.', { tone: 'info' });
+      else if (wasLoading) CB.toast('Citebase did not answer. It is not known whether the project was added. Look at your list of projects in a minute.', true);
     }
     // Closed by a link, Back, Cancel or "Stop loading".
     function end() {
       window.removeEventListener('beforeunload', warn);
       if (state === 'closed' || state === 'done') return;
-      if (state === 'loading') CB.toast('Loading stopped. No project was added.', { tone: 'info' });
+      var wasLoading = state === 'loading';
       state = 'closed'; stop = true;
-      drop();
+      sayEnd(wasLoading);
     }
     function say(message) { CB.clear(error); if (message) error.appendChild(h('p', { class: 'form-err', text: message })); }
     function draw(parts, label) { CB.clear(body); parts.forEach(function (el) { if (el) body.appendChild(el); }); main.textContent = label; main.disabled = false; main.hidden = false; }
@@ -168,7 +183,7 @@
         if (mine !== turn || !d.el.isConnected) return;
         file = read(words); text = words; planned = plan(file.records);
         if (planned.parts.length > MAX_PARTS) throw new Error('This file is too large to load here.');
-        await drop();
+        await sayEnd(false);
         if (mine !== turn || !d.el.isConnected) return;
         preview();
       } catch (e) {
@@ -243,11 +258,11 @@
     choose(); main.focus();
   }
 
-  /* The quiet entry beside "New project". list: the projects on the page. */
-  function entry(list, current) {
+  /* The quiet entry beside "New project". list: the projects on the page. changed(): draws them again. */
+  function entry(list, current, changed) {
     if (CB.demo || !CB.hasProjectWork) return null;
     return h('button', { type: 'button', class: 'btn ghost load-entry', text: 'Load a backup', onclick: function () {
-      if (current()) open(list, function (slug) { location.hash = CB.nav.href(slug, 'home'); });
+      if (current()) open(list, function (slug) { location.hash = CB.nav.href(slug, 'home'); }, changed);
     } });
   }
   CB.projectLoad = { entry: entry, open: open, model: { read: read, facts: facts, place: place, plan: plan, content: content, send: send, idOf: idOf, leftOut: leftOut, why: why } };

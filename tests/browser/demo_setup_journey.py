@@ -56,11 +56,13 @@ def check_demo_setup(page, base):
         expect(rival).not_to_be_checked()
         rival.check()
         expect(dialog.get_by_role("checkbox", name="How do I choose a wedding cake maker?")).to_be_checked()
-        # Facts are corrected in place; Esc leaves the small form and never the window.
+        # Facts are corrected in place; Esc throws no words away and never closes the window; Cancel leaves the small form.
         dialog.get_by_role("button", name="Edit name").click()
         name = dialog.get_by_role("textbox", name="Name", exact=True)
         name.fill("Maple Lane")
         page.keyboard.press("Escape")
+        expect(name).to_have_value("Maple Lane")
+        dialog.get_by_role("form", name="Edit name").get_by_role("button", name="Cancel").click()
         expect(dialog.get_by_role("heading", name="Maple Lane Bakery", exact=True)).to_be_visible()
         dialog.get_by_role("button", name="Edit name").click()
         name.fill("Maple Lane")

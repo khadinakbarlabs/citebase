@@ -17,8 +17,8 @@
     dlg.dataset.page = pagePath();
     var foot = h('div', { class: 'dlg-foot' });
     var api = { close: close, el: dlg, foot: foot, typed: null, busy: busy, hold: hold, leave: leave, watch: watch };
-    var asking = null, saving = false, given = false, still = '', timers = [], waiting = h('p', { class: 'dlg-wait', role: 'alert' });
-    function close() { busy(); if (api.typed) api.typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
+    var asking = null, was = null, shut = false, saving = false, given = false, still = '', timers = [], waiting = h('p', { class: 'dlg-wait', role: 'alert' });
+    function close() { shut = true; busy(); if (api.typed) api.typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
     // opts.leave(close): a window with its own question for unsaved work. opts.typed: the name under which typed.js keeps
     // what is typed here; such a window asks before X, Esc or Cancel, and fills the words in again when it is opened later.
     // then: what to do instead of closing the window, for a form inside it that is left.
@@ -31,10 +31,14 @@
       else if (api.typed && api.typed.changed()) ask(then);
       else then();
     }
-    function goOn() { asking.remove(); asking = null; Array.from(foot.children).forEach(function (el) { el.hidden = false; }); }
+    // The question goes away and the cursor is back where it was.
+    function goOn() {
+      asking.remove(); asking = null; Array.from(foot.children).forEach(function (el) { el.hidden = false; });
+      if (was && was.focus) was.focus();
+    }
     function ask(then) {
-      var was = document.activeElement;
-      var stay = h('button', { type: 'button', class: 'btn', text: 'Keep writing', onclick: function () { goOn(); if (was && was.focus) was.focus(); } });
+      was = document.activeElement;
+      var stay = h('button', { type: 'button', class: 'btn', text: 'Keep writing', onclick: goOn });
       function go() { goOn(); then(); }
       Array.from(foot.children).forEach(function (el) { el.hidden = true; });
       asking = h('div', { class: 'dlg-ask', role: 'alertdialog', 'aria-label': 'Close without saving?' },
@@ -49,12 +53,16 @@
     // of the first one stay kept.
     function watch(key, root) {
       if (api.typed) api.typed.stop();
+      dlg.dataset.typed = key || ''; // app.js names this window when the sign-in ends and it has kept words
       return api.typed = key && CB.typed ? CB.typed.guard(root || middle, key) : null;
     }
-    // Back, Forward or a link: the page is gone already, so the words are kept and the person is told.
+    // Back, Forward or a link: the page is gone already. Or the browser closed the window itself, as a phone's Back gesture
+    // may do. Nobody could be asked, so the words are kept and the person is told.
     function routed() {
+      if (shut) return;
       var words = api.typed && api.typed.changed(), sending = saving;
       close();
+      if (account !== CB.sessionId()) return;
       if (sending) CB.toast(still.split('. ')[0] + ' “' + title + '”.', { tone: 'info' });
       else if (words) CB.toast('“' + title + '” was closed. Your text is kept for when you open it again.', { tone: 'info', ms: 7000 });
     }
@@ -106,7 +114,11 @@
     answersInSight(dlg, middle, foot);
     if ((buttons && buttons.length) || opts.typed) dlg.appendChild(foot);
     if (opts.typed) watch(opts.typed);
+    // Chrome lets a page answer Esc through "cancel" only once in a while and then closes the window itself, so the key is
+    // answered here. "cancel" stays for other ways to ask for it, and "close" for a window that is closed unasked.
+    dlg.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); leave(); } });
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); leave(); });
+    dlg.addEventListener('close', routed);
     dlg.addEventListener('cb-route', routed);
     if (CB.a11y) CB.a11y.trap(dlg); // Tab stays inside the window
     document.body.appendChild(dlg); dlg.showModal();
@@ -645,9 +657,10 @@
     var d = F.dialog('Rename project', h('div', { class: 'form' },
       field('Project name', input, 'Only you see this name. Your links and the brand name Citebase looks for stay the same.'), err),
       [{ label: 'Cancel', ghost: true }, { label: 'Save', onclick: save }], { typed: project + '/name' });
+    var go = d.foot.lastChild; // hidden while the window asks whether to close without saving
     input.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' || event.isComposing) return;
-      event.preventDefault(); save(d.close, d.foot.lastChild);
+      event.preventDefault(); if (!go.hidden) save(d.close, go);
     });
     input.focus(); input.select();
   };
@@ -681,6 +694,7 @@
       d.hold(btn, 'Deleting…', function () { return CB.work(project, 'project_delete', { confirm: project }); }).then(function (r) {
         J.forgetProject(project);
         CB.accountSettings.drop(project);
+        if (CB.typed) CB.typed.dropProject(project); // a new project at this address starts empty
         close(); CB.refresh(); CB.toast((name || project) + ' deleted');
         // Leave the deleted project's pages. Someone who already moved on stays where they are.
         if (location.hash.split('?')[0].indexOf('#/p/' + project + '/') === 0 || location.hash === '#/p/' + project) location.hash = '#/';
