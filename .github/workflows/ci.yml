@@ -126,9 +126,11 @@ jobs:
           CITEBASE_BROWSER_CHANNEL: ${{ matrix.browser }}
           CITEBASE_FAILURES: ${{ runner.temp }}/pictures
         run: |
+          failed=
           for walk in ${{ matrix.walks }}; do
-            python tests/browser/${walk}_journey.py
+            python tests/browser/${walk}_journey.py || failed="$failed $walk"
           done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
       - name: Keep pictures of what went wrong
         if: failure()
         uses: actions/upload-artifact@v7

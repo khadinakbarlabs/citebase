@@ -329,6 +329,7 @@ def check_arrivals(page, base, call):
         page.mouse.move(600, 400)
         page.mouse.wheel(0, 500)
         page.wait_for_function("() => scrollY > 300")
+        page.wait_for_function("""() => { const now = scrollY, before = window.wasAt; window.wasAt = now; return now === before; }""", polling=250)
         return page.evaluate("() => [scrollY, [...document.querySelectorAll('main .tabbody details')].filter(d => d.open).map(d => d.querySelector('summary').textContent)]")
 
     (at, folds), offer = check_arrival(page, base, call, "reading", "home", reading, True)

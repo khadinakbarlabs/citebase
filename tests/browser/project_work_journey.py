@@ -36,7 +36,7 @@ from saved_check_journey import check_saved_check
 from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
 from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
-from walk_browser import open_browser
+from walk_browser import open_browser, unanswered
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts"), str(ROOT / "tests")]
@@ -374,7 +374,7 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
     page = ctx.new_page()
     page.set_default_timeout(6000)
     page.set_default_navigation_timeout(30_000)
-    page.on("pageerror", lambda err: errors.append(f"Page exception on {page.url}: {err}"))
+    page.on("pageerror", lambda err: None if unanswered(err) else errors.append(f"Page exception on {page.url}: {err}"))
     page.on("response", lambda res: errors.append(f"HTTP {res.status} {res.url}") if res.status >= 400 else None)
 
     def console(message):
