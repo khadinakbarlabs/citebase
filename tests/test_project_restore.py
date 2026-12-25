@@ -4,24 +4,35 @@ Everything runs on the practice Apify account: a rich project is downloaded, del
 """
 import asyncio
 import copy
+import datetime as dt
 import hashlib
 import json
+import re
 import unittest
 from unittest import mock
 
 import test_first_day as day
 
 if day.apify:
-    from apify_account import CutOff, cut_off
+    from apify_account import Account, CutOff, cut_off
     import backup_records
+    import processes
     import project_work
     import rich_project as rich
+    import turns
     import work_actions
     import work_export
     import work_outreach
     import work_restore
 
 PIECE = 400_000
+
+
+def restore(step, **data):
+    return "project_work", {"project": "shop", "operation": "project_restore", "data": {"step": step, "id": "a" * 32, **data}}
+
+
+BEGIN = restore("begin", parts=1, name="Old Shop", about={"project": "shop", "brand": {"name": "Old Shop"}})
 
 
 def parts_of(file, size=20):
@@ -309,6 +320,40 @@ class CutOffLoad(Backup):
                     self.assertEqual([k for k in self.left() if "restoring" in k], [])
                     await self.delete()
 
+    def saved_beside(self, second, *, abandoned, same, after, seed):
+        """An assistant saves the first project of this name, and `after` seconds later `second` begins. (what it was told, the
+        project's own record). `abandoned`: a load was left under the name long ago."""
+        self.account = Account()
+
+        async def scene():
+            with processes.side_by_side(self.account, seed=seed):
+                self.assertIsNone(await processes.Process("before").ask("save_results", {"project": "other", "brand": {"name": "Other"}}))
+                if abandoned:
+                    self.assertIsNone(await processes.Process("before").ask(*BEGIN))
+                    await asyncio.sleep(1000)
+                one = processes.Process("one")
+
+                async def later():
+                    await asyncio.sleep(after)
+                    return await (one if same else processes.Process("two")).ask(*second)
+                return await asyncio.gather(one.ask("save_results", {**day.NEW, "create_only": False}), later())
+
+        def just_now(at):
+            return bool(at) and (turns._now() - dt.datetime.fromisoformat(at)).total_seconds() < work_actions.LOST_AFTER
+        with mock.patch.object(work_actions, "now", lambda: turns._now().isoformat()), mock.patch.object(work_actions, "just_now", just_now):
+            said, _ = processes.play(scene)
+        return said, self.records().get("citebase-projects/p.shop.meta")
+
+    def test_clearing_leftovers_never_removes_a_project_that_was_saved_a_moment_before(self):
+        for name, second, abandoned in (("a load begins", BEGIN, False), ("a load is stopped", restore("cancel"), True),
+                                        ("the leftovers of an old load", ("save_results", {"project": "shop", "audit": day.AUDIT}), True)):
+            for same in (True, False):
+                for step in range(16):
+                    said, meta = self.saved_beside(second, abandoned=abandoned, same=same, after=step / 2, seed=step)
+                    with self.subTest(name, same_process=same, after=step / 2):
+                        if said is None:
+                            self.assertEqual((meta or {}).get("brand", {}).get("name"), "Shop Co")
+
     async def test_a_running_load_is_not_run_over(self):
         file = await self.small()
         self.setUp()
@@ -487,6 +532,56 @@ class HostileFile(Backup):
         self.assertFalse(any(p["draft"] and p["draft"]["approved"] for p in (await self.work("prospects_list"))["prospects"]))
         await self.loaded(lambda records: records.update({"outreach-settings": {**records["outreach-settings"], "mode": "autopilot"}}))
         self.assertEqual((await self.download())["saved_records"]["outreach-settings"]["mode"], "approval")
+
+    async def test_no_yes_for_a_change_on_the_website_comes_from_a_file(self):
+        """The website functions send an approved to-do or article. A person approves it again after a load."""
+        def spoil(records):
+            for name in [n for n in records if n.startswith("action.")]:
+                records[name] = {**records[name], "status": "approved", "approval_revision": records[name]["revision"], "after_title": "Forged"}
+        self.assertEqual((await self.loaded(spoil))["left_out"], {})
+        steps = (await self.work("actions_list"))["actions"]
+        self.assertTrue(steps)
+        self.assertEqual({a["approval_revision"] for a in steps}, {None})
+        self.assertNotIn("approved", {a["status"] for a in steps})
+
+    async def test_a_file_cannot_block_everybody_with_the_same_mail_provider(self):
+        def spoil(records):
+            records["do-not-contact"] = [{"email": "x@gmail.com", "domain": "gmail.com", "reason": "x", "date": ""}]
+            row = next(v for n, v in records.items() if re.fullmatch("prospect\\.[a-f0-9]{64}", n))
+            pid = work_outreach.prospect_id("x@gmail.com")
+            records["prospect." + pid] = {**row, "id": pid, "email": "x@gmail.com", "outcome": "new"}
+        await self.loaded(spoil)
+        private = self.account.named(day.PRIVATE).records
+        self.assertIn("suppressed." + work_outreach.prospect_id("x@gmail.com"), private)
+        self.assertNotIn(work_outreach.domain_block_key("gmail.com"), private)
+
+    async def test_what_could_be_saved_can_be_loaded(self):
+        """Nothing limits these when they are saved, so no limit of the load may cost the questions or a whole AI check."""
+        await self.ask("save_results", {"project": "shop", "brand": day.NEW["brand"], "runs": [], "panel": [
+            {"prompt_id": "q" * 200, "prompt": "Which " + "x" * 3000, "type": "consideration", "topic": "t" * 900}, {"prompt_id": "q2", "prompt": "Which?", "type": "consideration"}]})
+        row = {"snapshot": "big", "prompt_id": "q2", "platform": "chatgpt", "mentioned": True, "cited": False, "position": "p" * 900,
+               "competitors": [f"Rival {n}" for n in range(300)], "cited_domains": [f"d{n}.example" for n in range(700)]}
+        for batch in range(2):
+            await self.ask("save_results", {"project": "shop", "append": True, "runs": [
+                {**(row if n == 1 else {k: row[k] for k in ("snapshot", "prompt_id", "platform", "mentioned", "cited")}), "repeat": n,
+                 "answered_at": f"2026-12-2{batch}T{n // 3600:02d}:{n // 60 % 60:02d}:{n % 60:02d}Z"} for n in range(1, 3001)]})
+        before = await self.ask("get_history", {"project": "shop"})
+        file = await self.download()
+        await self.delete()
+        self.assertEqual((await self.load(file))["left_out"], {})
+        after = await self.ask("get_history", {"project": "shop"})
+        self.assertEqual(after["snapshots"], before["snapshots"])
+        self.assertEqual(after["panel_prompts"], 2)
+
+    async def test_one_bad_row_costs_one_row(self):
+        def spoil(records):
+            records["panel"] = [*records["panel"], {"prompt_id": "odd", "prompt": 5, "type": "consideration"}]
+            name = next(n for n in records if n.startswith("runs."))
+            records[name] = [*records[name], {"odd": 1}]
+        questions = len((await self.download())["saved_records"]["panel"]) if await self.projects() else None
+        done = await self.loaded(spoil)
+        self.assertEqual(done["left_out"], {"questions": 1, "answers": 1})
+        self.assertEqual((await self.ask("get_history", {"project": "shop"}))["panel_prompts"], questions or len((await self.download())["saved_records"]["panel"]))
 
     async def test_endless_deep_and_strange_values(self):
         deep = []

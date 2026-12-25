@@ -467,10 +467,10 @@ class AfterADelete(CutOffSave):
     def test_every_save_looks_for_the_project_once_it_is_its_turn(self):
         """`lock_for` or `alone` is for code that reads the project inside the lock, for reads, and for the delete itself."""
         reads_inside = {
-            "history.py": {"alone", "turn", "saving"}, "runner.py": {"save"},
+            "history.py": {"alone", "turn", "saving", "in_passing"}, "runner.py": {"save"},
             "sharing.py": {"publish", "refresh"}, "work_sharing.py": {"share_stop"},  # a page without a project removes itself
             "work_actions.py": {"execute"}, "work_business.py": {"execute"}, "work_check_jobs.py": {"execute"},
-            "work_onboarding.py": {"_execute"}, "work_research.py": {"execute"}, "work_project.py": {"rename", "delete"},
+            "work_onboarding.py": {"_execute"}, "work_research.py": {"execute"}, "work_project.py": {"rename", "delete", "clear_leftovers"},
             "work_restore.py": {"begin", "part", "finish", "cancel"},  # it makes a project, so there is none to look for
             "work_halves.py": {"join", "projects"}, "work_offpage.py": {"execute"}}  # a do-not-contact wish belongs to the whole account
         for file in sorted((Path(__file__).resolve().parents[1] / "connector").glob("*.py")):

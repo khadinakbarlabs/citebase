@@ -9,6 +9,7 @@ import drop_diagnosis
 import history
 import scheduled_import
 import scheduled_tracking
+import saved_records
 import storage
 import work_actions
 import work_schedules
@@ -247,7 +248,8 @@ async def execute(project, operation, data):
 
 async def diagnose_drop(be, slug):
     import work_research  # local: work_research imports this module
-    meta = await be.get(storage.key(slug, "meta")) or {}
+    meta = await be.get(storage.key(slug, "meta"))
+    meta = saved_records.meta(meta, slug)[0] if meta else {}
     brand = meta.get("brand") or {}
     site = brand.get("site") or brand.get("domain")
     gsc = await work_research.first_party_signal(be, slug, site, "gsc") if site else None

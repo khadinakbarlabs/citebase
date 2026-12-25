@@ -13,6 +13,7 @@ import unicodedata
 
 import history
 import rescore
+import saved_records
 import sharing
 import storage
 import work_actions
@@ -47,8 +48,9 @@ async def rename(slug, data):
     async with history.alone(be, slug):
         key = storage.key(slug, "meta")
         meta = await be.get(key)
-        if not meta:
+        if meta is None:
             raise ValueError(history.unknown_project(slug, await history.list_projects()))
+        meta, _ = saved_records.meta(meta, slug)
         if name != meta.get("label"):
             await be.set(key, {**meta, "label": name, "updated": history.today()})
     return {"project": slug, "name": name, "brand": meta.get("brand") or {}}
@@ -96,58 +98,71 @@ async def delete(slug, data):
                          "Nothing was deleted.")
     be = await storage.get_backend()
     async with history.alone(be, slug):
-        own = storage.key(slug, "")  # 'p.<slug>.': the dot keeps 'shop' apart from 'shop-two'
-        meta_key = storage.key(slug, "meta")
-        meta = await be.get(meta_key)
-        prospects = await sharing.find_prospects(be, slug)
-        # An account can have two stores of one kind (see work_halves.py): everything below clears each of them.
-        projects = await be.every_store(storage.STORE_NAME)
-        privates = await be.every_store(storage.PRIVATE_STORE)
-        queues = await be.every_queue(work_actions.REVISION_QUEUE)
-        # 1) Automatic checks stop first. A failure here raises, and nothing has been removed yet.
-        stopped, switched_off, left = await work_schedules.stop_for_delete(be, slug)
-        # 2) Public pages.
-        await in_batches(prospects, lambda page: page[0].delete(page[1]))
+        return await remove_all(be, slug)
 
-        # 3) Private records, each with its revision receipt, so the same name can be used again later.
-        async def forget(store, name):
-            for queue in queues:
-                await work_actions.RevisionStore(store, queue, "project-delete").forget(work_actions.tag(name))
 
-        async def forget_once(store, name):
-            for queue in queues:
-                await work_actions.RevisionStore(store, queue, "project-delete").forget_once(name)
+async def clear_leftovers(be, slug, still):
+    """Remove what is saved under a name that no project has. Another process may have saved that project, or begun to load
+    it, while this one waited for its turn: so it looks again, and `still()` says whether the rest is still left over."""
+    async with history.alone(be, slug):
+        if await be.get(storage.key(slug, "meta")) is None and await still():
+            await remove_all(be, slug)
 
-        def drop_from(store):
-            async def drop(key):
-                versioned = VERSION_KEY.match(key)
-                if versioned:
-                    await forget(store, versioned[1])
-                await store.delete(key)
-            return drop
 
-        private_removed = 0
-        for store in privates:
-            private_removed += len(await sweep(store, lambda s: s.keys(own), drop_from(store)))
-        # 4) Project records and saved connections. The project's own record is removed last.
-        removed, links = [], {}
-        for store in projects:
-            in_use = store is be or store.project_store_id == be.project_store_id
-            for name in (".create", ".first-panel"):  # the project's first-save receipts
-                await forget_once(store, work_actions.prefix(store, slug) + name)
-            if in_use:
-                await work_schedules.forget_creations(be, slug, await be.keys(own))
+async def remove_all(be, slug):
+    """Everything under this project's name. Call it inside alone(be, slug)."""
+    own = storage.key(slug, "")  # 'p.<slug>.': the dot keeps 'shop' apart from 'shop-two'
+    meta_key = storage.key(slug, "meta")
+    meta = await be.get(meta_key)
+    prospects = await sharing.find_prospects(be, slug)
+    # An account can have two stores of one kind (see work_halves.py): everything below clears each of them.
+    projects = await be.every_store(storage.STORE_NAME)
+    privates = await be.every_store(storage.PRIVATE_STORE)
+    queues = await be.every_queue(work_actions.REVISION_QUEUE)
+    # 1) Automatic checks stop first. A failure here raises, and nothing has been removed yet.
+    stopped, switched_off, left = await work_schedules.stop_for_delete(be, slug)
+    # 2) Public pages.
+    await in_batches(prospects, lambda page: page[0].delete(page[1]))
 
-            async def listed(half, in_use=in_use):
-                apps = connection_keys(await half.keys("oauth."), slug) | connection_keys(await half.keys("wordpress."), slug)
-                links.update(apps)
-                return [k for k in await half.keys(own) if not (in_use and k == meta_key)] + sorted(apps)
-            removed += await sweep(store, listed, store.delete)
-        if meta is not None:
-            await be.delete(meta_key)
-        # A page or a note saved by a check that was already running. From here on such a save sees no project: it stops, or
-        # removes what it wrote.
-        await sweep(be, lambda s: s.keys(own), be.delete)
+    # 3) Private records, each with its revision receipt, so the same name can be used again later.
+    async def forget(store, name):
+        for queue in queues:
+            await work_actions.RevisionStore(store, queue, "project-delete").forget(work_actions.tag(name))
+
+    async def forget_once(store, name):
+        for queue in queues:
+            await work_actions.RevisionStore(store, queue, "project-delete").forget_once(name)
+
+    def drop_from(store):
+        async def drop(key):
+            versioned = VERSION_KEY.match(key)
+            if versioned:
+                await forget(store, versioned[1])
+            await store.delete(key)
+        return drop
+
+    private_removed = 0
+    for store in privates:
+        private_removed += len(await sweep(store, lambda s: s.keys(own), drop_from(store)))
+    # 4) Project records and saved connections. The project's own record is removed last.
+    removed, links = [], {}
+    for store in projects:
+        in_use = store is be or store.project_store_id == be.project_store_id
+        for name in (".create", ".first-panel"):  # the project's first-save receipts
+            await forget_once(store, work_actions.prefix(store, slug) + name)
+        if in_use:
+            await work_schedules.forget_creations(be, slug, await be.keys(own))
+
+        async def listed(half, in_use=in_use):
+            apps = connection_keys(await half.keys("oauth."), slug) | connection_keys(await half.keys("wordpress."), slug)
+            links.update(apps)
+            return [k for k in await half.keys(own) if not (in_use and k == meta_key)] + sorted(apps)
+        removed += await sweep(store, listed, store.delete)
+    if meta is not None:
+        await be.delete(meta_key)
+    # A page or a note saved by a check that was already running. From here on such a save sees no project: it stops, or
+    # removes what it wrote.
+    await sweep(be, lambda s: s.keys(own), be.delete)
     records = [k for k in removed if k not in links]
     brand = meta.get("brand") if isinstance(meta, dict) else None  # a record nobody can read can still be deleted
     links_removed = len(prospects) + sum(k.startswith(sharing.prefix(slug)) for k in records)

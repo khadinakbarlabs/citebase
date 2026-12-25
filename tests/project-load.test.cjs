@@ -16,6 +16,13 @@ const META = {project: 'shop', brand: {name: 'Shop', competitors: ['Old rival']}
 const RECORDS = {meta: META, panel: [{}, {}], 'runs.first': [], 'runs.second': [], 'answers.first.x': {}, ['prospect.' + 'a'.repeat(64)]: {}};
 const file = (more = {}, records = {}) => JSON.stringify({backup_version: 2, saved_on: '2026-12-12', saved_records: {...RECORDS, ...records}, ...more});
 
+test('a project whose own record cannot be read still gives its file; no answer from the service does not', async () => {
+  const said = message => { window.CB.history = async () => { throw new Error(message); }; };
+  said("The saved details of the project 'shop' cannot be read, so it cannot be opened. Nothing was deleted.");
+  assert.equal((await F.overview('shop')).project, 'shop');
+  said('Apify did not answer.');
+  await assert.rejects(F.overview('shop'), /did not answer/);
+});
 test('the preview says what is in the file', () => {
   const found = L.read(file());
   assert.equal(found.name, 'Shop');

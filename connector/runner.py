@@ -338,7 +338,7 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
         saved = await (await stg.get_backend()).get(stg.key(slug, "meta"))
         if saved is None:
             raise ValueError(hist.DELETED)
-        saved = saved.get("brand") or {}
+        saved = saved_records.meta(saved, slug)[0].get("brand") or {}
         same_business.check(slug, project, saved, brand)
         if audit_result:
             try:
@@ -421,7 +421,7 @@ async def _check_only(project: str, runs: list[dict] | None, panel_rows: dict | 
     if panel_rows:
         be = await stg.get_backend()
         # A list without a project was left by a first save that was cut off: the real save replaces it.
-        hist.check_frozen(await be.get(stg.key(slug, "panel")) if meta else None, panel_rows)
+        hist.check_frozen(await hist.saved_panel(be, slug) if meta else None, panel_rows)
         known_brand = {**(meta.get("brand") or {}), **hist.clean_brand(brand)}
         warnings = [*warnings, *tools.cl.panel_warnings(panel_rows, known_brand), *(review or {}).get("problems", [])]
     ready = not warnings

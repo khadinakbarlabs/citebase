@@ -12,6 +12,7 @@ import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import history
+import saved_records
 import scheduled_import as si
 import site_address
 import storage
@@ -625,7 +626,7 @@ async def chosen(be, project, plan):
     A question that was removed since is left out, because it can not be asked any more."""
     options = plan["options"]
     ids = options.get("prompt_ids")
-    saved = {q["prompt_id"] for q in await be.get(storage.key(project, "panel")) or []} if ids else ()
+    saved = {q["prompt_id"] for q in saved_records.panel(await be.get(storage.key(project, "panel")))[0]} if ids else ()
     return {"prompt_ids": [i for i in ids if i in saved] if ids else None,
             **{name: options.get(name) or None for name in ("rank_terms", "rival_domains")}}
 

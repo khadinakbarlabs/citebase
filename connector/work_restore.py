@@ -17,6 +17,7 @@ import history
 import storage
 import work_actions
 import work_export
+import work_offpage
 import work_outreach
 import work_project
 from work_halves import in_batches
@@ -66,8 +67,9 @@ class Load:
         await self.be.delete(self.mark)
 
 
-async def clear(slug):
-    await work_project.delete(slug, {"confirm": slug})
+def old(marker) -> bool:
+    """Is this the marker of a load that nobody goes on with?"""
+    return marker is not None and not work_actions.just_now(marker.get("at"))
 
 
 async def make_way(project):
@@ -77,8 +79,11 @@ async def make_way(project):
     marker = await be.get(storage.key(slug, MARK))
     if marker is None or await be.get(storage.key(slug, "meta")) is not None:
         return
-    expect(not work_actions.just_now(marker.get("at")), BUSY)
-    await clear(slug)
+    expect(old(marker), BUSY)
+
+    async def still():
+        return old(await be.get(storage.key(slug, MARK)))
+    await work_project.clear_leftovers(be, slug, still)
 
 
 async def clear_abandoned(load, keys):
@@ -89,11 +94,14 @@ async def clear_abandoned(load, keys):
         if not other or other == load.slug or "." in other:
             continue
         marker = await load.be.get(key)
-        if marker and not work_actions.just_now(marker.get("at")):
+
+        async def still(key=key):
+            return old(await load.be.get(key))
+        if old(marker):
             if other in names:  # it was finished, only the last answer got lost
                 await Load(load.be, load.private, other, marker["id"]).tidy()
             else:
-                await clear(other)
+                await work_project.clear_leftovers(load.be, other, still)
 
 
 async def begin(load, data):
@@ -115,12 +123,19 @@ async def begin(load, data):
         expect(not (marker and marker["id"] != load.id and work_actions.just_now(marker.get("at"))), BUSY)
         await load.take_turn()
         if any(key.startswith(load.own) for key in keys) or await load.private.keys(load.own):
-            await clear(slug)  # what a delete, a first save or another load left under this name
+            async def still():
+                now = await be.get(load.mark)
+                return now is None or now["id"] == (marker or {}).get("id")
+            await work_project.clear_leftovers(be, slug, still)  # what a delete, a first save or another load left here
             await load.take_turn()
         marker = {"id": load.id, "parts": parts, "received": [], "left_out": {}}
         await clear_abandoned(load, keys)
     async with history.alone(be, slug):
         expect(await be.get(load.own + "meta") is None, EXISTS.format(slug=slug))
+        now = await be.get(load.mark)
+        if now and now["id"] == load.id and now["parts"] == parts:
+            marker = now  # another window with the same file: what it sent already is kept
+        expect(not (now and now["id"] != load.id and not old(now)), BUSY)
         await be.set(load.mark, {**marker, "at": work_actions.now()})
         await load.private.set(load.held + "about", about)
     return {"done": False, "received": marker["received"]}
@@ -181,7 +196,10 @@ async def part(load, data):
                 left_out[kind] = left_out.get(kind, 0) + 1
                 continue
             if found:
+                *found, rows = found
                 ready.append(found)
+                for kind, count in rows.items():
+                    left_out[kind] = left_out.get(kind, 0) + count
                 if records.PERSON_NAME.fullmatch(found[1]) and found[2]["outcome"] in work_outreach.SUPPRESS:
                     alone.append({"email": found[2]["email"], "reason": found[2]["outcome"], "date": found[2]["outcomeDate"]})
         await in_batches(ready, lambda found: write(load, *found))
@@ -199,6 +217,8 @@ async def leave_alone(load, stored):
         domain = row.get("domain")
         if domain and host != domain and not host.endswith("." + domain):
             continue
+        if domain in work_offpage.FREE_MAIL:
+            domain = None  # a mail provider is not one business: only this address is left alone
         if not await load.private.keys(f"{load.base}.prospect.{pid}.v."):
             continue
         place = work_outreach.domain_block_key(domain) if domain else "suppressed." + pid
@@ -253,9 +273,9 @@ async def cancel(load, data):
         meta, marker = await load.be.get(load.own + "meta"), await load.be.get(load.mark)
         if meta is not None or marker is None or marker["id"] != load.id:
             return {"cancelled": False}
-        # Without its marker no part and no finish is accepted any more, so what follows cannot remove a whole project.
+        # Without its marker no part and no finish is accepted any more, also when the rest is cut off here.
         await load.be.delete(load.mark)
-    await clear(load.slug)
+        await work_project.remove_all(load.be, load.slug)
     return {"cancelled": True}
 
 

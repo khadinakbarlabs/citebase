@@ -569,9 +569,9 @@ async def _execute(project, operation, data):
     suggesting = operation == "onboarding_suggest"  # reads the website first, and no other process has to wait for that
     async with history.lock_for(project) if suggesting else history.alone(be, project):
         meta = await history._require_project(project)
-        panel = await be.get(storage.key(project, "panel")) or []
-        if reading:  # an odd record must not close the setup page; a change still stops at it
-            meta, panel = saved_records.meta(meta, project)[0], saved_records.panel(panel)[0]
+        # An odd record must not close the setup page. A change stops at a list in which nothing can be read.
+        panel = (saved_records.panel(await be.get(storage.key(project, "panel")))[0] if reading
+                 else await history.saved_panel(be, project))
         private = await be.existing_private_store() if reading else await be.private_store()
         state = initial(meta, panel)
         if private is None:

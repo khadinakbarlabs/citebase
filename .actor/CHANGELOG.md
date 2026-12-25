@@ -5,9 +5,10 @@
 - `save_results` and `audit_site` refuse details that belong to another business than the saved project, and name both. A project of its own name takes them. New field `brand.replaces` moves a project to a new address on purpose.
 - A deleted project stays deleted. A save that was still on its way does not bring it back.
 - A project keeps opening however many AI checks it holds. `research_get` sends the newest 100 rows of `ai` and `citations` with their totals, and more with `lists` and `offset`.
-- One damaged record hides only itself and is named. A project that cannot be opened stays listed and can be deleted. Dates that cannot be read, empty names and empty questions are refused with a clear message.
+- One damaged record hides only itself and is named. A project that cannot be opened stays listed and can be deleted. Dates that cannot be read, empty names and empty questions are refused with a clear message. A check that gets a price can also be saved: one damaged question no longer stops the answers from coming in.
+- To-dos, the weekly summary and research open at once, also while something else is being saved.
 - A full project, at 160 AI checks, says so before a check starts, and warns from 150.
-- New operation `project_restore`: loads a project from its backup file, always as a new project. Every record is checked first. Approved emails need a new yes, and automatic checks, app connections and public links do not come back. People marked "do not contact" stay protected.
+- New operation `project_restore`: loads a project from its backup file, always as a new project. Every record is checked first. Approved emails and approved to-dos need a new yes, and automatic checks, app connections and public links do not come back. People marked "do not contact" stay protected.
 - `project_export` also sends the large records it only named before.
 - When brand names, rivals or questions are more than a project can keep, the reply says which were left out.
 - Dashboard: typed text is kept when a window closes, a save fails, the page reloads or a sign-in ends. It stays in that browser tab for one day at most, only for the account that typed it. Passwords and keys are never kept.

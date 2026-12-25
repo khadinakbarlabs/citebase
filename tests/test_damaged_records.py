@@ -243,6 +243,84 @@ class Damage(unittest.IsolatedAsyncioTestCase):
         for date in ("2027-01-03", "2027-01-03T08:00:00Z", None):
             await self.tool("save_results", project="acme", runs=[{**run, "date": date}], replace=True)
 
+    async def test_what_gets_a_price_can_be_saved_afterwards(self):
+        """Nobody pays for answers that are then refused: when the quote works, so does the import."""
+        rows = [{"platform": "chatgpt", "query": q, "brand_mentioned": True, "is_cited_as_source": False, "sentiment": "positive",
+                 "competitor_mentions": ["Rival"], "cited_urls": ["https://list.example/a"], "answer_truncated": False,
+                 "ai_response_summary": "Acme is good", "scraped_at": "2026-12-25T01:00:00Z", "model_used": "x"}
+                for q in ("Best payroll tool?", "Which payroll tool is easy?")]
+        panel, meta = self.whole["main"]["p.acme.panel"], self.whole["main"]["p.acme.meta"]
+        odd = {**{f"question {bad}": ("p.acme.panel", [*panel, bad]) for bad in ('odd', 5)}, "a question without words": ("p.acme.panel", [*panel, {"zz": 1}]),
+               "a question without its kind": ("p.acme.panel", [*panel, {"prompt_id": "q3", "prompt": "Which is new?"}]),
+               "the same question twice": ("p.acme.panel", [*panel, panel[0]]),
+               **{f"{name} of the project": ("p.acme.meta", {**meta, name: "x"}) for name in
+                  ("brand", "settings", "snapshots", "imports", "panel_hashes", "todo", "last_audit", "_competitors_revision", "updated", "created", "scored")},
+               "an answer": ("p.acme.runs.2026-12", [*self.whole["main"]["p.acme.runs.2026-12"], "odd"]), "logged changes": ("p.acme.experiments", ["odd"])}
+        priced = 0
+        for name, (key, bad) in odd.items():
+            self.restore()
+            self.be.data[key] = copy.deepcopy(bad)
+            with self.subTest(name):
+                try:
+                    await self.tool("quote_cost", project="acme", pack="ai_check")
+                except ValueError as said:
+                    self.assertNotIn("wrong shape", str(said))
+                    continue
+                priced += 1
+                await self.tool("import_ai_results", project="acme", snapshot="2027-01", save=True, items=copy.deepcopy(rows))
+                await self.tool("save_results", project="acme", todo=[{"step": "Later", "status": "open"}], experiments=[{"action": "New", "date": "2026-12-20"}])
+                await self.tool("get_history", project="acme")
+        self.assertGreater(priced, len(odd) - 3)
+
+    async def test_a_damaged_to_do_can_be_edited_or_is_left_out(self):
+        key = max(k for k in self.whole["private"] if ".action." in k and ".v." in k)
+        for field in ("title", "evidence", "after_title", "history", "status", "recheck", "_mutation", "updated_at", "id"):
+            self.restore()
+            record = self.be._private.data[key]
+            self.be._private.data[key] = {k: v for k, v in record.items() if k != field}
+            with self.subTest(field):
+                shown = {a["id"]: a for a in (await self.work("actions_list"))["actions"]}[record["id"]]
+                saved = (await self.work("action_save", id=shown["id"], expected_revision=shown["revision"], title="Repaired", status="in_progress"))["action"]
+                self.assertEqual((saved["title"], saved["status"]), ("Repaired", "in_progress"))
+
+        self.restore()
+        self.be._private.data[key] = {**self.be._private.data[key], "legacy_step": 5}
+        self.assertEqual(len((await self.work("actions_list"))["actions"]), 3)
+
+    async def test_a_save_into_a_project_nobody_can_open_says_so(self):
+        for bad in ("x", [1], 7):
+            for sent in ({"todo": [{"step": "Later", "status": "open"}]}, {"brand": {"name": "Acme"}}, {"audit": AUDIT},
+                         {"ranks": [{"keyword": "payroll", "engine": "google", "position": 3}]}):
+                self.restore()
+                self.be.data["p.acme.meta"] = bad
+                with self.subTest(bad=bad, sent=list(sent)), self.assertRaisesRegex(ValueError, "cannot be read, so it cannot be opened"):
+                    await self.tool("save_results", project="acme", **sent)
+                self.assertEqual(self.be.data["p.acme.meta"], bad)
+
+    async def test_an_older_to_do_that_was_damaged_does_not_close_the_list(self):
+        older = next(a for a in (await self.work("actions_list"))["actions"] if a["id"].startswith("legacy-"))
+        await self.work("action_save", id=older["id"], expected_revision=older["revision"], owner="Sam")  # now a record of its own
+        for key in [k for k in self.be._private.data if ".action.legacy-" in k and ".v." in k]:
+            self.be._private.data[key] = {"title": "x"}
+        shown = await self.work("actions_list")
+        self.assertEqual((len(shown["actions"]), shown.get("left_out")), (3, None), "it is shown as the project's own record has it")
+        older = next(a for a in shown["actions"] if a["id"].startswith("legacy-"))
+        saved = (await self.work("action_save", id=older["id"], expected_revision=older["revision"], status="done"))["action"]
+        self.assertEqual((saved["title"], saved["status"]), ("Write a page", "done"))
+
+    async def test_a_damaged_project_can_still_be_downloaded(self):
+        contact = max(k for k in self.whole["private"] if ".prospect." in k and ".v." in k)
+        for store, key, bad in ((self.be, "p.acme.meta", "x"), (self.be._private, contact, {**self.whole["private"][contact], "email": 5}),
+                                (self.be._private, "suppressed." + "a" * 64, "x")):
+            self.restore()
+            store.data[key] = bad
+            for address in ("ed@one.example", "ed@two.example"):
+                if key.startswith("suppressed."):
+                    import work_outreach
+                    store.data["suppressed." + work_outreach.prospect_id(address)] = "x"
+            with self.subTest(key[:20]):
+                self.assertIn("panel", (await self.work("project_export", pieces=True))["records"])
+
     async def test_a_full_project_gets_no_price_for_a_check_it_cannot_keep(self):
         rows = self.be.data["p.acme.runs.2026-12"]
 

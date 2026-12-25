@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -162,7 +163,7 @@ class RevisionStore:
             if value is None:
                 raise ValueError(JUST_SAVED)
         # A record that arrived but holds nothing usable is as good as lost: the revision before it counts again.
-        return True, value if isinstance(value, dict) and value else None
+        return True, value if isinstance(value, dict) and type(value.get("revision")) is int else None
 
     async def version(self, key, rev):
         return (await self.saved(key, rev))[1]
@@ -230,7 +231,7 @@ class RevisionStore:
             if previous is None:
                 rev, previous = await self.after_lost(key, rev + 1)
             if previous is not None:
-                if previous["_mutation"] != self.mutation:
+                if previous.get("_mutation") != self.mutation:
                     raise ValueError("Another edit won this revision. Reload the project and review the latest version.")
                 return previous
 
@@ -348,6 +349,8 @@ def whole(record):
         odd["history"] = [v for v in record["history"] if isinstance(v, dict)] if isinstance(record.get("history"), list) else []
     if not isinstance(record.get("recheck"), (dict, type(None))):
         odd["recheck"] = None
+    if not isinstance(record.get("legacy_step", ""), str):
+        odd["legacy_step"] = ""
     return {**record, **odd} if odd else record
 
 
@@ -519,27 +522,42 @@ async def reconcile_todo(store, record_key, item, old):
     return item if effective is item else await store.set(record_key, revised(item, effective))
 
 
+async def listed(store, key, legacy):
+    """({id: to-do}, {id: to-do to put away}, how many cannot be read). An older to-do from the project's own record gets a
+    record of its own, because the project's list only keeps the newest ones. Until then it is shown as it will be saved."""
+    records, unsaved, left_out = {}, {}, 0
+    for place, record in await store.entries(await store.store.keys(key + ".")):
+        ident = place[len(key) + 1:]
+        if record:
+            record = whole({**record, "id": ident})
+            effective = effective_legacy_action(record, legacy.get(ident))
+            if effective is not record:
+                unsaved[ident] = revised(record, effective)
+                effective = {**effective, "revision": record["revision"] + 1}
+            records[ident] = effective
+        elif ident in legacy:  # damaged: it is shown as the project's own record has it, and saved when somebody changes it
+            records[ident] = legacy[ident]
+        else:  # half saved or damaged: the others are still shown
+            left_out += 1
+    missing = {ident: item for ident, item in legacy.items() if ident not in records}
+    return {**records, **missing}, {**unsaved, **missing}, left_out
+
+
 async def action_operation(be, slug, store, key, op, data, meta):
     legacy = legacy_actions(meta, key)
     if op == "actions_list":
         valid_keys(data, ())
-        records, left_out = {}, 0
-        for record in await store.records(key + "."):
-            if record and isinstance(record.get("id"), str) and type(record.get("revision")) is int:
-                ident, record = record["id"], whole(record)
-                if storage._read_only.get():
-                    effective = effective_legacy_action(record, legacy.get(ident))
-                    records[ident] = (effective if effective is record else
-                                      {**effective, "revision": record["revision"] + 1})
-                else:
-                    records[ident] = await reconcile_todo(store, key + "." + ident, record, legacy.get(ident))
-            else:  # half saved or damaged: the others are still shown
-                left_out += 1
-        for ident, item in legacy.items():
-            if ident not in records:
-                if not storage._read_only.get():
-                    await store.set(key + "." + ident, item)
-                records[ident] = item
+        records, unsaved, left_out = await listed(store, key, legacy)
+        if unsaved:
+            async def keep():
+                fresh = legacy_actions(saved_records.meta(await be.get(storage.key(slug, "meta")), slug)[0], key)
+                records, unsaved, left_out = await listed(store, key, fresh)
+                for ident, item in unsaved.items():
+                    records[ident] = await store.set(key + "." + ident, item)
+                return records, left_out
+            done, kept = await history.in_passing(be, slug, keep)
+            if done:
+                records, left_out = kept
         actions = [present(item) for item in records.values()]
         actions, too_many = fitted(actions)
         return {"actions": actions, "legacy_todo": legacy_view(meta.get("todo") or [], actions),
@@ -558,7 +576,8 @@ async def action_operation(be, slug, store, key, op, data, meta):
     receipt = await store.replay(record_key, data)
     if receipt:
         return {"action": present(receipt)}
-    saved = await store.get(record_key) or legacy.get(ident)
+    saved = await store.get(record_key)
+    saved = whole({**saved, "id": ident}) if saved else legacy.get(ident)
     if (supplied or op == "action_recheck") and not saved:
         raise ValueError("Select an existing action in this project.")
     if saved and not supplied:
@@ -632,7 +651,8 @@ async def execute(project, operation, data):
         meta = await history._require_project(slug)
         url = check_page(fact_checks.field(data, "page_url", 2000, required=True), meta)
         return {"page": await asyncio.to_thread(inspect_page, url)}
-    async with history.alone(be, slug):
+    # What only reads never waits for a save, also when it is asked for inside a request that may write.
+    async with contextlib.nullcontext() if operation in ("brief_get", "actions_list") else history.alone(be, slug):
         meta = await be.get(storage.key(slug, "meta"))
         if meta is None:
             raise ValueError("Choose an existing project.")

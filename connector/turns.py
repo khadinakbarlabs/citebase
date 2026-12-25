@@ -117,6 +117,8 @@ class Turn:
             signs, last = 0, await self.receipt(f"turn.{number}")
         while sign := await self.receipt(f"beat.{number}.{signs + 1}"):
             signs, last = signs + 1, sign
+        if last is None:  # Apify said this turn is taken and does not hand it out yet: it counts as going on
+            return None
         self.heard = (number, signs, last)
         return last if _age(last[2]) >= LEASE else None
 

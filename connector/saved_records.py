@@ -57,6 +57,9 @@ def meta(saved: Any, slug: str) -> tuple[dict, list[str]]:
     for name, label in (("label", "project name"), ("created", "start date"), ("updated", "last change date")):
         fix(name, lambda v: isinstance(v, str), None, label)
     fix("todo", lambda v: isinstance(v, list), [], "to-dos")
+    for name, good in (("_competitors_revision", lambda v: type(v) is int), ("scored", lambda v: isinstance(v, dict))):
+        if name in out and not good(out[name]):  # notes of the engine, which it makes again
+            del out[name]
     if any(not isinstance(v, str) for v in (out.get("snapshots") or {}).values()):
         out["snapshots"] = {k: v if isinstance(v, str) else "" for k, v in out["snapshots"].items()}
         bad.append("date of an AI check")
@@ -89,7 +92,7 @@ def panel(saved: Any) -> tuple[list[dict], list[str]]:
     for q in saved:
         if isinstance(q, dict) and words(q.get("prompt_id")) and words(q.get("prompt")) and q["prompt_id"] not in seen:
             seen.add(q["prompt_id"])
-            good.append(q if isinstance(q.get("type", ""), str) else {**q, "type": ""})
+            good.append(q if isinstance(q.get("type"), str) else {**q, "type": ""})
     left = len(saved) - len(good)
     return good, [f"{left} question{'' if left == 1 else 's'}"] if left else []
 
@@ -98,7 +101,8 @@ def answer(row: Any, label: str) -> dict | None:
     """One saved answer of the round `label`, or None. A single field of a wrong kind is emptied, not the whole answer."""
     if not isinstance(row, dict) or not words(row.get("prompt_id")) or not words(row.get("platform")):
         return None
-    wrong = {k: "" for k, v in row.items() if not isinstance(v, PLAIN) and not isinstance(v, list)}
+    # `check` holds what the check itself said, from which an answer is scored again when the names change.
+    wrong = {k: "" for k, v in row.items() if not isinstance(v, (*PLAIN, list)) and not (k == "check" and isinstance(v, dict))}
     if row.get("snapshot") != label:
         wrong["snapshot"] = label  # the record's own name says which round this is
     if row.get("cited_urls") is not None and not isinstance(row["cited_urls"], list):

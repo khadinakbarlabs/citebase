@@ -60,7 +60,8 @@ def _somebody_else(saved: dict, sent: dict, sites: tuple, by_exact_name: bool) -
         if None not in places:
             # oat.example and oat.co.uk with the same name: one business with a website per country.
             ours, theirs = ({scope.label(host) for host, _ in side if not scope.is_shared(host)} - {""} for side in (ours, theirs))
-            return not (ours & theirs and _alike(names, called))
+            # A site check sends no name: then the same word in both addresses is all there is to go by.
+            return not (ours & theirs and (not called or _alike(names, called)))
     elif by_exact_name and not theirs:
         return False  # somebody corrects the name of the project they mean
     return bool(names and called) and not _alike(names, called)

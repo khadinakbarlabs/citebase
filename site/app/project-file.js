@@ -48,10 +48,17 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     return name;
   }
+  // The delete window also offers a file for a project whose own record cannot be read. Everything else in it is still there.
+  function overview(slug) {
+    return CB.history(slug, true).catch(function (e) {
+      if (!/cannot be read, so it cannot be opened/.test((e && (e.raw || e.message)) || '')) throw e;
+      return { project: slug };
+    });
+  }
   // Collects and saves the file: { name, left (records left out) }, or null when somebody else signed in meanwhile.
   async function collect(slug, d) {
     var account = CB.sessionId();
-    var data = d || await CB.history(slug, true), all = await readAll(slug, CB.work);
+    var data = d || await overview(slug), all = await readAll(slug, CB.work);
     return account === CB.sessionId() ? { name: save(slug, build(data, all)), left: all.tooLarge.length } : null;
   }
   function without(left) { return left ? ', without ' + left + ' very large record' + (left === 1 ? '' : 's') + '. The file lists them.' : ''; }
@@ -96,5 +103,5 @@
         h('p', { class: 'muted', text: 'It does not hold app connections, automatic checks or public report links. It has your contacts’ email addresses, so keep it private.' }),
         btn, says) };
   }
-  CB.projectFile = { download: download, offer: offer, model: { readAll: readAll, build: build, version: VERSION } };
+  CB.projectFile = { download: download, offer: offer, model: { readAll: readAll, build: build, overview: overview, version: VERSION } };
 })();

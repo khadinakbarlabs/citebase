@@ -3,6 +3,7 @@ from collections import defaultdict
 from datetime import date
 from itertools import chain
 import asyncio
+import contextlib
 import json
 import re
 from urllib.parse import urlsplit
@@ -650,7 +651,7 @@ async def execute(project, operation, data, *, links=False):
     slug = storage.clean_slug(project)
     be = await storage.get_backend()
     write = operation == "research_import"
-    async with history.alone(be, slug) if write else history.lock_for(slug):
+    async with history.alone(be, slug) if write else contextlib.nullcontext():  # reading waits for no save
         content = await history.load_project(slug)
         # A save operation (for example plays_import or link_check) may read research on its writable connection.
         writable = write or getattr(be, "read_only", True) is False

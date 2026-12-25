@@ -52,6 +52,13 @@ class Rules(unittest.TestCase):
         self.assertIn("Zenith", clash(ACME, {"name": "Zenith"}, project="Acme / Co"))
         self.assertIsNone(clash(ACME, {"name": "Acme Co."}, project="Acme / Co"))
 
+    def test_a_site_check_of_the_other_country_is_the_same_business(self):
+        """A site check sends no name, so the same word in both addresses is all there is to go by."""
+        self.assertIsNone(same_business.check("acme", "acme", {"name": "Acme", "domain": "acme.com"}, None, "https://acme.co.uk"))
+        self.assertIsNone(same_business.check("acme", "acme", {"name": "Acme", "domain": "acme.com"}, None, "https://acme.vercel.app"))
+        with self.assertRaises(ValueError):
+            same_business.check("acme", "acme", {"name": "Acme", "domain": "acme.com"}, None, "https://zenith.co.uk")
+
     def test_the_sentence_names_who_is_there_and_what_to_do(self):
         said = clash(ACME, OTHER)
         for part in ("Nothing was saved", "'acme-co' already belongs to Acme & Co (acme.example)", "Acme / Co (zenith.example)", "'acme-co-2'", "brand.replaces set to 'acme.example'"):

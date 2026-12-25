@@ -61,9 +61,11 @@ async def blocked(private, read, units):
     stems = [stem for _, name, stem in units if PROSPECT.fullmatch(name)]
     for start in range(0, len(stems), BATCH):
         for row in await asyncio.gather(*(read("private", stem) for stem in stems[start:start + BATCH])):
-            for key, domain in block_keys((row or {}).get("email") or ""):
+            address = row.get("email") if isinstance(row, dict) else None
+            for key, domain in block_keys(address) if isinstance(address, str) else ():
                 note = await private.get(key) if key in listed else None
                 if note:
+                    note = note if isinstance(note, dict) else {}  # damaged, and still a wish not to be contacted
                     found.append({"email": row["email"], "reason": note.get("reason") or "", "date": note.get("date") or "",
                                   **({"domain": domain} if domain else {})})
     return found
@@ -97,7 +99,7 @@ async def export(be, slug, data):
         if area == "saved":
             value = await be.get(own + stem)
             # Rivals chosen in the setup live in a record beside the main one. The file says who they are now.
-            return await history.with_setup_competitors(be, slug, value) if stem == "meta" and value else value
+            return await history.with_setup_competitors(be, slug, value) if stem == "meta" and isinstance(value, dict) else value
         value = await versions.get(own + stem)
         return value if value is not None else await private.get(own + stem)
 

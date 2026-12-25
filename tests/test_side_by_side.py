@@ -506,6 +506,25 @@ class Turns(SideBySide):
                 self.assertEqual(play(scene), taken)
                 self.assertLess(rounds[0], 9)
 
+    def test_a_turn_that_apify_does_not_hand_out_yet_counts_as_going_on(self):
+        """Apify says a turn is taken a moment before it can be read. The next save waits, and does not stop with an error."""
+        asked = []
+
+        class Queue(turns.Turn):
+            def __init__(self):
+                self.heard, self.process = (0, 0, None), None
+
+            async def receipt(self, name):
+                asked.append(name)
+                return ("token", "process", turns._now().isoformat()) if name == "turn.4" and asked.count("turn.4") > 1 else None
+
+        async def scene():
+            queue = Queue()
+            self.assertIsNone(await queue.end_of(4))
+            self.assertIsNone(await queue.end_of(4))
+            self.assertEqual(queue.heard[0], 4)
+        play(scene)
+
     def test_a_queue_that_somebody_removed_in_apify_is_made_again(self):
         async def act(_):
             person = Process("person")
@@ -517,12 +536,33 @@ class Turns(SideBySide):
 
     def test_a_question_or_a_page_never_takes_a_turn(self):
         async def act(made):
+            # The first look at the to-dos gives the older ones a record of their own. After that a page only reads.
+            await Process("page").ask(*work("actions_list"))
             for request in (("get_history", {"project": "shop"}), ("get_history", {}), work("brief_get"), work("business_get"),
-                            work("onboarding_get"), work("research_get"), work("actions_list")[:0] or work("prospects_list")):
+                            work("onboarding_get"), work("research_get"), work("actions_list"), work("digest_get"), work("prospects_list")):
                 await Process("page").ask(*request)
             return [call for _, call in made if call == "add_request"]
-        before = self.played(lambda made: asyncio.sleep(0, [c for _, c in made if c == "add_request"]))
+
+        async def nothing(made):
+            self.assertIsNone(await Process("page").ask(*work("actions_list")))
+            return [call for _, call in made if call == "add_request"]
+        before = self.played(nothing)
         self.assertEqual(self.played(act), before)
+
+    def test_a_page_opens_while_a_save_waits_for_another_process(self):
+        """A process died in the middle of a save, so the next save of the project waits for its turn to run out."""
+        async def act(_):
+            await Process("dies", dies_at=24).ask(*save(todo=[{"step": "Second", "status": "open"}]))
+            page, began = Process("page"), asyncio.get_running_loop().time()
+            saving = asyncio.create_task(page.ask(*save(todo=[{"step": "Third", "status": "open"}])))
+            await asyncio.sleep(1)
+            for name in ("actions_list", "digest_get", "onboarding_get", "business_get", "research_get", "prospects_list", "schedule_list"):
+                self.assertIsNone(await page.ask(*work(name)))
+            opened = asyncio.get_running_loop().time() - began
+            self.assertFalse(saving.done(), "the save still waits")
+            self.assertIsNone(await saving)
+            return opened
+        self.assertLess(self.played(act), 30)
 
 
 if __name__ == "__main__":

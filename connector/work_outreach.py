@@ -10,6 +10,7 @@ import uuid
 
 import fact_checks
 import history
+import saved_records
 import storage
 import tools
 import work_actions
@@ -314,17 +315,29 @@ def summarize(period_end, review_date, meta, audit_keys, actions, rows):
     return preview, bool(changed)
 
 
-async def digest_state(backend, store, base, settings, meta, audit_keys, actions):
+def this_week():
+    today = today_utc()
+    return today - dt.timedelta(days=today.weekday())
+
+
+async def issue_is_due(store, base, settings):
+    """Does this week's summary still have to be put into the archive?"""
+    return (settings["enabled"] and not storage._read_only.get()
+            and await store.private.get(f"{base}.issue.{this_week().isoformat()}") is None)
+
+
+async def digest_state(backend, store, base, settings, meta, audit_keys, actions, archive):
+    """`archive`: put this week's summary away when it is not there yet. Only inside the project's turn."""
     today = today_utc()
     rows = await rows_for(store, base)
     live, changed = summarize(today, today, meta, audit_keys, actions, rows)
     prefix = base + ".issue."
-    week = today - dt.timedelta(days=today.weekday())
+    week = this_week()
     key = prefix + week.isoformat()
     current = None
     if settings["enabled"]:
         current = await store.private.get(key)
-        if current is None and not storage._read_only.get():
+        if current is None and archive:
             period_end = week - dt.timedelta(days=1)
             preview, had_changes = summarize(period_end, today, meta, audit_keys, actions, rows)
             current = {"week": week.isoformat(), "periodStart": (week - dt.timedelta(days=7)).isoformat(),
@@ -338,14 +351,14 @@ async def digest_state(backend, store, base, settings, meta, audit_keys, actions
             current = {k: v for k, v in elected.items() if k not in {"_mutation", "revision"}}
             await store.private.set(key, current)
     keys = sorted(await store.private.keys(prefix), reverse=True)
-    archive = []
+    issues = []
     for start in range(0, len(keys), 12):
         records = await asyncio.gather(*(store.private.get(k) for k in keys[start:start + 12]))
-        archive.extend(r for r in records if r and r["status"] == "delivered")
-        if len(archive) >= 52:
+        issues.extend(r for r in records if r and r["status"] == "delivered")
+        if len(issues) >= 52:
             break
     return {**work_actions.visible(settings), "delivery": "in_app", "handoffDelivery": "manual", "preview": live, "handoff": HANDOFF,
-            "muted": bool(settings["muteUnchanged"] and not changed), "currentIssue": current, "archive": archive[:52]}
+            "muted": bool(settings["muteUnchanged"] and not changed), "currentIssue": current, "archive": issues[:52]}
 
 
 async def prepare_handoff(store, base, data):
@@ -378,6 +391,7 @@ async def execute(project, operation, data):
     meta = await backend.get(storage.key(slug, "meta"))
     if meta is None:
         raise ValueError("Choose an existing project.")
+    meta, _ = saved_records.meta(meta, slug)
     base = work_actions.prefix(backend, slug)
     if not isinstance(data, dict):
         raise ValueError("Provide the operation fields as an object.")
@@ -386,12 +400,21 @@ async def execute(project, operation, data):
         actions = (await work_actions.execute(slug, "actions_list", {}))["actions"]
         audit_keys = await backend.keys(storage.key(slug, "audit") + ".")
         key = base + ".weekly-digest"
+
+        async def state(settings, archive):
+            return await digest_state(backend, store, base, settings, meta, audit_keys, actions, archive)
+        if operation == "digest_get":
+            settings = await store.read(key) or DEFAULT_DIGEST
+            if await issue_is_due(store, base, settings):
+                async def put_away():
+                    return await state(await store.read(key) or DEFAULT_DIGEST, True)
+                done, shown = await history.in_passing(backend, slug, put_away)
+                if done:
+                    return shown
+            return await state(settings, False)
         async with history.saving(backend, slug):
             settings = await store.read(key) or DEFAULT_DIGEST
-            if operation == "digest_save":
-                updated = digest_settings(data)
-                settings = await store.write(key, data, settings, updated)
-            return await digest_state(backend, store, base, settings, meta, audit_keys, actions)
+            return await state(await store.write(key, data, settings, digest_settings(data)), True)
     async with history.saving(backend, slug):
         if operation == "digest_handoff":
             return await prepare_handoff(store, base, data)

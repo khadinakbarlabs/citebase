@@ -15,6 +15,7 @@ import re
 
 import fact_checks
 import history
+import saved_records
 import storage
 import tools
 import work_actions
@@ -275,6 +276,7 @@ async def execute(project, operation, data):
     meta = await be.get(storage.key(slug, "meta"))
     if meta is None:
         raise ValueError("Choose an existing project.")
+    meta, _ = saved_records.meta(meta, slug)
     base = work_actions.prefix(be, slug)
     mutation = work_actions.tag(json.dumps([operation, data], sort_keys=True, ensure_ascii=True))
     store = await work_actions.RevisionStore.open(be, await be.private_store(), mutation)

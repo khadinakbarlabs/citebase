@@ -38,6 +38,7 @@ LINK_NAME = re.compile(r"(?:^|_)(?:url|urls|link|links|href)$|(?:Url|Urls|Link|L
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_REVISION = 10**6
 MAX_DEPTH, MAX_LIST, MAX_TEXT = 8, 6000, 60_000
+MAX_ANSWERS = 100_000  # in one round: a round grows with every check that is added to it
 
 
 class Damaged(ValueError):
@@ -212,7 +213,6 @@ def checked(clean):
 # ---------------------------------------------------------------- the project's own records
 label, hex32, hex64 = like("[A-Za-z0-9_-]{1,40}"), like(HEX32.pattern), like(HEX64.pattern)
 dataset = like(r"[A-Za-z0-9][A-Za-z0-9~._-]{4,79}")
-short = either(text(400), number)
 
 
 def soft(rule, instead):
@@ -243,35 +243,53 @@ def main_record(value):
     return {"brand": {}, "snapshots": {}, "created": history.today(), "updated": history.today(), **out}
 
 
+def sound(rule, value, limit):
+    """(the rows that fit, how many do not). One bad row must not cost the questions or a whole AI check."""
+    need(isinstance(value, list) and 0 < len(value) <= limit)
+    good = []
+    for row in value:
+        try:
+            good.append(rule(row))
+        except Damaged:
+            continue
+    need(good)
+    return good, len(value) - len(good)
+
+
+# A save puts no limit on these, so neither does a load: MAX_TEXT only keeps out what no save could have made.
+QUESTION = shape({"prompt_id": text(MAX_TEXT, empty=False), "prompt": text(MAX_TEXT, empty=False), "type": one_of(*cl.TYPES)},
+                 {"topic": either(text(MAX_TEXT), number)})
+
+
 def panel(value):
-    need(isinstance(value, list) and value and all(isinstance(row, dict) for row in value))
-    rows = [{"prompt_id": text(120, empty=False)(row.get("prompt_id")), "prompt": text(2000, empty=False)(row.get("prompt")),
-             "type": one_of(*cl.TYPES)(row.get("type")), "topic": text(400)(row.get("topic") or "")} for row in value]
-    need(len(rows) <= tools.MAX_PANEL and len({row["prompt_id"] for row in rows}) == len(rows))
-    return rows
+    rows, bad = sound(checked(QUESTION), value, 10 * tools.MAX_PANEL)
+    rows = [{**row, "topic": row.get("topic") or ""} for row in {row["prompt_id"]: row for row in reversed(rows)}.values()][::-1]
+    need(len(rows) <= tools.MAX_PANEL)
+    return Partly(rows, bad) if bad else rows
 
 
 VERDICT = {"mentioned": flag, "recommended": flag, "cited": flag, "unjudged": flag, "sentiment": text(20)}
 ANSWER = shape(
-    {"prompt_id": text(120, empty=False), "platform": text(80, empty=False), "snapshot": label, "repeat": whole(1, 10**6),
+    {"prompt_id": text(MAX_TEXT, empty=False), "platform": text(MAX_TEXT, empty=False), "snapshot": label, "repeat": whole(1, 10**6),
      "date": text(40)},
-    {**VERDICT, "run_id": text(80), "position": short, "competitors": either(text(4000), many(text(400), 200)),
-     "cited_domains": either(text(20_000), many(text(400), 500)), "metric_version": whole(1, 1000),
-     **{name: text(200) for name in (*cl.PROVENANCE, "answered_at")}, "answer_truncated": yes_no,
+    {**VERDICT, "run_id": text(MAX_TEXT), "position": either(text(MAX_TEXT), number),
+     "competitors": either(text(10 * MAX_TEXT), many(text(MAX_TEXT), MAX_LIST)),
+     "cited_domains": either(text(10 * MAX_TEXT), many(text(MAX_TEXT), MAX_LIST)), "metric_version": whole(1, 1000),
+     **{name: text(MAX_TEXT) for name in (*cl.PROVENANCE, "answered_at")}, "answer_truncated": yes_no,
      "answer_ref": hex64, "answer_record": text(300), "source_dataset_id": dataset,
      "cited_urls": lambda value: [url for url in many(link, 200)(value) if url],
-     "check": shape({}, {**VERDICT, "names": many(text(400), 50)})})
+     "check": shape({}, {**VERDICT, "names": many(text(MAX_TEXT), MAX_LIST)})})
 
 
 def answers_of(value, match, into):
-    rows = many(ANSWER, tools.MAX_RUNS)(value)
-    need(rows and all(row["snapshot"] == match[1] for row in rows))
+    rows, bad = sound(ANSWER, value, MAX_ANSWERS)
+    need(all(row["snapshot"] == match[1] for row in rows))
     for row in rows:
         record = row.pop("answer_record", None)
         own = re.search(r"\.answers\.([^.]+)\.([a-f0-9]{64})$", record or "")
         if own and own[1] == match[1]:  # the wording lives under this project's own name now
             row["answer_record"] = storage.key(into.slug, "answers", own[1], own[2])
-    return rows
+    return Partly(rows, bad, "answers") if bad else rows
 
 
 def site_check(value, match, into):
@@ -333,7 +351,9 @@ def to_do(value, match, into):
     elif step["finding_id"]:
         ident = "act-" + work_actions.tag(key + "/" + step["finding_id"])
     past = [{**row, "id": ident} for row in many(STEP, 40)(value.get("history") or [])]
-    return Moved("action." + ident, {**step, "id": ident, "history": past})
+    if step["status"] == "approved":  # the website functions send an approved change: the person says yes to it again
+        step["status"] = "open"
+    return Moved("action." + ident, {**step, "id": ident, "history": past, "approval_revision": None})
 
 
 def business(value, match, into):
@@ -466,6 +486,13 @@ class Moved(NamedTuple):
     value: dict
 
 
+class Partly(NamedTuple):
+    """A list of which `bad` rows stayed behind. `part`: what a person calls them, when it is not the name of the whole."""
+    value: list
+    bad: int
+    part: str = ""
+
+
 class Kind(NamedTuple):
     place: str  # shared: the project's store. private: its private store. work, versions: the same, in this store's folder
     rule: object
@@ -522,7 +549,8 @@ LEFT_BEHIND = re.compile(
 
 
 def read(name, value, into):
-    """(place, name, clean value) of one record, or None when it stays behind on purpose. `Damaged` when it does not fit."""
+    """(place, name, clean value, {part: how many rows of it stayed behind}) of one record, or None when it stays behind on
+    purpose. `Damaged` when it does not fit."""
     need(isinstance(name, str) and len(name) <= 250)
     try:  # half a character cannot be saved
         json.dumps(value, ensure_ascii=False).encode()
@@ -534,11 +562,12 @@ def read(name, value, into):
         match = pattern.fullmatch(name)
         if match:
             clean = checked(lambda sent: kind.rule(sent, match, into))(value)
-            name, clean = (clean.name, clean.value) if isinstance(clean, Moved) else (name, clean)
+            left = {clean.part or kind.part: clean.bad} if isinstance(clean, Partly) else {}
+            name, clean = (clean.name, clean.value) if isinstance(clean, Moved) else (name, clean.value if left else clean)
             clean = without_scripts(clean)
             if kind.place == "versions":
                 clean = {**clean, "revision": min(max(value.get("revision", 1), 0), MAX_REVISION) if type(value.get("revision", 1)) is int else 1}
-            return kind.place, name, clean
+            return kind.place, name, clean, left
     raise Damaged("This record is of a kind Citebase does not know.")
 
 
