@@ -371,13 +371,13 @@ async def _check_only(project: str, runs: list[dict] | None, panel_rows: dict | 
                          "Leave runs out, or save them without check_only.")
     slug = stg.clean_slug(project)
     meta = await hist.load_meta(slug) if await _exists(slug) else {}
-    warnings: list[str] = []
+    warnings: list[str] = hist.brand_left_out(brand)
     if panel_rows:
         be = await stg.get_backend()
         # A list without a project was left by a first save that was cut off: the real save replaces it.
         hist.check_frozen(await be.get(stg.key(slug, "panel")) if meta else None, panel_rows)
         known_brand = {**(meta.get("brand") or {}), **hist.clean_brand(brand)}
-        warnings = [*tools.cl.panel_warnings(panel_rows, known_brand), *(review or {}).get("problems", [])]
+        warnings = [*warnings, *tools.cl.panel_warnings(panel_rows, known_brand), *(review or {}).get("problems", [])]
     ready = not warnings
     return {"project": slug, "snapshots_saved": {}, "panel_prompts": len(panel_rows or {}),
             "snapshots_in_project": sorted(meta.get("snapshots") or {}), "brand": meta.get("brand", {}),

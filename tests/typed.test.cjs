@@ -97,3 +97,14 @@ test('words are a day old at most, and the sample keeps none', async () => {
   const u = tab(); root = form(); u.open('ann', {demo: true}).typed.guard(root, 'k'); type(root, 'Action', 'Sample'); await settle();
   assert.equal(u.kept.size, 0);
 });
+
+test('a form that was looked after once is let go when the place is open', async () => {
+  const CB = tab().open('ann'), old = form();
+  CB.typed.guard(old, 'shop/todo/new'); await settle();
+  CB.typed.forget();
+  CB.typed.keep('shop/todo/new', {Action: {now: 'Typed later', was: ''}});
+  await CB.typed.ready();
+  assert.equal(field(old, 'Action').value, '', 'the old form is not held and filled for the rest of the visit');
+  const now = form(); CB.typed.guard(now, 'shop/todo/new');
+  assert.equal(field(now, 'Action').value, 'Typed later');
+});

@@ -124,29 +124,54 @@
         stat('Sites citing rivals, not you', gap == null ? '–' : String(gap), gap ? 'Your outreach list' : 'Needs an AI check', '', !gap));
     }
 
+    function find(name) { return rowsFrom(state, d).filter(function (r) { return same(r.name, name); })[0] || null; }
+    // Whether the saved list already says what a change asked for: its answer was lost, but the save went through.
+    function isSaved(data) {
+      var tracked = trackedNames(rowsFrom(state, d)), sites = data.competitor_domains || {};
+      return (!data.competitors || (data.competitors.length === tracked.length && data.competitors.every(function (name) { return tracked.some(function (t) { return same(t, name); }); }))) &&
+        Object.keys(data.rename || {}).every(function (old) { return !!find(data.rename[old]); }) && !(data.remove || []).some(find) &&
+        Object.keys(sites).every(function (name) { var row = find(name); return !!row && domainOf(row) === cleanSite(sites[name]); });
+    }
+    // One row at a time is open. Its words stay with typed.js when another row is opened, and come back with it.
+    function shut() { if (open && open.words) open.words.stop(); open = null; }
+    function openRow(row, mode) { shut(); open = { id: row.name, mode: mode }; redraw(); }
     // Every change goes through here: one save at a time, the fresh list drawn after it, plain words on failure.
-    function save(data, done, focus) {
+    // from: where the words of this save were typed ('new' or 'edit'). They stay there until they are saved.
+    function save(data, done, focus, from) {
       if (busy) return Promise.resolve(false);
       busy = true; listCard.setAttribute('aria-busy', 'true'); tell('Saving…');
       listCard.querySelectorAll('button, input').forEach(function (el) { el.disabled = true; });
+      function saved() { return { message: CB.demo ? 'Practice only. Sign in to save.' : '', saved: true }; }
       var sent = CB.demo ? Promise.resolve().then(function () { return practise(state, data); })
         : CB.work(slug, 'onboarding_save', Object.assign({ revision: state.revision, step: 'competitors' }, data));
       return sent.then(function (next) {
-        state = next; open = null; after = focus || null;
-        if (!CB.demo) { CB.refresh(); CB.toast(done || 'Competitors saved'); }
-        return { message: CB.demo ? 'Practice only. Sign in to save.' : '', saved: true };
+        state = next;
+        return saved();
       }, function (e) {
-        var failed = { message: e.message || 'Could not save competitors.', bad: true, saved: false };
-        if (CB.demo || !staleList(e)) return failed;
-        // Someone changed the setup in another tab or from an assistant: show the saved list and ask again.
+        var stale = staleList(e), failed = { message: e.message || 'Could not save competitors.', bad: true, saved: false };
+        if (CB.demo || !(stale || CB.addBox.unsure(e))) return failed;
+        // Changed in another tab or by an assistant, or the answer got lost: the saved list says what is true now.
         return CB.work(slug, 'onboarding_get', {}).then(function (fresh) {
-          state = fresh; open = null;
-          return Object.assign(failed, { message: 'This list changed somewhere else. It is up to date now. Try again.' });
-        }, function () { return Object.assign(failed, { message: 'This list changed somewhere else. Reload the page and try again.' }); });
+          state = fresh;
+          if (isSaved(data)) return saved();
+          return Object.assign(failed, { message: stale ? 'This list changed somewhere else. It is up to date now.' : 'Citebase did not answer, so this was not saved.' });
+        }, function () { return stale ? Object.assign(failed, { message: 'This list changed somewhere else. Reload the page and try again.' }) : failed; });
       }).then(function (result) {
         busy = false; listCard.removeAttribute('aria-busy');
-        drawList(); tell(result.message, result.bad);
-        return result.saved;
+        if (result.saved) {
+          if (from === 'new') { form.name.value = form.site.value = ''; form.words.saved(); }
+          if (from === 'edit' && open) open.words.saved();
+          if (!open || open.mode !== 'edit' || from === 'edit') shut();
+          after = focus || null;
+          if (!CB.demo) { CB.refresh(); CB.toast(done || 'Competitors saved'); }
+        } else {
+          if (from) result.message += ' Your text is still here.';
+          if (!/try again|reload the page/i.test(result.message)) result.message += ' Try again.';
+          var field = from === 'new' ? form.name : from === 'edit' && open ? open.field : null;
+          if (field) after = function () { field.focus(); };
+        }
+        tell(result.message, result.bad);
+        drawList();
       });
     }
     function iconButton(icon, cls, label, run) {
@@ -173,11 +198,12 @@
           h('span', { 'aria-hidden': 'true', class: 'cx-lead-i', text: ahead ? '▲' : '✓' }),
           h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : 'You lead' }), h('span', { class: 'sr-only', text: said }))];
     }
+    function editKey(name) { return slug + '/rivals/edit/' + name; }
     function editTile(row) {
-      var name = h('input', { type: 'text', class: 'cx-edit-name', value: open.name == null ? row.name : open.name, maxlength: String(MAX_NAME), 'aria-label': 'Name for ' + row.name });
-      var site = h('input', { type: 'text', class: 'cx-edit-site', value: open.site == null ? domainOf(row) : open.site, maxlength: '253', inputmode: 'url', placeholder: 'website.com', 'aria-label': 'Website for ' + row.name });
+      var name = h('input', { type: 'text', class: 'cx-edit-name', value: row.name, maxlength: String(MAX_NAME), 'aria-label': 'Name for ' + row.name });
+      var site = h('input', { type: 'text', class: 'cx-edit-site', value: domainOf(row), maxlength: '253', inputmode: 'url', placeholder: 'website.com', 'aria-label': 'Website for ' + row.name });
       var back = focusRow(row.name, '.cx-edit-btn'), err = h('p', { class: 'cx-err', role: 'alert' });
-      function cancel() { open = null; redraw(back); }
+      function cancel() { open.words.discard(); shut(); redraw(back); }
       function submit(event) {
         if (event) event.preventDefault();
         var badName = nameError(name.value, rowsFrom(state, d), row), problem = badName || siteError(site.value);
@@ -185,20 +211,19 @@
         if (problem) { (badName ? name : site).focus(); return; }
         var data = editChange(row, name.value, site.value);
         if (!data) { cancel(); return; }
-        save(data, tidy(name.value) + ' saved', focusRow(tidy(name.value), '.cx-edit-btn'));
+        save(data, tidy(name.value) + ' saved', focusRow(tidy(name.value), '.cx-edit-btn'), 'edit');
       }
-      // A failed save draws the list again; what was typed stays in the fields.
-      name.addEventListener('input', function () { open.name = name.value; });
-      site.addEventListener('input', function () { open.site = site.value; });
       var form = h('form', { class: 'cx-edit', 'aria-label': 'Edit ' + row.name }, name, site,
         h('button', { type: 'submit', class: 'btn tiny', text: 'Save' }), h('button', { type: 'button', class: 'btn tiny ghost', text: 'Cancel', onclick: cancel }), err);
       form.addEventListener('submit', submit);
       form.addEventListener('keydown', function (event) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); } });
-      after = after || function () { name.focus(); name.select(); };
-      return h('li', { class: 'cx-tile is-open', 'data-rival': row.name }, J().badge(row.name), form);
+      open.field = name; open.site = site;
+      open.node = h('li', { class: 'cx-tile is-open', 'data-rival': row.name }, J().badge(row.name), form);
+      open.words = CB.addBox.guard(form, editKey(row.name));
+      if (!open.quiet) after = after || function () { name.focus(); name.select(); };
     }
     function removeTile(row, next) {
-      var keep = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Keep', onclick: function () { open = null; redraw(focusRow(row.name, '.cx-remove-btn')); } });
+      var keep = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Keep', onclick: function () { shut(); redraw(focusRow(row.name, '.cx-remove-btn')); } });
       after = after || function () { keep.focus(); };
       return h('li', { class: 'cx-tile is-open', 'data-rival': row.name }, J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name })),
         h('div', { class: 'cx-confirm', role: 'group', 'aria-label': 'Remove ' + row.name + '?' }, h('span', { class: 'qe-ask', text: 'Remove?' }),
@@ -207,7 +232,13 @@
           h('small', { class: 'qe-hint', text: 'Past results stay saved.' })));
     }
     function tile(row, scale, next, full) {
-      if (open && same(open.id, row.name)) return open.mode === 'edit' ? editTile(row) : removeTile(row, next);
+      if (open && same(open.id, row.name)) {
+        if (open.mode !== 'edit') return removeTile(row, next);
+        // The same row on every draw: a failed save, or a save elsewhere in this card, leaves its words alone.
+        if (!open.node) editTile(row);
+        open.node.querySelectorAll('button, input').forEach(function (el) { el.disabled = false; });
+        return open.node;
+      }
       var domain = domainOf(row), key = String(row.name).toLowerCase();
       var ai = share[key], est = traffic[domain] || traffic[key];
       var toggle = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Track ' + row.name + ' in AI checks', disabled: !row.selected && full });
@@ -224,33 +255,49 @@
         ai && you ? lane(row.name, ai.share, you.share, scale) : h('span', { class: 'cx-lane-none' }, h('span', { class: ai ? null : 'sr-only', text: ai ? 'In ' + CB.pct(ai.share) : 'Not compared yet' })),
         h('div', { class: 'cx-act' },
           h('label', { class: 'cx-switch', title: row.selected ? 'Tracked in AI checks' : full ? 'The list is full' : 'Paused' }, toggle, h('i', { class: 'cx-track', 'aria-hidden': 'true' })),
-          iconButton('edit', 'cx-edit-btn', 'Edit competitor: ' + row.name, function () { open = { id: row.name, mode: 'edit' }; redraw(); }),
-          iconButton('x', 'cx-remove-btn', 'Remove competitor: ' + row.name, function () { open = { id: row.name, mode: 'remove' }; redraw(); })),
+          iconButton('edit', 'cx-edit-btn', 'Edit competitor: ' + row.name, function () { openRow(row, 'edit'); }),
+          iconButton('x', 'cx-remove-btn', 'Remove competitor: ' + row.name, function () { openRow(row, 'remove'); })),
         h('span', { class: 'sr-only', text: facts + (row.reason ? '. ' + row.reason : '') }));
     }
 
-    function addForm(full) {
-      var name = h('input', { type: 'text', placeholder: full ? 'List is full' : 'Business name', 'aria-label': 'Competitor name', maxlength: String(MAX_NAME), disabled: full });
-      var site = h('input', { type: 'text', placeholder: 'website.com (optional)', 'aria-label': 'Competitor website', maxlength: '253', inputmode: 'url', disabled: full });
+    // The form to add one stays in the page while the list above it is drawn again, so what is typed in it is never lost.
+    function addForm() {
+      var name = h('input', { type: 'text', 'aria-label': 'Competitor name', maxlength: String(MAX_NAME) });
+      var site = h('input', { type: 'text', placeholder: 'website.com (optional)', 'aria-label': 'Competitor website', maxlength: '253', inputmode: 'url' });
       var err = h('p', { class: 'cx-err', role: 'alert' });
-      var btn = h('button', { type: 'submit', class: 'btn', disabled: full }, h('span', { text: 'Add competitor' }));
-      var form = h('form', { class: 'cx-add', 'aria-label': 'Add a competitor' }, name, site, btn, err);
-      form.addEventListener('submit', function (event) {
+      var btn = h('button', { type: 'submit', class: 'btn' }, h('span', { text: 'Add competitor' }));
+      var el = h('form', { class: 'cx-add', 'aria-label': 'Add a competitor' }, name, site, btn, err), box = h('div', { class: 'cx-add-box' }, el);
+      el.addEventListener('submit', function (event) {
         event.preventDefault(); err.textContent = '';
         var rows = rowsFrom(state, d), problem = nameError(name.value, rows) || siteError(site.value);
         if (problem) { err.textContent = problem; (nameError(name.value, rows) ? name : site).focus(); return; }
-        var typed = [name.value, site.value];
-        save(addChange(rows, name.value, site.value), tidy(name.value) + ' added', focusRow('', '.cx-add input')).then(function (saved) {
-          if (saved) return;
-          // The list was drawn again: put what was typed back so nothing is lost.
-          var fields = listCard.querySelectorAll('.cx-add input');
-          if (fields.length === 2 && !fields[0].disabled) { fields[0].value = typed[0]; fields[1].value = typed[1]; fields[0].focus(); }
-        });
+        save(addChange(rows, name.value, site.value), tidy(name.value) + ' added', focusRow('', '.cx-add input'), 'new');
       });
-      return form;
+      return { box: box, name: name, site: site, words: CB.addBox.guard(box, slug + '/rivals/new'), draw: function (full) {
+        // A full list locks empty fields only: words that wait there can still be read and copied.
+        name.setAttribute('placeholder', full ? 'List is full' : 'Business name');
+        CB.addBox.free(form.box);
+        name.disabled = full && !name.value; site.disabled = full && !site.value; btn.disabled = full;
+      } };
     }
 
+    // The competitor that was being edited is not on the list any more: its words move to the form below.
+    function rescue() {
+      if (!open || find(open.id)) return;
+      if (open.mode === 'edit' && open.words.changed()) {
+        var name = open.field.value, empty = !form.name.value && !form.site.value;
+        if (empty) {
+          form.name.value = name; form.site.value = open.site.value;
+          [form.name, form.site].forEach(function (field) { field.dispatchEvent(new Event('input', { bubbles: true })); });
+          open.words.saved();
+        }
+        tell('That competitor was removed somewhere else' + (empty ? '. Your text is in the form below.' : ', so “' + name + '” was not saved.'), true);
+        after = function () { form.name.focus(); };
+      }
+      shut();
+    }
     function drawList() {
+      rescue();
       var rows = rowsFrom(state, d), tracked = trackedNames(rows).length, full = tracked >= MAX;
       drawHero(rows);
       var peers = Object.keys(share).map(function (k) { return share[k].share; }).concat(you ? [you.share] : []);
@@ -268,7 +315,8 @@
           h('p', { class: 'sub', text: 'Looked for in every AI check.' })),
           h('div', { class: 'tools' }, h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': tracked + ' of ' + MAX + ' competitors tracked', text: tracked + ' of ' + MAX }),
             h('a', { class: 'btn ghost small', href: CB.nav ? CB.nav.href(slug, 'setup') : '#/p/' + encodeURIComponent(slug) + '/settings', text: 'Get suggestions' }))),
-        grid, addForm(full), status);
+        grid, form.box, status);
+      form.draw(full);
       var next = after; after = null;
       if (next && listCard.isConnected) next();
     }
@@ -282,7 +330,7 @@
       if (d.citation_gap && d.citation_gap.sites && d.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(d.citation_gap, d));
     }
 
-    var loading = CB.loadingView(listCard, 'Loading your competitors…');
+    var form = addForm(), loading = CB.loadingView(listCard, 'Loading your competitors…');
     drawHero(rowsFrom(null, d));
     drawAI();
     Promise.all([
@@ -298,6 +346,11 @@
         if (r.name) traffic[String(r.name).toLowerCase()] = r;
       });
       drawList();
+      // A competitor that was being edited on an earlier visit is open again, with its words.
+      if (CB.typed) CB.typed.ready().then(function () {
+        var row = open || busy ? null : rowsFrom(state, d).filter(function (r) { return CB.typed.kept(editKey(r.name)); })[0];
+        if (row) { open = { id: row.name, mode: 'edit', quiet: true }; drawList(); }
+      });
     });
   }
 

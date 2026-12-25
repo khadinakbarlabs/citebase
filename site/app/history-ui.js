@@ -25,11 +25,13 @@
     const add = h('button', {class: 'btn', type: 'submit', text: 'Add to-do'});
     const message = h('p', {class: 'form-err', role: 'alert'});
     form.append(input, add);
+    const words = CB.typed && CB.typed.guard(form, project + '/todo-list/new');
     async function save(step, status, control) {
       const address = location.hash;
       control.disabled = true;
       try {
         await CB.saveTodo(project, [{step, status}]);
+        if (control === add && words) words.saved();
         if (body.isConnected && location.hash === address) reload();
       } catch (error) { if (body.isConnected) { control.disabled = false; message.textContent = error.message; } }
     }

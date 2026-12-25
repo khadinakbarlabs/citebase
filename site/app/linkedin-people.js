@@ -30,7 +30,9 @@
       save.disabled = true;
       try {
         if (CB.demo) throw new Error('Sign in with Apify to save changes to your own project. The sample is read-only.');
-        await CB.work(project, 'people_message', {profileUrl:person.profileUrl, domain:site.domain, message:message.value});
+        const sent = message.value;
+        await CB.work(project, 'people_message', {profileUrl:person.profileUrl, domain:site.domain, message:sent});
+        if (words && message.value === sent) words.saved(); // What was typed while it was being saved is still unsaved.
         if (active()) CB.toast('Message saved');
       } catch (error) { if (active()) CB.toast(error.message, true); }
       finally { save.disabled = false; }
@@ -39,12 +41,14 @@
     const open = profile.test(person.profileUrl || '')
       ? h('a', {class:'btn ghost ext', href:person.profileUrl, target:'_blank', rel:'noopener noreferrer', text:'Open in LinkedIn'})
       : null;
-    return h('div', {class:'person'},
+    const row = h('div', {class:'person'},
       h('h5', {text:person.name + ' · ' + person.role}),
       person.headline ? note(person.headline) : null,
       person.location ? note(person.location) : null,
       h('label', {class:'field'}, h('span', {text:'Message'}), message), count,
       h('div', {class:'actions'}, copy, open, save));
+    const words = CB.typed && CB.typed.guard(row, project + '/people/' + site.domain + '/' + person.profileUrl);
+    return row;
   }
 
   function siteBlock(project, site, active) {

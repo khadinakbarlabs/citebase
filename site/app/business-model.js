@@ -133,7 +133,7 @@
       var key = x.toLowerCase();
       if (!x || seen.has(key)) return false;
       seen.add(key); return true;
-    }).slice(0, max);
+    }).slice(0, max || seen.size);
   }
   // "Couples, Offices" back to rows. A name that was already there keeps the page it was read on.
   function parseList(text, old, max) {
@@ -142,9 +142,9 @@
       return was ? Object.assign({}, was) : { name: name, url: '' };
     });
   }
-  // Other names people use, never the brand name itself.
+  // Other names people use, never the brand name itself. Too many are all given back: the form says so (business-card.js).
   function parseNames(text, brand) {
-    return splitNames(text, MAX.other_names + 1).filter(function (n) { return !same(n, brand); }).slice(0, MAX.other_names);
+    return splitNames(text).filter(function (n) { return !same(n, brand); });
   }
 
   /* ---------- one change on top of the newest facts ---------- */

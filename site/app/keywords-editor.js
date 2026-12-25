@@ -76,40 +76,58 @@
   /* ---------- the card ---------- */
   // opts: slug, state (from onboarding_get), onState(state) after every change, cls (card classes).
   function card(opts) {
-    var h = CB.h, slug = opts.slug, state = opts.state, busy = false, bulkOpen = false, after = null;
-    var root = h('section', { class: (opts.cls || 'card') + ' qe ke', 'aria-label': 'Keywords' });
-    var note = h('p', { class: 'qe-note', role: 'status' });
+    var h = CB.h, slug = opts.slug, state = opts.state, busy = false, after = null;
+    var note = h('p', { class: 'qe-note', role: 'status' }), top = h('div', { class: 'card-top qe-top' }), rest = h('div', { class: 'qe-rest' });
+    // The boxes stay in the page while everything around them is drawn again: what is typed in them is never lost.
+    var boxes = CB.addBox.create({ key: slug + '/keywords', maxlength: MAX_LENGTH, split: /[\n,]/, error: termError, known: known, summary: linesSummary, tell: tell,
+      words: { one: 'New keyword', placeholder: 'Add a keyword', add: 'Add keyword', several: 'Keywords, one per line', perLine: 'One keyword per line', known: 'That keyword is already on the list.' },
+      parse: function (text) { return parseLines(text, state); }, room: function () { return room(state); },
+      add: function (lines, from) { save({ add: lines }, null, from); } });
+    var root = h('section', { class: (opts.cls || 'card') + ' qe ke', 'aria-label': 'Keywords' }, top, boxes.els, note, rest);
     function tell(text, bad) { note.textContent = text || ''; note.classList.toggle('bad', !!bad); }
+    function known(text) { return tracked(state).some(function (r) { return same(r.term, tidy(text)); }); }
     function focusOn(selector, index) {
       return function () {
         var nodes = root.querySelectorAll(selector), node = nodes[Math.min(index || 0, nodes.length - 1)] || root.querySelector('.qe-new');
         if (node) node.focus();
       };
     }
+    // Whether the saved list already says what a change asked for: its answer was lost, but the save went through.
+    function isSaved(edit) { return (edit.add || []).every(known) && !(edit.remove != null && known(edit.remove)); }
     // Every change goes through here: one save at a time, the fresh list drawn after it, plain words on failure.
-    async function save(edit, done) {
+    // from: the box the words were typed in ('one' or 'several'). They stay there until they are saved.
+    async function save(edit, done, from) {
       if (busy) return;
       busy = true; root.setAttribute('aria-busy', 'true'); tell('Saving…');
       root.querySelectorAll('button, input, textarea').forEach(function (el) { el.disabled = true; });
-      var message = '', bad = false, data = change(state, edit);
+      var message = '', failure = null, data = change(state, edit);
       try {
         state = CB.demo ? practise(state, data) : await CB.work(slug, 'onboarding_save', Object.assign({ revision: state.revision }, data));
         if (opts.onState) opts.onState(state);
-        bulkOpen = false; after = done || null;
-        message = CB.demo ? 'Practice only. Sign in to save.' : 'Saved';
       } catch (error) {
-        bad = true; message = error.message || 'Could not save. Try again.';
-        if (!CB.demo && staleList(error)) {
-          // Someone changed the setup in another tab or from an assistant: show the saved list and ask again.
+        failure = error; message = error.message || 'Could not save.';
+        // Changed in another tab or by an assistant, or the answer got lost: the saved list says what is true now.
+        if (!CB.demo && (staleList(error) || CB.addBox.unsure(error))) {
           try {
             state = await CB.work(slug, 'onboarding_get', {});
             if (opts.onState) opts.onState(state);
-            message = 'This list changed somewhere else. It is up to date now. Try again.';
-          } catch (_) { message = 'This list changed somewhere else. Reload the page and try again.'; }
+            message = staleList(error) ? 'This list changed somewhere else. It is up to date now.' : 'Citebase did not answer, so this was not saved.';
+            if (isSaved(edit)) failure = null;
+          } catch (_) { if (staleList(error)) message = 'This list changed somewhere else. Reload the page and try again.'; }
         }
       }
+      var left = from ? boxes.settle(from) : 0;
+      if (!failure) {
+        message = CB.demo ? 'Practice only. Sign in to save.' : left ? 'Saved ' + edit.add.length + '. ' + left + (left === 1 ? ' line is' : ' lines are') + ' still in the box, not added.' : 'Saved';
+        after = done || (from ? function () { boxes.focus(left ? 'several' : 'one'); } : null);
+      } else {
+        if (from) message += ' Your text is still here.';
+        if (!/try again|reload the page/i.test(message)) message += ' Try again.';
+        if (from) after = function () { boxes.focus(from); };
+      }
       busy = false; root.removeAttribute('aria-busy');
-      draw(); tell(message, bad);
+      tell(message, !!failure);
+      draw();
     }
     function row(item, index, list) {
       var label = 'Remove keyword: ' + item.term;
@@ -118,55 +136,22 @@
         list.length > 1 ? h('div', { class: 'qe-row-act' }, h('button', { type: 'button', class: 'icon-btn qe-remove', 'aria-label': label, title: 'Remove',
           onclick: function () { save({ remove: item.term }, focusOn('.qe-remove', index)); } }, CB.icon('x', 'ic'))) : null);
     }
-    function addOne(full) {
-      var field = h('input', { type: 'text', class: 'qe-new', maxlength: String(MAX_LENGTH), placeholder: full ? 'List is full' : 'Add a keyword', 'aria-label': 'New keyword', disabled: full });
-      var add = h('button', { type: 'button', class: 'btn small', text: 'Add', 'aria-label': 'Add keyword', disabled: full });
-      var submit = function () {
-        var problem = termError(field.value);
-        if (problem) { tell(problem, true); field.focus(); return; }
-        if (tracked(state).some(function (r) { return same(r.term, tidy(field.value)); })) { tell('That keyword is already on the list.', true); field.focus(); return; }
-        save({ add: [field.value] }, focusOn('.qe-new'));
-      };
-      add.addEventListener('click', submit);
-      field.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); submit(); } });
-      var several = h('button', { type: 'button', class: 'btn small ghost qe-several', text: 'Paste several', 'aria-expanded': String(bulkOpen), disabled: full,
-        onclick: function () { bulkOpen = !bulkOpen; after = bulkOpen ? focusOn('.qe-bulk textarea') : focusOn('.qe-several'); draw(); } });
-      return h('div', { class: 'question-add qe-add' }, field, add, several);
-    }
-    function bulk() {
-      var area = h('textarea', { rows: '4', 'aria-label': 'Keywords, one per line', placeholder: 'One keyword per line' });
-      var count = h('small', { class: 'qe-hint', 'aria-live': 'polite' });
-      var add = h('button', { type: 'button', class: 'btn small', text: 'Add all', disabled: true });
-      function read() {
-        var parsed = parseLines(area.value, state);
-        count.textContent = area.value.trim() ? linesSummary(parsed) : 'Up to ' + room(state) + ' more.';
-        add.disabled = !parsed.add.length; add.textContent = parsed.add.length ? 'Add ' + parsed.add.length : 'Add all';
-        return parsed;
-      }
-      area.addEventListener('input', read);
-      add.addEventListener('click', function () { var parsed = read(); if (parsed.add.length) save({ add: parsed.add }, focusOn('.qe-new')); });
-      read();
-      return h('div', { class: 'qe-bulk' }, area, h('div', { class: 'qe-bulk-foot' }, count, add));
-    }
     function draw() {
       var list = tracked(state), found = ideas(state), full = list.length >= MAX;
       var counter = h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': list.length + ' of ' + MAX + ' keywords used', text: list.length + ' of ' + MAX });
-      var parts = [h('div', { class: 'card-top qe-top' }, h('div', {}, h('h3', { text: 'Keywords' }),
-        h('p', { class: 'sub', text: 'Searches you want to show up for.' })), counter), addOne(full)];
-      if (bulkOpen && !full) parts.push(bulk());
-      parts.push(note);
-      parts.push(list.length ? h('ul', { class: 'qe-list', 'aria-label': 'Keywords' }, list.map(row))
-        : h('p', { class: 'qe-empty', text: 'No keywords yet. Add your first one above.' }));
+      top.replaceChildren(h('div', {}, h('h3', { text: 'Keywords' }), h('p', { class: 'sub', text: 'Searches you want to show up for.' })), counter);
+      boxes.draw();
+      var parts = [list.length ? h('ul', { class: 'qe-list', 'aria-label': 'Keywords' }, list.map(row))
+        : h('p', { class: 'qe-empty', text: 'No keywords yet. Add your first one above.' })];
       if (found.length) parts.push(h('div', { class: 'qe-ideas' }, h('h4', { text: 'Suggested' }),
         h('ul', { class: 'qe-idea-list', 'aria-label': 'Suggested keywords' }, found.map(function (item, i) {
           return h('li', {}, h('button', { type: 'button', class: 'chip-btn qe-idea', disabled: full, title: item.reason || null, 'aria-label': 'Add keyword: ' + item.term,
             onclick: function () { save({ add: [item.term] }, focusOn('.qe-idea', i)); } }, CB.icon('plus', 'ic'), h('span', { text: item.term })));
         }))));
-      root.replaceChildren.apply(root, parts);
+      rest.replaceChildren.apply(rest, parts);
       var next = after; after = null;
       if (next && root.isConnected) next();
     }
-    tell('');
     draw();
     return root;
   }

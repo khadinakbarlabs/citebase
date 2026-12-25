@@ -63,12 +63,15 @@
       go.disabled = true; msg.textContent = 'Checking the run…';
       try {
         const r = await CB.work(slug, 'speed_import', {run_id:id.value.trim()});
+        if (words) words.saved();
         msg.textContent = r.already ? 'This run was already imported.' : 'Saved results for ' + r.imported + ' pages.';
         CB.refresh(); if (reload) reload();
       } catch (e) { msg.textContent = e.message || 'Could not import the run.'; }
       finally { go.disabled = false; }
     }});
-    return h('div', {class:'speed-import'}, id, go, msg);
+    const box = h('div', {class:'speed-import'}, id, go, msg);
+    const words = CB.typed && CB.typed.guard(box, slug + '/speed-import');
+    return box;
   }
 
   function speed(slug) {

@@ -82,10 +82,16 @@
   // opts: slug, state (from onboarding_get), onState(state) after every change, cls (card classes), ideas (searches to suggest).
   // mount() also takes onLoad(state).
   function card(opts) {
-    var h = CB.h, slug = opts.slug, state = opts.state, busy = false, open = null, bulkOpen = false, after = null;
-    var root = h('section', { class: (opts.cls || 'card') + ' qe', 'aria-label': 'Tracked questions' });
-    var note = h('p', { class: 'qe-note', role: 'status' });
+    var h = CB.h, slug = opts.slug, state = opts.state, busy = false, open = null, after = null;
+    var note = h('p', { class: 'qe-note', role: 'status' }), top = h('div', { class: 'card-top qe-top' }), rest = h('div', { class: 'qe-rest' });
+    // The boxes stay in the page while everything around them is drawn again: what is typed in them is never lost.
+    var boxes = CB.addBox.create({ key: slug + '/questions', maxlength: MAX_LENGTH, split: '\n', error: wordingError, known: known, summary: linesSummary, tell: tell,
+      words: { one: 'New question', placeholder: 'Add a buyer question', add: 'Add question', several: 'Questions, one per line', perLine: 'One question per line', known: 'That question is already on the list.' },
+      parse: function (text) { return parseLines(text, state.questions); }, room: function () { return room(state.questions); },
+      add: function (lines, from) { save(chunks(lines.map(tidy), PER_SAVE).map(function (part) { return { add: part }; }), null, { from: from }); } });
+    var root = h('section', { class: (opts.cls || 'card') + ' qe', 'aria-label': 'Tracked questions' }, top, boxes.els, note, rest);
     function tell(text, bad) { note.textContent = text || ''; note.classList.toggle('bad', !!bad); }
+    function known(text) { return (state.questions || []).some(function (q) { return wording(q).toLowerCase() === tidy(text).toLowerCase(); }); }
     function iconButton(icon, cls, label, run) {
       return h('button', { type: 'button', class: 'icon-btn ' + cls, 'aria-label': label, title: label.split(':')[0], onclick: run }, CB.icon(icon, 'ic'));
     }
@@ -99,62 +105,97 @@
       if (CB.demo) return practise(state, change, Date.now());
       return CB.work(slug, 'questions_update', Object.assign({ revision: state.revision }, change));
     }
+    function focusField(field) { return function () { field.focus(); }; }
+    // Whether the saved list already says what a change asked for: its answer was lost, but the save went through.
+    function isSaved(change) {
+      return !unsaved(state) && (change.add || []).every(function (q) { return known(typeof q === 'string' ? q : q.prompt); }) &&
+        (change.edit || []).every(function (e) { return known(e.prompt); }) &&
+        (change.remove || []).every(function (id) { return !(state.questions || []).some(function (q) { return q.prompt_id === id; }); });
+    }
+    function linesIn(changes) { return changes.reduce(function (n, change) { return n + (change.add || []).length; }, 0); }
     // Every change goes through here: one save at a time, the fresh list drawn after it, plain words on failure.
-    async function save(changes, done, fallback) {
+    // how.from: where the words of this save were typed ('one', 'several' or 'edit'). They stay there until they are saved.
+    // how.fallback: the same change for a service that does not know "edit" yet.
+    async function save(changes, done, how) {
       if (busy) return;
       busy = true; root.setAttribute('aria-busy', 'true'); tell('Saving…');
       root.querySelectorAll('button, input, textarea').forEach(function (el) { el.disabled = true; });
-      var message = '', bad = false;
+      var from = how && how.from, box = from === 'one' || from === 'several', waiting = changes.slice(), failure = null, message = '';
       try {
-        for (var i = 0; i < changes.length; i++) {
-          try { state = await send(changes[i]); }
+        while (waiting.length) {
+          try { state = await send(waiting[0]); }
           catch (error) {
-            if (!(fallback && rewordUnsupported(error))) throw error;
-            state = await send(fallback);
+            if (!(how && how.fallback && rewordUnsupported(error))) throw error;
+            state = await send(how.fallback);
           }
+          waiting.shift();
           if (opts.onState) opts.onState(state);
         }
-        open = null; bulkOpen = false; after = done || null;
-        message = CB.demo ? 'Practice only. Sign in to save.' : 'Saved';
       } catch (error) {
-        bad = true; message = error.message || 'Could not save. Try again.';
-        if (!CB.demo && staleList(error)) {
-          // Someone changed the list in another tab or from an assistant: show the saved list and ask again.
+        failure = error; message = error.message || 'Could not save.';
+        // Changed in another tab or by an assistant, or the answer got lost: the saved list says what is true now.
+        if (!CB.demo && (staleList(error) || CB.addBox.unsure(error))) {
           try {
             state = await CB.work(slug, 'onboarding_get', {});
             if (opts.onState) opts.onState(state);
-            open = null; message = 'This list changed somewhere else. It is up to date now. Try again.';
-          } catch (_) { message = 'This list changed somewhere else. Reload the page and try again.'; }
+            message = staleList(error) ? 'This list changed somewhere else. It is up to date now.' : 'Citebase did not answer, so this was not saved.';
+            waiting = waiting.filter(function (change) { return !isSaved(change); });
+            if (!waiting.length) failure = null;
+          } catch (_) { if (staleList(error)) message = 'This list changed somewhere else. Reload the page and try again.'; }
         }
       }
+      var added = linesIn(changes) - linesIn(waiting), left = box ? boxes.settle(from) : 0;
+      if (!failure) {
+        if (from === 'edit' && open) open.words.saved();
+        if (!open || open.mode !== 'edit' || from === 'edit') shut();
+        message = CB.demo ? 'Practice only. Sign in to save.' : left ? 'Saved ' + added + '. ' + left + (left === 1 ? ' line is' : ' lines are') + ' still in the box, not added.' : 'Saved';
+        after = done || (box ? function () { boxes.focus(left ? 'several' : 'one'); } : null);
+      } else {
+        if (from) message += ' Your text is still here.';
+        if (box && added) message = 'Saved ' + added + ' of ' + linesIn(changes) + '. The rest is still in the box. ' + (failure.message || '');
+        else if (!/try again|reload the page/i.test(message)) message += ' Try again.';
+        if (box) after = function () { boxes.focus(from); };
+        else if (from === 'edit' && open) after = focusField(open.field);
+      }
       busy = false; root.removeAttribute('aria-busy');
-      draw(); tell(message, bad);
+      tell(message, !!failure);
+      draw();
+    }
+    // One row at a time is open. Its words stay with typed.js when another row is opened, and come back with it.
+    function shut() { if (open && open.words) open.words.stop(); open = null; }
+    function openRow(q, mode) { shut(); open = { id: q.prompt_id, mode: mode }; after = null; draw(); }
+    function editKey(q) { return slug + '/questions/edit/' + q.prompt_id; }
+    function editRow(q, index) {
+      var text = wording(q), field = h('input', { type: 'text', class: 'qe-edit-input', value: text, maxlength: String(MAX_LENGTH), 'aria-label': 'New wording for: ' + text });
+      function cancel() { open.words.discard(); shut(); after = focusOn('.qe-edit', index); draw(); }
+      function submit() {
+        var problem = wordingError(field.value);
+        if (problem) { tell(problem, true); field.focus(); return; }
+        if (tidy(field.value) === text) { cancel(); return; }
+        save([rewordChange(q, field.value)], focusOn('.qe-edit', index), { from: 'edit', fallback: rewordFallback(q, field.value) });
+      }
+      field.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') { event.preventDefault(); submit(); }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
+      });
+      open.field = field;
+      open.node = h('li', { class: 'qe-row is-open' }, field,
+        h('div', { class: 'qe-row-act' }, h('button', { type: 'button', class: 'btn tiny', text: 'Save', onclick: submit }),
+          h('button', { type: 'button', class: 'btn tiny ghost', text: 'Cancel', onclick: cancel })),
+        h('small', { class: 'qe-hint', text: 'New wording starts fresh in reports.' }));
+      open.words = CB.addBox.guard(open.node, editKey(q));
+      if (!open.quiet) after = after || function () { field.focus(); field.select(); };
     }
     function row(q, index, tracked) {
       var text = wording(q), isOpen = open && open.id === q.prompt_id;
       if (isOpen && open.mode === 'edit') {
-        var field = h('input', { type: 'text', class: 'qe-edit-input', value: open.draft == null ? text : open.draft, maxlength: String(MAX_LENGTH), 'aria-label': 'New wording for: ' + text });
-        var submit = function () {
-          var problem = wordingError(field.value);
-          if (problem) { tell(problem, true); field.focus(); return; }
-          if (tidy(field.value) === text) { open = null; after = focusOn('.qe-edit', index); draw(); return; }
-          save([rewordChange(q, field.value)], focusOn('.qe-edit', index), rewordFallback(q, field.value));
-        };
-        var cancel = function () { open = null; after = focusOn('.qe-edit', index); draw(); };
-        // A failed save draws the card again; what was typed stays in the field.
-        field.addEventListener('input', function () { open.draft = field.value; });
-        field.addEventListener('keydown', function (event) {
-          if (event.key === 'Enter') { event.preventDefault(); submit(); }
-          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
-        });
-        after = after || function () { field.focus(); field.select(); };
-        return h('li', { class: 'qe-row is-open' }, field,
-          h('div', { class: 'qe-row-act' }, h('button', { type: 'button', class: 'btn tiny', text: 'Save', onclick: submit }),
-            h('button', { type: 'button', class: 'btn tiny ghost', text: 'Cancel', onclick: cancel })),
-          h('small', { class: 'qe-hint', text: 'New wording starts fresh in reports.' }));
+        // The same row on every draw: a failed save, or a save elsewhere in this card, leaves its words alone.
+        if (!open.node) editRow(q, index);
+        open.node.querySelectorAll('button, input').forEach(function (el) { el.disabled = false; });
+        return open.node;
       }
       if (isOpen && open.mode === 'remove') {
-        var keep = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Keep', onclick: function () { open = null; after = focusOn('.qe-remove', index); draw(); } });
+        var keep = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Keep', onclick: function () { shut(); after = focusOn('.qe-remove', index); draw(); } });
         after = after || function () { keep.focus(); };
         return h('li', { class: 'qe-row is-open' }, h('span', { class: 'qe-text', text: text }),
           h('div', { class: 'qe-row-act', role: 'group', 'aria-label': 'Remove this question?' }, h('span', { class: 'qe-ask', text: 'Remove?' }),
@@ -164,52 +205,27 @@
       }
       return h('li', { class: 'qe-row' }, h('span', { class: 'qe-text', text: text }),
         h('div', { class: 'qe-row-act' },
-          iconButton('edit', 'qe-edit', 'Edit question: ' + text, function () { open = { id: q.prompt_id, mode: 'edit' }; after = null; draw(); }),
+          iconButton('edit', 'qe-edit', 'Edit question: ' + text, function () { openRow(q, 'edit'); }),
           // The service keeps at least one question, so the last one can be reworded but not removed.
-          tracked.length > 1 ? iconButton('x', 'qe-remove', 'Remove question: ' + text, function () { open = { id: q.prompt_id, mode: 'remove' }; after = null; draw(); }) : null));
+          tracked.length > 1 ? iconButton('x', 'qe-remove', 'Remove question: ' + text, function () { openRow(q, 'remove'); }) : null));
     }
-    function addOne(full) {
-      var field = h('input', { type: 'text', class: 'qe-new', maxlength: String(MAX_LENGTH), placeholder: full ? 'List is full' : 'Add a buyer question', 'aria-label': 'New question', disabled: full });
-      var add = h('button', { type: 'button', class: 'btn small', text: 'Add', 'aria-label': 'Add question', disabled: full });
-      var submit = function () {
-        var problem = wordingError(field.value);
-        if (problem) { tell(problem, true); field.focus(); return; }
-        if ((state.questions || []).some(function (q) { return wording(q).toLowerCase() === tidy(field.value).toLowerCase(); })) {
-          tell('That question is already on the list.', true); field.focus(); return;
-        }
-        save([{ add: [tidy(field.value)] }], focusOn('.qe-new'));
-      };
-      add.addEventListener('click', submit);
-      field.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); submit(); } });
-      var several = h('button', { type: 'button', class: 'btn small ghost qe-several', text: 'Paste several', 'aria-expanded': String(bulkOpen), disabled: full,
-        onclick: function () { bulkOpen = !bulkOpen; after = bulkOpen ? focusOn('.qe-bulk textarea') : focusOn('.qe-several'); draw(); } });
-      return h('div', { class: 'question-add qe-add' }, field, add, several);
-    }
-    function bulk(tracked) {
-      var area = h('textarea', { rows: '4', 'aria-label': 'Questions, one per line', placeholder: 'One question per line' });
-      var count = h('small', { class: 'qe-hint', 'aria-live': 'polite' });
-      var add = h('button', { type: 'button', class: 'btn small', text: 'Add all', disabled: true });
-      function read() {
-        var parsed = parseLines(area.value, tracked);
-        count.textContent = area.value.trim() ? linesSummary(parsed) : 'Up to ' + room(tracked) + ' more.';
-        add.disabled = !parsed.add.length; add.textContent = parsed.add.length ? 'Add ' + parsed.add.length : 'Add all';
-        return parsed;
+    // The question that was being reworded is not on the list any more: its words move to the box above.
+    function rescue() {
+      if (!open || (state.questions || []).some(function (q) { return q.prompt_id === open.id; })) return;
+      if (open.mode === 'edit' && open.words.changed()) {
+        boxes.take(open.field.value); open.words.saved();
+        tell('That question was removed somewhere else. Your wording is in the box above.', true);
+        after = function () { boxes.focus('one'); };
       }
-      area.addEventListener('input', read);
-      add.addEventListener('click', function () {
-        var parsed = read();
-        if (parsed.add.length) save(chunks(parsed.add, PER_SAVE).map(function (part) { return { add: part }; }), focusOn('.qe-new'));
-      });
-      read();
-      return h('div', { class: 'qe-bulk' }, area, h('div', { class: 'qe-bulk-foot' }, count, add));
+      shut();
     }
     function draw() {
+      rescue();
       var tracked = state.questions || [], ideas = offers(state, opts.ideas), full = tracked.length >= MAX, draft = unsaved(state), used = savedCount(state);
       var counter = h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': used + ' of ' + MAX + ' questions used', text: used + ' of ' + MAX });
-      var parts = [h('div', { class: 'card-top qe-top' }, h('div', {}, h('h3', { text: 'Tracked questions' }),
-        h('p', { class: 'sub', text: 'Asked in every AI check.' })), counter), addOne(full)];
-      if (bulkOpen && !full) parts.push(bulk(tracked));
-      parts.push(note);
+      top.replaceChildren(h('div', {}, h('h3', { text: 'Tracked questions' }), h('p', { class: 'sub', text: 'Asked in every AI check.' })), counter);
+      boxes.draw();
+      var parts = [];
       if (draft) parts.push(h('div', { class: 'qe-draft' }, h('p', { text: 'Suggested from your website. Not saved yet.' }),
         h('button', { type: 'button', class: 'btn small qe-keep', text: tracked.length === 1 ? 'Save this question' : 'Save these ' + tracked.length,
           onclick: function () { save([keepChange(state)], focusOn('.qe-new')); } })));
@@ -220,12 +236,16 @@
           return h('li', {}, h('button', { type: 'button', class: 'chip-btn qe-idea', disabled: full, title: q.reason || null, 'aria-label': 'Add question: ' + q.prompt,
             onclick: function () { save([{ add: [{ prompt: q.prompt, type: q.type, topic: q.topic }] }], focusOn('.qe-idea', i)); } }, CB.icon('plus', 'ic'), h('span', { text: q.prompt })));
         }))));
-      root.replaceChildren.apply(root, parts);
+      rest.replaceChildren.apply(rest, parts);
       var next = after; after = null;
       if (next && root.isConnected) next();
     }
-    tell('');
     draw();
+    // A question that was being reworded on an earlier visit is open again, with its words.
+    if (CB.typed) CB.typed.ready().then(function () {
+      var q = open || busy ? null : (state.questions || []).filter(function (q) { return CB.typed.kept(editKey(q)); })[0];
+      if (q) { open = { id: q.prompt_id, mode: 'edit', quiet: true }; draw(); }
+    });
     return root;
   }
 
