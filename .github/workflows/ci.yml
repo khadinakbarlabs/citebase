@@ -102,9 +102,9 @@ jobs:
       matrix:
         include:
           - browser: webkit
-            walks: first_day right_numbers right_results setup setup_trouble
+            walks: first_day right_numbers right_results setup setup_trouble small_screens
           - browser: firefox
-            walks: first_day
+            walks: first_day right_numbers setup small_screens
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

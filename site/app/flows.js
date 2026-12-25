@@ -46,7 +46,7 @@
     if (!window.MutationObserver) return;
     var says = '[role="alert"], [role="status"], [aria-live]', pressed = false;
     foot.addEventListener('click', function () { pressed = true; }, true);
-    ['pointerdown', 'keydown', 'wheel'].forEach(function (act) {
+    ['pointerdown', 'keydown', 'wheel', 'click'].forEach(function (act) { // a click comes with every press, also where no pointer is told
       dlg.addEventListener(act, function (event) { if (!foot.contains(event.target)) pressed = false; }, { capture: true, passive: true });
     });
     new MutationObserver(function (changes) {
