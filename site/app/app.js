@@ -378,16 +378,50 @@
     if (recounts.get(id)) showRecount(shell, id);
     if (CB.demo || !d.recount_due || !name || recounts.has(id)) return;
     recounts.set(id, null);
+    var moved = false;
     CB.tool('save_results', { project: shell.slug, brand: { name: name } }).then(function (r) {
-      var c = r.rescored, moved = c && (c.recommended_before !== c.recommended_after || c.named_before !== c.named_after);
+      var c = r.rescored; moved = !!c && (c.recommended_before !== c.recommended_after || c.named_before !== c.named_after);
       if (moved) recounts.set(id, { title: 'Your numbers were counted again', text: 'Citebase now counts answers more strictly. ' + CB.brandDetails.rescoreText(c) + ' Nothing was asked again.' });
     }, function () {
       recounts.set(id, { title: 'Your numbers still use the older counting', text: 'Citebase could not count your saved answers again. It tries once more the next time you open the dashboard.' });
     }).then(function () {
       if (account !== CB.sessionId()) return;
       CB.refresh();
-      if (mountedProject === shell) route();
+      if (mountedProject !== shell) return;
+      // Not counted: the numbers on the page are still the saved ones, so the note is enough.
+      if (recounts.get(id) && !moved) showRecount(shell, id); else arrived(shell, moved);
     });
+  }
+
+  /* ---------- a page that changes by itself ---------- */
+  // Results came in while the project is open. The new page is read first, because the person may start typing while it
+  // is on its way. It is shown at once only when that takes nothing from them; else one line offers it (redraw.js).
+  // worthTelling: false when nothing on the page would look different.
+  function arrived(shell, worthTelling) {
+    function open() { return shell === mountedProject && shell.live.isConnected; }
+    function ready(read) {
+      if (!open()) return;
+      if (read && !CB.redraw.busy()) showNew(); else if (worthTelling) offerNew(shell);
+    }
+    CB.history(shell.slug).then(function () { ready(true); }, function () { ready(false); });
+  }
+  function showNew() { var back = CB.redraw.keepPlace(); route(); back(); }
+  // The line stays in sight while the page is scrolled. On phones it sticks below the top bar, whose height depends on the page.
+  function belowTopBar(el) {
+    var bar = document.getElementById('side');
+    function place() { el.style.top = (window.innerWidth <= 600 ? bar.offsetHeight : 0) + 8 + 'px'; }
+    place();
+    if (!window.ResizeObserver) return;
+    var watch = new ResizeObserver(function () { if (el.isConnected) place(); else watch.disconnect(); });
+    watch.observe(bar);
+  }
+  function offerNew(shell) {
+    // The line takes the place of "AI check finished". A check that is still running keeps its own box.
+    var done = shell.live.querySelector('.livebox.good');
+    if (done) done.remove();
+    belowTopBar(shell.news);
+    CB.clear(shell.news).appendChild(h('div', { class: 'livebox good news-line' }, h('b', { text: 'New results are in' }),
+      h('button', { type: 'button', class: 'btn ghost small', text: 'Show them', onclick: function () { showNew(); main.focus({ preventScroll: true }); } })));
   }
   function showRecount(shell, id) {
     var note = h('div', { class: 'livebox recounted', role: 'status' }, h('div', {}, h('b', { text: recounts.get(id).title }), h('span', { text: recounts.get(id).text })),
@@ -484,9 +518,9 @@
     // "Your first week" in the sidebar, under the project pages, until every step is done or it is hidden.
     // It is drawn once its follow-on steps are known (setWeek), so its count never jumps.
     var weekHost = navigation.node.appendChild(h('div', { class: 'cb-setup-host' }));
-    var live = h('div', { class: 'live', role: 'status' });
-    main.appendChild(h('div', { class: 'project-layout' }, h('div', { class: 'project-content' }, live, body)));
-    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live, weekHost: weekHost };
+    var live = h('div', { class: 'live', role: 'status' }), news = h('div', { class: 'news', role: 'status' });
+    main.appendChild(h('div', { class: 'project-layout' }, h('div', { class: 'project-content' }, news, live, body)));
+    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live, news: news, weekHost: weekHost };
   }
   // Small tabs inside a page that holds more than one older section (AI answers, Google, Settings, Home › To-do).
   function sectionTabs(slug, page, section) {
@@ -519,7 +553,8 @@
     CB.clear(shell.body); CB.untip();
     var tabs = sectionTabs(shell.slug, page, tab);
     if (tabs) shell.body.appendChild(tabs);
-    var views = { setup: CB.onboarding, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
+    // On this page a saved fact draws everything again: the person stays where they were.
+    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
       todo: tabTodo, evidence: CB.workUI.evidence, outreach: CB.workUI.outreach, connections: CB.connectionsUI.render,
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
       schedules: CB.projectPages.schedules, all: CB.settingsUI.all, assistants: CB.settingsUI.assistants,
@@ -541,11 +576,11 @@
       live.awaitingCheck = false;
       if (!st || !document.body.contains(live)) return;
       CB.clear(live);
-      if (st.gone) { route(); return; }   // finished in another tab or device: show its saved results
+      if (st.gone) { if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
       if (st.imported || st.error) {
         live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
-          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '". The charts below are up to date.' })));
-        if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected) route(); }, 1200);
+          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '".' })));
+        if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected && mountedProject) arrived(mountedProject, true); }, 1200);
         if (st.retry) watchTimer = setTimeout(function () { watchRuns(slug, live); }, 60000);
         return;
       }

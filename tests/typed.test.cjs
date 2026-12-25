@@ -137,3 +137,14 @@ test('words come back into sight, also inside a closed part', async () => {
   root = form(); const box = fold(root); t.open('ann').typed.guard(root, 'k'); await settle();
   assert.equal(field(root, 'Note').value, 'Deep inside'); assert.equal(box.open, true);
 });
+
+test('a form that was looked after once is let go when the place is open', async () => {
+  const CB = tab().open('ann'), old = form();
+  CB.typed.guard(old, 'shop/todo/new'); await settle();
+  CB.typed.forget();
+  CB.typed.keep('shop/todo/new', {Action: {now: 'Typed later', was: ''}});
+  await CB.typed.ready();
+  assert.equal(field(old, 'Action').value, '', 'the old form is not held and filled for the rest of the visit');
+  const now = form(); CB.typed.guard(now, 'shop/todo/new');
+  assert.equal(field(now, 'Action').value, 'Typed later');
+});

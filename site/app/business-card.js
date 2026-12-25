@@ -2,7 +2,8 @@
    setup report (setup-report.js, nothing is saved yet) and Settings › Project setup (about-website.js, each change is
    saved). Rules and limits: business-model.js. All text is set with textContent.
    ctx: {get() -> facts, set(field, value, before) -> nothing or a promise that rejects (before: the value the change was
-   made from, as other changes may be saved in between), readOnly, instant (pick lists that are still empty are open at
+   made from, as other changes may be saved in between), typed(part) -> the name under which typed.js keeps what is
+   typed and not saved in one form (Settings only: the setup report keeps its own draft), readOnly, instant (pick lists that are still empty are open at
    once), unread() -> bool (the site was never read), only (fields to show), namesExtra(readForm) -> node under the names}. */
 (function () {
   'use strict';
@@ -16,6 +17,11 @@
   }
   function outLink(url, text, label) {
     return h('a', { class: 'bz-source', href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': label + ' (opens in a new tab)' }, text, CB.icon('ext', 'ic'));
+  }
+  // The words of one open form, kept by typed.js where ctx asks for it. done(saved): the form closes.
+  function keepWords(ctx, node, part) {
+    var words = ctx.typed && CB.typed ? CB.typed.guard(node, ctx.typed(part)) : null;
+    return { stop: function () { if (words) words.stop(); }, done: function (saved) { if (words) { words[saved ? 'saved' : 'discard'](); words.stop(); } } };
   }
   function plainError(e) { return (e && e.message) || 'This could not be saved. Try again.'; }
 
@@ -70,13 +76,17 @@
   var M = CB.businessModel;
   function kinds() { return M.KINDS.map(function (k) { return { code: k[0], name: k[1] }; }); }
   function placeOf(nameOf) { return function (code) { return code ? { code: code, name: nameOf(code) || code.toUpperCase(), why: '' } : null; }; }
+  // Too many is said, never cut off without a word.
+  function upTo(max) {
+    return function (rows) { return rows.length > max ? 'You typed ' + rows.length + '. Citebase keeps up to ' + max + ' here. Take out ' + (rows.length - max) + '.' : ''; };
+  }
   function list(max) {
-    return { hint: 'Separate them with commas. Up to ' + max + '.', text: M.listText, parse: function (text, b, field) { return M.parseList(text, b[field], max); } };
+    return { hint: 'Separate them with commas. Up to ' + max + '.', text: M.listText, parse: function (text, b, field) { return M.parseList(text, b[field]); }, check: upTo(max) };
   }
   var FACTS = [
     { key: 'name', label: 'Name', ask: 'Add the name people know you by.', max: M.MAX.name, check: function (v) { return v ? '' : 'Your business needs a name.'; } },
-    { key: 'other_names', label: 'Other names', ask: 'Add a short name or an old name.', hint: 'Separate them with commas. Citebase looks for these in AI answers too.',
-      text: M.listText, parse: function (text, b) { return M.parseNames(text, b.name); } },
+    { key: 'other_names', label: 'Other names', ask: 'Add a short name or an old name.', hint: 'Separate them with commas. Up to ' + M.MAX.other_names + '. Citebase looks for these in AI answers too.',
+      text: M.listText, parse: function (text, b) { return M.parseNames(text, b.name); }, check: upTo(M.MAX.other_names) },
     { key: 'summary', label: 'In one line', ask: 'Say what you do in one line.', max: M.MAX.summary, long: true },
     Object.assign({ key: 'kind', label: 'Type', ask: 'Choose the type of business.' }, pick(kinds, function (code) { return code; })),
     Object.assign({ key: 'audiences', label: 'Buyers', ask: 'Who buys from you?' }, list(M.MAX.audiences)),
@@ -97,8 +107,8 @@
   }
 
   function factRow(spec, ctx) {
-    var labelId = 'bz-l-' + (++uid), root = h('div', { class: 'bz-row', 'data-fact': spec.key }), editing = false;
-    function close(saved) { editing = false; draw(); var b = root.querySelector('button, select'); if (b) b.focus(); if (saved && ctx.saved) ctx.saved(spec); }
+    var labelId = 'bz-l-' + (++uid), root = h('div', { class: 'bz-row', 'data-fact': spec.key }), editing = false, words = null;
+    function close(saved) { if (words) words.done(saved); words = null; editing = false; draw(); var b = root.querySelector('button, select'); if (b) b.focus(); if (saved && ctx.saved) ctx.saved(spec); }
     function selectBox(value) { return h('select', { 'aria-labelledby': labelId }, options(spec.choices(value), value, spec.key === 'kind' ? 'Choose a type' : 'Choose a ' + spec.label.toLowerCase())); }
     function editor(b) {
       var value = b[spec.key], input;
@@ -120,7 +130,8 @@
       input.addEventListener('blur', function () { if (dirty) draw(); });
       return h('div', { class: 'bz-value' }, h('p', { class: 'bz-ask', text: spec.ask }), input);
     }
-    function draw() {
+    // quiet: opened by the page itself, to show words of an earlier visit, so the cursor stays where it is.
+    function draw(quiet) {
       var b = ctx.get(), empty = M.isEmpty(b[spec.key]), label = h('span', { class: 'bz-label', id: labelId, text: spec.label }), form = null;
       root.classList.toggle('is-open', editing); root.classList.toggle('is-empty', empty);
       if (editing) form = editor(b);
@@ -129,15 +140,16 @@
       var verb = empty ? 'Add ' : 'Edit ', openPicked = empty && spec.pick && ctx.instant;
       root.replaceChildren.apply(root, [label, middle, form || ctx.readOnly || openPicked ? null
         : iconButton(empty ? 'plus' : 'edit', verb + spec.label.toLowerCase(), function () { editing = true; draw(); })].filter(Boolean));
-      if (form) { form.first.focus(); if (form.first.select) form.first.select(); }
+      if (form) words = keepWords(ctx, form.node, 'fact/' + spec.key);
+      if (form && !quiet) { form.first.focus(); if (form.first.select) form.first.select(); }
     }
     draw();
-    return { el: root, draw: function () { if (!editing) draw(); }, key: spec.key, open: function () { editing = true; draw(); } };
+    return { el: root, draw: function () { if (!editing) draw(); }, key: spec.key, open: function (quiet) { editing = true; draw(quiet); } };
   }
   function about(ctx) {
     var rows = FACTS.filter(function (spec) { return !ctx.only || ctx.only.indexOf(spec.key) >= 0; }).map(function (spec) { return factRow(spec, ctx); });
     return { el: h('div', { class: 'bz-facts' }, rows.map(function (r) { return r.el; })), draw: function () { rows.forEach(function (r) { r.draw(); }); },
-      open: function (key) { rows.forEach(function (r) { if (r.key === key) r.open(); }); } };
+      open: function (key, quiet) { rows.forEach(function (r) { if (r.key === key) r.open(quiet); }); } };
   }
 
   function labelled(label, control, cls) { return h('label', { class: 'bz-field' + (cls ? ' ' + cls : '') }, h('span', { text: label }), control); }
@@ -182,19 +194,24 @@
         ctx.readOnly ? null : h('span', { class: 'bz-tools' }, iconButton('edit', 'Edit ' + o.name, function () { edit(o); }), iconButton('x', 'Remove ' + o.name, function () { remove(o); })));
     }
     // o: the offer to change, or null for a new one.
-    function edit(o) {
+    function edit(o, quiet) {
       if (ctx.instant && editing && editing.node.pending() && !editing.node.commit()) return;
-      var at = o ? offerAt(ctx.get().offers, o) : -1, f = offerForm(ctx, o, function (saved) {
-        editing = null; draw();
+      var words = null, at = o ? offerAt(ctx.get().offers, o) : -1, f = offerForm(ctx, o, function (saved) {
+        words.done(saved);
+        if (editing && editing.node === f.node) editing = null; // Another form may have been opened while this one was being saved.
+        draw();
         var last = ctx.get().offers.length - 1, back = o || saved ? root.querySelector('[data-offer="' + (o ? Math.min(at, last) : last) + '"] button') : null;
         back = back || root.querySelector('.bz-add');
         if (back) back.focus();
         if (saved && ctx.saved) ctx.saved({ key: 'offers', label: 'What you sell' });
       });
-      editing = { name: o ? o.name : '', node: f.node }; first = f.first;
+      if (editing) editing.words.stop(); // Its words stay with typed.js and come back with its form.
+      words = keepWords(ctx, f.node, offerPart(o));
+      editing = { name: o ? o.name : '', node: f.node, words: words }; first = quiet ? null : f.first;
       if (!o) tell('');
       draw();
     }
+    function offerPart(o) { return o ? 'offer/' + o.name : 'offer-new'; }
     function tell(text, action) { said.replaceChildren.apply(said, [text, action].filter(Boolean)); }
     async function put(offers, before) {
       try { var out = ctx.set('offers', offers, before); if (out && out.then) await out; draw(); return true; }
@@ -225,7 +242,13 @@
       if (first) { first.focus(); first = null; }
     }
     draw();
-    return { el: root, draw: function () { if (!editing) draw(); } };
+    // Opens the form whose words wait from an earlier visit. kept(part) says whether there are any.
+    function resume(kept) {
+      if (editing || ctx.readOnly) return;
+      var o = ctx.get().offers.filter(function (x) { return kept(offerPart(x)); })[0];
+      if (o || kept(offerPart(null))) edit(o || null, true);
+    }
+    return { el: root, draw: function () { if (!editing) draw(); }, resume: resume };
   }
 
   CB.businessCard = { sells: sells, about: about, iconButton: iconButton, textButton: textButton, outLink: outLink, inlineForm: inlineForm, basics: basics, FACTS: FACTS };

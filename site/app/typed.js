@@ -31,6 +31,7 @@
         forms = Object.assign(fresh(before, Date.now()), forms);
         write();
         waiting.forEach(function (bring) { bring(); });
+        waiting.clear(); // Forms made from now on find the place open; the page may drop the others.
       }).catch(function () { if (opening === mine) opening = null; });
     return opening;
   }
@@ -134,7 +135,10 @@
     function stop() { done = true; waiting.delete(bring); root.removeEventListener('input', remember); root.removeEventListener('change', remember); }
     mark();
     root.addEventListener('input', remember); root.addEventListener('change', remember);
-    if (!CB.demo) { waiting.add(bring); bring(); open(); }
+    if (!CB.demo) {
+      if (!box || session !== CB.sessionId()) waiting.add(bring);
+      bring(); open();
+    }
     return {
       changed: function () { return !done && differs().length > 0; },
       saved: function () {

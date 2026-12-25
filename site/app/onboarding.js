@@ -135,10 +135,27 @@
       container.append(card);
     }
   };
+  // The service's own limits (connector/work_onboarding.py): 20 competitors or search terms, each up to 160 characters.
+  const MAX_CHOICES = 20, MAX_CHOICE = 160;
+  // What a step sends: the ticked rows and the typed lines, each once.
+  function chosen(ticked, typed) {
+    const seen = new Set();
+    return ticked.concat(typed.split(/\n/).map(v => v.trim()).filter(Boolean)).filter(v => {
+      const key = v.toLowerCase();
+      return !seen.has(key) && seen.add(key);
+    });
+  }
+  function tooMuch(names) {
+    const over = names.length - MAX_CHOICES, long = names.find(n => n.length > MAX_CHOICE);
+    if (over > 0) return names.length+' chosen. Citebase keeps up to '+MAX_CHOICES+'. Take out '+over+' to save.';
+    return long ? 'Keep each one under '+MAX_CHOICE+' characters: “'+long.slice(0, 40)+'…”.' : '';
+  }
+  CB.setupChoices = {chosen, tooMuch, MAX: MAX_CHOICES};
   CB.onboarding = function (body, project, slug, reload) {
     const root = h('section', {class:'setup-work'}), status = h('p',{role:'status'}), content = h('div',{class:'setup-work'});
     body.appendChild(root);
-    let state, step, sequence = 0, practice=false;
+    let state, step, sequence = 0, practice=false, words=null;
+    const stale = e => /revision has changed/i.test(String(e && (e.raw || e.message) || ''));
     const stages = ['competitors','terms','research'];
     const names = ['Competitors','Search terms','Questions and plan'];
     // The inner tab lives in the address (…/settings/setup?step=terms), so reload, Back and shared links keep it.
@@ -188,6 +205,10 @@
       stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','page');nav.append(b);});
       const panel=h('section',{class:'setup-card',tabindex:'-1'});
       content.replaceChildren(nav,panel);
+      // What is typed or ticked here and not saved yet is kept per step (typed.js) and comes back when the step is drawn again.
+      if(words)words.stop();
+      words=null;
+      const keep=()=>{words=CB.addBox.guard(panel,slug+'/setup/'+(state.stage==='website'?'website':step));};
       if(CB.demo){
         // A switch, not a tab: it unlocks the boxes below so a visitor can try choosing rivals. Nothing is saved.
         const sw=h('input',{type:'checkbox',role:'switch'});sw.checked=practice;
@@ -204,15 +225,16 @@
           const b=e.currentTarget;b.disabled=true;
           try{const url=CB.flows.projectWebsite(site.value);
             await CB.tool('save_results',{project:slug,brand:{...project.brand,site:url.href,domain:url.hostname,name:project.brand?.name || slug}});
+            words.saved();
             state=await work('onboarding_get');if(!state.website)throw Error('The saved website could not be confirmed.');
             state=await work('onboarding_suggest',{revision:state.revision});step='competitors';draw();
           }catch(err){error(err);}finally{b.disabled=false;}
-        }));return;}
+        }));keep();return;}
       if(!terms && state.competitor_help)panel.append(h('p',{text:state.competitor_help}));
       const inputs=[],domains=new Map();
       for(const row of state[key] || []) {
         const value=terms?row.term:row.name || row.domain;
-        const input=h('input',{type:'checkbox',value});input.checked=row.selected!==false;inputs.push(input);
+        const input=h('input',{type:'checkbox',value,'data-typed':'pick '+value});input.checked=row.selected!==false;inputs.push(input);
         // A rival gets a letter tile. In the sample, the reason is the row's hover text and is read out with it, not printed.
         const why=row.reason && CB.demo ? 'why-'+inputs.length : '';
         panel.append(h('label',{title:why?row.reason:null,'aria-describedby':why||null,class:terms?'':'rival-row'},input,terms || !CB.journey?null:CB.journey.badge(value,'sm'),
@@ -226,25 +248,43 @@
         return;
       }
       const custom=h('textarea',{id:'setup-custom',name:key});
-      panel.append(h('label',{for:'setup-custom',text:terms?'Additional search terms (one per line)':'Additional competitors (one per line)'}),custom);
+      const total=h('p',{id:'setup-total',class:'setup-total','aria-live':'polite'});
+      custom.setAttribute('aria-describedby','setup-total');
+      panel.append(h('label',{for:'setup-custom',text:terms?'Additional search terms (one per line)':'Additional competitors (one per line)'}),custom,total);
+      const choices=()=>chosen(inputs.filter(i=>i.checked).map(i=>i.value),custom.value);
+      const count=()=>{const all=choices(),problem=tooMuch(all);total.textContent=problem || all.length+' of '+MAX_CHOICES+' chosen';total.classList.toggle('is-over',!!problem);return problem;};
+      panel.addEventListener('input',count);
+      count();
       async function save(defaults) {
         const payload={revision:state.revision,step:key};
         if(defaults)payload.use_recommended=true;
-        else payload[key]=Array.from(new Set(inputs.filter(i=>i.checked).map(i=>i.value).concat(custom.value.split(/\n/).map(v=>v.trim()).filter(Boolean))));
+        else payload[key]=choices();
         if(practice){if(payload[key])state[key]=payload[key].map(v=>terms?{term:v,selected:true}:{name:v,selected:true});step=state.stage=terms?'research':'terms';draw();return;}
         if(!terms){const selected=payload[key] || [];payload.competitor_domains=Object.fromEntries([...domains].filter(([v,f])=>selected.includes(v)&&f.value.trim()).map(([v,f])=>[v,f.value.trim()]));}
-        await work('onboarding_save',payload);state=await work('onboarding_get');step=terms?'research':'terms';draw();
+        const own=custom.value;
+        await work('onboarding_save',payload);
+        words.saved();
+        // The recommended terms were saved, not the ones typed here: those wait for the next visit to this step.
+        if(defaults && own.trim() && CB.typed)CB.typed.keep(slug+'/setup/'+key,{[key]:{now:own,was:''}});
+        state=await work('onboarding_get');step=terms?'research':'terms';draw();
       }
-      function action(text, fn, primary) {
+      // Changed in another tab or by an assistant: the step is drawn from what is saved now, and the typed words are filled in again.
+      async function changedElsewhere(e) {
+        try{state=await work('onboarding_get');draw();}catch(_){error(e);return;}
+        status.textContent='This project changed somewhere else. It is up to date now, and your text is still here. Save again.';
+      }
+      function action(text, fn, primary, problem) {
         const b=button(text,async()=>{
+          if(problem && problem()){error(Error(problem()));custom.focus();return;}
           const buttons=Array.from(content.querySelectorAll('button:not(:disabled)'));
-          buttons.forEach(x=>x.disabled=true);
-          try{await fn();}catch(e){error(e);}finally{buttons.forEach(x=>x.disabled=false);}
+          buttons.forEach(x=>x.disabled=true);panel.inert=true; // Nothing can be typed that this save would not hold.
+          try{await fn();}catch(e){if(stale(e))await changedElsewhere(e);else error(e);}finally{buttons.forEach(x=>x.disabled=false);panel.inert=false;}
         });
         if(primary)b.classList.remove('ghost');
         panel.append(b);
       }
-      action('Save and continue',()=>save(false),true);
+      keep();
+      action('Save and continue',()=>save(false),true,count);
       if(terms && state.terms.some(row=>row.selected))action('Use recommended terms',()=>save(true));
       if(!CB.demo && !terms && CB.researchCollection && state.pages_checked!==undefined){
         const holder=h('details',{},h('summary',{text:'Optional competitor search check'})); panel.append(holder);

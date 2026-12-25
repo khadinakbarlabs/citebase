@@ -253,6 +253,8 @@ body .pc-tools .project-tool-list{left:auto;right:0;top:calc(100% + 4px);min-wid
 .cx-edit input{flex:1 1 11rem;min-width:0;min-height:var(--h-md);padding:0 .6rem;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--card);color:var(--ink);font:inherit;font-size:var(--fs-md)}
 .cx-edit input:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 22%,transparent)}
 .cx-confirm .qe-hint{flex-basis:100%;text-align:right}
+.cx-edit .typed-back{flex:1 1 100%;margin:0}
+.cx-add-box > .typed-back{margin:12px 0}
 .cx-edit .cx-err{flex-basis:100%;font-size:var(--fs-sm)}
 .cx-list .btn.qe-yes{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,var(--line-2))}
 .cx-list .card-top .tools{align-items:center}

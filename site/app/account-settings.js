@@ -34,9 +34,10 @@
     var after = store.get();
     var needed = wantsDraw || REDRAWN.some(function (k) { return !same(before[k], after[k]); });
     wantsDraw = false;
-    // An open window or a half-typed field is left alone; the next page shows the new choice.
-    var busy = document.querySelector('dialog[open]') || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
-    if (needed && !busy && CB.fullUI) CB.fullUI.changed();
+    // Somebody in the middle of something is left alone (redraw.js); the next page shows the new choice.
+    if (!needed || !CB.fullUI || CB.redraw.busy()) return;
+    var back = CB.redraw.keepPlace();
+    CB.fullUI.changed(); back();
   }
   function apply(reply) {
     var remote = reply.settings, now = store.record(), changed = changes(base.prefs, now.prefs), touched = Object.keys(changed).length > 0;

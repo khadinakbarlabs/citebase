@@ -134,7 +134,15 @@
     }
     function block(title, body) { return h('section', { class: 'bz-block' }, h('h3', { text: title }), body); }
     function context(more) {
-      return Object.assign({ get: saver.facts, set: set, readOnly: CB.demo, saved: function (spec) { tell(spec.label + ' saved.'); } }, more);
+      return Object.assign({ get: saver.facts, set: set, typed: function (part) { return slug + '/business/' + part; }, readOnly: CB.demo, saved: function (spec) { tell(spec.label + ' saved.'); } }, more);
+    }
+    // Facts that were typed on an earlier visit, or before another save drew this page again, are open with their words.
+    function resume(sold, about) {
+      if (CB.typed && !CB.demo) CB.typed.ready().then(function () {
+        function kept(part) { return !!CB.typed.kept(slug + '/business/' + part); }
+        card.FACTS.forEach(function (fact) { if (kept('fact/' + fact.key)) about.open(fact.key, true); });
+        if (sold) sold.resume(kept);
+      });
     }
     function draw() {
       var ctx = context({ unread: function () { return !saver.reply().read_on; }, namesExtra: tryNames }), sold = card.sells(ctx), about = card.about(ctx), readOn = saver.reply().read_on;
@@ -145,6 +153,7 @@
       var business = block('Your business', about.el);
       if (!CB.demo) business.appendChild(h('p', { class: 'bz-brief' }, briefButton(slug, saver.facts, tell)));
       root.replaceChildren(top(when, CB.demo ? null : again, ai.el), CB.waitNote(), note, ideas, block('What you sell', sold.el), business);
+      resume(sold, about);
     }
     // error: why the full block could not be loaded; null when this service does not have it.
     function drawPlain(error) {
@@ -153,6 +162,7 @@
       var why = error && CB.explainError(error);
       tell(why ? 'What your website sells could not be loaded. ' + (why.kind === 'other' ? error.message : why.title + '.') : '', !!why);
       root.replaceChildren(top(error ? '' : 'Citebase cannot list what you sell for this project yet.', error ? h('button', { type: 'button', class: 'btn ghost big', text: 'Try again', onclick: load }) : null), CB.waitNote(), note, block('Your business', about.el));
+      resume(null, about);
     }
     async function load() {
       root.replaceChildren(h('p', { class: 'bz-note', role: 'status', text: 'Loading what Citebase knows about your business…' }), CB.waitNote());

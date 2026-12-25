@@ -320,6 +320,9 @@ td.none{text-align:center;color:var(--muted);padding:1.2rem}
 .livebox .track{flex:0 0 160px;height:8px;border-radius:4px;background:var(--card);overflow:hidden}
 .livebox .fill{display:block;height:100%;background:var(--brand);transition:width .6s ease}
 .livebox.good{background:var(--good-soft);border-color:color-mix(in srgb,var(--good) 35%,var(--line));display:grid}
+.news{position:sticky;top:8px;z-index:5}
+.livebox.news-line{display:flex;gap:8px 12px;padding:8px 12px;background:var(--card);border-color:var(--good);box-shadow:var(--shadow)}
+.news-line b{flex:1 1 160px}
 .livebox.bad{background:var(--bad-soft);border-color:color-mix(in srgb,var(--bad) 35%,var(--line));display:grid}
 .hero-empty{text-align:center;padding:2.4rem 1.4rem}
 .hero-empty p{color:var(--ink-2);max-width:32em;margin:.6rem auto 1.4rem}

@@ -25,7 +25,7 @@
     const add = h('button', {class: 'btn', type: 'submit', text: 'Add to-do'});
     const message = h('p', {class: 'form-err', role: 'alert'});
     form.append(input, add);
-    const kept = CB.typed && CB.typed.guard(form, project + '/to-do-line', {note: el => form.before(el)});
+    let kept = null;
     async function save(step, status, control) {
       const address = location.hash;
       control.disabled = true;
@@ -54,6 +54,8 @@
     }
     body.appendChild(card('Project to-dos', items.length ? list : h('p', {text: 'Add your first to-do or get a recommendation from your latest checks.'}),
       form, message, button('Get recommendations', () => CB.flows.nextSteps(project, reload))));
+    // Only now the form stands on the page, so the line about words that came back has its place above it.
+    kept = CB.typed && CB.typed.guard(form, project + '/to-do-line', {note: el => form.before(el)});
     if ((data.due || []).length) body.appendChild(card('Checks due', h('ul', {}, data.due.map(text => h('li', {text})))));
     if ((data.experiments || []).length) body.appendChild(card('Logged changes', h('ul', {}, data.experiments.slice().reverse()
       .map(item => h('li', {}, h('b', {text: item.action}), ' · ' + CB.day(item.date))))));

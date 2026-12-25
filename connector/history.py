@@ -106,16 +106,34 @@ def _text(value: Any, limit: int = MAX_TEXT) -> str:
     return str(value if value is not None else "")[:limit]
 
 
+MAX_BRAND_LIST = 20  # competitors, and other names of the brand
+BRAND_LISTS = {"competitors": "competitors", "aliases": "other names for the brand"}
+
+
 def clean_brand(brand: dict | None) -> dict:
+    """The brand as it is stored. What a too long list loses here is named by brand_left_out()."""
     out: dict[str, Any] = {}
     for key in BRAND_KEYS:
         value = (brand or {}).get(key)
-        if key in ("competitors", "aliases"):
+        if key in BRAND_LISTS:
             if isinstance(value, list):
-                out[key] = [_text(v, 80) for v in value[:20] if v]
+                out[key] = [_text(v, 80) for v in value if v][:MAX_BRAND_LIST]
         elif value:
             out[key] = _text(value, 200)
     return out
+
+
+def brand_left_out(brand: dict | None) -> list[str]:
+    """One sentence for each list of the brand that is longer than a project keeps, naming what was not saved."""
+    said = []
+    for key, words in BRAND_LISTS.items():
+        value = (brand or {}).get(key)
+        rest = [_text(v, 80) for v in value if v][MAX_BRAND_LIST:] if isinstance(value, list) else []
+        if rest:
+            more = f" and {len(rest) - MAX_BRAND_LIST} more" if len(rest) > MAX_BRAND_LIST else ""
+            said.append(f"A project keeps up to {MAX_BRAND_LIST} {words}. Not saved: {', '.join(rest[:MAX_BRAND_LIST])}{more}. "
+                        "To keep one of these, take another off the list and save again.")
+    return said
 
 
 def clean_settings(settings: dict | None) -> dict:
@@ -567,7 +585,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             "panel_prompts": len(panel_rows), "snapshots_in_project": sorted(meta["snapshots"]),
             "brand": meta.get("brand", {}), "settings": meta.get("settings", {}), "todo": meta.get("todo", []),
             "rescored": rescored, "created": created, "stored_in": "your own Apify account (key-value store 'citebase-projects')",
-            "warnings": [*new_project_warnings(slug, created, others), *cl.panel_warnings(panel_rows, meta.get("brand")),
+            "warnings": [*new_project_warnings(slug, created, others), *brand_left_out(brand), *cl.panel_warnings(panel_rows, meta.get("brand")),
                          *notes]}
 
 
