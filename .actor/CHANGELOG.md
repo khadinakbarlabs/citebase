@@ -9,7 +9,7 @@
 - An automatic check starts no paid step unless its results can be saved, and what one step already brought in is saved even when a later step fails.
 - When an automatic check does not run, it says why. After a change of the brand, the questions or the country its AI part waits until the schedule is confirmed once more, and the other parts go on; before, it stopped without a word. Confirming brings back the questions, search terms and rivals that were chosen.
 - A schedule that Apify did not make at the first try can be confirmed again. Before, that project could not get one any more.
-- `audit_site` and new projects use the address the website really answers on. When the typed address forwards to another one, both count as yours. A domain that only leads to a part of itself, such as its own shop address, stays yours as a whole, and one page checked by an assistant is not taken for the website.
+- `audit_site` and new projects use the address the website really answers on. When the typed address forwards to another one, both count as yours, also in the list of sources, the outreach queue and the check for won links. A domain that forwards to your page on a shared website stays your domain. A domain that only leads to a part of itself, such as its own shop address, stays yours as a whole, and one page checked by an assistant is not taken for the website.
 - Taking a wrong address out of a project also takes back the links that were counted for it.
 - Saved months from Search Console are read once more, with and without www together.
 - Dashboard: works in Safari and in every browser on an iPhone. Before, every page after signing in was refused there.

@@ -117,10 +117,17 @@ class RevisionStore:
         number = 1
         while True:
             slot = self.once(name, number)
-            winner = await self.commit(slot, token)
-            if winner == token or not await unfinished() or just_now((await self.receipt(slot))[1]):
-                return winner
-            number += 1
+            held, at = await self.receipt(slot)
+            if held is None or self.queue is None or just_now(at) or not await unfinished():
+                return await self.commit(slot, token)
+            number += 1  # also when this very save was the one that was cut off: another one may have gone past it
+
+    async def under_way(self, name):
+        """Was the last election of something that happens once in the last moments? Then it may still be going on."""
+        number, last = 1, None
+        while (receipt := await self.receipt(self.once(name, number)))[0] is not None:
+            number, last = number + 1, receipt[1]
+        return just_now(last)
 
     async def forget_once(self, name):
         """Remove every election of something that happens once."""

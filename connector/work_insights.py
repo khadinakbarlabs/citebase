@@ -165,7 +165,6 @@ def _changes(data, query):
     panel_state = "unverified" if not hashes.get(previous) or not hashes.get(current) else "matched" if same_panel else "changed"
     records = []
     brand = data["meta"].get("brand") or {}
-    own = insights.own_host(brand)
     engines = sorted({engine for _, engine in before.keys() | after.keys()})
     for q in data["panel"]:
         for engine in engines:
@@ -177,7 +176,7 @@ def _changes(data, query):
                 status = "changed_panel"
             sources = _cited(b)
             destination = next((s["url"] for s in sources if s["kind"] == "observed_url"
-                                and insights._same_site(s["site"], own)), None)
+                                and insights.brand_scope.is_own_link(s["url"], brand)), None)
             records.append({"prompt_id": key[0], "question": q["prompt"], "engine": engine, "type": q.get("type"),
                             "before": old, "after": new, "status": status,
                             "cited_sources": sources, "evidence_url": _proof(data, current, b) if b else _proof(data, previous, a),

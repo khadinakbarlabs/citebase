@@ -40,8 +40,10 @@ test('another domain: the project is saved with it, and the typed one stays as a
   const many = Array.from({length: 20}, (_, i) => 'Oat ' + i);
   assert.deepEqual([saved('https://oldoat.example/', audit('https://oat.agency', '', '', many))[2].length, saved('https://oldoat.example/', audit('https://oat.agency', '', '', many))[2][19]], [20, 'oldoat.example']);
 });
-test('a shop page on a website many share is saved with its own folder', () => {
-  assert.deepEqual(saved('https://oat.example/', audit('https://www.etsy.com', 'https://www.etsy.com/shop/oat', 'https://www.etsy.com/shop/oat')), ['etsy.com', 'https://www.etsy.com/shop/oat', ['oat.example']]);
+test('a shop page on a website many share: its folder is the website, and the customer\'s own domain stays the domain', () => {
+  assert.deepEqual(saved('https://oat.example/', audit('https://www.etsy.com', 'https://www.etsy.com/shop/oat', 'https://www.etsy.com/shop/oat')), ['oat.example', 'https://www.etsy.com/shop/oat', ['oat.example']]);
+  assert.deepEqual(saved('https://oat.example/shop', audit('https://www.etsy.com', 'https://www.etsy.com/shop/oat', 'https://www.etsy.com/shop/oat')), ['oat.example', 'https://www.etsy.com/shop/oat', []]);
+  assert.deepEqual(saved('https://oatshop.example/', audit('https://linktr.ee', 'https://linktr.ee/oatbakery', 'https://linktr.ee/oatbakery')).slice(0, 2), ['oatshop.example', 'https://linktr.ee/oatbakery']);
 });
 test('a sign-in page or a page inside a stranger\'s website never becomes the address', () => {
   for (const [site, first] of [['https://accounts.google.com', 'https://accounts.google.com/v3/signin/identifier'], ['https://login.oat.example', 'https://login.oat.example/'],

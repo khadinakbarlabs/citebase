@@ -741,7 +741,8 @@
       checkStatus === 'paused' ? 'Paused' : checkStatus === 'ended' ? 'End date reached' :
       checkStatus === 'allowance_unverified' ? 'Citebase could not count this month’s checks' :
       'No eligible check date reported';
-    const checks = entry.checks_remaining == null ? null : CB.num(entry.checks_remaining)+' of '+amountLabel(entry.monthly_allowance,'check')+' remaining';
+    const checks = entry.checks_remaining == null ? null : CB.num(entry.checks_remaining)+' of '+amountLabel(entry.monthly_allowance,'check')+' remaining'+
+      (checkStatus === 'allowance_reached' && entry.checks_remaining > 0 ? '. One set needs '+CB.num(entry.checks_per_occurrence) : '');
     const runHistory = h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=runs',text:'Open project run history'});
     return row(heading(entry.enabled ? 'Scheduled checks' : 'Paused checks'),
       h('div',{class:'record-meta'},h('strong',{class:'record-state',text:statuses[checkStatus] || words(checkStatus)}),

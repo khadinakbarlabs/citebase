@@ -193,11 +193,11 @@
         return;
       }
       if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
-        draftForm(project, state.website, function (sent) { msg.textContent = sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.'; load(); });
+        draftForm(project, state.website, function (sent) { CB.toast(sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.', { tone: 'ok', ms: 9000 }); load(); });
       }));
-      // A healthy connection offers Change; one for the wrong website keeps the word its warning uses.
-      actions.append(button(state.site && state.site.matches === false ? 'Reconnect WordPress' : 'Change', connect, true), button('Disconnect', function () {
-        CB.connectSteps.confirmDisconnect('wordpress', async function () { var r = await call(project, 'disconnect'); await load(); msg.textContent = r.note; });
+      // The name every message uses, also after WordPress ended the sign-in while the card still says Connected.
+      actions.append(button('Reconnect WordPress', connect, true), button('Disconnect', function () {
+        CB.connectSteps.confirmDisconnect('wordpress', async function () { card.tell((await call(project, 'disconnect')).note); await load(); });
       }, true));
       var published = (state.recent || []).filter(function (e) { return e.kind === 'publish'; }).map(function (e) { return e.post_id; });
       (state.recent || []).forEach(function (e) {

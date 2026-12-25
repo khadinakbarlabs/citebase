@@ -73,7 +73,7 @@
     function unread(e) {
       var state = { error: e.message, store: e.store, unchecked: true };
       actions.replaceChildren(); report(state);
-      if (opts.onState) return;
+      if (opts.returnTo === 'connections') return; // the card around it says why
       statusLine.textContent = CB.checkFailed(state); button('Try again', function () { return load().catch(unread); });
     }
     function button(text, run, primary) {
@@ -84,7 +84,8 @@
       });
       actions.append(b);
     }
-    async function imported() { if (CB.refresh) CB.refresh(); if (opts.onImport) opts.onImport(); report(await call(project, 'status')); }
+    // The import is in. A check after it that gets no answer does not undo that.
+    async function imported() { if (CB.refresh) CB.refresh(); if (opts.onImport) opts.onImport(); await call(project, 'status').then(report, function () {}); }
     // The chooser lists every Bing site the account holds; only a verified one that covers this website can be picked.
     function choosing(extra) {
       return Object.assign({ app: 'bing', title: 'Choose site', noun: 'site', nouns: 'sites', account: 'Microsoft account', current: chosen,

@@ -29,5 +29,6 @@ test('check results read as one short next step',()=>{
 test('a missing or wrong grant offers Connect Google Docs',()=>{
  assert.equal(docs.needsConnect('Connect your Google account.'),true);
  assert.equal(docs.needsConnect('Reconnect Google Docs and allow Citebase to make its own docs.'),true);
+ assert.equal(docs.needsConnect('Your Google sign-in ended. Sign in again.'),true);
  assert.equal(docs.needsConnect('The Google Doc is empty.'),false);
 });

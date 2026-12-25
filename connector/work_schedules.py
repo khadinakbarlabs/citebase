@@ -215,9 +215,15 @@ async def private_queue_grants(be, project, owner, existing, *, answers=False):
     return grants
 
 
+HOLD = 90  # seconds a change may take
+LEASE = dt.timedelta(seconds=HOLD + 10)  # then Apify frees the lock by itself, also when whoever held it is gone
+ASK_AGAIN, PATIENCE = 2, 60  # seconds between two tries, and how many: longer than one lease
+
+
 @asynccontextmanager
-async def schedule_lock(be, project):
-    """One expiring platform lease per project, shared across dashboard and scheduler processes."""
+async def schedule_lock(be, project, tries=1):
+    """One expiring platform lease per project, shared across dashboard and scheduler processes. A press in the dashboard
+    hears at once that it is taken. A running check has PATIENCE, because it may have paid for what it wants to save."""
     if isinstance(be, storage.MemoryBackend):
         if not hasattr(be, "schedule_locks"):
             be.schedule_locks = {}
@@ -227,11 +233,15 @@ async def schedule_lock(be, project):
     ident = await queue_id(be, "schedule_lock_id", project)
     queue = be.client.request_queue(ident, client_key=secrets.token_hex(8))
     mutex = await queue.add_request({"url": "https://example.invalid/", "uniqueKey": "project-schedule-mutex"})
-    head = await queue.list_and_lock_head(limit=1, lock_duration=dt.timedelta(minutes=5))
-    if not head.items or head.items[0].id != mutex.request_id:
-        raise ValueError("Another schedule change is in progress. Retry this confirmation shortly.")
+    for left in reversed(range(tries)):
+        head = await queue.list_and_lock_head(limit=1, lock_duration=LEASE)
+        if head.items and head.items[0].id == mutex.request_id:
+            break
+        if not left:
+            raise ValueError("Another schedule change is in progress. Retry this confirmation shortly.")
+        await asyncio.sleep(ASK_AGAIN)
     try:
-        async with asyncio.timeout(90):
+        async with asyncio.timeout(HOLD):
             yield
     finally:
         await queue.delete_request_lock(mutex.request_id)
@@ -309,7 +319,19 @@ class DuplicateOccurrence(ValueError):
     pass
 
 
-async def reserve(be, project, schedule_id, when, checks, allowance, *, charged_at=None, timezone=None):
+def without_ai(args, summary):
+    """What a check whose AI part waits for a new confirmation takes off the month: its share of what a full set may cost,
+    because the month's number was worked out from full sets. Nothing when it buys nothing."""
+    import scheduled_tracking
+
+    rest = args.get("tracking") or {}
+    cost = scheduled_tracking.cost(rest)
+    share = math.ceil(summary["checks_per_occurrence"] * cost / summary["cap_per_occurrence_usd"]) if cost else 0
+    return max(1 + len(rest["jobs"]), share) if cost else 0
+
+
+async def reserve(be, project, schedule_id, when, checks, allowance, *, charged_at=None, timezone=None, full_set=None):
+    """Take `checks` off the month. There must be room for a `full_set`: without it the page says that the month is used up."""
     ledger = await Ledger.open(be)
     utc = when.astimezone(dt.timezone.utc).replace(second=0, microsecond=0)
     month = (charged_at or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc).strftime("%Y-%m")
@@ -322,9 +344,10 @@ async def reserve(be, project, schedule_id, when, checks, allowance, *, charged_
         if not claimed:
             raise DuplicateOccurrence("This local day's check was already reserved. No further checks started.")
     used = 0
-    while used + checks <= allowance:
-        claimed, previous = await ledger.claim(["month", project, month, used], checks)
-        if claimed:
+    while used + (full_set or checks) <= allowance:
+        slot = ["month", project, month, used]
+        claimed, previous = await ledger.claim(slot, checks) if checks else (False, await ledger.amount(slot))
+        if claimed or previous is None:
             return used + checks
         used += previous
     raise ValueError(MONTH_USED)
@@ -555,8 +578,16 @@ async def events(be, project, limit=100):
     keys = sorted(await be.keys(prefix), reverse=True)[:limit]
     rows = []
     for index in range(0, len(keys), 8):
-        rows.extend(r for r in await asyncio.gather(*(be.get(k) for k in keys[index:index+8])) if r)
+        rows.extend(settled(r) for r in await asyncio.gather(*(be.get(k) for k in keys[index:index+8])) if r)
     return rows
+
+
+def settled(event):
+    """A check that Apify stopped can not note its own end. It may take ten minutes, so half an hour later it is over."""
+    over = dt.datetime.fromisoformat(event["scheduled_at"]) + dt.timedelta(minutes=30) < dt.datetime.now(dt.timezone.utc)
+    if event.get("status") != "running" or not over:
+        return event
+    return {**event, "status": "failed" if event.get("site_health_score") is None else "partial", "reason": CUT_SHORT}
 
 
 async def reserved_this_month(be, project, plan, month, recent):
@@ -670,7 +701,7 @@ def matches(resource, expected, plan):
 async def recover_creation(client, name, expected, plan):
     """The schedule that an earlier press already made, although its answer or our own note of it was lost.
 
-    None when Apify never made it. It is safe to send it again then: an account never holds two schedules of one name."""
+    None when Apify never made it. It is safe to make it then: an account never holds two schedules of one name."""
     async for item in client.schedules().iterate():
         if item.name == name:
             existing = await client.schedule(item.id).get()
@@ -769,10 +800,12 @@ async def forget_creations(be, project, keys):
     for key in keys:
         if key.startswith(plans):
             await ledger.forget(["schedule-create", project, key[len(plans):]])
-    month, used = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m"), 0
+    month, used, taken = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m"), 0, []
     while count := await ledger.amount(["month", project, month, used]):  # a new project starts with its own full month
-        await ledger.forget(["month", project, month, used])
+        taken.append(used)
         used += count
+    for at in reversed(taken):  # the last one first: a delete that is sent again finds the rest by counting from the start
+        await ledger.forget(["month", project, month, at])
 
 
 async def execute(project, operation, data):
@@ -799,8 +832,58 @@ async def execute(project, operation, data):
         return await manage(project, operation, data, client, owner, actor, be, binding_key)
 
 
+async def caught_up(be, project, client, binding):
+    """The saved link. A change the person confirmed counts as soon as Apify has it, also when its answer was lost."""
+    sent = await be.get(storage.key(project, "schedule-revision", binding["plan_id"]))
+    plan = await load_plan(be, project, sent) if sent else None
+    resource = await client.schedule(binding["schedule_id"]).get() if plan else None
+    if resource is None or not matches(resource, action(plan, sent), plan):
+        return binding
+    binding = {"plan_id": sent, "schedule_id": resource.id}
+    if not storage._read_only.get():
+        await history.note(be, project, storage.key(project, "schedule"), binding)
+    return binding
+
+
+async def first_schedule(be, project, client, pid, plan, expected):
+    """Make the project's first schedule. A delete can not see it before its link is saved, so the two never overlap."""
+    name = "citebase-" + project  # one deterministic name per account, so it also conflicts with legacy dashboard schedules
+    binding_key, intent_key = storage.key(project, "schedule"), storage.key(project, "schedule-create-intent")
+    async with history.saving(be, project):
+        pending = await be.get(intent_key)
+        if pending and pending != pid:
+            earlier = await load_plan(be, project, pending)
+            if not earlier or any(earlier[who] != plan[who] for who in ("owner", "actor")):
+                raise ValueError("Review the earlier schedule creation in Apify Console before enabling a new plan.")
+            declined = await be.get(rejection_key(project, earlier)) or 0
+            if declined <= earlier.get("create_attempt", 0):
+                prior = await recover_creation(client, name, action(earlier, pending), earlier)
+                if prior:
+                    await be.set(binding_key, {"plan_id": pending, "schedule_id": prior.id})
+                    await be.delete(intent_key)
+                    raise ValueError("The previously confirmed schedule was found. Refresh and preview a revision.")
+        await be.set(intent_key, pid)
+        resource = await recover_creation(client, name, expected, plan)
+        if resource is None:
+            try:
+                resource = await client.schedules().create(
+                    name=name, title="Citebase: " + project, cron_expression=plan["cron"],
+                    timezone=plan["summary"]["timezone"], is_enabled=True, is_exclusive=True, actions=[expected],
+                )
+            except Exception as err:
+                if getattr(err, "status_code", None) in DEFINITE_CREATE_REJECTIONS:
+                    await be.set(rejection_key(project, plan), plan.get("create_attempt", 0) + 1)
+                    await be.delete(intent_key)
+                raise
+        await be.set(binding_key, {"plan_id": pid, "schedule_id": resource.id})
+        await be.delete(intent_key)
+        return resource
+
+
 async def manage(project, operation, data, client, owner, actor, be, binding_key, allow_expiry=True):
     binding = await be.get(binding_key) or {}
+    if binding:
+        binding = await caught_up(be, project, client, binding)
     if operation == "schedule_preview":
         if set(data) == {"plan_id"}:
             pid = data["plan_id"]
@@ -811,12 +894,15 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
             pid, plan = await preview(be, project, owner, actor, data)
             key = plan_key(project, pid)
             if not matches_plan_id(await be.get(key), project, pid):
-                await be.set(key, plan)
+                await history.note(be, project, key, plan)
         summary = plan["summary"]
         upcoming = next_occurrence(summary, dt.datetime.now(dt.timezone.utc))
         return {**summary, "plan_id": pid, "cadence": cadence(summary), "revises_existing": bool(plan.get("replaces")),
                 "review_url": f"{site_address.SITE}/app/#/schedules?project={project}&plan={pid}",
                 "planned_next_check": upcoming.isoformat() if upcoming else None}
+    resource = await client.schedule(binding["schedule_id"]).get() if binding else None
+    if resource is None:
+        binding = {}  # removed in Apify: it is gone here too, and can be made again
     if operation == "schedule_list":
         if data:
             raise ValueError("List schedules with just the project name.")
@@ -862,7 +948,7 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
                                                 answers=bool(plan["input"]["arguments"].get("ai_import")))
             if grants != plan.get("queue_grants"):
                 plan = {**plan, "queue_grants": grants}
-                await be.set(storage.key(project, "schedule-queues", pid), grants)
+                await history.note(be, project, storage.key(project, "schedule-queues", pid), grants)
     expected = action(plan, pid)
     if binding:
         revise = binding["plan_id"] != pid
@@ -870,20 +956,12 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
             raise ValueError("The active schedule changed. Preview again.")
         if operation in ("schedule_pause", "schedule_resume") and binding["schedule_id"] != data["schedule_id"]:
             raise ValueError("Select this project's saved schedule.")
-        resource = await client.schedule(binding["schedule_id"]).get()
         prior = await load_plan(be, project, binding["plan_id"]) if revise else plan
-        remote_already_revised = resource and revise and matches(resource, expected, plan)
-        if not remote_already_revised and (
-            not resource or not matches(resource, action(prior, binding["plan_id"]), prior)
-        ):
-            raise ValueError("The saved schedule was removed or changed in Apify. Review it in Console.")
+        remote_already_revised = revise and matches(resource, expected, plan)
+        if not remote_already_revised and not matches(resource, action(prior, binding["plan_id"]), prior):
+            raise ValueError("This schedule was changed in Apify. Delete it in Apify Console, then set it up again here.")
         if revise:
             intent_key = storage.key(project, "schedule-revision", binding["plan_id"])
-            intent = await be.get(intent_key)
-            if intent and intent != pid:
-                raise ValueError(
-                    "An earlier confirmed revision needs reconciliation. Retry that exact plan first."
-                )
             if not remote_already_revised:
                 await be.set(intent_key, pid)
                 try:
@@ -920,38 +998,7 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
             if enabled:
                 await be.delete(gate)
     elif operation == "schedule_apply":
-        # One deterministic, account-unique Apify name also conflicts with legacy dashboard schedules.
-        ledger = await Ledger.open(be)
-        name = "citebase-" + project
-        intent_key = storage.key(project, "schedule-create-intent")
-        pending = await be.get(intent_key)
-        if pending and pending != pid:
-            earlier = await load_plan(be, project, pending)
-            if not earlier or earlier["owner"] != owner or earlier["actor"] != actor:
-                raise ValueError("Review the earlier schedule creation in Apify Console before enabling a new plan.")
-            declined = await be.get(rejection_key(project, earlier)) or 0
-            if declined <= earlier.get("create_attempt", 0):
-                prior_resource = await recover_creation(client, name, action(earlier, pending), earlier)
-                if prior_resource:
-                    await be.set(binding_key, {"plan_id": pending, "schedule_id": prior_resource.id})
-                    await be.delete(intent_key)
-                    raise ValueError("The previously confirmed schedule was found. Refresh and preview a revision.")
-        await be.set(intent_key, pid)
-        pressed_before = not (await ledger.claim(["schedule-create", project, pid]))[0]
-        resource = await recover_creation(client, name, expected, plan) if pressed_before else None
-        if resource is None:
-            try:
-                resource = await client.schedules().create(
-                    name=name, title="Citebase: " + project, cron_expression=plan["cron"],
-                    timezone=plan["summary"]["timezone"], is_enabled=True, is_exclusive=True, actions=[expected],
-                )
-            except Exception as err:
-                if getattr(err, "status_code", None) in DEFINITE_CREATE_REJECTIONS:
-                    await be.set(rejection_key(project, plan), plan.get("create_attempt", 0) + 1)
-                    await be.delete(intent_key)
-                raise
-        await be.set(binding_key, {"plan_id": pid, "schedule_id": resource.id})
-        await be.delete(intent_key)
+        resource = await first_schedule(be, project, client, pid, plan, expected)
     else:
         raise ValueError("This project has no matching saved schedule.")
     row = await schedule_status(be, project, pid, plan, resource)
@@ -985,6 +1032,8 @@ async def pause_at_final_check(be, project, pid, plan, parent, local_time):
 CANNOT_SAVE_WHY = "Nothing was checked: Apify does not let this run save its results yet."
 CANNOT_SAVE = CANNOT_SAVE_WHY + " Open Automatic checks in the Citebase dashboard and confirm the schedule again."
 AI_LEFT_OUT = "The AI tools were not asked: the brand, the questions or the country changed after this schedule was confirmed."
+MOVED = "Apify moved this check to another computer before the rest of it could start. The next check runs as planned."
+CUT_SHORT = "Apify stopped this check before it was finished. What it had saved is kept, and the next check runs as planned."
 NO_ANSWER = "Nothing was checked: Apify did not answer when this check started. The next check runs as planned."
 MONTH_USED = "Nothing was checked: this schedule has used its monthly number of checks. It starts again next month."
 DELETED = "deleted"  # a pause lets a running check finish; a delete stops what it has not paid for yet
@@ -1057,16 +1106,25 @@ async def begin(project, pid, args):
     stats = getattr(parent, "stats", None)
     resumed = any((getattr(stats, field, 0) or 0) > 0 for field in ("migration_count", "reboot_count", "restart_count", "resurrect_count"))
     managed = (args.get("ai_import") or {}).get("managed_checks")
-    if (resumed and getattr(parent, "id", None) == run_id and managed and previous
-            and previous.get("status") in ("running", "partial", "failed", "completed")
-            and all(previous.get(k) == event[k] for k in ("plan_id", "schedule_id", "scheduled_at", "run_id"))
-            and await be.get(storage.key(project, "scheduled-runs", "scheduled-" + run_id))):
-        return be, key, {**previous, "reconcile_only": True}
+    if (resumed and getattr(parent, "id", None) == run_id and previous
+            and all(previous.get(k) == event[k] for k in ("plan_id", "schedule_id", "scheduled_at", "run_id"))):
+        paid = await asyncio.gather(*(be.get(storage.key(project, "scheduled-runs", part + run_id)) for part in ("scheduled-", "tracking-")))
+        if any(paid) and previous.get("status") in ("running", "partial", "failed", "completed"):
+            return be, key, {**previous, "reconcile_only": True}
+        if previous.get("status") == "running":
+            return be, key, previous  # moved before it paid for anything: it simply goes on
+    if binding.get("plan_id") != pid and await be.get(storage.key(project, "schedule-revision", binding["plan_id"])) == pid:
+        # The person confirmed this change, and this very run shows that Apify made it: only its answer was lost.
+        async with schedule_lock(be, project, PATIENCE):
+            if await be.get(storage.key(project, "schedule")) == binding:
+                binding = {**binding, "plan_id": pid}
+                await be.set(storage.key(project, "schedule"), binding)
     if binding.get("plan_id") != pid:
         raise ValueError("The scheduled input differs from the approved plan.")
     if await be.get(storage.key(project, "schedule-paused", binding["schedule_id"])):
         raise ValueError("This project schedule is paused.")
     local_time = when.astimezone(ZoneInfo(summary["timezone"]))
+    edited = False
     try:
         if not scheduled_day(summary, local_time.date()) or local_time.strftime("%H:%M") != summary.get("local_time", "08:00"):
             raise ValueError("This occurrence falls outside the approved schedule.")
@@ -1085,15 +1143,16 @@ async def begin(project, pid, args):
             try:
                 runner.confirmed_ai_checks(args["ai_import"], await history.load_project(project))
             except ValueError:  # an edit since then: the rest still runs, and only the rest is counted
-                event["checks"] = 1 + len((args.get("tracking") or {}).get("jobs", []))
-        async with schedule_lock(be, project):
+                edited, event["checks"] = True, without_ai(args, summary)
+        async with schedule_lock(be, project, PATIENCE):
             current = await be.get(storage.key(project, "schedule"))
             if current != binding or await be.get(storage.key(project, "schedule-paused", binding["schedule_id"])):
                 raise ValueError("The schedule changed or paused before this check started.")
             now = dt.datetime.now(dt.timezone.utc)
             event["allowance_month"] = now.strftime("%Y-%m")
             event["reserved_after"] = await reserve(be, project, binding["schedule_id"], when, event["checks"],
-                                                    summary["monthly_allowance"], charged_at=now, timezone=summary["timezone"])
+                                                    summary["monthly_allowance"], charged_at=now, timezone=summary["timezone"],
+                                                    full_set=summary["checks_per_occurrence"])
             await be.set(key, event)
     except DuplicateOccurrence:
         raise
@@ -1101,7 +1160,8 @@ async def begin(project, pid, args):
         # A duplicate cannot overwrite the original attempt's outcome.
         with suppress(Exception):  # a store that refuses this note too must not hide the reason
             if not await be.get(key):
-                why = {"reason": CANNOT_SAVE_WHY, "fix": "confirm"} if str(reason) == CANNOT_SAVE else {"reason": str(reason)}
+                why = {"reason": CANNOT_SAVE_WHY, "fix": "confirm"} if str(reason) == CANNOT_SAVE else {
+                    "reason": f"{reason} {AI_LEFT_OUT}", "fix": "confirm"} if edited else {"reason": str(reason)}
                 await be.set(key, {**event, "status": "blocked", "checks": 0, **why})
         raise
     return be, key, event

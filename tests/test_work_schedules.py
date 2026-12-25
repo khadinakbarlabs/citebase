@@ -367,12 +367,12 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
     async def test_another_schedule_of_that_name_is_named_and_left_alone(self):
         args = {"plan_id": self.preview["plan_id"], "confirmed": True}
         self.schedules["old"] = NS(id="old", name="citebase-acme", actions=[], timezone="UTC", cron_expression="0 1 * * *", is_exclusive=True)
-        self.create.side_effect = type("NameTaken", (Exception,), {"status_code": 409})()
-        with self.assertRaises(Exception):
-            await ws.execute("acme", "schedule_apply", args)
-        with self.assertRaisesRegex(ValueError, "'citebase-acme'.*Delete it in Apify Console"):
-            await ws.execute("acme", "schedule_apply", args)
-        self.create.assert_awaited_once()
+        for press in ("first", "second"):
+            with self.subTest(press), self.assertRaisesRegex(ValueError, "'citebase-acme'.*Delete it in Apify Console"):
+                await ws.execute("acme", "schedule_apply", args)
+        self.create.assert_not_awaited()
+        self.schedules.clear()
+        self.assertEqual((await ws.execute("acme", "schedule_apply", args))["check_status"], "active")
 
     async def test_definite_create_denial_requires_a_fresh_confirmation(self):
         opts = {"frequency": "weekly", "timezone": "Asia/Karachi", "monthly_allowance": 2}
@@ -519,4 +519,6 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
                 async with ws.schedule_lock(be, "acme"):
                     raise ValueError("simulated")
         queue.delete_request_lock.assert_awaited_once_with("mutex")
-        self.assertEqual(queue.list_and_lock_head.await_args.kwargs["lock_duration"], dt.timedelta(minutes=5))
+        lease = queue.list_and_lock_head.await_args.kwargs["lock_duration"].total_seconds()
+        self.assertGreater(lease, ws.HOLD)
+        self.assertGreater(ws.ASK_AGAIN * ws.PATIENCE, lease, "a running check waits longer than a lock can live")

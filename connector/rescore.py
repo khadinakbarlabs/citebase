@@ -33,12 +33,12 @@ def _by_citebase(row: dict) -> bool:
     return bool(row.get("check") or row.get("source_dataset_id"))
 
 
-def _again(row: dict, text: str, brand: dict, checked_as: list[str]) -> tuple[dict, bool]:
+def _again(row: dict, text: str, brand: dict, checked_as: list[str], counted: list[str]) -> tuple[dict, bool]:
     check = row.get("check") or {**{f: row.get(f) for f in FIELDS}, "names": checked_as}
     result = wording.verdict(check, check["names"], text, wording.is_cut(row, text), brand)
     was_cited = check.get("cited", row.get("cited"))
     scored = {"mentioned": int(result["mentioned"]), "recommended": int(result["recommended"]),
-              "sentiment": result["sentiment"], "unjudged": int(result["unjudged"]), "cited": _cited(row, was_cited, brand)}
+              "sentiment": result["sentiment"], "unjudged": int(result["unjudged"]), "cited": _cited(row, was_cited, brand, counted)}
     if scored["cited"] != (row.get("cited") or 0):
         check = {**check, "cited": was_cited}
     if "check" not in row and set(checked_as) == set(wording.names(brand)) and all(
@@ -47,13 +47,18 @@ def _again(row: dict, text: str, brand: dict, checked_as: list[str]) -> tuple[di
     return _tidy({**row, **scored, "check": check}), result["unread"]
 
 
-def _cited(row: dict, was_cited, brand: dict) -> int:
+def _cited(row: dict, was_cited, brand: dict, counted=()) -> int:
     """A link to a shared website (Etsy, Apify) is the brand's only when it leads to the brand's own page there."""
     links = row.get("cited_urls")
     own = any(brand_scope.is_own_link(link, brand) for link in links or [])
     if was_cited and links and brand_scope.own(brand)[1] != "":
         return int(own)
-    return int(bool(was_cited) or own and bool(brand_scope.other_domains(brand)))
+    others = brand_scope.other_domains(brand)
+    if row.get("cited") and counted and set(counted) <= set(others):
+        return 1  # every old address that counted still does, and a row does not keep all its links
+    # A row keeps only its first plain links; `cited_domains` names more of the websites.
+    hosts = [host.strip() for host in str(row.get("cited_domains") or "").split(";")] if others else []
+    return int(bool(was_cited) or bool(others) and (own or any(h == o or h.endswith("." + o) for h in hosts for o in others)))
 
 
 def _tidy(row: dict) -> dict:
@@ -63,6 +68,7 @@ def _tidy(row: dict) -> dict:
 async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
     """{rounds: {label: rows to store}, pairs: [(before, after)], unread}. Reads only; nothing is stored."""
     checked_as = (meta.get("scored") or {}).get("names") or sorted(wording.names(meta.get("brand")))
+    counted = (meta.get("scored") or {}).get("domains") or []
     labels = sorted(meta.get("snapshots") or {})
     fetched = await asyncio.gather(*(be.get(stg.key(slug, "runs", label)) for label in labels))
     rounds, pairs, unread = {}, [], 0
@@ -75,7 +81,7 @@ async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
             if not text:
                 after.append(row)
                 continue
-            new, missing = _again(row, text, brand, checked_as)
+            new, missing = _again(row, text, brand, checked_as, counted)
             unread += missing
             pairs.append((row, new))
             after.append(new)

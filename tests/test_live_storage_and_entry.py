@@ -166,7 +166,8 @@ class ApifyBackendTests(unittest.TestCase):
 
     def test_a_whole_project_saves_and_loads_through_the_live_backend(self):
         # The first panel also acquires its immutable slot through the account's queue.
-        queue = SimpleNamespace(add_request=mock.AsyncMock(return_value=SimpleNamespace(was_already_present=False)),
+        queue = SimpleNamespace(get_request=mock.AsyncMock(return_value=None),
+                                add_request=mock.AsyncMock(return_value=SimpleNamespace(was_already_present=False)),
                                 get=mock.AsyncMock(return_value=None))
         client = mock.Mock()
         client.request_queues.return_value.get_or_create = mock.AsyncMock(return_value=SimpleNamespace(id="queue"))

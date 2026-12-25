@@ -238,7 +238,7 @@
       });
       return b;
     }
-    function swap() { dialog.close(); return opts.switchAccount(); }
+    function swap() { return opts.switchAccount().catch(fail); } // the window stays: a sign-in that cannot start is told here
     function head(step) {
       var logo = opts.app && CB.logo ? CB.logo(opts.app, 20) : null;
       CB.clear(body).append(h('div', { class: 'cs-top' }, logo ? h('span', { class: 'cs-logo', 'aria-hidden': 'true' }, logo) : '', indicator(step, opts.steps)));

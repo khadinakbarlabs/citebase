@@ -14,10 +14,11 @@
   }
   function taken(error) { return /already exists/i.test(String((error && (error.raw || error.message)) || '')); }
 
-  // Gives back the site check when it may not have got in: the service makes the project first and adds the check last,
-  // so it is the one thing a project can miss. The reply says so, and when the reply is lost nobody knows.
+  // check: the site check when it may not have got in. The service makes the project first and adds the check last, so it is
+  // the one thing a project can miss. The reply says so, and when the reply is lost nobody knows.
+  // earlier: an earlier press of this window made the project, perhaps with other answers than the screen shows now.
   async function create(next, on) {
-    var args = CB.setupModel.saveArgs(next, next.project, CB.hasProjectWork), reply = null;
+    var args = CB.setupModel.saveArgs(next, next.project, CB.hasProjectWork), reply = null, earlier = false;
     // Kept before the call: if the reply is lost and the page is reloaded, the same project is found again.
     await on.keep(next);
     try { reply = await CB.tool('save_results', args) || {}; }
@@ -27,8 +28,9 @@
       var arrived = false;
       try { arrived = (await directory()).some(function (p) { return p.project === next.project; }); } catch (_) { /* Still offline: report the first error. */ }
       if (!arrived) throw error;
+      earlier = taken(error) || on.tried === next.project; // an earlier press may be the one that arrived, with other answers
     }
-    return reply && reply.audit_saved !== null ? null : args.audit || null;
+    return { check: earlier || (reply && reply.audit_saved !== null) ? null : args.audit || null, earlier: earlier };
   }
   // The project was made by an earlier try. Whatever changed on the screen since then goes in now.
   async function catchUp(draft) {
@@ -71,10 +73,10 @@
     var projects = await directory(), place = CB.setupModel.placeFor(draft, await CB.setupDraft.read(), projects, on.tried || '');
     if (place.elsewhere) throw elsewhere(place.elsewhere.project, projects, place.sure);
     var saved = Object.assign({}, draft, { project: place.finish || place.create });
-    var check = place.create ? await create(saved, on) : null;
+    var made = place.create ? await create(saved, on) : { check: null, earlier: true };
     try {
-      if (check) await CB.tool('save_results', { project: saved.project, audit: check });
-      if (place.finish) await catchUp(saved);
+      if (made.check) await CB.tool('save_results', { project: saved.project, audit: made.check });
+      if (made.earlier) await catchUp(saved);
       on.say(CB.setupModel.plainOnly(saved) ? 'Opening your project…' : 'Saving what you sell…');
       return { project: saved.project, error: null, left: await facts(saved) };
     } catch (error) { return { project: saved.project, error: error, left: [] }; }

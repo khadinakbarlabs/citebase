@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import history
 import storage
 import tools
+import brand_scope  # in scripts/, which `tools` above puts on the path
 import work_actions
 import work_outreach as outreach
 
@@ -112,13 +113,18 @@ def gather_pages(view):
     return found
 
 
-def add_plays(sources, rows, prospects, brand_domain, rival_domains):
+def is_ours(url, brand, domain):
+    """The brand's website, an old address of it, or its own page on a website many businesses share."""
+    return brand_scope.is_own_link(url, brand) or bool(domain) and not brand_scope.is_shared(domain) and on_domain(host_of(url), [domain])
+
+
+def add_plays(sources, rows, prospects, ours, rival_domains):
     """Link-play pages (unlinked mentions, broken links, competitor links, resource lists, guest posts...) are warm:
     there is a concrete reason to write, so they rank at least medium."""
     by_url = {s["url"]: s for s in sources}
     for row in rows or []:
         host = host_of(row["url"])
-        if on_domain(host, [brand_domain]) or on_domain(host, rival_domains):
+        if ours(row["url"]) or on_domain(host, rival_domains):
             continue
         play = {"play": row["play"], "detail": row.get("detail", "")}
         found = by_url.get(row["url"])
@@ -143,9 +149,12 @@ def build_sources(view, prospects, brand_domain, rival_domains, plays=None):
     for p in prospects:
         by_source.setdefault(p.get("sourceUrl"), []).append(p)
     sources, own = [], 0
+
+    def ours(url):
+        return is_ours(url, view.get("brand"), brand_domain)
     for url, entry in gather_pages(view).items():
         host = host_of(url)
-        if brand_domain and on_domain(host, [brand_domain]):
+        if ours(url):
             own += 1
             continue
         kind = "rival" if on_domain(host, rival_domains) else page_type(url)
@@ -160,7 +169,7 @@ def build_sources(view, prospects, brand_domain, rival_domains, plays=None):
             "prospects": [{"id": p["id"], "outcome": p["outcome"]} for p in by_source.get(url, [])][:5],
             "plays": [],
         })
-    add_plays(sources, plays, prospects, brand_domain, rival_domains)
+    add_plays(sources, plays, prospects, ours, rival_domains)
     order = {"high": 0, "medium": 1, "low": 2}
     sources.sort(key=lambda s: (order[s["priority"]], -len(s["ai_engines"]), s["google_best_position"] or 999, s["url"]))
     return sources[:MAX_SOURCES], own
@@ -392,16 +401,19 @@ async def link_check(view, store, base, data, slug):
         raise ValueError("Save the brand's website in the project first (onboarding), then check links.")
     brand = view.get("brand") or {}
     names = [brand.get("name"), *(brand.get("aliases") or [])]
+
+    def ours(url):
+        return is_ours(url, brand, domain)
     wanted = data.get("prospectId")
     checkable = ("contacted", "replied", "later", "placement_verified")
     rows = [r for r in await outreach.rows_for(store, base)
             if (r["id"] == wanted and not r["suppressed"] and r["outcome"] in checkable if wanted
                 else link_check_due(r, today))
-            and r.get("sourceUrl") and not on_domain(host_of(r["sourceUrl"]), [domain])]
+            and r.get("sourceUrl") and not ours(r["sourceUrl"])]
     checked = []
     for row in rows[:LINK_CHECK_BATCH]:  # page reads happen outside the project lock
         try:
-            status = await asyncio.to_thread(pages.link_status, row["sourceUrl"], domain, names)
+            status = await asyncio.to_thread(pages.link_status, row["sourceUrl"], ours, names)
         except ValueError:
             status = {"readable": False, "link": None, "rel": [], "mention": False}
         checked.append((row, {"date": today.isoformat(), **status}))

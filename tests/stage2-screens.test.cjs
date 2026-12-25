@@ -567,6 +567,20 @@ test('why the last automatic check went wrong is in view on both pages, with the
   } finally { delete El.prototype.isConnected; delete El.prototype.querySelector; }
 });
 
+test('a month with a few checks left, but not a full set, says what one set needs', async () => {
+  for (const [left, words] of [[5, '5 of 23 checks remaining. One set needs 23'], [0, '0 of 23 checks remaining']]) {
+    const {CB} = load(op => op === 'schedule_list' ? {schedules: [{project: 'acme', plan_id: 'p0', schedule_id: 's0', enabled: true, scope: 'site_and_ai',
+      check_status: 'allowance_reached', frequency: 'daily', timezone: 'UTC', cadence: 'Every day at 08:00', engines: ['chatgpt'],
+      checks_per_occurrence: 23, monthly_allowance: 23, checks_remaining: left}]} : {});
+    const page = new El('main');
+    CB.workUI.schedules(page, [{project: 'acme'}]);
+    await settle();
+    const month = all(page).find(n => n.tag === 'dt' && n.textContent === 'This UTC month');
+    assert.ok(page.textContent.includes('This UTC month' + words), page.textContent.slice(0, 900));
+    assert.equal(!!month, true);
+  }
+});
+
 test('Connections: replies that cannot be read say so with a retry, never "not used yet"', async () => {
   let down = true;
   const {CB, calls} = load(() => {

@@ -190,15 +190,13 @@ def other_routes(url, parsed):
     return {'contact_forms': forms[:5], 'social': {k: v[:5] for k, v in social.items()}}
 
 
-def link_status(url, brand_domain, brand_names):
-    """Re-read a target page: does it now link to the brand's site, or only name the brand?"""
+def link_status(url, is_ours, brand_names):
+    """Re-read a target page: does it now link to the brand, or only name it?"""
     page = page_reader(url)(url)
     if not page:
         return {'readable': False, 'link': None, 'rel': [], 'mention': False}
-    domain = (brand_domain or '').lower().removeprefix('www.')
     for href, rel, _ in page.links:
-        host = (urlsplit(urljoin(url, href)).hostname or '').lower().removeprefix('www.')
-        if domain and (host == domain or host.endswith('.' + domain)):
+        if is_ours(urljoin(url, href)):
             return {'readable': True, 'link': urljoin(url, href)[:1500], 'rel': rel[:5], 'mention': True}
     text = page.page_text().casefold()
     mention = any(len(n) >= 3 and re.search(r'(?<!\w)' + re.escape(n.casefold()) + r'(?!\w)', text)

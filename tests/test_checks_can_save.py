@@ -7,6 +7,7 @@ brought the project back.
 import asyncio
 import contextlib
 import contextvars
+import copy
 import datetime as dt
 import json
 from pathlib import Path
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_first_day as day
 
 if day.apify:
-    from apify_account import ACTOR_ID, Client, PERSON, Refused
+    from apify_account import ACTOR_ID, Client, PERSON, Refused, cut_off
     import rescore
     import runner
     import storage
@@ -560,6 +561,28 @@ class SaysWhy(AutomaticChecks):
 
 
 class GoneForGood(AutomaticChecks):
+    async def test_a_delete_that_was_sent_twice_gives_the_next_project_its_whole_month_too(self):
+        """Apify does not answer one of the delete's calls. What the first try had not cleared, the second one still finds."""
+        await self.ask("save_results", day.NEW)
+        _, schedule, sent = await self.confirm(**CHATGPT, monthly_allowance=60)
+        for number in range(3):
+            await self.account.start(sent, schedule=schedule, when=self.morning(number), name=f"parent{number}")
+        used = copy.deepcopy(self.account)
+        with cut_off() as calls:
+            await self.work("project_delete", confirm="shop")
+        for at in [n for n, call in enumerate(calls, 1) if call in ("get_request", "delete_request")]:
+            with self.subTest(call=at):
+                self.account = copy.deepcopy(used)
+                with cut_off(at, only_this=True), contextlib.suppress(ConnectionError, ValueError):
+                    await self.work("project_delete", confirm="shop")
+                if await self.projects():
+                    await self.work("project_delete", confirm="shop")
+                await self.ask("save_results", day.NEW)
+                _, schedule, sent = await self.confirm(**CHATGPT, monthly_allowance=60)
+                await self.account.start(sent, schedule=schedule, when=self.morning(5), name="parent5")
+                shown, = (await self.work("schedule_list"))["schedules"]
+                self.assertEqual((shown["last_occurrence"]["status"], shown["monthly_reserved"]), ("completed", shown["checks_per_occurrence"]))
+
     async def test_the_same_website_added_again_starts_with_its_whole_month(self):
         await self.ask("save_results", day.NEW)
         _, schedule, sent = await self.confirm(**CHATGPT)

@@ -97,6 +97,7 @@
   // A sign-in this tab came back from without a connection. Read once; kept while this same address is open, because the
   // page can be drawn again (a finished import, new look settings) before anyone has read it.
   var cameBack = null;
+  var asked = null; // the card whose Try again drew the page again
   function returned(slug) {
     var fresh = CB.connectSteps.problem(slug);
     if (fresh) cameBack = { problem: fresh, address: location.hash };
@@ -117,7 +118,7 @@
     function refreshSummary() { total.textContent = summary(cards.map(function (c) { return c.tone; })); }
     function checkAgain() { reload(); }
     // The project's own storage could not be opened: every card has that same trouble, so it is said once, here.
-    var stuck = h('div', { class: 'read-failed', role: 'alert', hidden: true }, h('p'), h('button', { type: 'button', class: 'btn tiny', text: 'Try again', onclick: checkAgain }));
+    var stuck = h('div', { class: 'read-failed', role: 'alert', hidden: true }, h('p'), h('button', { type: 'button', class: 'btn tiny', text: 'Try again', onclick: function () { asked = null; checkAgain(); } }));
 
     function card(opts) {
       var dot = h('span', { class: 'cn-dot', 'aria-hidden': 'true' }), word = h('span', { class: 'cn-word' });
@@ -152,23 +153,25 @@
       toggle.addEventListener('click', function () { entry.open = !entry.open; layout(); });
       entry.openUp = function () { if (!toggle.hidden) { entry.open = true; layout(); } };
       entry.layout = layout;
-      // Right under the name, whatever state the card is in: what happened, and the way to start again.
+      // Right under the name, whatever state the card is in: what happened, and the way to start again when there is one.
       entry.tell = function (text, again) {
         var line = h('p', { text: text }), retry = h('button', { type: 'button', class: 'btn tiny', text: 'Try again' });
         retry.addEventListener('click', async function () {
           retry.disabled = true;
           try { await again(); } catch (e) { line.textContent = CB.plainMessage(e.message); } finally { retry.disabled = false; }
         });
-        entry.told = h('div', { class: 'cn-detail' }, h('div', { class: 'read-failed', role: 'alert' }, line, retry));
+        if (entry.told) entry.told.remove();
+        entry.told = h('div', { class: 'cn-detail' }, again ? h('div', { class: 'read-failed', role: 'alert' }, line, retry) : h('div', { role: 'status' }, line));
         node.insertBefore(entry.told, node.children[1]);
       };
       entry.set = function (s) {
         if (s.store) {
           stuck.firstChild.textContent = s.store; stuck.hidden = false;
           // A press on this card is answered on this card: the line at the top of the page can be out of sight.
-          if (entry.tone !== 'checking' && entry.tone !== 'unread') s = Object.assign({}, s, { detail: s.store, retry: checkAgain });
+          if (asked === opts.key || (entry.tone !== 'checking' && entry.tone !== 'unread')) s = Object.assign({}, s, { detail: s.store, retry: function () { asked = opts.key; checkAgain(); } });
         }
         else if (s.tone === 'unread' && !s.retry) s = Object.assign({ retry: checkAgain }, s);
+        if (asked === opts.key && !s.store && s.tone !== 'checking') asked = null; // it had its answer: a later visit says it at the top again
         // Connected after all, without leaving the page (WordPress with a code): the old news goes.
         if (entry.told && s.tone === 'good' && (entry.tone === 'off' || entry.tone === 'action')) { entry.told.remove(); entry.told = null; cameBack = null; }
         // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.

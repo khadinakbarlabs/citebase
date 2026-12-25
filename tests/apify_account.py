@@ -106,6 +106,7 @@ class Account:
         self.runs: dict[str, Row] = {}
         self.datasets: dict[str, list] = {}
         self.paid: list[str] = []  # the Actors an automatic check started, in order
+        self.limits: list[float] = []  # what each of those starts may cost at most
         self.answer = lambda name, run_input: []  # tests: what a started Actor finds
         self.meanwhile = None  # tests: awaited as meanwhile("start" or "wait"), to do something while a check runs
         self.granted: set[str] = set()
@@ -116,7 +117,7 @@ class Account:
         table = self.stores if kind == "store" else self.queues
         ident = f"{kind}{next(_ids):05d}"
         table[ident] = Row(id=ident, name=name, user_id=OWNER, act_id=None, general_access="FOLLOW_USER_SETTING",
-                           effective_general_access=None, total_request_count=0, records={}, kind=kind, maker=who,
+                           effective_general_access=None, total_request_count=0, records={}, kind=kind, maker=who, lock=None,
                            modified_at=dt.datetime.now(dt.timezone.utc))
         self.made.append((who, kind, name or ""))
         return table[ident]
@@ -193,12 +194,13 @@ class Account:
                                    timezone="UTC", actions=actions)
         return self.schedules[name]
 
-    @staticmethod
-    def next_day():
+    def next_day(self):
         """Another day, another instance of the Actor: it remembers nothing of the last one."""
         storage.set_backend(None)
         for memory in (history._locks, work_halves._finished, work_halves._wait_until):
             memory.clear()
+        for queue in self.queues.values():
+            queue.lock = None  # Apify frees a lock by itself, long before
 
     @contextmanager
     def run(self, granted=()):
@@ -211,14 +213,15 @@ class Account:
         finally:
             self.granted = before
 
-    async def start(self, data, *, schedule=None, when=None, name="parent01"):
+    async def start(self, data, *, schedule=None, when=None, name="parent01", moved=False):
         """One whole run of the Actor as Apify starts it: main.run_once with only the engine's token. Returns what a
-        person sees of it afterwards: (its message when it failed or None, its result)."""
+        person sees of it afterwards: (its message when it failed or None, its result). `moved`: Apify starts the same
+        run once more on another computer."""
         import main
 
         seen = Row(error=None, result=None)
         when = when or dt.datetime.now(dt.timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)  # a schedule's usual time
-        self.runs[name] = Row(id=name, act_id=ACTOR_ID, user_id=OWNER, stats=Row(migration_count=0),
+        self.runs[name] = Row(id=name, act_id=ACTOR_ID, user_id=OWNER, stats=Row(migration_count=int(moved)),
                               meta=Row(origin="SCHEDULER" if schedule else "API", schedule_id=schedule and schedule.id,
                                        scheduled_at=when if schedule else None))
 
@@ -281,7 +284,7 @@ class Client:
         return Handle(self, "store", ref)
 
     def request_queue(self, ref, client_key=None):
-        return Handle(self, "queue", ref)
+        return Handle(self, "queue", ref, client_key)
 
     def key_value_stores(self):
         return Row(get_or_create=lambda name=None: self._get_or_create("store", name))
@@ -323,13 +326,14 @@ class Client:
         return Row(get=get, wait_for_finish=wait_for_finish)
 
     def actor(self, ident):
-        async def start(run_input, **_):
+        async def start(run_input, max_total_charge_usd=0, **_):
             account = self.account
             if account.meanwhile:
                 await account.meanwhile("start")
             name = next(n for n, known in {**scheduled_import.CHILD_ACTOR_IDS, **scheduled_tracking.ACTOR_IDS}.items() if known == ident)
             number = len(account.paid) + 1
             account.paid.append(name.split("/")[1])
+            account.limits.append(float(max_total_charge_usd))
             account.datasets[f"dataset{number:02d}"] = account.answer(name, run_input)
             started = Row(id=f"child{number:02d}", status="SUCCEEDED", default_dataset_id=f"dataset{number:02d}", act_id=ident,
                           user_id=OWNER, started_at=None, finished_at=None,
@@ -362,14 +366,14 @@ class Client:
 
 
 def public(resource: Row) -> Row:
-    return Row(**{k: v for k, v in vars(resource).items() if k not in ("records", "maker")})
+    return Row(**{k: v for k, v in vars(resource).items() if k not in ("records", "maker", "lock")})
 
 
 class Handle:
     """One store or queue, looked up on every call as the API does."""
 
-    def __init__(self, client: Client, kind: str, ref: str):
-        self.client, self.kind, self.ref = client, kind, ref
+    def __init__(self, client: Client, kind: str, ref: str, client_key: str | None = None):
+        self.client, self.kind, self.ref, self.client_key = client, kind, ref, client_key
 
     def find(self) -> Row | None:
         account = self.client.account
@@ -455,10 +459,17 @@ class Handle:
         self.need("delete vote", ident).records.pop(ident, None)
 
     async def list_and_lock_head(self, *, limit=1, lock_duration=None):
-        return Row(items=[Row(id=ident) for ident in list(self.need("lock").records)[:limit]])
+        found = self.need("lock")
+        if found.lock not in (None, self.client_key):
+            return Row(items=[])  # somebody else holds it
+        found.lock = self.client_key
+        return Row(items=[Row(id=ident) for ident in list(found.records)[:limit]])
 
     async def delete_request_lock(self, ident):
-        self.need("unlock", ident)
+        found = self.need("unlock", ident)
+        if found.lock != self.client_key:
+            raise Refused("Locked by another client")
+        found.lock = None
 
 
 class RunStore:

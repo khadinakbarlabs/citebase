@@ -194,7 +194,8 @@ async def managed_datasets(backend, project: str, checks: list[dict], fingerprin
     if reconcile_only and ids and ids[-1] is None:
         ids.pop()  # This start has an unknown outcome. Reconcile only the earlier confirmed IDs.
     if not ids and reconcile_only:
-        raise ValueError("There are no confirmed child run IDs to reconcile. Review Activity before starting more checks.")
+        from work_schedules import MOVED
+        raise ValueError(MOVED)
     if any(run_id is None for run_id in ids) or len(ids) != len(set(ids)):
         raise ValueError("A previous run start could not be confirmed. Review Activity before starting it again.")
 

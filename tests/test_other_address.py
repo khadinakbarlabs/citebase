@@ -79,6 +79,23 @@ class OtherAddressTests(unittest.TestCase):
         self.assertEqual([rescore._cited({"cited_urls": [url]}, 0, MOVED) for url in (YOURS[1], NOT_YOURS[0])], [1, 0])
         self.assertEqual(rescore._cited({"cited_urls": [YOURS[1]]}, 0, plain), 0)
 
+    def test_a_link_that_a_row_does_not_keep_still_counts(self):
+        """A row keeps only its first plain links. The websites of all of them stay in `cited_domains`."""
+        def cited(domains, brand=MOVED, was=0):
+            return rescore._cited({"cited_urls": ["https://guide.example/bread"], "cited_domains": domains}, was, brand)
+        self.assertEqual([cited("guide.example; " + d) for d in ("oldoat.example", "news.oldoat.example", "myoldoat.example", "")], [1, 1, 0, 0])
+        self.assertEqual([cited("oldoat.example", {**MOVED, "aliases": ["Old Oat"]}, was) for was in (0, 1)], [0, 1])
+
+    def test_a_mark_stays_while_every_old_address_that_counted_still_does(self):
+        """An answer with very many sources: the list of its websites was cut before the old address."""
+        row = {"cited": 1, "cited_urls": ["https://guide.example/a"], "cited_domains": "guide.example"}
+        self.assertEqual(rescore._cited(row, 0, {**MOVED, "aliases": ["Oat Bakery", *MOVED["aliases"]]}, ["oldoat.example"]), 1)
+        self.assertEqual(rescore._cited(row, 0, {**MOVED, "aliases": ["x.example"]}, ["oldoat.example"]), 0)
+
+    def test_websites_of_the_brand(self):
+        self.assertTrue(insights.is_own_site("news.oldoat.example", MOVED) and insights.is_own_site("www.oat.agency", MOVED))
+        self.assertFalse(insights.is_own_site("guide.example", MOVED) or insights.is_own_site("", MOVED) or insights.is_own_site("guide.example", None))
+
     def test_the_old_address_is_never_a_site_to_win(self):
         panel = [{"prompt_id": f"q{i}", "prompt": f"Which oat is best {i}?", "type": "consideration"} for i in (1, 2)]
         runs = [{"snapshot": "a", "prompt_id": p["prompt_id"], "platform": "chatgpt", "mentioned": 0, "recommended": 0, "competitors": "Rye",
@@ -120,6 +137,26 @@ class SavedByAnAssistantTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TakenOutAgainTests(unittest.IsolatedAsyncioTestCase):
+    async def test_an_unrelated_edit_takes_no_link_to_the_old_address_away(self):
+        self.addCleanup(storage.set_backend, None)
+        panel = [{"prompt_id": f"q{i}", "prompt": f"Which bakery sells the best oat bread, part {i}?", "type": "consideration"} for i in (1, 2, 3)]
+        old, guides = "https://oldoat.example/story", [f"https://guide{i}.example/bread" for i in range(1, 9)]
+        many = [f"https://a-rather-long-name-{i:02}.example/bread" for i in range(40)]
+        for links in ([old, *guides], [*guides, old], [*many, old], [old + "?utm_source=chatgpt.com"], [old.replace("https", "http")]):
+            storage.set_backend(storage.MemoryBackend())
+            items = [{"platform": "chatgpt", "query": p["prompt"], "brand_mentioned": False, "is_cited_as_source": False, "sentiment": "neutral",
+                      "competitor_mentions": [], "ai_response_summary": "Rye bakes a fine loaf.", "answer_truncated": False,
+                      "cited_urls": links, "scraped_at": "2026-12-18T10:00:00Z", "model_used": "x"} for p in panel]
+
+            async def linked():
+                return (await runner.run_tool("get_history", {"project": "oat"}))["snapshots"][-1]["cited_rate"]
+            with self.subTest(last=links[-1]), mock.patch("work_auth.require_caller", new_callable=mock.AsyncMock):
+                await runner.run_tool("save_results", {"project": "oat", "brand": MOVED, "panel": panel})
+                await runner.run_tool("import_ai_results", {"project": "oat", "items": items, "snapshot": "2026-12-18", "save": True})
+                self.assertEqual(await linked(), 1.0)
+                await runner.run_tool("save_results", {"project": "oat", "brand": {**MOVED, "aliases": [*MOVED["aliases"], "Oat Bakery Ltd"]}})
+                self.assertEqual(await linked(), 1.0)
+
     async def test_correcting_a_name_adds_no_links_the_check_did_not_count(self):
         storage.set_backend(storage.MemoryBackend())
         self.addCleanup(storage.set_backend, None)

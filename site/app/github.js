@@ -143,6 +143,7 @@
       if (!state.connected) { CB.connectSteps.arrived('github', project); button(state.error ? 'Reconnect GitHub' : 'Connect GitHub', function () { return connect(project); }); return; }
       if (state.repo) button('Publish approved fixes', function () { return publish(project, { onDone: load }); });
       button(state.repo ? 'Change' : 'Choose repository', function () { return chooseRepo(project, load); }, Boolean(state.repo));
+      button('Reconnect GitHub', function () { return connect(project); }, true);
       button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('github', async function () { await call(project, 'disconnect'); await load(); });
       }, true);

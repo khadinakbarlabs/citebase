@@ -21,7 +21,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ project: project, service: 'outlook', action: action }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Object.assign(Error(data.error || 'Outlook is unavailable.'), { store: data.store });
+    if (!response.ok) throw Object.assign(Error(data.error || 'Outlook is unavailable.'), { store: data.store, expired: data.expired === true });
     return data;
   }
   async function connect(project, active, returnTo) {

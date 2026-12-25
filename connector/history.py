@@ -69,6 +69,18 @@ async def saving(be, slug: str):
         yield
 
 
+@asynccontextmanager
+async def turn(slug: str, create: bool = True):
+    """The project's lock for a save that may also make the project, with the main record as it is now. `create`: False when
+    the project was there as the request came in, so one that was deleted since is not made again."""
+    be = await stg.get_backend()
+    async with lock_for(slug):
+        meta = await be.get(stg.key(slug, "meta"))
+        if meta is None and not create:
+            raise ValueError(DELETED)
+        yield be, meta
+
+
 async def note(be, slug: str, key: str, value) -> None:
     """A running check's own note. A project that was deleted in the meantime keeps none, and the check ends here. Silence is
     not a delete: what the note is about may be paid for already, so then it is kept."""
@@ -281,7 +293,7 @@ async def first_panel(be, slug, proposed, *, created=False):
     """Elect a single immutable baseline before writing rounds or exposing it to older readers.
 
     A new project (`created`) has no questions yet: a list that is there was left by a first save that was cut off."""
-    from work_actions import RevisionStore, prefix, tag
+    from work_actions import JUST_SAVED, RevisionStore, prefix, tag
     key = stg.key(slug, "panel")
     existing = None if created else await be.get(key)
     if existing:
@@ -296,13 +308,31 @@ async def first_panel(be, slug, proposed, *, created=False):
         revisions = await RevisionStore.open(be, be, token)
 
     async def unfinished():
-        return created and await be.get(stg.key(slug, "meta")) is None
+        return await be.get(stg.key(slug, "meta") if created else key) is None
     winner = await revisions.elect(prefix(be, slug) + ".first-panel", token, unfinished)
+    if created and not await unfinished():
+        raise ValueError(JUST_SAVED)  # another process made the project meanwhile: these are not its questions
     baseline = proposed if winner == token else await be.get(stg.key(slug, "setup", "panel", winner))
     if not baseline:
         raise ValueError("The elected comparison questions could not be read. Retry the save.")
     await be.set(key, baseline)
     return baseline
+
+
+async def drop_leftovers(be, slug, made_meanwhile=None):
+    """A first save that was cut off can have left records under this name. None of them belongs to the project that is made
+    now, so they go before it takes its turn. A first save that began just now may still be running in another process: it
+    keeps what it wrote."""
+    from work_actions import JUST_SAVED, RevisionStore, prefix
+    from work_halves import in_batches
+    lists, old = stg.key(slug, "setup", "panel") + ".", await be.keys(stg.key(slug, ""))
+    if stg.key(slug, "meta") in old:
+        raise ValueError(made_meanwhile or JUST_SAVED)  # another process made the project: its records are not left over
+    left = [key for key in old if not key.startswith(lists)]
+    if left:
+        receipts = await RevisionStore.open(be, be, "leftover")
+        if not any([await receipts.under_way(prefix(be, slug) + name) for name in (".create", ".first-panel")]):
+            await in_batches(left, be.delete)
 
 
 async def _require_project(slug: str) -> dict:
@@ -324,10 +354,11 @@ async def save_results(project: str, runs: list[dict], panel: list[dict] | None 
                        experiments: list[dict] | None = None, brand: dict | None = None,
                        replace: bool = False, append: bool = False, settings: dict | None = None,
                        todo: list[dict] | None = None, source_ids: list[str] | None = None, *, create_only: bool = False,
-                       imported: bool = False, asked: dict | None = None) -> dict:
-    """`asked`: the brand the answers were asked for, when it was edited while an automatic check waited for them."""
+                       create: bool = True, imported: bool = False, asked: dict | None = None) -> dict:
+    """`create`: False when the project was there as the request came in, so one that was deleted since is not made again.
+    `asked`: the brand the answers were asked for, when it was edited while an automatic check waited for them."""
     slug = stg.clean_slug(project)
-    async with lock_for(slug):
+    async with turn(slug, create):
         return await _save_results(slug, runs, panel, experiments, brand, replace, append, settings, todo,
                                    source_ids, create_only, imported, asked)
 
@@ -395,7 +426,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     answer_records: dict[str, tuple[str, dict]] = {}
     resent: dict[str, set[str]] = {}  # rounds that already hold every answer sent: only the project record may need them
     for label, new_rows in groups.items():
-        existing = await be.get(stg.key(slug, "runs", label))
+        existing = None if created else await be.get(stg.key(slug, "runs", label))  # a new project has none: see drop_leftovers
         held = resent_sources(existing or [], new_rows) if not replace else set()
         if held and all(r.get("source_dataset_id") in held for r in new_rows):
             # The same finished runs again, for example after an import that was cut off between the two writes below.
@@ -455,6 +486,8 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
 
     # 2) write rounds, then the question list, then meta last
     from work_actions import JUST_SAVED, RevisionStore, prefix, tag  # that module imports this one
+    if created:
+        await drop_leftovers(be, slug, exists_message if create_only else None)
     if create_only:
         # Two dashboard or agent instances can create the same name simultaneously.
         # Elect one set of validated details. An interrupted first write can resume with the same details at once, and
@@ -578,16 +611,14 @@ def own_address(site: str, business) -> str:
 async def save_audit(project: str, audit: dict, *, create: bool = True) -> dict:
     slug = stg.clean_slug(project)
     record = checked_audit(audit)  # validate before anything is stored
-    async with lock_for(slug):
-        be = await stg.get_backend()
-        meta = await be.get(stg.key(slug, "meta"))
+    async with turn(slug, create) as (be, meta):
         created = meta is None
-        if created and not create:
-            raise ValueError("This project was deleted while its automatic check was running. Nothing was saved.")
         others = [p for p in await list_projects() if p != slug] if created else []
         if created and len(others) >= stg.MAX_PROJECTS:
             raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
         meta = meta or {"project": slug, "created": today(), "brand": {}, "snapshots": {}}
+        if created:
+            await drop_leftovers(be, slug)
         keys = await be.keys(stg.key(slug, "audit") + ".")  # dated keys, oldest first
         previous = None
         earlier = [k for k in keys if not k.endswith("." + record["date"])]
@@ -626,16 +657,14 @@ async def save_signal(project: str, kind: str, summary: dict, *, create: bool = 
     if kind not in SIGNAL_KINDS:
         raise ValueError(f"Unknown signal '{kind}'.")
     slug = stg.clean_slug(project)
-    async with lock_for(slug):
-        be = await stg.get_backend()
-        meta = await be.get(stg.key(slug, "meta"))
+    async with turn(slug, create) as (be, meta):
         created = meta is None
-        if created and not create:
-            raise ValueError("This project was deleted while its automatic check was running. Nothing was saved.")
         others = [p for p in await list_projects() if p != slug] if created else []
         if created and len(others) >= stg.MAX_PROJECTS:
             raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
         meta = meta or {"project": slug, "created": today(), "brand": {}, "snapshots": {}}
+        if created:
+            await drop_leftovers(be, slug)
         prefix = stg.key(slug, "signal", kind) + "."
         keys = await be.keys(prefix)
         earlier = [k for k in keys if not k.endswith("." + today())]

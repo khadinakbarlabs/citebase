@@ -61,6 +61,8 @@ test('a different property or website starts its own series',()=>{
  assert.notEqual(a,gm.prefixFor('acme','https://acme.com','https://acme.com/'));
  assert.notEqual(a,gm.prefixFor('acme','https://acme.io','sc-domain:acme.com'));
  assert.match(a,/^p\.acme\.google\.gsc-month\.[0-9a-f]{12}\.$/);
+ // The engine looks for the months under the same name (test_search_history.py): a slip here would empty every saved history.
+ assert.equal(gm.prefixFor('alpha','alpha.org','sc-domain:alpha.org'),'p.alpha.google.gsc-month.'+require('node:crypto').createHash('sha256').update('alpha.org|sc-domain:alpha.org|www').digest('hex').slice(0,12)+'.');
 });
 
 test('saved keys page through the store and keep only the prefix',async()=>{

@@ -11,6 +11,7 @@ import scheduled_import
 import scheduled_tracking
 import storage
 import work_actions
+import work_schedules
 
 OPERATIONS = {"alerts_list", "assistant_tasks", "drop_diagnosis"}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -173,7 +174,7 @@ async def alerts(slug):
     last = await be.get(keys[-1]) if keys else None
     current = (await be.get(storage.key(slug, "schedule")) or {}).get("plan_id")
     # A schedule confirmed since then has not run yet, so an older problem is not its own.
-    stalled = schedule_alert(last) if last and current in (None, last.get("plan_id")) else None
+    stalled = schedule_alert(work_schedules.settled(last)) if last and current in (None, last.get("plan_id")) else None
     if stalled:
         found.append(stalled)
     found.sort(key=lambda a: SEVERITY[a["severity"]])

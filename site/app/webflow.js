@@ -250,7 +250,8 @@
       }
       actions.append(button('Send to Webflow', function () { sendDialog(project, function () { load(true); }); }),
         button('Change', function () { choose('site'); }, true, fail),
-        button(state.collection ? 'Change blog collection' : 'Choose blog collection', function () { choose('collection'); }, true, fail), disconnect);
+        button(state.collection ? 'Change blog collection' : 'Choose blog collection', function () { choose('collection'); }, true, fail),
+        button('Reconnect Webflow', connect, true, fail), disconnect);
     }
     load().catch(function (e) { fail(e.message, e); });
   }

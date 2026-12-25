@@ -60,11 +60,11 @@
       var same = new URL(end).origin + url.pathname + url.search;
       return same.length > MAX_ADDRESS ? stay : { address: same, host: from, old: '', led: led };
     }
-    // business.site carries the business's own folder on a website many share.
+    // business.site carries the business's own folder on a website many share. That website never becomes its domain.
     var part = B.link((audit.business || {}).site), first = B.link((audit.key_pages || [])[0]);
     var folder = hostOf(part) === led && new URL(part).pathname !== '/' ? part : '';
     if (!folder && !(hostOf(first) === led && FRONT.test(new URL(first).pathname))) return stay;
-    return { address: folder || end, host: inside(led, from) ? from : led, old: inside(led, from) || inside(from, led) || url.pathname !== '/' ? '' : from, led: led };
+    return { address: folder || end, host: folder || inside(led, from) ? from : led, old: inside(led, from) || inside(from, led) || url.pathname !== '/' ? '' : from, led: led };
   }
   // Some websites send visitors from one country elsewhere: the person can stay with the address they typed.
   function keepTyped(draft) {

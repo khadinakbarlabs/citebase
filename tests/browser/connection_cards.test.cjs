@@ -41,8 +41,8 @@ function page(answers, before) {
   }
   CB.connectSteps.confirmDisconnect = (app, run) => disconnects.push(run);
   if (before) before(CB);
-  const body = new El('div');
-  CB.connectionsUI.render(body, {}, 'shop', () => {});
+  const body = new El('div'), draw = () => CB.connectionsUI.render(body, {}, 'shop', () => { clear(body); draw(); });
+  draw();
   const card = key => all(body).find(n => n.attrs['data-connection'] === key);
   // What a person can read there, and the buttons that can be pressed.
   const seen = node => node.hidden ? [] : [node, ...node.children.flatMap(seen)];
@@ -69,6 +69,28 @@ test('a press on Connect that Apify does not answer is answered on that card, wi
   assert.deepEqual(ui.went, []);
 });
 
+test('"Try again" on a card is answered on that card again while Apify still does not answer', async () => {
+  let down = false;
+  const ui = page((card, action) => (down || action === 'connect') && BUSY);
+  await settle();
+  await ui.press('docs', 'Connect Google Docs');
+  down = true;
+  for (let press = 0; press < 3; press++) {
+    await ui.press('docs', 'Try again');
+    assert.ok(ui.words('docs').includes(STORE_PROBLEM), 'after press ' + (press + 1) + ': ' + ui.words('docs'));
+  }
+  assert.doesNotMatch(ui.words('gmail'), /could not open/, 'the other cards leave it to the line at the top');
+  // The button at the top asks for all of them, so the answer is at the top alone.
+  const top = () => byText(all(ui.body).find(n => n.classList.contains('read-failed')), 'Try again');
+  await top().fire('click');
+  await settle();
+  assert.doesNotMatch(ui.words('docs'), /could not open/);
+  down = false;
+  await top().fire('click');
+  await settle();
+  assert.deepEqual(ui.buttons('docs'), ['Connect Google Docs']);
+});
+
 test('back from a sign-in that Apify did not save: the card says so, also while Apify still does not answer', async () => {
   const ui = page(() => BUSY, CB => { CB.connectSteps.problem = slug => ({project: slug, card: 'gsc', word: 'store', at: Date.now()}); });
   await settle();
@@ -93,12 +115,17 @@ test('a sign-in that ended is noticed by the import that starts by itself, and t
 });
 
 test('a connected app can be signed in to again without disconnecting it first', async () => {
-  const ui = page((card, action) => action === 'connect' ? {url: 'https://sign-in.example/' + card} : ['gmail', 'docs', 'sheets', 'outlook'].includes(card) && {configured: true, connected: true});
+  const READY = {gmail: {}, docs: {}, sheets: {}, outlook: {}, github: {repo: 'shop/site'}, webflow: {site: 'Shop'}, wordpress: {site: {name: 'Shop', url: 'https://shop.example', matches: true}}};
+  const ui = page((card, action) => action === 'connect' ? {url: 'https://sign-in.example/' + card} : READY[card] && {configured: true, connected: true, ...READY[card]});
   await settle();
-  for (const [key, name] of [['gmail', 'Reconnect Gmail'], ['docs', 'Reconnect Google Docs'], ['sheets', 'Reconnect Google Sheets'], ['outlook', 'Reconnect Outlook']]) {
+  for (const [key, name] of [['gmail', 'Reconnect Gmail'], ['docs', 'Reconnect Google Docs'], ['sheets', 'Reconnect Google Sheets'], ['outlook', 'Reconnect Outlook'],
+    ['github', 'Reconnect GitHub'], ['webflow', 'Reconnect Webflow']]) {
     await ui.press(key, name);
     assert.equal(ui.went.pop(), 'https://sign-in.example/' + key);
   }
+  // WordPress starts from the address of the site, so its button opens that window.
+  await ui.press('wordpress', 'Reconnect WordPress');
+  assert.equal(ui.windows.length, 1);
 });
 
 test('an export that finds the sign-in ended says so once, with the button for it, also outside Connections', async () => {
@@ -129,6 +156,87 @@ test('after a Disconnect that worked nothing says that nothing changed, also whe
     await settle();
     assert.doesNotMatch(ui.words(key), /Nothing was changed/i, key);
   }
+});
+
+test('what a press did stays said when only the check after it gets no answer', async () => {
+  const START = {slack: {channel: '#seo'}, wordpress: {website: 'https://shop.example', site: {name: 'Shop', url: 'https://shop.example', matches: true}, recent: []},
+    gsc: {property: 'p', last_import: {observed_at: ago(0), start_date: ago(30), end_date: ago(3), count: 41}}, bing: {site: 'p', last_import: {observed_at: ago(0), start_date: ago(30), end_date: ago(3), count: 41}}};
+  const DONE = {test: {channel: '#seo'}, draft: {id: 1}, sync: {measure: 'Clicks', startDate: ago(30), endDate: ago(3), count: 7, saved: true},
+    disconnect: {disconnected: true, note: 'To finish, open your WordPress admin and revoke "Citebase".'}};
+  for (const [key, press, said] of [
+    ['slack', ui => ui.press('slack', 'Send test message'), 'Test message sent to #seo.'],
+    ['slack', async ui => { await ui.press('slack', 'Disconnect'); await ui.disconnects.pop()(); }, 'To remove the app from Slack too'],
+    ['wordpress', async ui => { await ui.press('wordpress', 'New WordPress draft'); await ui.windows[0].buttons.at(-1).onclick(() => {}, new El('button')); }, 'Sent as a draft. Review it in WordPress, then publish.'],
+    ['wordpress', async ui => { await ui.press('wordpress', 'Disconnect'); await ui.disconnects.pop()(); }, 'revoke "Citebase"'],
+    ['gsc', ui => ui.press('gsc', 'Import 28 days'), '7 rows imported.'],
+    ['bing', ui => ui.press('bing', 'Import 28 days'), 'Imported 7 searches from Bing']]) {
+    for (const after of ['answered', 'not answered']) {
+      let done = false;
+      const ui = page((card, action) => { if (card !== key) return null; if (DONE[action]) { done = true; return DONE[action]; }
+        return done && after === 'not answered' ? BUSY : {configured: true, connected: !(done && said.includes('revoke') || said.includes('remove') && done), ...START[key]}; });
+      await settle();
+      await press(ui);
+      await settle();
+      const told = ui.toasts.map(t => t[0]).concat(ui.words(key)).filter(words => words.includes(said));
+      assert.equal(told.length, 1, key + ', the check ' + after + ': "' + said + '" is said ' + told.length + ' times. ' + ui.words(key));
+    }
+  }
+});
+
+test('the Bing part of the Google page gives the reason and a way to try again', async () => {
+  let down = false;
+  const ui = page((card, action) => card === 'bing' && (down || action === 'connect') && BUSY);
+  await settle();
+  const part = async () => { const box = ui.CB.bingUI.searchSection('shop'); await settle(); return box; };
+  const pressed = await part();
+  await byText(pressed, 'Connect Bing').fire('click');
+  await settle();
+  down = true;
+  for (const box of [pressed, await part()]) {
+    assert.ok(box.textContent.includes(STORE_PROBLEM), box.textContent);
+    assert.ok(byText(box, 'Try again'));
+  }
+  down = false;
+  await byText(pressed, 'Try again').fire('click');
+  await settle();
+  assert.ok(byText(pressed, 'Connect Bing'));
+});
+
+test('a Google sign-in started outside Connections comes back to the card that finishes it', async () => {
+  const back = [];
+  const ui = page((card, action, body) => { if (action === 'connect') { back.push(body.return_to); return {url: 'https://sign-in.example/' + card}; } });
+  await settle();
+  // The Traffic page and the setup draw the panel with both reports.
+  const panel = ui.CB.googleUI.panel('shop');
+  await settle();
+  await byText(panel, 'Connect Search Console').fire('click');
+  await byText(panel, 'Connect Google Analytics 4').fire('click');
+  assert.deepEqual(back, ['connections', 'connections']);
+  // The empty Google page keeps its panel open, so it can finish there.
+  Object.assign(ui.CB, {lineChart: () => new El('svg'), work: async () => ({first_party: {}}), bingUI: null});
+  runInNewContext(readFileSync(join(__dirname, '../../site/app/search.js'), 'utf8'), ui.context);
+  const body = new El('div');
+  await ui.CB.searchUI.render(body, {}, 'shop');
+  await settle();
+  await byText(body, 'Connect Search Console').fire('click');
+  assert.equal(back.pop(), 'search');
+});
+
+test('both ways to send an email pass on that the sign-in ended', async () => {
+  const ui = page((card, action) => action === 'send' && [409, {error: 'The sign-in ended.', expired: true}]);
+  for (const mail of [ui.CB.googleUI.gmail, ui.CB.outlookUI]) await assert.rejects(mail.send('shop', {}), e => e.expired === true);
+});
+
+test('"Use another account" that gets no answer says so in the chooser', async () => {
+  const ui = page((card, action) => { if (card !== 'gsc') return null; if (action === 'connect') return BUSY;
+    return action === 'properties' ? {website: 'shop.example', choices: [], rest: [{label: 'https://other.example/', why: 'other'}]} : {configured: true, connected: true}; });
+  await settle();
+  await ui.press('gsc', 'Choose property');
+  const win = ui.windows[0];
+  await byText(win.body, 'Use another account').fire('click');
+  await settle();
+  assert.ok(!win.closed, 'the window stays');
+  assert.ok(win.body.textContent.includes(STORE_PROBLEM), win.body.textContent);
 });
 
 test('the first import that starts by itself is on the card when it is in', async () => {
@@ -212,4 +320,42 @@ test('WordPress: a published draft is said in a message that outlives the card',
   await ui.windows[0].buttons.at(-1).onclick(() => {}, new El('button'));
   await settle();
   assert.deepEqual(ui.toasts.map(t => t[0]), ['Published. It is live at https://shop.example/oats.']);
+});
+
+test('Try again on a card is answered on that card while Apify stays busy, and only until there is an answer', async () => {
+  let busy = false;
+  const ui = page((card, action) => busy && BUSY), bodies = [ui.body];
+  await settle();
+  const again = () => { bodies.push(new El('div')); ui.CB.connectionsUI.render(bodies.at(-1), {}, 'shop', again); };
+  again();
+  await settle();
+  const card = key => all(bodies.at(-1)).find(n => n.attrs['data-connection'] === key), button = name => all(card('docs')).find(n => n.tag === 'button' && n.textContent === name);
+  busy = true;
+  await button('Connect Google Docs').fire('click');
+  for (let press = 0; press < 2; press++) {
+    await button('Try again').fire('click');
+    await settle();
+    assert.ok(card('docs').textContent.includes(STORE_PROBLEM), 'press ' + (press + 1) + ': ' + card('docs').textContent);
+    assert.ok(!card('sheets').textContent.includes(STORE_PROBLEM), 'the other cards leave it to the line at the top');
+  }
+  busy = false;
+  await button('Try again').fire('click');
+  await settle();
+  busy = true;
+  again();
+  await settle();
+  assert.ok(!card('docs').textContent.includes(STORE_PROBLEM), 'a later visit says it once, at the top');
+});
+
+test('"Use another account" that cannot start says why in the chooser, which stays open', async () => {
+  const ui = page((card, action) => card === 'gsc' && (action === 'connect' ? BUSY : action === 'properties'
+    ? {choices: [{id: 'a', label: 'a'}, {id: 'b', label: 'b'}], website: 'shop.example'} : {configured: true, connected: true, property: null}));
+  await settle();
+  await ui.press('gsc', 'Choose property');
+  await settle();
+  const win = ui.windows.at(-1);
+  await byText(win.body, 'Use another account').fire('click');
+  await settle();
+  assert.ok(win.body.textContent.includes(STORE_PROBLEM), win.body.textContent);
+  assert.ok(!win.closed);
 });

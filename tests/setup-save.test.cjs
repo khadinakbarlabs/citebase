@@ -181,6 +181,29 @@ test('questions changed after a lost reply reach the project before the draft is
   assert.equal(r.saved[0].brand.name, 'Maple Lane');
 });
 
+test('changes made while the first save was still under way reach the project it made', async () => {
+  // The reply is lost before the service is done, so the list does not show the project yet and the person hears that it did
+  // not work. They change something and press Save again: that second save waits for the first and finds the name taken.
+  let presses = 0, listed = false;
+  const r = rig({fail: (call, when) => {
+    if (!call.args.create_only) return;
+    if (when === 'before') { presses++; listed = presses > 1; }
+    else throw new Error('Failed to fetch');
+  }});
+  const list = r.CB.history;
+  r.CB.history = async () => listed ? list() : {projects: []};
+  const on = {...r.on, tried: ''};
+  on.keep = draft => { on.tried = draft.project; };
+  const first = r.S.addQuestions(r.draft, ['Where can I buy good bread?', 'Who bakes rye bread near me?']);
+  await assert.rejects(r.CB.setupSave.run(first, on), /Failed to fetch/);
+  let edited = r.S.setQuestion(r.S.addQuestions(first, ['Who bakes wedding cakes nearby?']), 0, {on: false});
+  edited = r.S.edit(edited, 'name', 'Maple Lane');
+  const out = await r.CB.setupSave.run(edited, on);
+  assert.deepEqual([out.project, out.error, presses], ['maplelane-example', null, 2]);
+  assert.deepEqual([r.saved.length, r.saved[0].brand.name], [1, 'Maple Lane']);
+  assert.deepEqual(r.saved[0].questions.map(q => q.prompt), plain(r.S.picked(edited).map(q => q.prompt)));
+});
+
 test('more than 20 new questions go in parts, and the last ticked one cannot be taken away', async () => {
   const r = rig({projects: [{project: 'maplelane-example', site: ADDRESS, questions: [{prompt_id: 'q1', prompt: 'Where can I buy good bread?'}]}]});
   const named = {...r.draft, project: 'maplelane-example'}, on = {...r.on, tried: 'maplelane-example'};
@@ -267,4 +290,27 @@ test('the sample never writes a draft', async () => {
   r.CB.demo = true;
   await r.CB.setupDraft.keep(r.draft);
   assert.equal(r.store.size, 0);
+});
+
+test('questions changed while the first save still ran reach the project too', async () => {
+  // The reply of the first press is lost and its work goes on: the list shows the project only once a second save has waited
+  // for it. The service refuses that one, and its reply can get lost as well.
+  for (const lost of [[1], [1, 2]]) {
+    const r = rig(), tool = r.CB.tool, list = r.CB.history;
+    let presses = 0, checks = 0;
+    r.CB.history = async () => presses === 1 ? {projects: []} : list();
+    r.CB.tool = async (name, args) => {
+      if (!args.create_only) { if (args.audit) checks++; return tool(name, args); }
+      const press = ++presses, reply = await tool(name, args).catch(error => error);
+      if (lost.includes(press)) throw new Error('Could not reach Citebase.');
+      if (reply instanceof Error) throw reply;
+      return reply;
+    };
+    await assert.rejects(r.CB.setupSave.run(r.S.addQuestions(r.draft, ['Where can I buy good bread?', 'Who bakes rye bread near me?']), r.on), /Could not reach/);
+    const edited = r.S.setQuestion(r.S.addQuestions(r.kept.at(-1), ['Who bakes wedding cakes nearby?']), 0, {on: false});
+    const out = await r.CB.setupSave.run(edited, {...r.on, tried: r.kept.at(-1).project});
+    assert.equal(checks, 1, 'its site check is sent once');
+    assert.deepEqual([out.project, out.error, r.saved.length, r.saved[0].audit.health_score], ['maplelane-example', null, 1, 72]);
+    assert.deepEqual(r.saved[0].questions.map(q => q.prompt), ['Who bakes rye bread near me?', 'Who bakes wedding cakes nearby?'], `lost: ${lost}`);
+  }
 });

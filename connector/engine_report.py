@@ -29,11 +29,11 @@ def price_per_answer(engine: str) -> float | None:
     return spec.get("per_unit_worst", spec["per_unit"]) if spec else None
 
 
-def _top_sites(rows: list[dict], own: str) -> list[dict]:
+def _top_sites(rows: list[dict], brand: dict) -> list[dict]:
     counts: Counter = Counter()
     for row in rows:
         counts.update({insights._host(d) for d in insights._items(row.get("cited_domains"))})
-    return [{"site": site, "answers": n, "yours": insights._same_site(site, own)}
+    return [{"site": site, "answers": n, "yours": insights.is_own_site(site, brand)}
             for site, n in counts.most_common(TOP_SITES) if site]
 
 
@@ -43,7 +43,6 @@ def engine_report(runs: list[dict], snaps: list[dict], brand: dict | None) -> di
         return None
     latest, previous = snaps[-1], (snaps[-2] if len(snaps) > 1 else None)
     brand = brand or {}
-    own = insights.own_host(brand)
     rows_by_engine: dict[str, list[dict]] = {}
     for row in runs:
         if row.get("snapshot") == latest["snapshot"]:
@@ -58,7 +57,7 @@ def engine_report(runs: list[dict], snaps: list[dict], brand: dict | None) -> di
             "rs_high": metrics.get("rs_high"), "mentioned_rate": metrics.get("mentioned_rate"),
             "cited_rate": metrics.get("cited_rate"), "judged": metrics.get("judged"), "unjudged": metrics.get("unjudged"),
             "change_since_last_round": moved.get(name),
-            "top_cited_sites": _top_sites(rows, own),
+            "top_cited_sites": _top_sites(rows, brand),
             "price_per_answer_usd": price_per_answer(name)})
     engines.sort(key=lambda e: (e["recommendation_share"] is None, -(e["recommendation_share"] or 0)))
     checked = {e["engine"] for e in engines}

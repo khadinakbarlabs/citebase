@@ -249,7 +249,7 @@
   function connection(slug) {
     if (CB.demo || !CB.googleUI) return null;
     var box = h('details', { class: 'google-manage sr-connection' }, h('summary', {}, h('span', { text: 'Search Console connection and sync' })));
-    box.addEventListener('toggle', function () { if (box.open && box.children.length === 1) box.append(CB.googleUI.panel(slug, { only: 'gsc', returnTo: 'search' })); });
+    box.addEventListener('toggle', function () { if (box.open && box.children.length === 1) box.append(CB.googleUI.panel(slug, { only: 'gsc' })); });
     return box;
   }
   function overviewCard(model) {

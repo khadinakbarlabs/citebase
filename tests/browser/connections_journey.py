@@ -408,7 +408,7 @@ def check_connection_steps(page, base, slug, errors):
     expect(wp).to_contain_text("Site: Clinic Blog (example.com) · editor")
     expect(wp).to_contain_text("Connected: Clinic Blog (example.com) · editor")
     expect(page.locator(".toast2", has_text="WordPress connected: example.com")).to_be_visible()
-    expect(wp.get_by_role("button", name="Change", exact=True)).to_be_visible()
+    expect(wp.get_by_role("button", name="Reconnect WordPress")).to_be_visible()
     shot("steps-9-wordpress-connected-desktop", phone=True)
     wp.get_by_role("button", name="Disconnect", exact=True).click()
     ask = window("Disconnect WordPress?")

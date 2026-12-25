@@ -112,7 +112,7 @@ module.exports=async function(req,res){
    if(error?.status!==400&&error?.status!==401)return json(503,{error:'Microsoft did not answer just now. Try again in a minute.'});
    token=null;
   }
-  if(!token?.access_token)return json(409,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.'});
+  if(!token?.access_token)return json(409,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.',expired:true});
   if(token.refresh_token&&token.refresh_token!==conn.refresh){
    await requireActive();
    conn={...conn,refresh:token.refresh_token};

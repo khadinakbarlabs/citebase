@@ -34,7 +34,7 @@
   lines.push('Signed in with a different Google account? Choose Reconnect.');
   return lines;
  }
- // opts.only shows one service without the card frame; opts.onState(state) hears every status change; opts.returnTo picks the tab after Google sign-in.
+ // opts.only shows one service without the card frame; opts.onState(state) hears every status change; opts.returnTo picks the tab after Google sign-in: Connections, unless this panel stands open on another page.
  function panel(project,opts){
   opts=opts||{};
   const box=opts.only?h('div',{class:'google-embed'}):h('section',{class:'card'},withLogo(h('h3',{class:'g-title',text:'Google reporting'}),'logo-google'));
@@ -53,7 +53,7 @@
     if(!response.ok){const error=Error(result.error||'Google reporting is unavailable.');error.expired=result.expired===true;error.store=result.store;throw error;}
     return result;
    }
-   const signIn=async()=>{const {url}=await call('connect',opts.returnTo?{return_to:opts.returnTo}:{});S.leave(service,project);location.assign(url);};
+   const signIn=async()=>{const {url}=await call('connect',{return_to:opts.returnTo||'connections'});S.leave(service,project);location.assign(url);};
    const disconnect=()=>{S.confirmDisconnect(service,async()=>{await call('disconnect');await load().catch(unread);status.textContent='Disconnected from this project. You can revoke Google’s permission in your Google Account.';});};
    // A failed step keeps its reason in view and offers the way out: try again, or sign in again when the sign-in ended.
    function failed(e){
@@ -102,7 +102,8 @@
      return;
     }
     button('Import 28 days',async()=>{
-     const r=await call('sync');CB.refresh();if(opts.onState)report(await call('status'));
+     // The import is in. A check after it that gets no answer does not undo that.
+     const r=await call('sync');CB.refresh();if(opts.onState)await call('status').then(report,()=>{});
      status.textContent=r.measure+' · '+r.startDate+' to '+r.endDate+' · '+r.count+' rows'+(r.saved?' imported.':'. No data to import.');
     });
     if(service==='gsc')button('Check indexing',async()=>{
@@ -128,7 +129,7 @@
  async function mail(project,action,draft,returnTo){
   const response=await fetch('/api/google/',{method:'POST',credentials:'same-origin',headers:{'X-Citebase-Session':'1',Authorization:'Bearer '+CB.token,'Content-Type':'application/json'},body:JSON.stringify({project,service:'gmail',action,draft,return_to:returnTo})});
   const data=await response.json();
-  if(!response.ok)throw Object.assign(Error(data.error||'Gmail is unavailable.'),{store:data.store});
+  if(!response.ok)throw Object.assign(Error(data.error||'Gmail is unavailable.'),{store:data.store,expired:data.expired===true});
   return data;
  }
  CB.googleUI={panel,emptyHelp,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account!==CB.sessionId()||(active&&!active()))return;CB.connectSteps.leave('gmail',project);location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};

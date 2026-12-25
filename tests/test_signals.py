@@ -289,6 +289,7 @@ class SavedSignalsTests(unittest.TestCase):
         self.assertIsNone(run(hist.history(None))["ai_traffic"])
 
     def test_only_the_newest_summaries_are_kept(self):
+        run(runner.save("acme-site", None, None, None, {"name": "Acme"}, None))
         for n in range(hist.MAX_SIGNALS + 3):
             self.backend.data[stg.key("acme-site", "signal", "bots", f"2024-{n // 28 + 1:02d}-{n % 28 + 1:02d}")] = {"date": "x"}
         run(runner.save("acme-site", None, None, None, None, None, server_log=self.LOG))
