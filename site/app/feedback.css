@@ -29,6 +29,8 @@
 button[aria-busy="true"]{cursor:progress;position:relative;opacity:1}
 button[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;
   animation:sp .7s linear infinite;flex:none;opacity:.85;display:inline-block;margin-right:.15rem;vertical-align:-2px}
+.account-menu button[aria-busy="true"]::before{margin-right:8px}
+button[aria-busy="true"]>.ic:first-child{display:none}
 .btn:disabled:not([aria-busy="true"]){opacity:.55;cursor:not-allowed;transform:none}
 .btn.is-done{background:var(--good);border-color:var(--good);color:var(--on-status)}
 .btn.is-done .fb-icon{animation:pop-check .35s cubic-bezier(.34,1.56,.64,1)}
