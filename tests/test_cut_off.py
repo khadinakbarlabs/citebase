@@ -59,16 +59,16 @@ class CutOffSave(day.FirstDay):
     async def test_a_page_opens_when_nothing_can_be_saved(self):
         """The to-do list and the weekly summary would also put something away. They open without that."""
         await self.ask("save_results", {**BY_ASSISTANT, "todo": [{"step": "Write to the baker", "status": "open"}]})
-        await self.work("digest_save", enabled=True, muteUnchanged=False, recipients=[])
         self.account.next_day()
-        for what, actions in (("no writes", ("write", "add", "delete")), ("no turns", ("add",))):
-            def refuse(who, action, resource, key, actions=actions):
-                if action in actions:
+        for what in ("no writes", "no turns"):
+            def refuse(who, action, resource, key, what=what):
+                if action in ("write", "add") if what == "no writes" else resource.kind == "queue" and "turns" in resource.name:
                     raise RuntimeError("Monthly usage hard limit exceeded")
             self.account.before = refuse
-            with self.subTest(what), self.assertLogs("history", "WARNING"):
+            with self.subTest(what), self.assertLogs("history", "WARNING") as said:
                 self.assertEqual([a["title"] for a in (await self.work("actions_list"))["actions"]], ["Write to the baker"])
                 self.assertIn("preview", await self.work("digest_get"))
+            self.assertEqual(len(said.output), 2, "both had something to put away")
             self.account.before = None
 
     async def request(self, tool, args):
