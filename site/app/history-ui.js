@@ -25,11 +25,13 @@
     const add = h('button', {class: 'btn', type: 'submit', text: 'Add to-do'});
     const message = h('p', {class: 'form-err', role: 'alert'});
     form.append(input, add);
+    const kept = CB.typed && CB.typed.guard(form, project + '/to-do-line', {note: el => form.before(el)});
     async function save(step, status, control) {
       const address = location.hash;
       control.disabled = true;
       try {
         await CB.saveTodo(project, [{step, status}]);
+        if (kept && control === add) kept.saved();
         if (body.isConnected && location.hash === address) reload();
       } catch (error) { if (body.isConnected) { control.disabled = false; message.textContent = error.message; } }
     }
@@ -98,7 +100,7 @@
     const status = h('div', {'aria-live': 'polite'});
     const controls = h('div', {class: 'form'}, h('label', {class: 'field'}, 'Repeat', frequency),
       h('label', {class: 'check'}, asksAi, ' Ask the AI tools each time'), status);
-    const dlg = CB.flows.dialog('Schedule project rechecks', controls, [{label: 'Close', ghost: true}]);
+    const dlg = CB.flows.dialog('Schedule project rechecks', controls, [{label: 'Close', ghost: true}], {typed: project + '/schedule/simple'});
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const confirm = button('Enable schedule', enable);
     dlg.foot.insertBefore(CB.flows.aboutLink(), dlg.foot.firstChild);
@@ -152,6 +154,7 @@
         submitted = true;
         await CB.apify('POST', 'schedules', {name: 'citebase-' + project, title: 'Citebase: ' + project, cronExpression: approved.cron,
           timezone, isEnabled: true, isExclusive: true, actions});
+        if (dlg.typed) dlg.typed.saved();
         if (dlg.el.open) { dlg.close(); CB.toast('Schedule enabled'); if (done) done(); }
       } catch (error) {
         if (!dlg.el.open) return;

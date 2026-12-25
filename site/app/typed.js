@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h;
-  var KEEP_MS = 24 * 60 * 60 * 1000, MAX_FORMS = 30;
+  var KEEP_MS = 24 * 60 * 60 * 1000, MAX_FORMS = 30, MAX_TRIES = 3;
   var FIELDS = 'input, textarea, select', NOT_TYPED = ['password', 'file', 'button', 'submit', 'reset', 'hidden', 'search', 'image'];
   var forms = {}, box = null, session = null, opening = null, waiting = new Set();
 
@@ -36,10 +36,12 @@
   }
 
   function kept(key) { return (forms[key] && forms[key].fields) || null; }
-  function keep(key, fields) {
+  // tries: what was sent to be saved while its answer has not come yet (see trying below).
+  function keep(key, fields, tries) {
     if (CB.demo) return false;
-    if (!fields || !Object.keys(fields).length) { drop(key); return true; }
-    forms = fresh(Object.assign({}, forms, { [key]: { at: Date.now(), fields: fields } }), Date.now());
+    tries = tries && tries.length ? tries : null;
+    if ((!fields || !Object.keys(fields).length) && !tries) { drop(key); return true; }
+    forms = fresh(Object.assign({}, forms, { [key]: Object.assign({ at: Date.now(), fields: fields || {} }, tries && { tries: tries }) }), Date.now());
     return write();
   }
   function drop(key) {
@@ -82,10 +84,12 @@
   }
   /* guard(root, key, opts) looks after the fields inside root. Unsaved words of the same key come back by themselves.
      opts.note(el): where the line "Your unsaved text is back" goes; root's top unless given.
-     Gives { changed(), saved(), discard(), stop() }: call saved() once the service confirmed the save. */
+     Gives { changed(), saved(), discard(), stop() }: call saved() once the service confirmed the save.
+     trying(what) notes what is being sent, before it is sent, and gives the way to take the note back once the service said
+     no. tries() are the notes: saves nobody knows the end of, also from before a reload. */
   function guard(root, key, opts) {
     opts = opts || {};
-    var account = CB.sessionId(), start = {}, line = null, done = false;
+    var account = CB.sessionId(), start = {}, line = null, done = false, tries = [];
     function mark() { start = {}; read(root).forEach(function (f) { start[f.name] = valueOf(f.field); }); }
     function differs() {
       return read(root).filter(function (f) { return !(f.name in start) ? valueOf(f.field) !== '' && valueOf(f.field) !== false : valueOf(f.field) !== start[f.name]; });
@@ -94,10 +98,11 @@
       if (done || account !== CB.sessionId()) return;
       var fields = {};
       differs().forEach(function (f) { fields[f.name] = { now: valueOf(f.field), was: f.name in start ? start[f.name] : null }; });
-      keep(key, fields);
+      keep(key, fields, tries);
     }
     function hush() { if (line) line.remove(); line = null; }
     function put(field, value) {
+      for (var fold = field.closest && field.closest('details'); fold; fold = fold.parentElement && fold.parentElement.closest('details')) fold.open = true;
       if (ticks(field)) field.checked = !!value; else field.value = value;
       field.dispatchEvent(new Event('input', { bubbles: true }));
       field.dispatchEvent(new Event('change', { bubbles: true }));
@@ -105,6 +110,7 @@
     function bring() {
       var words = kept(key);
       if (done || !words || account !== CB.sessionId()) return;
+      tries = (forms[key].tries || []).concat(tries).slice(-MAX_TRIES);
       var moved = false, back = read(root).filter(function (f) {
         var w = words[f.name];
         return w && valueOf(f.field) === start[f.name] && w.now !== start[f.name]; // what is typed since is newer
@@ -123,7 +129,7 @@
     function discard() {
       var was = start;
       read(root).forEach(function (f) { if (f.name in was && valueOf(f.field) !== was[f.name]) put(f.field, was[f.name]); });
-      drop(key); hush();
+      tries = []; drop(key); hush();
     }
     function stop() { done = true; waiting.delete(bring); root.removeEventListener('input', remember); root.removeEventListener('change', remember); }
     mark();
@@ -131,7 +137,18 @@
     if (!CB.demo) { waiting.add(bring); bring(); open(); }
     return {
       changed: function () { return !done && differs().length > 0; },
-      saved: function () { mark(); drop(key); hush(); },
+      saved: function () {
+        if (account !== CB.sessionId()) return;
+        // The answer came after this form was closed. The same form may be open again with newer words: those stay kept.
+        var here = Object.fromEntries(read(root).map(function (f) { return [f.name, valueOf(f.field)]; }));
+        if (done && Object.entries(kept(key) || {}).some(function (e) { return e[1].now !== here[e[0]]; })) return;
+        mark(); tries = []; drop(key); hush();
+      },
+      trying: function (what) {
+        tries = tries.concat([what]).slice(-MAX_TRIES); remember();
+        return function () { tries = tries.filter(function (one) { return one !== what; }); remember(); };
+      },
+      tries: function () { return tries.slice(); },
       discard: discard, stop: stop
     };
   }

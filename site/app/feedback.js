@@ -38,9 +38,14 @@
     el.addEventListener('mouseenter', function () { clearTimeout(timer); });
     el.addEventListener('mouseleave', arm);
     el.addEventListener('focusin', function () { clearTimeout(timer); });
+    // The same words again take the place of the first ones.
+    Array.from(host.children).forEach(function (old) {
+      if (!o.action && !old.querySelector('.toast-act') && old.querySelector('.toast-text').textContent === String(text || '')) old.remove();
+    });
     host.appendChild(el);
-    var all = document.querySelectorAll('.toast2:not(.out)');
-    for (var i = 0; i < all.length - MAX_TOASTS; i++) all[i].remove();
+    // Too many at once: the oldest calm one goes first. A red one says that something is not saved, so it stays its full time.
+    var calm = Array.from(polite.querySelectorAll('.toast2:not(.out)')).filter(function (one) { return one !== el; });
+    for (var over = document.querySelectorAll('.toast2:not(.out)').length - MAX_TOASTS; over > 0 && calm.length; over--) calm.shift().remove();
     arm();
     return { close: close };
   };

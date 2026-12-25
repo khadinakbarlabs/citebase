@@ -135,9 +135,26 @@ p.empty{margin:0}
 .dlg-need b{display:block;font-size:var(--fs-lg);font-weight:600}
 .dlg-need p{margin:.25rem 0 .9rem;color:var(--ink-2)}
 
-/* Unsaved words: the question before a window closes, and the line that says they are back (typed.js). */
-.dlg-ask{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-.dlg-ask p{margin:0;flex:1 1 240px;color:var(--ink);font-size:var(--fs-md)}
+/* Unsaved words: the question before a window closes, the line that says they are back (typed.js), a slow save, and
+   somebody else who saved the same record first (work.js). */
+.dlg-ask{flex:1 1 100%;display:grid;gap:12px}
+.dlg-ask p{margin:0;color:var(--ink-2);font-size:var(--fs-md);line-height:1.45}
+.dlg-ask b{color:var(--ink);font-weight:600}
 .dlg-ask-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.typed-back{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:8px 12px;border-radius:var(--r-md);background:var(--info-soft);font-size:var(--fs-md)}
-.typed-back span{flex:1 1 200px}
+.dlg-ask-row .btn:first-child{margin-right:auto}
+.dlg-wait{flex:1 1 100%;margin:0;color:var(--ink-2);font-size:var(--fs-md);line-height:1.45}
+.typed-back{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 16px;padding:8px 12px;border-radius:var(--r-md);background:var(--info-soft);color:var(--ink);font-size:var(--fs-md);line-height:1.45}
+.typed-back span{flex:1 1 120px}
+.clash{display:grid;gap:8px;justify-items:start;padding:12px;border-radius:var(--r-md);background:var(--warn-soft);color:var(--ink);font-size:var(--fs-md);line-height:1.45}
+.clash p{margin:0}
+.clash b{font-weight:600}
+.other-version{display:grid;gap:8px;width:100%}
+.other-version[hidden]{display:none}
+.other-version dd{white-space:pre-wrap;overflow-wrap:anywhere}
+dialog.dlg:focus-visible{outline:none} /* the window itself gets the focus while its button waits */
+@media (max-width:600px){
+  body :is(.dlg-foot,.typed-back,.clash) .btn{min-height:44px!important} /* over the 40px of full.css */
+  .dlg-ask-row{display:grid;grid-template-columns:1fr 1fr}
+  .dlg-ask-row .btn,.dlg-ask-row .btn:first-child{justify-content:center;margin:0}
+  .dlg-ask-row .btn:last-child{grid-column:1/-1;order:-1}
+}

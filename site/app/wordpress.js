@@ -41,15 +41,18 @@
   /* ---------- dialogs ---------- */
   function h() { return CB.h.apply(null, arguments); }
   function field(label, input, hint) { return h('label', { class: 'field' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null); }
-  function ask(title, nodes, label, run) {
+  // opts.typed: the name under which what is typed here is kept (typed.js). opts.busy: what the button says meanwhile.
+  function ask(title, nodes, label, run, opts) {
+    opts = opts || {};
     var error = h('div', { class: 'form-err', role: 'alert' });
-    return CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [
+    var win = CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [
       { label: 'Cancel', ghost: true },
       { label: label, onclick: async function (close, btn) {
-        if (btn.disabled) return;
-        btn.disabled = true; error.textContent = '';
-        try { await run(close); } catch (e) { error.textContent = e.message; } finally { btn.disabled = false; }
-      } }], { wide: true });
+        error.textContent = '';
+        try { await win.hold(btn, opts.busy || 'Sending…', function () { return run(function () { if (win.typed) win.typed.saved(); close(); }); }); }
+        catch (e) { error.textContent = e.message; }
+      } }], { wide: true, typed: opts.typed });
+    return win;
   }
   function draftForm(project, website, onSent) {
     var type = h('select', {}, h('option', { value: 'post', text: 'Blog post' }), h('option', { value: 'page', text: 'Page' }));
@@ -70,7 +73,7 @@
       if (type.value === 'post') { draft.categories = list(cats.value); draft.tags = list(tags.value); }
       var sent = await call(project, 'draft', { draft: draft, confirm: true });
       close(); onSent(sent);
-    });
+    }, { typed: project + '/wordpress/draft' });
   }
   async function publishDialog(project, postId, onDone) {
     var current = await call(project, 'draft_status', { post_id: postId });
@@ -82,7 +85,7 @@
     ], 'Publish now', async function (close) {
       var done = await call(project, 'publish', { post_id: postId, modified: current.modified, confirm: true });
       close(); onDone(done);
-    });
+    }, { busy: 'Publishing…' });
   }
 
   // WordPress has no list to pick from: the site address comes first, then the approval on that site.
@@ -114,9 +117,10 @@
       var account = CB.sessionId(), r = await call(project, 'connect', { site: address.value });
       if (!/^https:\/\//.test(r.url || '')) throw Error('WordPress is unavailable.');
       if (account !== CB.sessionId()) return;
+      if (dialog.typed) dialog.typed.saved();
       CB.connectSteps.leave('wordpress', project);
       location.assign(r.url);
-    });
+    }, { typed: project + '/wordpress/address', busy: 'Opening…' });
   }
 
   // Try again after an approval that did not finish.
@@ -134,7 +138,7 @@
       var r = await call(project, 'code_start', { site: address.value });
       if (!/^https:\/\//.test(r.url || '')) throw Error('WordPress is unavailable.');
       close(); pasteDialog(project, r, onDone);
-    });
+    }, { typed: project + '/wordpress/address', busy: 'Checking…' });
   }
   function pasteDialog(project, started, onDone) {
     var user = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
@@ -156,7 +160,7 @@
       if (account !== CB.sessionId()) return;
       close();
       if (onDone) onDone(); else location.reload();
-    });
+    }, { typed: project + '/wordpress/user', busy: 'Connecting…' }); // the password field is never kept
   }
 
   /* ---------- Connections card ---------- */

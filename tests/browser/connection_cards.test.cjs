@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
-const {El, all, byText, settle, h, clear} = require('./_dom.cjs');
+const {El, all, byText, settle, h, clear, standInWindow} = require('./_dom.cjs');
 const PLAIN_WORDS = require('./_plain_words.cjs');
 const {STORE_PROBLEM} = require('../../site/api/actor.js');
 
@@ -26,7 +26,7 @@ function page(answers, before) {
   const CB = {...PLAIN_WORDS, h, clear, sessionId: () => 1, token: 't', demo: false, hasProjectWork: true, cfg: {}, day: d => String(d), num: String, host: u => u,
     safeUrl: u => u, icon: () => new El('svg'), logo: null, journey: {icon: () => new El('svg')}, nav: {href: (slug, tab) => '#/p/' + slug + '/' + tab},
     toast: (words, how) => toasts.push([words, how]), refresh() {}, work: async () => ({prospects: []}),
-    flows: {dialog: (title, body, buttons) => { const win = {title, body, buttons, el: new El('dialog'), foot: h('div', {}, h('button', {})), close() { this.closed = true; }}; windows.push(win); return win; }}};
+    flows: {dialog: (title, body, buttons) => { const win = standInWindow(title, body, buttons); win.foot.appendChild(h('button', {})); windows.push(win); return win; }}};
   const context = {window: {CB}, location, URL, URLSearchParams, Date, performance: {now: () => -1e6}, setTimeout, document: {body: new El('body')},
     sessionStorage: {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)},
     fetch: async (url, request) => {
@@ -294,7 +294,7 @@ test('Webflow: saved and published stay said when the list cannot be read again'
     const ui = page((card, action) => { if (action === done) changed = true; return changed && action === 'articles' ? BUSY : {articles: [article], fixes: [], configured: true}; });
     ui.CB.webflowUI.sendDialog('shop');
     await settle();
-    const win = ui.context.document.body.lastElementChild;
+    const win = ui.windows.at(-1).body;
     await start(win);
     await settle();
     assert.match(all(win).find(n => n.attrs.class === 'wf-msg').textContent, /^(Published\. It is now live|Saved\. Read it once more)/);
@@ -310,7 +310,7 @@ test('Webflow: Publish stays locked until the list is read again, so a second pr
   ui.context.fetch = (url, request) => published && JSON.parse(request.body).action === 'articles' ? new Promise(done => { answerList = () => done(answer(url, request)); }) : answer(url, request);
   ui.CB.webflowUI.sendDialog('shop');
   await settle();
-  const win = ui.context.document.body.lastElementChild, publish = byText(win, 'Publish');
+  const win = ui.windows.at(-1).body, publish = byText(win, 'Publish');
   all(win).find(n => n.attrs.type === 'checkbox').checked = true;
   const pressed = publish.fire('click');
   await settle();

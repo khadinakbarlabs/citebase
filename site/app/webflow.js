@@ -54,13 +54,12 @@
   // so a list that cannot be read again afterwards never invites a second send.
   var SETTLE_MS = 700;
   function tooSoon(openedAt, clickedAt) { return clickedAt - openedAt < SETTLE_MS; }
-  function ask(title, nodes, label, run) {
+  function ask(title, nodes, label, run, word) {
     var h = CB.h, error = h('div', { class: 'form-err', role: 'alert' });
     var win = CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [{ label: 'Cancel', ghost: true },
       { label: label, onclick: async function (close, btn) {
-        if (btn.disabled) return;
-        btn.disabled = true; error.textContent = '';
-        try { await run(close); } catch (e) { error.textContent = e.message; } finally { btn.disabled = false; }
+        error.textContent = '';
+        try { await win.hold(btn, word || 'Sending…', function () { return run(close); }); } catch (e) { error.textContent = e.message; }
       } }], { wide: true });
     var openedAt = performance.now();
     // mousedown too: it would take focus off Cancel and select the words under the pointer.
@@ -103,16 +102,15 @@
     var say = function (text) { msg.textContent = text; };
     // After a change the row and its button are drawn again: the message takes the keyboard's place in the window.
     var told = function (text) { say(text); msg.focus(); };
-    var dialog = h('dialog', { class: 'wf-dialog', 'aria-labelledby': 'wf-send-title' },
-      h('header', { class: 'wf-dialog-head' }, h('h2', { id: 'wf-send-title', text: 'Send to Webflow' }),
-        button('Close', function () { dialog.close(); }, true)),
+    var win = CB.flows.dialog('Send to Webflow', h('div', { class: 'wf-send' },
       msg, h('h3', { text: 'Approved page fixes' }), fixes,
       h('h3', { text: 'Articles' }),
       h('p', { class: 'wf-hint', text: 'Paste an article Citebase wrote for you, read it, approve it, then send it. It arrives in Webflow as a draft.' }),
-      button('New article', function () { return edit(null); }, true, say), editor, articles);
-    dialog.addEventListener('close', function () { dialog.remove(); if (onDone) onDone(); });
-    document.body.appendChild(dialog);
-    dialog.showModal();
+      button('New article', function () { other(null); }, true, say), editor, articles), [{ label: 'Close', ghost: true }], { wide: true });
+    win.el.addEventListener('close', function () { if (onDone) onDone(); });
+    // The article that is open is left first: with words that are not saved yet, the window asks.
+    function shut() { win.watch(null); editor.replaceChildren(); }
+    function other(id) { win.leave(function () { shut(); edit(id).catch(function (e) { say(e.message); }); }); }
 
     async function loadFixes() {
       fixes.replaceChildren(h('p', { class: 'wf-hint', text: 'Loading approved fixes…' }));
@@ -145,13 +143,13 @@
       var state = a.sent ? sentLabel(a.sent) : a.approved ? 'Approved' : 'Not approved yet';
       var row = h('div', { class: 'wf-row' }, h('b', { text: a.title }), h('p', { class: 'wf-hint', text: '/' + a.slug }),
         h('p', { class: 'wf-state', text: state }), acts);
-      acts.append(button('Read or edit', function () { return edit(a.id); }, true, say));
+      acts.append(button('Read or edit', function () { other(a.id); }, true, say));
       if (!a.approved) acts.append(button('Approve', function () {
         ask('Approve this article?', [h('p', { text: '“' + a.title + '”' }),
           h('p', { class: 'muted', text: 'Approve it only after you have read it: “Read or edit” opens the text. Nothing is sent yet.' })], 'I read it, approve', async function (close) {
           await call(project, 'article_approve', { id: a.id, version: a.version, confirm: true });
           close(); told('Approved. You can now send it as a draft.'); showArticles();
-        });
+        }, 'Saving…');
       }));
       else if (!a.sent) acts.append(button('Send as draft', function () {
         ask('Send this article to Webflow?', [h('p', { text: '“' + a.title + '”' }),
@@ -182,17 +180,21 @@
         body: h('textarea', { rows: '14', maxlength: '100000' })
       };
       Object.keys(inputs).forEach(function (k) { inputs[k].value = saved[k] || ''; });
+      var save = h('button', { type: 'button', class: 'btn', text: 'Save article', onclick: async function () {
+        var article = {};
+        Object.keys(inputs).forEach(function (k) { article[k] = inputs[k].value; });
+        try { await win.hold(save, 'Saving…', function () { return call(project, 'article_save', id ? { id: id, article: article } : { article: article }); }); }
+        catch (e) { say(e.message); return; }
+        if (win.typed) win.typed.saved();
+        shut(); say('Saved. Read it once more, then approve it.'); await showArticles();
+      } });
       editor.replaceChildren(h('div', { class: 'wf-editor' },
         field('Title', inputs.title), field('Web address (slug)', inputs.slug),
         field('Search title (optional)', inputs.seo_title), field('Search description (optional)', inputs.seo_description),
         field('Short summary (optional)', inputs.summary), field('Article text (Markdown is fine)', inputs.body),
         id && saved.approved_version === saved.version ? h('p', { class: 'wf-hint', text: 'Saving a change removes the approval. You will approve it again.' }) : null,
-        h('div', { class: 'actions' }, button('Save article', async function () {
-          var article = {};
-          Object.keys(inputs).forEach(function (k) { article[k] = inputs[k].value; });
-          await call(project, 'article_save', id ? { id: id, article: article } : { article: article });
-          editor.replaceChildren(); say('Saved. Read it once more, then approve it.'); await showArticles();
-        }, false, say), button('Cancel', function () { editor.replaceChildren(); }, true))));
+        h('div', { class: 'actions' }, save, button('Cancel', function () { win.leave(shut); }, true))));
+      win.watch(project + '/webflow/article/' + (id || 'new'), editor);
       inputs.title.focus();
     }
     function showFixes() { loadFixes().catch(function (e) { fixes.replaceChildren(h('p', { class: 'wf-hint', text: e.message })); }); }
