@@ -57,13 +57,8 @@
   // An answer that got lost: the button of this window looks first, and names what it does.
   function relabel(e, label) { return Object.assign(e, { label: label }); }
   function sentBefore(project, draft, first, onSent) {
-    ask('This draft is already in WordPress', [
-      h('p', { text: 'You sent “' + first.title + '” before, with the same text. Open that one, or send a second copy.' }),
-      h('p', {}, h('a', { class: 'ext', href: CB.safeUrl(first.edit_url), target: '_blank', rel: 'noopener noreferrer', text: 'Open it in WordPress' }))
-    ], 'Send a second copy', async function (close) {
-      var sent = await call(project, 'draft', { draft: draft, confirm: true, again: true });
-      close(); onSent(sent);
-    });
+    CB.livePage.sentBefore({ app: 'WordPress', thing: 'draft', title: first.title, url: first.edit_url,
+      send: async function () { onSent(await call(project, 'draft', { draft: draft, confirm: true, again: true })); } });
   }
   function draftForm(project, website, onSent) {
     var lost = null; // the draft whose answer got lost

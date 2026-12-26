@@ -118,5 +118,19 @@
       send: function (extra) { return call('undo', Object.assign({ action_id: id }, extra)); },
       done: function (r) { tell(app, r); onDone(r); } });
   }
-  CB.livePage = { SETTLE_MS: SETTLE_MS, tooSoon: tooSoon, guard: guard, fixWindow: fixWindow, undoWindow: undoWindow };
+  /* The very same draft or article again: the first one is linked, and only a second yes sends another copy.
+     o.app, o.thing ('draft'), o.title, o.url; o.send() sends the copy and says so itself. */
+  function sentBefore(o) {
+    var error = h('div', { class: 'form-err', role: 'alert' });
+    var win = CB.flows.dialog('This ' + o.thing + ' is already in ' + o.app, h('div', { class: 'form' },
+      h('p', { text: 'You sent “' + o.title + '” before, with the same text. Open that one, or send a second copy.' }),
+      h('p', {}, h('a', { class: 'ext', href: CB.safeUrl(o.url), target: '_blank', rel: 'noopener noreferrer', text: 'Open it in ' + o.app })), error), [
+      { label: 'Close', ghost: true },
+      { label: 'Send a second copy', onclick: async function (close, btn) {
+        error.textContent = '';
+        try { await win.hold(btn, 'Sending…', o.send); close(); } catch (e) { error.textContent = e.message; }
+      } }], { wide: true });
+    guard(win);
+  }
+  CB.livePage = { sentBefore: sentBefore, SETTLE_MS: SETTLE_MS, tooSoon: tooSoon, guard: guard, fixWindow: fixWindow, undoWindow: undoWindow };
 })();

@@ -23,7 +23,6 @@ const live = require('./_lib/live-page');
 
 const CODE_COOKIE = '__Host-cbwp';
 const MAX_BODY = 600000;
-const LOG_SIZE = 30;
 const PROJECT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 const ACTION_ID = /^(?:act|legacy)-[0-9a-f]{32}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,9 +35,6 @@ const POST_STATES = 'publish,future,draft,pending,private';
 const CODE_FLOW_SECONDS = 1800;
 const CODE_TRIES = 5;
 const CODE_PAUSE_MS = 15 * 60 * 1000;
-// A draft that is on its way: a second press waits this long for the first answer. A site's clock may be this wrong.
-const SENDING_MS = 60 * 1000;
-const CLOCK_MS = 10 * 60 * 1000;
 const WRONG_USER = ['invalid_username', 'invalid_email'];
 const WRONG_CODE = ['incorrect_password'];
 const OFF = 'WordPress publishing is not switched on for this Citebase website yet.';
@@ -145,7 +141,7 @@ module.exports = async function wordpressHandler(req, res) {
     const binding = store.id + '|' + project + '|wordpress';
     const record = base + 'wordpress.' + project + '.site';
     const noticeKey = base + 'p.' + project + '.wordpress.notice';
-    const logKey = base + 'p.' + project + '.wordpress.log';
+    const sends = live.records(api, base, project, 'wordpress');
     const save = value => api(record, {method: 'PUT', body: {ciphertext: crypt(key, binding, value)}});
     const notice = message => api(noticeKey, {method: 'PUT', body: message ? {message, at: new Date().toISOString()} : {}});
     const stored = await api(record);
@@ -250,9 +246,8 @@ module.exports = async function wordpressHandler(req, res) {
       return json(200, {connected: true});
     }
 
-    const readLog = async () => { const log = await api(logKey); return Array.isArray(log?.items) ? log.items : []; };
     if (body.action === 'status') {
-      const [note, items] = await Promise.all([api(noticeKey), readLog()]);
+      const [note, items] = await Promise.all([api(noticeKey), sends.log()]);
       return json(200, {configured: true, connected: Boolean(conn), website: wp.siteHost(projectSite), address: site.siteBase(projectSite) || null,
         site: conn ? {name: conn.name, url: conn.base, user: conn.display || conn.user, matches: wp.sameSite(projectSite, conn.base)} : null,
         notice: note?.message || null, recent: items.slice(0, 5), undo: live.undoable(items)});
@@ -271,10 +266,7 @@ module.exports = async function wordpressHandler(req, res) {
       headers: {Authorization: auth, ...(payload ? {'Content-Type': 'application/json'} : {})}, body: payload ? JSON.stringify(payload) : undefined});
     // A write happens only while the exact connection read above is still the saved one.
     const requireActive = async () => { if ((await api(record))?.ciphertext !== stored.ciphertext) throw failure(409, 'WordPress connection changed. Review the current connection.'); };
-    const remember = async entry => {
-      const items = [{...entry, at: new Date().toISOString()}, ...await readLog()].slice(0, LOG_SIZE);
-      await api(logKey, {method: 'PUT', body: {items}});
-    };
+    const gone = error => { if (error instanceof site.Upstream && [404, 410].includes(error.status)) return null; throw error; };
     const editUrl = id => conn.admin + '/wp-admin/post.php?post=' + id + '&action=edit';
     const title = value => typeof value === 'string' ? value : typeof value?.raw === 'string' ? value.raw : typeof value?.rendered === 'string' ? value.rendered : '';
     // Category and tag names to ids on this site, adding the ones that do not exist yet.
@@ -299,37 +291,34 @@ module.exports = async function wordpressHandler(req, res) {
       const receiptKey = base + 'p.' + project + '.wordpress.draft.' + wp.fingerprint({site: conn.base, user: conn.user, draft});
       const receiptFor = post => ({kind: 'draft', post_id: post.id, type: draft.type, title: draft.title, status: post.status || 'draft',
         modified: typeof post.modified_gmt === 'string' ? post.modified_gmt : null, url: typeof post.link === 'string' ? post.link : null, edit_url: editUrl(post.id)});
-      const keep = async receipt => { await live.after(() => api(receiptKey, {method: 'PUT', body: receipt})); await live.after(() => remember(receipt)); return receipt; };
+      const keep = async receipt => { await live.after(() => api(receiptKey, {method: 'PUT', body: receipt})); await live.after(() => sends.remember(receipt)); return receipt; };
       const prior = await api(receiptKey);
-      if (Number.isInteger(prior?.post_id) && !(send && body.again === true)) {
+      const {first, found, made} = await live.once({app: 'WordPress', prior, done: Number.isInteger(prior?.post_id), send, again: body.again === true,
+        note: value => api(receiptKey, {method: 'PUT', body: value}),
         // The first one counts as long as it is still in WordPress.
-        const first = await call('GET', kind + '/' + prior.post_id, {context: 'edit', _fields: 'id,status'}).catch(error => { if (error instanceof site.Upstream && [404, 410].includes(error.status)) return null; throw error; });
-        if (first && first.status !== 'trash') return json(200, {...prior, status: first.status || prior.status, duplicate: true, found: true});
-      } else if (prior?.attempt && !prior.post_id) {
-        // An earlier send got no answer. The draft may be there: same title and text, made since then.
-        const since = Date.parse(prior.attempt);
-        if (send && !prior.lost && Date.now() - since < SENDING_MS) return json(409, {error: 'This draft is being sent right now. Look again in a minute.'});
-        const list = await call('GET', kind, {context: 'edit', status: POST_STATES, orderby: 'modified', order: 'desc', per_page: '20'});
-        const there = (Array.isArray(list) ? list : []).find(p => Number.isInteger(p?.id) && live.same(title(p.title), draft.title) &&
-          live.words(title(p.content)) === live.words(draft.content) && !(Date.parse(p.modified_gmt + 'Z') < since - CLOCK_MS));
-        if (there) return json(200, {...await keep(receiptFor(there)), duplicate: true, found: true});
-      }
-      if (!send) return json(200, {found: false});
-      const terms = draft.type === 'post' ? {categories: await termIds('categories', draft.categories), tags: await termIds('tags', draft.tags)} : {};
-      await requireActive();
-      // The attempt is noted first, so a send without an answer is looked for before it is repeated.
-      const attempt = {attempt: new Date().toISOString()};
-      await api(receiptKey, {method: 'PUT', body: attempt});
-      const post = await live.handOver('WordPress', async () => {
-        const made = await call('POST', kind, null, wp.draftRequest(draft, terms));
-        if (!Number.isInteger(made?.id)) throw Error('Missing post');
-        return made;
-      }).catch(async error => { await live.after(() => api(receiptKey, {method: 'PUT', body: error.more?.lost ? {...attempt, lost: true} : {}})); throw error; });
-      return json(200, await keep(receiptFor(post)));
+        exists: async () => { const post = await call('GET', kind + '/' + prior.post_id, {context: 'edit', _fields: 'id,status'}).catch(gone); return post && post.status !== 'trash' ? {...prior, status: post.status || prior.status} : null; },
+        search: async since => {
+          const list = await call('GET', kind, {context: 'edit', status: POST_STATES, orderby: 'modified', order: 'desc', per_page: '20'});
+          return (Array.isArray(list) ? list : []).find(p => Number.isInteger(p?.id) && live.same(title(p.title), draft.title) &&
+            live.words(title(p.content)) === live.words(draft.content) && !(Date.parse(p.modified_gmt + 'Z') < since));
+        },
+        ready: async () => {
+          const terms = draft.type === 'post' ? {categories: await termIds('categories', draft.categories), tags: await termIds('tags', draft.tags)} : {};
+          await requireActive();
+          return terms;
+        },
+        make: async terms => {
+          const post = await call('POST', kind, null, wp.draftRequest(draft, terms));
+          if (!Number.isInteger(post?.id)) throw Error('Missing post');
+          return post;
+        }});
+      if (first) return json(200, {...first, duplicate: true, found: true});
+      if (found) return json(200, {...await keep(receiptFor(found)), duplicate: true, found: true});
+      return json(200, made ? await keep(receiptFor(made)) : {found: false});
     }
     if (body.action === 'draft_status' || body.action === 'publish') {
       if (!Number.isInteger(body.post_id)) return json(400, {error: 'Choose a draft Citebase sent.'});
-      const sent = (await readLog()).find(e => e.kind === 'draft' && e.post_id === body.post_id);
+      const sent = (await sends.log()).find(e => e.kind === 'draft' && e.post_id === body.post_id);
       if (!sent) return json(409, {error: 'Citebase publishes only drafts it sent. Publish this one in WordPress.'});
       const kind = wp.restType(sent.type);
       const current = await call('GET', kind + '/' + body.post_id, {context: 'edit', _fields: 'id,status,modified_gmt,link,title'});
@@ -341,7 +330,7 @@ module.exports = async function wordpressHandler(req, res) {
       await requireActive();
       const done = await live.handOver('WordPress', () => call('POST', kind + '/' + body.post_id, null, {status: 'publish'}));
       const receipt = {kind: 'publish', post_id: body.post_id, title: title(current.title), status: done.status || 'publish', url: typeof done.link === 'string' ? done.link : null};
-      await live.after(() => remember(receipt));
+      await live.after(() => sends.remember(receipt));
       return json(200, receipt);
     }
     if (['fix_look', 'fix', 'undo_look', 'undo'].includes(body.action)) {
@@ -355,30 +344,18 @@ module.exports = async function wordpressHandler(req, res) {
         if (response?.ok !== true || !response.result?.result) throw live.busy('Citebase');
         return response.result.result;
       };
-      const receiptKey = base + 'p.' + project + '.wordpress.fix.' + body.action_id;
-      const receipt = await api(receiptKey);
-      const keep = value => api(receiptKey, {method: 'PUT', body: value});
-      const logged = (value, kind) => live.after(() => remember({kind, action_id: value.action_id, post_id: value.post_id, title: value.title, url: value.url, undo: kind === 'fix'}));
-      const write = (kind, id, fields) => live.handOver('WordPress', () => call('POST', kind + '/' + id, null, wp.fixBody(fields)));
-      // A page builder or plugin may keep its own words: WordPress then answers with something else than what was sent.
-      const ignored = (saved, fields) => fields.filter(f => { const now = wp.fieldNow(saved, f); return now !== undefined && !live.same(now, f.next); }).map(f => f.label);
-
+      const receipt = await sends.receipt(body.action_id);
+      const shared = {app: 'WordPress', receipt, records: sends, work, ready: requireActive};
+      // What the site answers after a write: a page builder or plugin may keep its own words.
+      const write = (kind, id) => async fields => {
+        const saved = await call('POST', kind + '/' + id, null, wp.fixBody(fields));
+        return Object.fromEntries(fields.map(f => [f.key, wp.fieldNow(saved, f)]));
+      };
       if (body.action === 'undo_look' || body.action === 'undo') {
-        if (!receipt?.fields?.length) return json(409, {error: 'Citebase did not keep the old words of this change. Change it in WordPress by hand.'});
-        if (receipt.status === 'undone') return json(409, {error: 'The old words were already put back.'});
-        const page = await call('GET', receipt.type + '/' + receipt.post_id, {context: 'edit'}).catch(error => { if (error instanceof site.Upstream && [404, 410].includes(error.status)) return null; throw error; });
-        if (!page || page.status === 'trash') return json(409, {error: 'This page is no longer in WordPress. Nothing was changed.'});
-        const view = live.undoView(receipt, Object.fromEntries(receipt.fields.map(f => [f.key, wp.fieldNow(page, f) ?? ''])), {live: page.status === 'publish'});
-        if (body.action === 'undo_look') return json(200, view);
-        live.agreed(view, body);
-        await requireActive();
-        const back = receipt.fields.map(f => ({...f, next: f.before}));
-        const kept = view.already ? [] : ignored(await write(receipt.type, receipt.post_id, back), back);
-        if (kept.length) return json(200, {undone: false, ignored: kept, action_recorded: false});
-        await live.after(() => keep({...receipt, status: 'undone', undone_at: new Date().toISOString()}));
-        await logged(receipt, 'undo');
-        const action_recorded = await live.after(() => live.reopen(work, receipt, 'The old words were put back in WordPress on ' + live.today() + '.'));
-        return json(200, {undone: true, ignored: [], url: receipt.url, action_recorded});
+        live.canUndo('WordPress', receipt);
+        const page = await call('GET', receipt.type + '/' + receipt.post_id, {context: 'edit'}).catch(gone);
+        return json(200, await live.undo({...shared, write: write(receipt.type, receipt.post_id), page: !page || page.status === 'trash' ? null
+          : {live: page.status === 'publish', now: Object.fromEntries(receipt.fields.map(f => [f.key, wp.fieldNow(page, f) ?? '']))}}, body, body.action === 'undo'));
       }
 
       const item = ((await work('actions_list', {})).actions || []).find(a => a && a.id === body.action_id);
@@ -395,30 +372,9 @@ module.exports = async function wordpressHandler(req, res) {
       }
       if (!found) return json(409, {error: 'Citebase could not find ' + item.page_url + ' among this site’s WordPress posts and pages. It may be made by a theme or another plugin. Change it in WordPress by hand.'});
       const {fields, notes} = wp.fixFields(item, found);
-      const now = Object.fromEntries([...(receipt?.fields || []), ...fields].map(f => [f.key, wp.fieldNow(found, f) ?? '']));
-      // An earlier send without an answer did arrive when its words are on the page.
-      const arrived = receipt?.status === 'sending' && receipt.fields.every(f => live.same(now[f.key], f.after));
-      if (arrived) { await live.after(() => keep({...receipt, status: 'sent'})); await logged(receipt, 'fix'); }
-      const view = live.fixView(item, fields, wp.shownNow(found), {live: !found.status || found.status === 'publish', notes, ...(arrived ? {arrived} : {})});
-      if (body.action === 'fix_look') return json(200, view);
-      live.agreed(view, body);
-      const finish = outcome => live.after(() => work('action_save', {id: item.id, status: 'done', expected_revision: item.revision, outcome}));
-      const chosen = fields.filter(f => !live.same(f.now, f.next) && (!f.optional || body[f.key] === true));
-      if (!chosen.length) {
-        if (view.already) return json(200, {already: true, ignored: [], left: [], action_recorded: await finish('The new words were already on the page on ' + live.today() + '.')});
-        if (body.done !== true) return json(400, {error: 'Tick what to change first.'});
-        return json(200, {by_hand: true, ignored: [], left: [], action_recorded: await finish('Changed by hand, marked done on ' + live.today() + '.')});
-      }
-      await requireActive();
-      const next = live.receiptOf(item, chosen, receipt, now, {post_id: found.id, type: kind, title: item.after_title || item.title, url: typeof found.link === 'string' ? found.link : item.page_url});
-      await keep(next);
-      const saved = await write(kind, found.id, chosen).catch(async error => { if (!error.more?.lost) await live.after(() => keep(receipt || {})); throw error; });
-      await live.after(() => keep({...next, status: 'sent'}));
-      await logged(next, 'fix');
-      const kept = ignored(saved, chosen);
-      const left = ['title', 'description'].filter(k => item['after_' + k] && !fields.some(f => f.kind === k && (chosen.includes(f) || live.same(f.now, f.next))));
-      const action_recorded = !kept.length && !left.length && await finish('Sent to WordPress on ' + live.today() + '.');
-      return json(200, {kind: 'fix', action_id: item.id, post_id: found.id, title: next.title, url: next.url, ignored: kept, left, action_recorded});
+      return json(200, await live.fix({...shared, item, fields, notes, shown: wp.shownNow(found), live: !found.status || found.status === 'publish',
+        old: Object.fromEntries((receipt?.fields || []).map(f => [f.key, wp.fieldNow(found, f) ?? ''])), write: write(kind, found.id),
+        extra: {post_id: found.id, type: kind, title: item.after_title || item.title, shown: {url: typeof found.link === 'string' ? found.link : item.page_url}}}, body, body.action === 'fix'));
     }
     return json(400, {error: 'Unknown action.'});
   } catch (error) {

@@ -17,11 +17,6 @@
   }
   var KIND = { product: 'Product', collection: 'Collection', page: 'Page' };
   function fixLine(fix) { return (KIND[fix.kind] || 'Page') + ' “' + fix.handle + '”'; }
-  function sentNote(result) {
-    if (result.already) return 'Already sent earlier. Nothing changed.';
-    return 'Sent. ' + (KIND[result.kind] || 'Page') + ' “' + result.handle + '” now has the new search title and description.' +
-      (result.activity_saved === false ? ' Citebase could not mark the to-do done; mark it done in To-do.' : '');
-  }
 
   /* ---------- server calls ---------- */
   async function call(project, action, extra) {
@@ -29,7 +24,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Object.assign(Error(data.error || 'Shopify is unavailable right now.'), { store: data.store });
+    if (!response.ok) throw Object.assign(Error(data.error || 'Shopify is unavailable right now.'), { store: data.store, data: data });
     return data;
   }
 
@@ -90,6 +85,7 @@
       var words = CB.typed && CB.typed.guard(form, slug + '/shopify-address');
       return form;
     }
+    function reopen() { if (active()) openList().catch(function (e) { note.textContent = e.message; }); }
     async function openList() {
       note.textContent = 'Looking for approved items…';
       var data = await call(slug, 'items');
@@ -115,24 +111,38 @@
     function sendPanel(data) {
       var panel = h('section', { class: 'shp-panel', 'aria-label': 'Send to Shopify' },
         h('h4', { tabindex: '-1', text: 'Approved and ready for ' + data.shop }));
-      var fixes = data.fixes || [], articles = data.articles || [];
+      var fixes = data.fixes || [], articles = data.articles || [], sent = data.sent || [];
+      var server = function (action, extra) { return call(slug, action, extra); };
       if (!fixes.length) panel.append(h('p', { class: 'shp-hint', text: 'No approved SEO fixes for product, collection or page addresses yet. Approve a fix in To-do to see it here.' }));
       fixes.forEach(function (fix) {
-        var row = h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: fixLine(fix) }),
+        panel.append(h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: fixLine(fix) }),
           fix.after_title ? h('p', { text: 'Search title: ' + fix.after_title }) : null,
-          fix.after_description ? h('p', { text: 'Description: ' + fix.after_description }) : null);
-        row.append(confirmRow(row, 'Replace the search title and description of ' + fixLine(fix) + ' in your live store?', async function () {
-          return sentNote(await call(slug, 'send_fix', { action_id: fix.id, revision: fix.revision, confirm: true }));
-        }, 'Send this fix'));
-        panel.append(row);
+          fix.after_description ? h('p', { text: 'Description: ' + fix.after_description }) : null,
+          button('Send this fix', async function () {
+            CB.livePage.fixWindow('Shopify', server, fix.id, reopen, { send: 'send_fix', where: 'This changes your live store right away.' });
+          })));
+      });
+      sent.forEach(function (fix) {
+        panel.append(h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: fixLine(fix) }), h('p', { text: 'Sent ' + CB.day(fix.at) }),
+          h('div', { class: 'actions' }, button('Undo', async function () { CB.livePage.undoWindow('Shopify', server, fix.action_id, reopen, { where: 'This changes your live store right away. The to-do goes back on your list.' }); }, true))));
       });
       if (data.other_fixes) panel.append(h('p', { class: 'shp-hint', text: data.other_fixes + ' approved ' + (data.other_fixes === 1 ? 'fix is' : 'fixes are') + ' for other kinds of pages. Change those in Shopify yourself.' }));
       articles.forEach(function (item) {
         var row = h('div', { class: 'shp-item' }, h('p', { class: 'shp-what', text: item.title }));
         if (!item.approved) row.append(h('p', { class: 'shp-hint', text: 'Hidden draft in Shopify. Read it there, then approve this to-do in To-do to publish it.' }));
         else row.append(confirmRow(row, 'Publish “' + item.title + '” on your live blog now?', async function () {
-          var r = await call(slug, 'article_publish', { action_id: item.id, revision: item.revision, confirm: true });
-          return 'Published.' + (r.activity_saved === false ? ' Mark the to-do done in To-do.' : '');
+          var publish = async function () {
+            var r = await call(slug, 'article_publish', { action_id: item.id, revision: item.revision, confirm: true });
+            return 'Published.' + (r.activity_saved === false ? ' Mark the to-do done in To-do.' : '');
+          };
+          try { return await publish(); } catch (e) {
+            // Nobody knows whether it is live: the only button left looks. A live one just gets its to-do finished.
+            if (e.data && e.data.lost) row.lastElementChild.replaceWith(button('Look in Shopify', async function () {
+              if (!(await call(slug, 'article_status', { action_id: item.id })).published) { await openList(); throw Error('It is not live yet. You can publish it again.'); }
+              row.replaceChildren(h('p', { class: 'shp-done', text: await publish() }));
+            }));
+            throw e;
+          }
         }, 'Publish article'));
         panel.append(row);
       });
@@ -153,23 +163,38 @@
       field('body', 'Article text (paste the approved Citebase draft)', 'textarea', { required: true, rows: '8' });
       field('seo_title', 'Search title (optional)', 'input', { maxlength: '255' });
       field('seo_description', 'Search description (optional)', 'textarea', { rows: '2', maxlength: '320' });
-      form.append(h('p', { class: 'shp-hint', text: 'Shoppers will not see it. It appears in To-do so you can approve it before it is published.' }),
-        h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn', text: 'Create hidden draft' })));
+      var create = h('button', { type: 'submit', class: 'btn', text: 'Create hidden draft' }), lost = null; // the article whose answer got lost
+      form.append(h('p', { class: 'shp-hint', text: 'Shoppers will not see it. It appears in To-do so you can approve it before it is published.' }), h('div', { class: 'actions' }, create));
+      function made(r, first) {
+        note.textContent = (first || '') + 'Hidden draft created in ' + (r.blog || 'your blog') + '. Approve it in To-do when it is ready to publish.' +
+          (r.activity_saved === false ? ' Citebase could not add it to To-do; publish it from Shopify when ready.' : '');
+        form.reset();
+      }
       form.addEventListener('submit', async function (event) {
-        event.preventDefault(); form.inert = true; note.textContent = 'Creating the hidden draft…';
+        event.preventDefault(); form.inert = true; note.textContent = lost ? 'Looking in Shopify…' : 'Creating the hidden draft…';
         var payload = { confirm: true };
         Object.keys(fields).forEach(function (k) { payload[k] = fields[k].value; });
         try {
+          if (lost) {
+            var there = await call(slug, 'article_find', lost);
+            lost = null; create.textContent = 'Create hidden draft';
+            if (there.found) made(there, 'It arrived. '); else note.textContent = 'It is not in Shopify. You can send it again.';
+            return;
+          }
           var r = await call(slug, 'article_draft', payload);
-          note.textContent = 'Hidden draft created in ' + (r.blog || 'your blog') + '. Approve it in To-do when it is ready to publish.' +
-            (r.activity_saved === false ? ' Citebase could not add it to To-do; publish it from Shopify when ready.' : '');
-          form.reset();
-        } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
+          if (!r.duplicate) return made(r);
+          note.textContent = '';
+          CB.livePage.sentBefore({ app: 'Shopify', thing: 'article', title: r.title, url: r.url,
+            send: async function () { made(await call(slug, 'article_draft', Object.assign({}, payload, { again: true }))); } });
+        } catch (e) {
+          note.textContent = e.message;
+          if (e.data && e.data.lost) { lost = payload; create.textContent = 'Look in Shopify'; }
+        } finally { form.inert = false; }
       });
       return form;
     }
     load();
   }
 
-  CB.shopifyUI = { mount: mount, status: status, sentNote: sentNote, again: again };
+  CB.shopifyUI = { mount: mount, status: status, again: again };
 })();

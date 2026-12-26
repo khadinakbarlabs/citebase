@@ -485,7 +485,7 @@ test('a second press while the first one is on its way waits for the first answe
  const receipt=[...records.keys()].find(k=>!before.has(k)&&k.includes('.wordpress.draft.'));
  records.set(receipt,{attempt:new Date().toISOString()});
  const r=await post('draft',{draft,confirm:true});
- assert.equal(r.statusCode,409);assert.match(r.data.error,/being sent/);assert.equal(fake.state.posts.size,1);
+ assert.equal(r.statusCode,409);assert.match(r.data.error,/being sent right now/);assert.equal(fake.state.posts.size,1);
 });
 
 test('publishing whose answer got lost: the draft status tells whether it is live',async t=>{

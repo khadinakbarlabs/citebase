@@ -108,5 +108,86 @@ async function reopen(work, receipt, note) {
     outcome: ((item.outcome ? item.outcome + '\n' : '') + note).slice(-2000)});
 }
 
-module.exports = {plain, same, words, stillSays, stamp, Halt, busy, lost, look, refused, handOver, after, reopen, today,
-  fixView, undoView, agreed, receiptOf, undoable};
+const LOG_SIZE = 30;
+/** Where an app keeps what it sent: one receipt per to-do with the old words, and the list of recent sends. */
+function records(api, base, project, app) {
+  const receiptKey = id => base + 'p.' + project + '.' + app + '.fix.' + id, logKey = base + 'p.' + project + '.' + app + '.log';
+  const log = async () => { const saved = await api(logKey); return Array.isArray(saved?.items) ? saved.items : []; };
+  const remember = async entry => { await api(logKey, {method: 'PUT', body: {items: [{...entry, at: new Date().toISOString()}, ...await log()].slice(0, LOG_SIZE)}}); };
+  return {log, remember, receipt: id => api(receiptKey(id)), keep: (id, value) => api(receiptKey(id), {method: 'PUT', body: value || {}}),
+    logged: (value, kind) => after(() => remember({kind, action_id: value.action_id, title: value.title, undo: kind === 'fix', ...value.shown}))};
+}
+const notTaken = (saved, fields) => fields.filter(f => saved[f.key] !== undefined && !same(saved[f.key], f.next)).map(f => f.label);
+
+/** The look at an approved fix and, with body.send, the change itself. o: {app, item, receipt, records, work, fields, notes, shown, live,
+ *  old: raw words now of an earlier receipt's fields, extra: what the receipt also keeps, ready(): last check, write(fields): the raw words saved, by key}. */
+async function fix(o, body, send) {
+  const {app, item, receipt, fields, work} = o, now = {...o.old, ...Object.fromEntries(fields.map(f => [f.key, f.now]))};
+  // An earlier send without an answer did arrive when its words are on the page.
+  const arrived = receipt?.status === 'sending' && receipt.fields.every(f => same(now[f.key], f.after));
+  if (arrived) { await after(() => o.records.keep(item.id, {...receipt, status: 'sent'})); await o.records.logged(receipt, 'fix'); }
+  const view = fixView(item, fields, o.shown, {live: o.live, notes: o.notes || [], ...(arrived ? {arrived} : {})});
+  if (!send) return view;
+  agreed(view, body);
+  const finish = outcome => after(() => work('action_save', {id: item.id, status: 'done', expected_revision: item.revision, outcome}));
+  const chosen = fields.filter(f => !same(f.now, f.next) && (!f.optional || body[f.key] === true));
+  if (!chosen.length) {
+    if (view.already) return {already: true, ignored: [], left: [], action_recorded: await finish('The new words were already on the page on ' + today() + '.')};
+    if (body.done !== true) throw new Halt(400, 'Tick what to change first.');
+    return {by_hand: true, ignored: [], left: [], action_recorded: await finish('Changed by hand, marked done on ' + today() + '.')};
+  }
+  await o.ready?.();
+  const next = receiptOf(item, chosen, receipt, now, o.extra);
+  await o.records.keep(item.id, next);
+  const saved = await handOver(app, () => o.write(chosen)).catch(async error => { if (!error.more?.lost) await after(() => o.records.keep(item.id, receipt)); throw error; });
+  await after(() => o.records.keep(item.id, {...next, status: 'sent'}));
+  await o.records.logged(next, 'fix');
+  const ignored = notTaken(saved, chosen);
+  const left = ['title', 'description'].filter(k => item['after_' + k] && !fields.some(f => f.kind === k && (chosen.includes(f) || same(f.now, f.next))));
+  return {...o.extra.shown, ignored, left, action_recorded: !ignored.length && !left.length && await finish('Sent to ' + app + ' on ' + today() + '.')};
+}
+const canUndo = (app, receipt) => {
+  if (!receipt?.fields?.length) throw new Halt(409, 'Citebase did not keep the old words of this change. Change it in ' + app + ' by hand.');
+  if (receipt.status === 'undone') throw new Halt(409, 'The old words were already put back.');
+};
+/** The look before Undo and, with send, Undo itself. o: {app, receipt, records, work, ready, write} as above and page: {now, live}, null when it is gone. */
+async function undo(o, body, send) {
+  const {app, receipt, page} = o;
+  if (!page) throw new Halt(409, 'This page is no longer in ' + app + '. Nothing was changed.');
+  const view = undoView(receipt, page.now, {live: page.live});
+  if (!send) return view;
+  agreed(view, body);
+  if (!view.already) {
+    await o.ready?.();
+    const back = receipt.fields.map(f => ({...f, next: f.before})), ignored = notTaken(await handOver(app, () => o.write(back)), back);
+    if (ignored.length) return {undone: false, ignored, action_recorded: false};
+  }
+  await after(() => o.records.keep(receipt.action_id, {...receipt, status: 'undone', undone_at: new Date().toISOString()}));
+  await o.records.logged(receipt, 'undo');
+  return {undone: true, ignored: [], action_recorded: await after(() => reopen(o.work, receipt, 'The old words were put back in ' + app + ' on ' + today() + '.'))};
+}
+
+// A new draft that is on its way: a second press waits this long for the first answer. A site's clock may be this wrong.
+const SENDING_MS = 60 * 1000, CLOCK_MS = 10 * 60 * 1000;
+/** Makes one new thing (a draft, an article) once. o: {app, prior: its note, done: the prior one was made, send, again, exists(), search(since),
+ *  ready(), note(value), make()}. Returns {first}, {found}, {made} or, when only looking, {}. */
+async function once(o) {
+  if (o.done && !(o.send && o.again)) {
+    const there = await o.exists();
+    if (there) return {first: there};
+  } else if (o.prior?.attempt && !o.done) {
+    // An earlier send got no answer. It may be there: the same title and text, made since then.
+    const since = Date.parse(o.prior.attempt);
+    if (o.send && !o.prior.lost && Date.now() - since < SENDING_MS) throw new Halt(409, 'This is being sent right now. Look again in a minute.');
+    const found = await o.search(since - CLOCK_MS);
+    if (found) return {found};
+  }
+  if (!o.send) return {};
+  const make = await o.ready?.();
+  // The attempt is noted first, so a send without an answer is looked for before it is repeated.
+  const attempt = {attempt: new Date().toISOString()};
+  await o.note(attempt);
+  return {made: await handOver(o.app, () => o.make(make)).catch(async error => { await after(() => o.note(error.more?.lost ? {...attempt, lost: true} : {})); throw error; })};
+}
+
+module.exports = {plain, same, words, stillSays, stamp, Halt, busy, lost, look, refused, handOver, after, reopen, today, undoable, records, fix, canUndo, undo, once};
