@@ -1,6 +1,7 @@
 """Shareable one-page report built from a saved project.
 
-Self-contained HTML (no scripts, no external files). Every value from the project is HTML-escaped. The page holds only
+Self-contained HTML (no scripts, no external files). Every value from the project goes through `esc`: email addresses and
+phone numbers are hidden and the rest is HTML-escaped, so the preview and the public page are the same text. The page holds only
 the parts the person chose (see sharing.py). It is saved in the user's own store; the link is whatever that store can
 give (a link that only people holding it can open).
 """
@@ -11,6 +12,7 @@ import html
 from typing import Any
 
 import history as hist
+import private_details
 import sharing
 import storage as stg
 
@@ -36,6 +38,9 @@ def pct(x: Any) -> str:
 
 
 def esc(x: Any) -> str:
+    """Text for a public page: safe to put in HTML, and without email addresses or phone numbers."""
+    if isinstance(x, str):
+        x = private_details.hide(x)
     return html.escape("" if x is None else str(x), quote=True)
 
 
@@ -58,7 +63,7 @@ def spark(points: list[tuple[str, float, float, float]], unit_pct: bool, breaks:
     line = "".join('<polyline points="' + " ".join(f"{x:.1f},{y(p[1]):.1f}" for x, p in part)
                    + '" fill="none" stroke="var(--acc)" stroke-width="2.5"/>' for part in parts)
     dots = "".join(f'<circle cx="{x:.1f}" cy="{y(p[1]):.1f}" r="3.5" fill="var(--acc)"/>' for x, p in zip(xs, points))
-    labels = "".join(f'<text x="{x:.1f}" y="{H - 6}" font-size="10" fill="var(--mute)" text-anchor="middle">{esc(str(p[0])[:10])}</text>'
+    labels = "".join(f'<text x="{x:.1f}" y="{H - 6}" font-size="10" fill="var(--mute)" text-anchor="middle">{esc(private_details.hide(str(p[0]))[:10])}</text>'
                      for x, p in zip(xs, points))
     top = f"{100 * hi:.0f}%" if unit_pct else f"{hi:.0f}"
     return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="Trend chart">{band}{line}{dots}{labels}'
@@ -251,7 +256,8 @@ def render_prospect(name: str, snap: dict, dates: str, answers: int) -> str:
     )
 
 
-async def make_prospect_report(data: dict) -> dict:
+async def prospect_page(data: dict) -> str:
+    """The page for a prospect, exactly as it would be public."""
     snaps = await asyncio.to_thread(hist.snapshot_trend, data)
     current = next((s for s in reversed(snaps) if not s["older_metric"]), None)
     if not current:
@@ -264,7 +270,11 @@ async def make_prospect_report(data: dict) -> dict:
     rows = [r for r in runs if r["snapshot"] == current["snapshot"] and r["prompt_id"] in buying]
     first, last = hist.cl.round_dates(rows, current["snapshot"])
     dates = f"{first} to {last}" if first and last and first != last else str(first or last or current["saved_on"])
-    page = render_prospect(name, current, dates, len(rows))
+    return render_prospect(name, current, dates, len(rows))
+
+
+async def make_prospect_report(data: dict) -> dict:
+    page = await prospect_page(data)
     be = await stg.get_backend()
     store = await be.prospect_store()
     live = await sharing.same_prospect(store, data["slug"], page)

@@ -15,7 +15,10 @@
   };
   var LABELS = { ai: 'AI results', rivals: 'Sites AI cites for rivals', questions: 'Questions you track', site: 'Site health and problems',
     positions: 'Search positions', visits: 'Visits and AI bots', changes: 'Changes you logged', steps: 'What to do next' };
+  var HIDDEN = 'Email addresses and phone numbers are hidden.';
   function labels(parts) { return (parts || []).map(function (key) { return LABELS[key] || key; }).join(', '); }
+
+  var OLDER_SERVICE = /supported fields/i; // the engine was not updated yet and does not know this preview
 
   /* ---------- pure helpers (tested in tests/share.test.cjs) ---------- */
   function reportLink(state) { return ((state && state.links) || []).filter(function (x) { return x.kind === 'report'; })[0] || null; }
@@ -95,7 +98,7 @@
     var frame = h('div', { class: 'share-frame', tabindex: '0', role: 'region', 'aria-label': 'Preview of the public page' });
     var status = h('div', { class: 'share-status' });
     var body = h('div', { class: 'share' },
-      h('div', { class: 'share-side' }, live, h('p', { class: 'share-lead' }, 'Anyone with the link can open the page about ', h('b', { text: name }), '. It shows only what you switch on.'), rows, status),
+      h('div', { class: 'share-side' }, live, h('p', { class: 'share-lead' }, 'Anyone with the link can open the page about ', h('b', { text: name }), '. It shows only what you switch on. ' + HIDDEN), rows, status),
       h('div', { class: 'share-view' }, h('h3', { text: 'What people will see' }), frame));
     var d = CB.flows.dialog('Share a report', body, [{ label: 'Close', ghost: true }, { label: 'Create public link', onclick: function (close, btn) { save(btn); } }]);
     d.el.classList.add('share-dlg');
@@ -174,25 +177,50 @@
     load();
   }
 
-  // A prospect page always holds the same short totals, so there is nothing to switch. The read-only dashboard, which
-  // cannot ask the service for a preview, uses the same short window for the project's own page.
+  // A prospect page always holds the same short totals, so there is nothing to switch: only the page itself to read first.
   function prospect(project, brand) {
     if (CB.demo) { sampleWindow('Report for a prospect'); return; }
-    plain(project, brand, true);
+    if (!CB.hasProjectWork) { plain(project, brand, true); return; }
+    var frame = h('div', { class: 'share-frame', tabindex: '0', role: 'region', 'aria-label': 'Preview of the public page' }), status = h('div', { class: 'share-status' });
+    var body = h('div', { class: 'share' },
+      h('div', { class: 'share-side' }, h('p', { class: 'share-lead' }, 'Anyone with the link can open the page about ', h('b', { text: brand || project }),
+        '. It shows your latest AI results as totals. ' + HIDDEN + ' You can stop sharing it at any time on the Reports page.'), status),
+      h('div', { class: 'share-view' }, h('h3', { text: 'What people will see' }), frame));
+    var d = CB.flows.dialog('Report for a prospect', body, [{ label: 'Close', ghost: true }, makeButton(project, true, status, function () { return d; })]);
+    d.el.classList.add('share-dlg');
+    var go = d.foot.lastChild;
+    go.disabled = true;
+    (function load() {
+      CB.clear(frame).appendChild(h('p', { class: 'share-wait', role: 'status', text: 'Preparing the preview…' }));
+      CB.work(project, 'share_get', { preview: true, prospect: true }).then(function (r) {
+        var page = preview(r.html);
+        CB.clear(frame).appendChild(page.el);
+        go.disabled = false;
+      }, function (e) {
+        CB.clear(frame);
+        if (!OLDER_SERVICE.test((e && e.message) || '')) { frame.appendChild(problem(e, load)); return; }
+        frame.appendChild(h('p', { class: 'share-wait', text: 'This page cannot be shown before you make it. It holds your brand name and your latest AI results as totals.' }));
+        go.disabled = false;
+      });
+    })();
   }
+  // The read-only dashboard cannot ask the service for a preview, so it says in words what the page holds.
   function plain(project, brand, forProspect) {
     var name = brand || project, status = h('div', {}), title = forProspect ? 'Report for a prospect' : 'Share a report';
     var body = h('div', {}, h('p', { text: 'This makes a public page for ' + name + '. It will show:' }),
       h('ul', {}, h('li', { text: 'The brand name: ' + name }), h('li', { text: forProspect ? 'Your latest AI results, as totals only. No questions, answers or to-dos.' : 'Your AI results' })),
       h('p', { text: 'Anyone with the link can open it.' + (CB.hasProjectWork ? ' You can stop sharing it at any time on the Reports page.' : '') }), status);
-    var d = CB.flows.dialog(title, body, [{ label: 'Cancel', ghost: true }, { label: 'Create public link', onclick: function (close, btn) {
+    var d = CB.flows.dialog(title, body, [{ label: 'Cancel', ghost: true }, makeButton(project, forProspect, status, function () { return d; })]);
+  }
+  function makeButton(project, forProspect, status, dialog) {
+    return { label: 'Create public link', onclick: function (close, btn) {
       CB.clear(status);
-      d.hold(btn, 'Creating…', function () { return CB.tool('make_report', forProspect ? { project: project, prospect: true } : { project: project, show: ['ai'] }); }).then(function (r) {
+      dialog().hold(btn, 'Creating…', function () { return CB.tool('make_report', forProspect ? { project: project, prospect: true } : { project: project, show: ['ai'] }); }).then(function (r) {
         var url = CB.safeUrl(r.share_url);
         btn.remove(); announce(project);
         status.appendChild(url ? ready(url, 'Your public link is ready.') : h('p', { role: 'status', text: 'The report was saved, but no link could be made.' }));
       }, function (e) { status.appendChild(problem(e)); announce(project); });
-    } }]);
+    } };
   }
 
   /* ---------- live links on the Reports page ---------- */

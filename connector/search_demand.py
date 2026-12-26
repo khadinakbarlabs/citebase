@@ -10,9 +10,11 @@ answer, and it does not split out AI Overviews: say so when presenting it.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import Any
 
-from signals import _number, _pick, parse_traffic_csv  # noqa: F401  (same CSV rules as the analytics export)
+import customer_files
+import file_headings as headings
 
 TOP = 15
 MIN_GAP_IMPRESSIONS = 50
@@ -23,29 +25,11 @@ QUESTION_WORDS = ("what", "which", "who", "why", "how", "when", "where", "can", 
 BUYING_WORDS = ("best", "top", "vs", "versus", "alternative", "alternatives", "compare", "comparison", "review",
                 "reviews", "price", "pricing", "cost", "cheap", "cheapest", "affordable", "software", "tool", "tools",
                 "service", "services", "near me", "for small business", "for startups")
-QUERY_KEYS = ("top queries", "query", "queries", "search query", "search queries", "keyword")
-PAGE_KEYS = ("top pages", "page", "pages", "url")
-CLICK_KEYS = ("clicks", "click")
-IMPRESSION_KEYS = ("impressions", "impression")
-POSITION_KEYS = ("position", "avg. position", "average position", "avg position")
-CTR_KEYS = ("ctr", "click-through rate", "click through rate")
 
 
 def parse_gsc_csv(text: str) -> list[dict]:
     """Rows from a pasted Search Console export (Queries or Pages tab). Same limits as the analytics export."""
-    try:
-        rows = parse_traffic_csv(text)
-    except ValueError as err:
-        raise ValueError(str(err).replace("analytics export", "Search Console export")) from None
-    return rows
-
-
-def _ctr(value: Any, clicks: float, impressions: float) -> float:
-    """CTR as 0-1. The export writes '2.5%'; fall back to clicks / impressions when it is missing."""
-    text = str(value or "").strip()
-    if text.endswith("%"):
-        return max(0.0, min(1.0, _number(text[:-1]) / 100))
-    return clicks / impressions if impressions else 0.0
+    return customer_files.read_table(text, "Search Console export")
 
 
 def _question_like(query: str) -> bool:
@@ -64,34 +48,73 @@ def _clean_query(value: Any) -> str:
     return text[:120]
 
 
-def summarise_search_demand(rows: list[dict], brand_terms: tuple[str, ...] = ()) -> dict:
-    """Totals, the questions people search, the gaps, and queries worth testing in AI assistants."""
+NO_QUERY_OR_PAGE = ("No query or page column found. Export the Performance report from Search Console (the "
+                    "Queries tab has 'Top queries', Clicks, Impressions, CTR, Position) and paste it with its "
+                    "header row.")
+
+
+def _own_total(names: list[str], clicks: list[float | None]) -> bool:
+    """Is the last line the sum of the lines above it? People do search for "total", so the word alone proves nothing."""
+    above = [c for c in clicks[:-1] if c is not None]
+    return (len(names) > 1 and headings.plain(names[-1]) in headings.TOTALS and clicks[-1] is not None
+            and abs(sum(above) - clicks[-1]) < 1 and clicks[-1] > 0)
+
+
+def summarise_search_demand(rows: list[dict], brand_terms: tuple[str, ...] = (), file_style: dict | None = None) -> dict:
+    """Totals, the questions people search, the gaps, and queries worth testing in AI assistants. `read_as` says how the
+    file was read and what was left out; it holds a few rows, so it is shown once and never saved."""
     brand_low = tuple(t.lower() for t in brand_terms if t and len(t) >= 3)
+    told = customer_files.style_of(file_style)
+    table = customer_files.Table(rows)
+    columns = {"search": table.column(headings.QUERY, headings.QUERY_WORDS), "page": table.column(headings.PAGE, headings.PAGE_WORDS),
+               "clicks": table.column(headings.CLICKS), "impressions": table.column(headings.IMPRESSIONS),
+               "click_rate": table.column(headings.CLICK_RATE), "position": table.column(headings.POSITION)}
+    if not columns["search"].heading and not columns["page"].heading:
+        raise ValueError(NO_QUERY_OR_PAGE)
+    kinds = {"clicks": customer_files.COUNT, "impressions": customer_files.COUNT, "click_rate": customer_files.RATE,
+             "position": customer_files.PLACE}
+    numbers = customer_files.read_all({name: columns[name] for name in kinds}, kinds, told.get("decimal"))
+    names = [str(q or p or "").strip() for q, p in zip(columns["search"].cells, columns["page"].cells)]
+    own_total = len(names) - 1 if _own_total(names, numbers["clicks"].values) else None
+    left_out: Counter = Counter({"position": numbers["position"].unread})
     queries: list[dict] = []
     pages: list[dict] = []
-    for row in rows:
-        clicks = _number(_pick(row, CLICK_KEYS))
-        impressions = _number(_pick(row, IMPRESSION_KEYS))
-        position = _number(_pick(row, POSITION_KEYS))
-        ctr = _ctr(_pick(row, CTR_KEYS), clicks, impressions)
-        query = _clean_query(_pick(row, QUERY_KEYS))
-        page = str(_pick(row, PAGE_KEYS) or "").split("?")[0][:200]
+    first_rows: list[dict] = []
+    for at, _name in enumerate(names):
+        if at == own_total:
+            left_out["totals_line"] += 1
+            continue
+        query = _clean_query(columns["search"].cells[at])
+        page = str(columns["page"].cells[at] or "").split("?")[0][:200]
+        if not query and not page:
+            left_out["no_search"] += 1
+            continue
+        clicks, impressions, rate, position = (numbers[name].values[at] for name in kinds)
+        if any(columns[name].heading and (value is None or value < 0) for name, value in (("clicks", clicks), ("impressions", impressions))):
+            left_out["no_count"] += 1
+            continue
+        clicks, impressions = clicks or 0.0, impressions or 0.0
+        written_rate = "%" in str(columns["click_rate"].cells[at] or "")
+        ctr = max(0.0, min(1.0, rate / 100)) if written_rate and rate is not None else clicks / impressions if impressions else 0.0
+        row = {"clicks": clicks, "impressions": impressions, "ctr": round(ctr, 4),
+               "position": round(position, 1) if position else None}
         if query:
-            branded = any(t in query.lower() for t in brand_low)
-            queries.append({"query": query, "clicks": clicks, "impressions": impressions, "ctr": round(ctr, 4),
-                            "position": round(position, 1) if position else None, "branded": branded})
-        elif page:
-            pages.append({"page": page, "clicks": clicks, "impressions": impressions, "ctr": round(ctr, 4),
-                          "position": round(position, 1) if position else None})
+            queries.append({"query": query, **row, "branded": any(t in query.lower() for t in brand_low)})
+        else:
+            pages.append({"page": page, **row})
+        if len(first_rows) < customer_files.PREVIEW_ROWS:
+            first_rows.append({"search": query, **row} if query else {"page": page, **row})
     if not queries and not pages:
-        raise ValueError("No query or page column found. Export the Performance report from Search Console (the "
-                         "Queries tab has 'Top queries', Clicks, Impressions, CTR, Position) and paste it with its "
-                         "header row.")
+        odd = numbers["clicks"].unreadable or numbers["impressions"].unreadable
+        raise ValueError(f'Citebase cannot read the numbers in this export, for example "{odd}". Send whole counts, for example 1204.'
+                         if odd else NO_QUERY_OR_PAGE)
     total_clicks = sum(q["clicks"] for q in queries) or sum(p["clicks"] for p in pages)
     total_impr = sum(q["impressions"] for q in queries) or sum(p["impressions"] for p in pages)
     out: dict[str, Any] = {"kind": "queries" if queries else "pages", "rows_read": len(queries) or len(pages),
                            "clicks": int(total_clicks), "impressions": int(total_impr),
                            "ctr": round(total_clicks / total_impr, 4) if total_impr else None}
+    out["read_as"] = customer_files.preview(table, columns, numbers, None, left_out, len(queries) + len(pages), first_rows,
+                                            {"clicks": out["clicks"], "impressions": out["impressions"]})
     if pages and not queries:
         top = sorted(pages, key=lambda p: -p["impressions"])[:TOP]
         out.update(top_pages=top, findings=["This is the Pages tab. Export the Queries tab too, to see the questions "

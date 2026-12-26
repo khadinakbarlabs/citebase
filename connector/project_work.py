@@ -5,6 +5,7 @@ from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
+import correct_shapes
 import storage
 import tools
 import work_auth
@@ -94,6 +95,12 @@ async def execute(project, operation, data=None, *, read_only=False):
         if operation in names:
             from work_storage import for_caller
             async with for_caller(client, read_only=read_only or reads_saved_proposal or operation in READ_ONLY):
-                result = await import_module(module).execute(project, operation, data)
+                try:
+                    result = await import_module(module).execute(project, operation, data)
+                except (*correct_shapes.FAULTS, ValueError) as err:
+                    # A fault with nothing wrong in the fields is ours: it stays one, so nobody reads it as "nothing was saved".
+                    if not correct_shapes.is_fault(err) or not correct_shapes.sender_can_fix(operation, data, err):
+                        raise
+                    raise ValueError(correct_shapes.explain(operation, data, err)) from err
             return {"project": project, "operation": operation, "result": result}
     raise ValueError("Unknown project work operation.")

@@ -449,9 +449,9 @@ class AfterADelete(CutOffSave):
             await delete()
             return saved
 
-        def deleted_while_counting(rows):
+        def deleted_while_counting(rows, *style):
             asyncio.run_coroutine_threadsafe(delete(), loop).result(20)
-            return visits(rows)
+            return visits(rows, *style)
         both = {"project": "shop", "brand": {"name": "LATE"}, "traffic_csv": "Source,Sessions\nchatgpt.com,3"}
         for place, name, then, there in ((history, "save_results", deleted_after, True), (history, "save_results", deleted_after, False),
                                          (day.runner.signals, "summarise_traffic", deleted_while_counting, True)):

@@ -15,6 +15,7 @@ from contextlib import nullcontext
 from typing import Any
 
 import agent_front
+import correct_shapes
 import fact_checks
 import history as hist
 import importer
@@ -44,7 +45,7 @@ ALLOWED_ARGS = {
     "next_steps": {"audit", "report", "max_steps", "project"},
     "measure_recommendation_share": {"panel", "runs", "baseline", "current", "experiments", "brand", "project"},
     "save_results": {"project", "runs", "panel", "experiments", "brand", "audit", "replace", "append", "settings",
-                     "todo", "server_log", "traffic", "traffic_csv", "ranks", "check_only", "gsc_csv", "fact_checks", "create_only"},
+                     "todo", "server_log", "traffic", "traffic_csv", "ranks", "check_only", "gsc_csv", "file_style", "fact_checks", "create_only"},
     "get_history": {"project", "answer_review"},
     "make_report": {"project", "prospect", "show"},
     "import_ai_results": {"project", "items", "dataset_ids", "snapshot", "save", "append", "replace", "panel", "brand",
@@ -65,7 +66,7 @@ def flag(args: dict, name: str) -> bool:
     """True/false switches must be real booleans: the string "false" must never count as true."""
     value = args.get(name, False)
     if not isinstance(value, bool):
-        raise ValueError(f"'{name}' must be true or false (a real boolean), not {value!r}.")
+        raise ValueError(f"'{name}' must be true or false, but it is {correct_shapes.was(value)}. Example: {{\"{name}\": true}}")
     return value
 
 
@@ -284,7 +285,7 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
                settings: dict | None = None, todo: list[dict] | None = None, server_log: str | None = None,
                traffic: list[dict] | None = None, traffic_csv: str | None = None, ranks: list[dict] | None = None,
                check_only: bool = False, gsc_csv: str | None = None, review: dict | None = None,
-               create_only: bool = False) -> dict:
+               create_only: bool = False, file_style: dict | None = None) -> dict:
     """Saves AI-answer results, the question list, brand details, settings, to-do updates, logged changes, one
     site check, and/or counts from a pasted server log, an analytics export or search positions.
 
@@ -313,6 +314,8 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
         raise ValueError("Send runs (AI answers), the question list (panel), an audit (the result of audit_site), "
                          "brand details, settings, to-do updates, a server log, an analytics export or logged "
                          "changes. Nothing was saved.")
+    if file_style and not (traffic or traffic_csv or gsc_csv):
+        raise ValueError("file_style says how a file is written. Send it together with that file in traffic_csv or gsc_csv.")
     if traffic and traffic_csv:
         raise ValueError("Send the analytics export either as rows (traffic) or as pasted text (traffic_csv), not both.")
     stg.clean_slug(project)  # a bad project name is refused before any work
@@ -322,12 +325,13 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
     visits = None
     if traffic or traffic_csv:
         rows = traffic or await asyncio.to_thread(signals.parse_traffic_csv, traffic_csv)
-        visits = await asyncio.to_thread(signals.summarise_traffic, rows)
+        visits = await asyncio.to_thread(signals.summarise_traffic, rows, file_style)
     rank_rows = insights.clean_ranks(ranks) if ranks else None
     demand = None
     if gsc_csv:
         rows = await asyncio.to_thread(search_demand.parse_gsc_csv, gsc_csv)
-        demand = await asyncio.to_thread(search_demand.summarise_search_demand, rows, await _brand_terms(project, brand))
+        demand = await asyncio.to_thread(search_demand.summarise_search_demand, rows, await _brand_terms(project, brand),
+                                         file_style)
     panel_rows = tools.normalise_panel(panel) if panel else None
     review = await asyncio.to_thread(insights.review_panel, list(panel_rows.values())) if panel_rows else None
     if audit_result:
@@ -381,13 +385,13 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
     out["ai_bot_visits"] = out["ai_traffic"] = None
     for kind, summary, field in (("bots", bots, "ai_bot_visits"), ("traffic", visits, "ai_traffic")):
         if summary:
-            kept = await hist.save_signal(project, kind, summary, create=new)
+            kept = await hist.save_signal(project, kind, _kept(summary), create=new)
             out[field] = {**summary, "saved_on": kept["saved_on"], "previous": _signal_change(kind, kept["previous"])}
             out["warnings"] = [*out["warnings"], *kept["warnings"]]
             out["created"] = out["created"] or kept["created"]
     out["search_demand"] = None
     if demand:
-        kept = await hist.save_signal(project, "search", demand, create=new)
+        kept = await hist.save_signal(project, "search", _kept(demand), create=new)
         out["search_demand"] = {**demand, "saved_on": kept["saved_on"], "previous": _search_change(kept["previous"])}
         out["warnings"] = [*out["warnings"], *kept["warnings"]]
         out["created"] = out["created"] or kept["created"]
@@ -437,7 +441,13 @@ async def _check_only(project: str, runs: list[dict] | None, panel_rows: dict | 
                      + "call save_results again without check_only to keep it. A question list cannot change once saved.")}
 
 
-SAVE_NEXT_SIGNAL = ("Saved. Lead with the findings in plain words. These are the site's own numbers: read them as a "
+def _kept(summary: dict) -> dict:
+    """What is saved of a file: its counts. How it was read shows a few of its rows, so that is only shown once."""
+    return {k: v for k, v in summary.items() if k != "read_as"}
+
+
+SAVE_NEXT_SIGNAL = ("Saved. Lead with the findings in plain words. For a file, first show read_as.note and its first rows, so the "
+                    "user can see that the numbers were read right. These are the site's own numbers: read them as a "
                     "floor, and paste a fresh export next month to see the direction.")
 
 
@@ -935,7 +945,8 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
                               args.get("brand"), args.get("audit"), flag(args, "replace"), flag(args, "append"),
                               args.get("settings"), args.get("todo"), args.get("server_log"),
                               args.get("traffic"), args.get("traffic_csv"), args.get("ranks"),
-                              flag(args, "check_only"), args.get("gsc_csv"), args.get("fact_checks"), flag(args, "create_only"))
+                              flag(args, "check_only"), args.get("gsc_csv"), args.get("fact_checks"), flag(args, "create_only"),
+                              args.get("file_style"))
         if tool == "get_history":
             return await hist.history(args.get("project"), args.get("answer_review"))
         if tool == "import_ai_results":
@@ -953,6 +964,7 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
         return await asyncio.to_thread(tools.dispatch, tool, args)
     except ArithmeticError as err:
         raise ValueError(tools.NOT_FINITE_MESSAGE) from err
-    except (TypeError, AttributeError, KeyError) as err:
-        raise ValueError(f"The inputs for '{tool}' are the wrong shape ({type(err).__name__}). "
-                         f"It takes: {', '.join(sorted(ALLOWED_ARGS[tool]))}.") from err
+    except (*correct_shapes.FAULTS, ValueError) as err:
+        if not correct_shapes.is_fault(err):
+            raise
+        raise ValueError(correct_shapes.explain(tool, args, err)) from err

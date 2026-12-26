@@ -186,7 +186,8 @@ class SignalHardening(unittest.TestCase):
     def test_huge_numbers_do_not_crash(self):
         from connector import signals
         rows = [{"source": "chatgpt.com", "sessions": "1" * 400}, {"source": "chatgpt.com", "sessions": 10 ** 400}]
-        self.assertEqual(signals.summarise_traffic(rows)["ai_visits"], 0)
+        with self.assertRaisesRegex(ValueError, "cannot read the numbers"):  # never "no visits from AI assistants"
+            signals.summarise_traffic(rows)
         with self.assertRaises(ValueError):
             signals.parse_traffic_csv("a,b\n" + "x" * 200000 + ",1")
 
@@ -195,7 +196,7 @@ class SignalHardening(unittest.TestCase):
         rows = signals.parse_traffic_csv("﻿Session source;Sessions\nchatgpt.com;1.204\ngoogle;50")
         out = signals.summarise_traffic(rows)
         self.assertEqual(out["ai_visits"], 1204)
-        self.assertEqual(signals._number("1.204,5"), 1204.5)
+        self.assertEqual(out["read_as"]["number_example"], {"written": "1.204", "read": 1204.0})
         self.assertEqual(signals.ai_source("ChatGPT"), "ChatGPT")
 
 

@@ -16,6 +16,7 @@ import saved_records
 import scheduled_import as si
 import site_address
 import storage
+import work_actions
 import work_storage
 
 OPERATIONS = {"schedule_preview", "schedule_list", "schedule_apply", "schedule_pause", "schedule_resume"}
@@ -43,6 +44,9 @@ PREVIEW = {
     "rival_domains",
     "rival_rows",
 }
+CHANGE = ("plan_id", "schedule_id", "confirmed")
+FIELDS = {"schedule_preview": {*PREVIEW, "plan_id"}, "schedule_list": (), "schedule_apply": ("plan_id", "confirmed"),
+          "schedule_pause": CHANGE, "schedule_resume": CHANGE}
 PLATFORM_COST = "Apify bills platform usage separately, including scheduler starts, stopped checks and retries."
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 QUEUE_FIELDS = ("schedule_ledger_id", "schedule_lock_id")
@@ -388,8 +392,9 @@ def rejection_key(project, plan):
 async def preview(be, project, owner, actor, data):
     import runner
 
-    if set(data) - PREVIEW:
-        raise ValueError("The schedule preview contains unsupported options.")
+    if "plan_id" in data:
+        raise ValueError("Send plan_id alone to open a saved plan again, or the options without plan_id to make a new one.")
+    work_actions.valid_keys(data, PREVIEW)
     if project not in await history.list_projects():
         raise ValueError("Save the project before planning a schedule.")
     zone = data.get("timezone", "UTC")
@@ -813,6 +818,7 @@ async def forget_creations(be, project, keys):
 async def execute(project, operation, data):
     if operation not in OPERATIONS or not isinstance(data, dict):
         raise ValueError("Choose a schedule operation.")
+    work_actions.valid_keys(data, FIELDS[operation])
     project = storage.clean_slug(project)
     client, owner, actor = await _account()
     be = await storage.get_backend()
@@ -906,8 +912,6 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
     if resource is None:
         binding = {}  # removed in Apify: it is gone here too, and can be made again
     if operation == "schedule_list":
-        if data:
-            raise ValueError("List schedules with just the project name.")
         if not binding:
             return {"schedules": []}
         pid = binding["plan_id"]
