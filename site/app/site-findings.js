@@ -54,10 +54,14 @@
     robot_check: ['A robot check stopped Citebase', 'Your visitors may never see it. Ask your host or security service to let Citebase in, then try again.'],
     maintenance: ['The site says it is under maintenance', 'Try again when the site is back.'],
     robots_file: ['Your robots file keeps Citebase out', 'Allow site checks in that file, then try again. Whoever built your site can do this.'],
+    shut_out: ['Your site tells Google and everyone else to stay away', 'Search engines cannot show any of your pages. Remove those lines from your robots file. Whoever built your site can do this.'],
+    circle: ['This address keeps forwarding in a circle', 'Visitors never arrive at a page. Ask your host or whoever built your site to correct the forwarding.'],
     refused: ['The site did not let Citebase in', 'Your visitors may still see it as normal. Ask your host to let Citebase in, then try again.'],
     server_error: ['The site answered with an error', 'Open the address yourself. If you see an error too, tell your host. If not, try again in a few minutes.'],
     not_found: ['There is no page at this address', 'Check the spelling, or type the address of your home page.'],
     no_answer: ['The site did not answer', 'Check the address, or try again in a few minutes.'],
+    no_website: ['No website answered at this address', 'Check the spelling, then try again.'],
+    certificate: ['The secure version of this site is broken', 'Browsers warn visitors before they get in. Ask your host to renew the certificate, then try again.'],
     not_a_page: ['This address opens a file, not a web page', 'Type the address of your home page.']
   };
   // The service explains itself for AI assistants too: the reason stays, the status number and "no score" go.

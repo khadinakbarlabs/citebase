@@ -17,7 +17,7 @@ SCORE_VERSION = 2  # 1 took no notice of how many pages a problem was on. Scores
 CRITICAL_CAP = 40
 HARM_SCALE = 14  # one serious fault on the whole site takes about 20 points, a small one on a few pages 1 or 2
 MAX_URLS = 15
-MAX_FOUND = 5
+MAX_FOUND = MAX_URLS  # each page named says what was seen on it
 MAX_FOUND_TEXT = 200
 KEY_PAGE_SHARE = 0.5  # a problem on the home page weighs as much as one on half of the pages
 SITE_FAULTS = (404, 410)
@@ -44,12 +44,18 @@ def weight_of(name: str) -> int:
     return 0 if name.startswith(NO_WEIGHT) else 3 if name.startswith(HIGH_WEIGHT) else 2 if name.startswith(MED_WEIGHT) else 1
 
 
+def _shortened(text: str) -> str:
+    """One line. A longer one ends at a word and says that it goes on."""
+    line = " ".join(text.split())
+    return line if len(line) <= MAX_FOUND_TEXT else line[:MAX_FOUND_TEXT - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+
+
 def check(level: str, area: str, name: str, detail: str, urls: list[str] | None = None, *, found: dict[str, str] | None = None,
           names: list[str] | None = None, whole_site: bool = False, total: int | None = None) -> dict:
     """One line of the report. `found`: what was seen on a page, by its address. `whole_site`: the addresses are examples of
     something that is true of the whole site. `total`: how many pages it is about, when `urls` names only some of them."""
     urls = list(dict.fromkeys(urls or []))
-    seen = [{"url": u, "text": " ".join(str(found[u]).split())[:MAX_FOUND_TEXT]} for u in urls if found and found.get(u)]
+    seen = [{"url": u, "text": _shortened(str(found[u]))} for u in urls if found and found.get(u)]
     return {"level": level, "area": area, "check": name, "detail": detail, "urls": urls[:MAX_URLS], "weight": weight_of(name),
             "pages": None if whole_site or not urls else total or len(urls), "found": seen[:MAX_FOUND], "critical": name in CRITICAL and level == "fail",
             **({"names": names} if names else {})}
@@ -70,12 +76,12 @@ def harm(c: dict) -> float:
     return c["weight"] * (1 - POINTS[c["level"]]) * math.sqrt(c.get("share", 1.0))
 
 
-def weighted_score(checks: list[dict]) -> int | None:
+def weighted_score(checks: list[dict], parts: int = 1) -> int | None:
     """100 without a problem, less for every problem by its harm. What is fine does not lift the score: a site with ten faults is
-    not healthier because fifty other things were looked at."""
+    not healthier because fifty other things were looked at. `parts`: this is one of so many areas, and the total is their mean."""
     if not any(c["weight"] for c in checks):
         return None
-    score = round(100 * math.exp(-sum(map(harm, checks)) / HARM_SCALE))
+    score = round(100 * math.exp(-parts * sum(map(harm, checks)) / HARM_SCALE))
     return min(score, CRITICAL_CAP) if any(c.get("critical") for c in checks) else score
 
 
@@ -93,8 +99,9 @@ def order_checks(checks: list[dict], is_money_url: Callable[[str], bool]) -> lis
 def summarise(checks: list[dict]) -> dict:
     counts = Counter(c["level"] for c in checks)
     areas = sorted({c["area"] for c in checks})
+    parts = len({c["area"] for c in checks if c["weight"]})  # so the total always lies between the scores of its areas
     return {"fail": counts["fail"], "warn": counts["warn"], "pass": counts["pass"], "health_score": weighted_score(checks),
-            "subscores": {a: weighted_score([c for c in checks if c["area"] == a]) for a in areas}, "score_version": SCORE_VERSION,
+            "subscores": {a: weighted_score([c for c in checks if c["area"] == a], parts) for a in areas}, "score_version": SCORE_VERSION,
             "scoring": "100 less the harm of each problem: critical x3, important x2, others x1, and more the more pages it is on; at most "
                        f"{CRITICAL_CAP} while the site is hidden, closed or dead"}
 

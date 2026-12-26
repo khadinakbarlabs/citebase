@@ -159,7 +159,7 @@ class ScoringTests(unittest.TestCase):
     def test_summary_has_subscores_per_area(self):
         s = sa.summarise([sa.check("pass", "technical", "XML sitemap reachable", ""),
                           sa.check("fail", "on-page", "Exactly one H1", "")])
-        self.assertEqual(s["subscores"], {"on-page": 87, "technical": 100})
+        self.assertEqual(s["subscores"], {"on-page": 75, "technical": 100})
         self.assertEqual((s["health_score"], s["score_version"]), (87, 2))
 
 

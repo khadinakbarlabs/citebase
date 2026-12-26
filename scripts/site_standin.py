@@ -154,9 +154,9 @@ def unread(audit: dict) -> tuple[str, str] | None:
         return stand_in.replace(" ", "_"), why
     if status == "blocked_by_robots":
         google = ((audit.get("signals") or {}).get("ai_crawler_access") or {}).get("Googlebot")
-        return "robots_file", SHUT_OUT if google is False else "the site's robots file tells crawlers not to read it"
+        return ("shut_out", SHUT_OUT) if google is False else ("robots_file", "the site's robots file tells crawlers not to read it")
     if status in (301, 302, 303, 307, 308) or first.get("leads_on"):
-        return "not_a_page", CIRCLE
+        return "circle", CIRCLE
     if status in (401, 403, 429):
         return "refused", f"the site refused the request (status {status}), which usually means a login or a bot check"
     if first.get("challenge") or status == 202:
@@ -166,16 +166,17 @@ def unread(audit: dict) -> tuple[str, str] | None:
     if isinstance(status, int) and status >= 400:
         return "not_found", f"the address answered 'not found' or an error (status {status})"
     if status == 0:
-        return "no_answer", why_no_answer(first.get("error"))
+        return no_answer(first.get("error"))
     return "not_a_page", "the address did not return a web page (it may be a file or an app that needs JavaScript)"
 
 
-def why_no_answer(error) -> str:
+def no_answer(error) -> tuple[str, str]:
+    """(kind, why): a misspelt name, a broken certificate and a sleeping server each need another step."""
     said = str(error or "")
     if re.search(r"nodename nor servname|Name or service not known|getaddrinfo|No address associated|Name does not resolve", said, re.I):
-        return "the site did not answer: there is no website with this name. Check the spelling"
+        return "no_website", "the site did not answer: there is no website with this name. Check the spelling"
     if re.search(r"certificate|SSL|TLS", said, re.I):
-        return "the site did not answer over a secure connection: its certificate is not valid"
+        return "certificate", "the site did not answer over a secure connection: its certificate is not valid"
     if re.search(r"timed out|timeout|deadline", said, re.I):
-        return "the site did not answer in time"
-    return "the site did not answer"
+        return "no_answer", "the site did not answer in time"
+    return "no_answer", "the site did not answer"

@@ -12,6 +12,7 @@
     ['Most pages do not open', 'Most of your pages do not open', 'Most of your pages open'],
     ['robots.txt reachable', 'Your robots file does not load', 'Your robots file loads', 'Robots file can’t be found'],
     ['Search + AI crawler access', 'Your site tells some search or AI tools to stay away', 'Search and AI tools may read your site', 'Search or AI robots are blocked'],
+    ['No secure version', 'Your site has no secure version, so browsers warn visitors', 'Your site has a secure version'],
     ['HTTP redirects to HTTPS', 'The old, not secure version of your site still opens', 'Visitors always land on the secure version of your site', 'Site doesn’t force the secure address'],
     ['Content present in server HTML', 'Some pages look empty to AI tools', 'AI tools can see the text on your pages'],
     ['Broken internal pages', 'Some pages show an error', 'None of the pages read shows an error', 'Some of your pages are broken'],
@@ -83,6 +84,8 @@
     ['noindex pages', 'Some pages ask search engines to hide them', 'No page asks search engines to hide it', 'Some pages are hidden from search'],
     ['www / non-www', 'Your site opens at two addresses, with and without www', 'Your site opens at one address', 'Both www and non-www addresses open'],
     ['<html lang>', 'Some pages do not say which language they are in', 'Pages say which language they are in', 'Page language isn’t declared'],
+    ['Page language mark fits the text', 'Some pages are marked as another language than they are written in', 'Pages are marked with the language they are written in'],
+    ['Words left by the website builder', 'Words from the website builder were never replaced', 'No leftover words from the website builder were seen'],
     ['Site could not be read', 'Your site could not be read', 'Your site could be read']
   ];
   var CODED = /->|https?:|<|=|\{|\b[2345]\d\d\b|JSON|schema|\bbot\b|robots|canonical|\bSSR\b|heuristic/i;

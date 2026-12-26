@@ -138,6 +138,7 @@ class NoMissedDisaster(unittest.TestCase):
         result = check({**healthy(), **robots("User-agent: *\nDisallow: /\n")})
         self.assertEqual("unreadable", result["status"])
         self.assertTrue(result["problems"][0]["critical"])
+        self.assertEqual("shut_out", result["unreadable_kind"])
         self.assertIn("Google", result["problems"][0]["detail"])
 
 
@@ -265,6 +266,7 @@ class NothingToJudge(unittest.TestCase):
     def test_a_circle_is_called_a_circle(self):
         result = check({"/": moved("/")})
         self.assertEqual("unreadable", result["status"])
+        self.assertEqual("circle", result["unreadable_kind"])
         self.assertIn("keeps forwarding", result["headline"])
         self.assertNotIn("JavaScript", result["headline"])
 
@@ -297,6 +299,24 @@ class StrangePages(unittest.TestCase):
     def test_a_length_that_is_no_number(self):
         for said in ("²", "9" * 5000, "-1"):
             self.assertIsInstance(sa._packed_size(None, b"abc", {"content-length": said, "content-encoding": "gzip"}), int)
+
+
+class ReadsAsOne(unittest.TestCase):
+    def test_the_total_lies_between_the_scores_of_its_areas(self):
+        every = [("fail", "technical", "HTTP redirects to HTTPS"), ("warn", "on-page", "Title length"), ("fail", "on-page", "Exactly one H1"),
+                 ("pass", "ai-search", "Prices shown as text"), ("fail", "technical", "XML sitemap reachable"), ("fail", "technical", sv.HIDDEN)]
+        for n in range(1, len(every) + 1):
+            with self.subTest(n=n):
+                out = sv.summarise([sv.check(*c, "x") for c in every[:n]])
+                self.assertLessEqual(min(out["subscores"].values()), out["health_score"])
+                self.assertLessEqual(out["health_score"], max(out["subscores"].values()))
+
+    def test_every_page_named_says_what_was_seen_and_a_cut_line_says_so(self):
+        urls = [f"https://a.test/{i}" for i in range(20)]
+        rows = sv.check("warn", "on-page", "Meta description", "x", urls, found={u: "many words " * 40 for u in urls})["found"]
+        self.assertEqual(sv.MAX_URLS, len(rows))
+        self.assertTrue(rows[0]["text"].endswith((" many…", " words…")))
+        self.assertLessEqual(len(rows[0]["text"]), sv.MAX_FOUND_TEXT)
 
 
 class SavedSafely(unittest.TestCase):

@@ -61,7 +61,7 @@ test('the notes under the score are the ones of the check, in its order and as t
 });
 
 test('a site that could not be read gets one plain title and one next step for each kind', () => {
-  const kinds = ['empty_page', 'parked', 'sign_in', 'robot_check', 'maintenance', 'robots_file', 'refused', 'server_error', 'not_found', 'no_answer', 'not_a_page'];
+  const kinds = ['empty_page', 'parked', 'sign_in', 'robot_check', 'maintenance', 'robots_file', 'shut_out', 'circle', 'refused', 'server_error', 'not_found', 'no_answer', 'no_website', 'certificate', 'not_a_page'];
   const said = kinds.map(kind => F.unreadable({status: 'unreadable', unreadable_kind: kind}));
   assert.equal(new Set(said.map(s => s.title)).size, kinds.length);
   for (const s of said) { assert.ok(s.title && s.next); assert.equal(/[!]|\b[45]\d\d\b|robots\.txt|HTTP/.test(s.title + s.next), false); }

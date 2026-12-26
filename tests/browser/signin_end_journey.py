@@ -81,7 +81,7 @@ def check_words(browser, lab, opened):
         assert "#" not in page.url, "the next person at this computer does not read the address"
         assert not re.search("fixture-(owner|access|refresh)", kept_in_tab(page)), "no name and no key in the browser's storage"
         lines = lab.set()["lines"]
-        assert len(lines) == 1 and re.fullmatch(r"citebase sign-in: ended, Apify refused the renewal \(1 h old, renewed 0 times\)", lines[0]), lines
+        assert len(lines) == 1 and re.fullmatch(r"citebase sign-in: ended, Apify refused the renewal: no reason given \(1 h old, renewed 0 times\)", lines[0]), lines
         # Turning back at Apify loses nothing either.
         page.get_by_role("button", name="Sign in with Apify").click()
         page.goto(lab.base + "/app/?error=access_denied&state=x")

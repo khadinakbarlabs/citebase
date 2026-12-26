@@ -351,13 +351,13 @@ class ActivityFilterTests(unittest.TestCase):
 
 class FindingsWordingTests(unittest.TestCase):
     def test_every_site_check_has_a_plain_name_in_the_one_word_list(self):
-        audit = (ROOT / "scripts/site_audit.py").read_text()
-        names = re.findall(r'"(?:technical|on-page|ai-search)",\s*f?"([^"]+)"', audit)
-        self.assertGreater(len(names), 30)
+        audit = "".join((ROOT / f"scripts/{name}.py").read_text() for name in ("site_checks", "site_blockers", "site_deep", "site_verdict"))
+        names = [*re.findall(r'"(?:technical|on-page|ai-search)",\s*f?"([^"]+)"', audit), *re.findall(r'^(?:HIDDEN|ELSEWHERE|DEAD) = "([^"]+)"', audit, re.M)]
+        self.assertGreater(len(names), 60)
         words = (ROOT / "site/app/audit-words.js").read_text()
         starts = [a or b for a, b in re.findall(r"^    \[(?:'([^']+)'|\"([^\"]+)\"),", words, re.M)]
         self.assertGreater(len(starts), 30)
-        self.assertEqual([n for n in names if not n.startswith(tuple(starts))], [])
+        self.assertEqual([n for n in names if not n.startswith((*starts, "{family} structured data"))], [])
 
     def test_a_site_finding_shows_its_problem_and_never_the_audit_run_status(self):
         page = (ROOT / "site/app/work.js").read_text()

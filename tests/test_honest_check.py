@@ -185,7 +185,7 @@ class NoScore(unittest.TestCase):
 
     def test_an_address_that_does_not_answer_says_why(self):
         result = check({}, "https://northwnid.test/")
-        self.assertEqual("no_answer", result["unreadable_kind"])
+        self.assertEqual("no_website", result["unreadable_kind"])
         self.assertIn("no website with this name", result["headline"])
 
     def test_a_small_old_page_is_still_scored(self):
@@ -360,7 +360,7 @@ class Saved(unittest.TestCase):
         audit = {"site": "x", "problems": [{"check": "a", "found": [{"url": "javascript:1", "text": "x"}, "no", {"url": f"https://{HOST}/a", "text": "y" * 999}]}]}
         found = history.clean_audit(audit)["problems"][0]["found"]
         self.assertEqual([f"https://{HOST}/a"], [f["url"] for f in found])
-        self.assertLessEqual(len(found[0]["text"]), sv.MAX_FOUND_TEXT + 1)
+        self.assertLessEqual(len(found[0]["text"]), sv.MAX_FOUND_TEXT)
 
 
 if __name__ == "__main__":

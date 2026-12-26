@@ -271,8 +271,9 @@ def check_setup(page, base, call, ops, shots=None, errors=None):
         page.goto(base + "/app/#/new")
         dialog.get_by_label("Website address").fill("nobody-home.example")
         dialog.get_by_role("button", name="Audit my website").click()
-        expect(dialog.get_by_role("heading", name="We could not read nobody-home.example")).to_be_focused(timeout=READ_MS)
-        expect(dialog.get_by_text("No website answered at this address. Check the spelling, then try again.", exact=True)).to_be_visible()
+        expect(dialog.get_by_role("heading", name="No website answered at this address")).to_be_focused(timeout=READ_MS)
+        expect(dialog.get_by_text("Check the spelling, then try again.", exact=True)).to_be_visible()
+        expect(dialog.locator(".su-host")).to_have_text("nobody-home.example")
         shot("unreadable")
         dialog.get_by_label("Business name").fill("Nobody Home")
         dialog.get_by_label("What you do, in one line").fill("House sitting in Leeds.")
@@ -286,10 +287,7 @@ def check_setup(page, base, call, ops, shots=None, errors=None):
         assert saved["settings"]["country"] == "gb" and not saved.get("latest_audit"), saved
     page.unroute(base + "/run", ai.handle)
     if errors is not None:
-        # The two reads of the website that does not exist were refused. Nothing else may have failed.
-        assert [e for e in errors if e.startswith("HTTP ")] == ["HTTP 400 " + base + "/run"] * 2, errors
-        assert all("400" in e and "/run" in e for e in errors), errors
-        errors.clear()
+        assert not errors, errors  # a website that does not exist is an answer too, no failed request
     print("PASS one address becomes a report of what the site sells, corrected in place, kept as a draft, saved with its "
           "questions and facts, and corrected again under Settings; the AI reading runs once for each press "
           "and no screen names a price; an unreadable site can still be set up")
