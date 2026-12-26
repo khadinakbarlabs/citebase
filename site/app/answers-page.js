@@ -50,9 +50,10 @@
           h('p', { class: 'c4-k', title: (top.snapshot === 'baseline' ? 'Starting point' : 'Latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') },
             'Recommended by AI', h('span', { class: 'sr-only', text: ' · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') })),
           h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }), change(top.change, ' pts', 'since the check before')),
-          top.low != null && top.high != null ? h('p', { class: 'c4-range', title: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) },
-            h('span', { 'aria-hidden': 'true', text: CB.pct(top.low) + ' to ' + CB.pct(top.high) }), h('span', { class: 'sr-only', text: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) + '.' })) : null,
-          yard ? h('p', { class: 'c4-yard', title: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text },
+          top.low != null && top.high != null ? [h('p', { class: 'c4-range', text: 'Likely ' + CB.pct(top.low) + ' to ' + CB.pct(top.high) }),
+            h('p', { class: 'c4-why', text: 'AI tools answer a little differently each time, so one check gives a range.' })] : null,
+          // Named counts answers and recommended counts questions: when the two do not fit on one card, only the score is shown.
+          yard && yard.you >= (top.pct || 0) ? h('p', { class: 'c4-yard', title: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text },
             h('span', { 'aria-hidden': 'true', text: 'Named in ' + yard.you + '%' }), h('span', { class: 'sr-only', text: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text })) : null,
           top.note ? h('p', { class: 'c4-lead-note', text: top.note }) : null),
         bars.length ? h('div', { class: 'c4-lead-tools' },

@@ -1,12 +1,12 @@
 /* Project Home: the week in one sentence, a big fall when there is one, the "Needs your yes" queue, three scores, a quiet
-   "Suggested next" list, "What worked", "This week" and rivals. "All done" needs every read to work and no big fall. Setup and first-week steps live in one card (setup-card.js): in the sidebar
+   "Suggested next" list, "What worked", "This week" and rivals. "All done" needs every read to work and no number that went down. Setup and first-week steps live in one card (setup-card.js): in the sidebar
    on wide screens and here, after the queue, on phones. Numbers come from CB.homeData (home-data.js); the queue and story blocks from CB.homeQueue
    (home-queue.js). Every queue button is a link to the screen that does the real work: nothing is approved, sent or
    published from this file. ctx from app.js: {go(section, query), run: {checkSite, aiCheck}, more(host), badges(counts)}. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, s = CB.s, HD = CB.homeData, HQ = CB.homeQueue;
-  var uid = 0;
+  var uid = 0, DROPS_SHOWN = 3;
 
   function link(slug, section, query, text, cls) {
     return h('a', { class: cls || 'ext', href: CB.nav.href(slug, section, query), text: text });
@@ -156,13 +156,18 @@
     return h('div', { class: 'read-failed', role: 'alert' }, h('p', { text: HQ.unreadText(v.missed) }), btn);
   }
   // Nothing waiting: a calm card that says so, with what happened this week when the records say.
-  // The tick shows only when every read worked and no big fall leads the page.
+  // The tick shows only when every read worked and nothing went down.
   function doneCard(card, v) {
     var setup = CB.setupCard ? CB.setupCard.state(v.d, CB.hasProjectWork) : null, kind = HQ.emptyState(v.d, setup, v);
     if (kind === 'unread') { card.append(h('div', { class: 'card-top' }, h('h2', { id: 'home-queue-h', text: 'Could not check everything' })), unreadNote(v, true)); return; }
     if (kind === 'fell') {
       card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Needs your yes' }),
         h('p', { class: 'hq-where', text: 'Nothing is waiting for your yes.' }))));
+      return;
+    }
+    if (kind === 'dropped') {
+      card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Nothing needs your yes' }),
+        h('p', { class: 'hq-where', text: v.drops.slice(0, DROPS_SHOWN).join(' ') }))));
       return;
     }
     if (kind === 'setup') {
@@ -178,7 +183,7 @@
         : 'Nothing needs your yes right now.' + (said ? ' ' + said : '') }),
       h('button', { type: 'button', class: 'btn small ghost', onclick: v.openAsk }, CB.icon('spark'), h('span', { text: 'Ask what\u2019s next' })));
   }
-  // v: {q, d, slug, rows, run, openAsk, missed, falls, retry}
+  // v: {q, d, slug, rows, run, openAsk, missed, falls, drops, retry}
   function fillQueue(card, v) {
     var q = v.q;
     CB.clear(card); card.setAttribute('aria-busy', 'false'); card.classList.remove('is-done', 'is-setup');
@@ -291,7 +296,7 @@
   function rivalsCard(d, slug) {
     var rv = HD.rivals(d);
     var card = h('section', { class: 'card home-rivals', 'aria-labelledby': 'home-rivals-h' },
-      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-rivals-h', text: 'You vs rivals in AI answers' }),
+      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-rivals-h', text: 'How often AI names you and your rivals' }),
         h('p', { class: 'sub', text: rv ? 'Share of answers that name each brand' + (rv.round ? ' · ' + CB.short(rv.round) : '') + '.' : '' }))));
     if (!rv) {
       card.appendChild(h('p', { class: 'muted', text: 'Your rivals show here after your first AI check names them.' }));
@@ -435,7 +440,7 @@
       state.next = HD.nextSteps(d, Object.assign({}, src, { falls: falls, queued: true, queuedRecords: state.queue.records }));
       ctx.next = state.next;
       showFalls(falls);
-      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls,
+      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls, drops: HD.drops(d, src.gsc, src.alerts),
         retry: function () { read(true).then(drawMore); } });
       if (again && (document.activeElement === document.body || queueEl.contains(document.activeElement))) { queueEl.tabIndex = -1; queueEl.focus({ preventScroll: true }); }
       next.fill(state.next);

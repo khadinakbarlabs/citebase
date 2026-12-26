@@ -76,10 +76,10 @@
     var sorted = spot.brands, me = sorted.find(function (b) { return b.you; }), other = sorted.find(function (b) { return !b.you; });
     var pct = function (b) { return Math.round(b.share * 100) + '%'; };
     var head = 'You are ' + ordinal(spot.rank) + ' of ' + spot.of + '.';
-    var tail = spot.rank === 1 ? other.name + ' is next, named in ' + pct(other) + ' of answers.' : other.name + ' is 1st, named in ' + pct(other) + ' of answers.';
+    var tail = spot.rank === 1 && spot.level ? spot.level.name + ' is level with you, named in ' + pct(spot.level) + ' of answers.' : spot.rank === 1 ? other.name + ' is next, named in ' + pct(other) + ' of answers.' : other.name + ' is 1st, named in ' + pct(other) + ' of answers.';
     return { rank: spot.rank, of: spot.of, you: me.name, text: head + ' ' + tail, head: head,
       rows: sorted.map(function (b, i) {
-        return { rank: b.you ? spot.rank : finite(b.rank) ? b.rank : i + 1, name: b.name, you: !!b.you, share: b.share, answers: finite(b.answers) ? b.answers : null,
+        return { rank: spot.rankOf(b, i), name: b.name, you: !!b.you, share: b.share, answers: finite(b.answers) ? b.answers : null,
           change: CB.compare.shareMove(b) };
       }) };
   }

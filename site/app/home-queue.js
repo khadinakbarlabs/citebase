@@ -172,7 +172,7 @@
     // Newest first, so of two checks saved on one day the later one stays on top.
     list(d.snapshots).slice().reverse().forEach(function (s) {
       if (s && s.judged === 0) add(s.saved_on, 'AI check saved, without a score');
-      else if (s && rate(s.recommendation_share)) add(s.saved_on, 'AI check saved: recommended in ' + Math.round(s.recommendation_share * 100) + '% of buying questions');
+      else if (s && rate(s.recommendation_share)) add(s.saved_on, 'AI check saved: recommended in ' + Math.round(s.recommendation_share * 100) + '% of answers to buying questions');
     });
     list(d.audits).forEach(function (a) { if (a && finite(a.health_score)) add(a.date, 'Site check saved: ' + a.health_score + ' of 100'); });
     if (CB.proof) CB.proof.changes(d, src.actions).forEach(function (c) { add(c.date, 'Change logged: ' + c.text); });
@@ -234,11 +234,13 @@
 
   /* What the queue card says when nothing waits for a yes. setup: the 5 setup steps from CB.setupCard.state().
      'setup' wins: a project that cannot run an AI check yet must never read "All done".
-     trouble: {missed, falls}. 'unread': a read failed, so nobody knows that nothing waits. 'fell': a big fall leads the page. */
+     trouble: {missed, falls, drops}. 'unread': a read failed, so nobody knows that nothing waits. 'fell': a big fall leads the page.
+     'dropped': something went down a little. That is said, and never called "All done". */
   function emptyState(d, setup, trouble) {
     if (setup && !setup.complete && setup.next) return 'setup';
     if (trouble && list(trouble.missed).length) return 'unread';
     if (trouble && list(trouble.falls).length) return 'fell';
+    if (trouble && list(trouble.drops).length) return 'dropped';
     var has = function (list) { return Array.isArray(list) && list.length > 0; };
     return !has((d || {}).snapshots) && !has((d || {}).audits) ? 'fresh' : 'done';
   }

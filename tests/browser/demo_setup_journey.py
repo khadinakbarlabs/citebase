@@ -79,7 +79,7 @@ def check_demo_setup(page, base):
         expect(dialog).to_contain_text("Nothing was saved.")
         assert not page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('cb.setup.'))")
         # Practice ends with a first result, filled with the sample project's numbers and labelled as practice.
-        result = dialog.get_by_role("region", name=re.compile("^AI tools recommend you in 31% of buying questions"))
+        result = dialog.get_by_role("region", name=re.compile("^AI tools recommend you in 31% of their answers to buying questions"))
         expect(result).to_contain_text("Practice \u00b7 sample numbers")
         expect(result).to_contain_text("Gusto is 1st. You are 2nd of")
         expect(result.get_by_role("list", name="You and your rivals").get_by_role("listitem")).to_have_count(4)

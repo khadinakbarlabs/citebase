@@ -166,7 +166,7 @@
     var rows = brands.map(function (b, i) {
       var bar = h('span', { class: 'board-bar' + (b.you ? ' you' : '') }); bar.style.width = CB.compare.barWidth(b.share);
       return h('tr', { class: b.you ? 'is-you' : null },
-        h('td', { class: 'board-rank', text: '#' + (b.you && spot ? spot.rank : b.rank || i + 1) }),
+        h('td', { class: 'board-rank', text: '#' + (spot ? spot.rankOf(b, i) : b.rank || i + 1) }),
         h('th', { scope: 'row', class: 'board-name' }, h('span', { text: b.name }), b.you ? h('span', { class: 'you-tag', text: 'You' }) : null),
         h('td', { class: 'board-share' }, h('span', { class: 'board-track' }, bar), h('span', { class: 'board-val', text: pct(b.share) })),
         h('td', { class: 'n', text: String(b.answers) }),

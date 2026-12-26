@@ -48,7 +48,7 @@ test('the model reads the saved score and the place among rivals', () => {
   const m = FR.model(sample);
   const ai = win.CB.homeData.scores(sample)[0];
   assert.equal(m.value, ai.value);
-  assert.deepEqual(plain(m.headline), ['AI tools recommend you in ', ai.value + '%', ' of buying questions.']);
+  assert.deepEqual(plain(m.headline), ['AI tools recommend you in ', ai.value + '%', ' of their answers to buying questions.']);
   assert.ok(m.rows.length >= 2);
   assert.equal(m.rows.filter(r => r.you).length, 1);
   assert.equal(m.rows.find(r => r.you).place, m.place);
