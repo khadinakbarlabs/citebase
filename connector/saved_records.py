@@ -159,17 +159,19 @@ def audit(saved: Any, key: str) -> tuple[dict | None, list[str]]:
     if problems is not None:
         good = [p for p in problems if isinstance(p, dict)] if isinstance(problems, list) else []
         good = [p if words(p.get("check")) and isinstance(p.get("detail") or "", str) and isinstance(p.get("example_urls") or [], list)
+                and isinstance(p.get("names") or [], list)
                 else {**p, "check": p["check"] if words(p.get("check")) else "Site finding",
                       "detail": p["detail"] if isinstance(p.get("detail"), str) else "",
-                      "example_urls": p["example_urls"] if isinstance(p.get("example_urls"), list) else []} for p in good]
+                      "example_urls": p["example_urls"] if isinstance(p.get("example_urls"), list) else [],
+                      "names": p["names"] if isinstance(p.get("names"), list) else []} for p in good]
         if good != problems:
             wrong["problems"] = good
-    for name, kind, instead in (("subscores", dict, {}), ("counts", dict, {}), ("passed", list, []), ("status", str, "ok")):
+    for name, kind, instead in (("subscores", dict, {}), ("counts", dict, {}), ("passed", list, []), ("notes", list, []), ("status", str, "ok")):
         if record.get(name) is not None and not isinstance(record[name], kind):
             wrong[name] = instead
     if isinstance(record.get("passed"), list) and any(not isinstance(v, str) for v in record["passed"]):
         wrong["passed"] = [v for v in record["passed"] if isinstance(v, str)]
-    for name, most in (("health_score", 100), ("pages_checked", 10**7)):
+    for name, most in (("health_score", 100), ("pages_checked", 10**7), ("score_version", 10**3)):
         value = record.get(name)
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= most):
             wrong[name] = None

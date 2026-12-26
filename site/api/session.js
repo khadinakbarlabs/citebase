@@ -111,7 +111,17 @@ function needsRefresh(session) {
   return session.expires !== null && session.expires <= now() + 5;
 }
 function unavailable(why) { return Object.assign(Error('Apify sign-in unavailable'), {why}); }
-async function grant(parameters) {
+// Why Apify refused a renewal key, from its own explanation. The answer is one of these words and never Apify's text.
+function refusal(data) {
+  const text = String(data?.error_description || data?.message || '').toLowerCase();
+  if (!text) return 'no reason given';
+  if (/revok/.test(text)) return 'the key was withdrawn';
+  if (/reus|already.{0,10}used|rotat/.test(text)) return 'the key was used before';
+  if (/expir/.test(text)) return 'the key ran out';
+  if (/not found|unknown|invalid|does ?n.t exist/.test(text)) return 'the key is not known';
+  return 'another reason';
+}
+async function grant(parameters, refused = {}) {
   let response, data;
   try {
     response = await fetch(TOKEN, {method:'POST', redirect:'error', signal:AbortSignal.timeout(GRANT_WAIT_MS),
@@ -121,7 +131,10 @@ async function grant(parameters) {
   } catch (error) {
     throw unavailable(error?.name === 'TimeoutError' ? 'Apify took too long' : response ? 'Apify sent an unreadable answer' : 'Apify could not be reached');
   }
-  if ([400, 401].includes(response.status) && data.error === 'invalid_grant') return null;
+  if ([400, 401].includes(response.status) && data.error === 'invalid_grant') {
+    refused.why = refusal(data);
+    return null;
+  }
   if (!response.ok || !usable(data.access_token) || (data.refresh_token && !usable(data.refresh_token))) {
     throw unavailable('Apify answered ' + response.status);
   }
@@ -191,8 +204,9 @@ function sessionFor(req) {
 // Asks Apify for the next key. Gives the session to go on with, or null when the sign-in is over.
 async function renewed(res, session, early) {
   let tokens = null, trouble = null;
+  const refused = {};
   if (session.refresh) {
-    try { tokens = await grant({grant_type:'refresh_token', refresh_token:session.refresh}); }
+    try { tokens = await grant({grant_type:'refresh_token', refresh_token:session.refresh}, refused); }
     catch (error) { trouble = error; }
   }
   if (tokens) return issue(res, tokens, session);
@@ -200,12 +214,12 @@ async function renewed(res, session, early) {
   // Asked for before it was due: the present key was not refused by anybody, so the person carries on with it.
   if (early) {
     if (trouble) return session;
-    note('renewal refused by Apify, the present key is used to its end', session);
+    note('renewal refused by Apify (' + (refused.why || 'nothing to renew it with') + '), the present key is used to its end', session);
     res.setHeader('Set-Cookie', cookie(spentCookie(session), '1', session.expires - now()));
     return {...session, refresh:''};
   }
   if (trouble) throw trouble;
-  note(session.refresh ? 'ended, Apify refused the renewal' : 'ended, the key ran out and nothing can renew it', session);
+  note(session.refresh ? 'ended, Apify refused the renewal: ' + refused.why : 'ended, the key ran out and nothing can renew it', session);
   rejectGeneration(res, session);
   return null;
 }

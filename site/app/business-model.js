@@ -8,7 +8,8 @@
   // The service's own limits. A longer list would be refused, so the page stops there and says so.
   var MAX = { name: 200, other_names: 20, short: 80, summary: 240, detail: 160, price: 60, why: 160, offers: 12, audiences: 6, places: 6,
     rivals: 20, profiles: 10, topics: 10, questions: 10, pages: 8 };
-  var KINDS = [['software', 'Software'], ['shop', 'Online shop'], ['local', 'Local business'], ['services', 'Services'], ['publisher', 'Publisher']];
+  var KINDS = [['software', 'Software'], ['shop', 'Online shop'], ['local', 'Local business'], ['services', 'Services'], ['publisher', 'Publisher'],
+    ['school', 'School'], ['charity', 'Charity'], ['public', 'Public body']];
   var OFFER_TYPES = [['product', 'Product', 'Products'], ['plan', 'Plan', 'Plans'], ['service', 'Service', 'Services'],
     ['category', 'Range', 'Ranges'], ['feature', 'Feature', 'Features']];
   var COUNTRY_CODES = ('ad ae af ag ai al am ao ar at au aw az ba bb bd be bf bg bh bi bj bm bn bo br bs bt bw by bz ca cd cf cg ch ci cl cm cn co cr cu cv cw cy cz ' +

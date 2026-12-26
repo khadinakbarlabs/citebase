@@ -18,6 +18,7 @@ import json
 import logging
 import re
 from typing import Any
+import urllib.parse
 
 import engine_report
 import fact_checks
@@ -32,6 +33,7 @@ import tools
 import turns
 import wording
 import brand_scope  # in scripts/, which `tools` above puts on the path
+import site_verdict as sv
 
 cl = tools.cl  # tools puts the shared scripts folder on the import path
 
@@ -246,6 +248,71 @@ def clean_experiments(experiments: list[dict] | None) -> list[dict]:
     return out
 
 
+TRUST_NAMES = ("about", "contact", "privacy", "terms")
+
+
+def _whole(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+# The parts of an address that tell two pages apart. Everything else after the '?' may be somebody's key, so it is not kept.
+_PAGE_PART = re.compile(r"(?:page|p|pg|paged|page_id|id|pid|cat|category|product|product_id|post|lang|hl|locale|section|topic|tag|sort|colou?r|size)=[\w.+-]{1,20}", re.I)
+_ADDRESS = re.compile(r"https?://[^\s\"'<>]+", re.I)
+
+
+def _bare_address(value: str) -> str:
+    """The address without sign-in details, without what follows '#', and with only the known parts after '?'."""
+    url = urllib.parse.urlsplit(value)
+    kept = "&".join(part for part in url.query.split("&") if _PAGE_PART.fullmatch(part))
+    return urllib.parse.urlunsplit((url.scheme, url.netloc.rpartition("@")[2], url.path, kept, ""))
+
+
+def _bare_text(value: Any, limit: int) -> str:
+    """Text of a check. An address inside it is kept like any other address."""
+    def bare(hit: re.Match) -> str:
+        try:
+            return _bare_address(hit[0]) if re.search(r"[?#@]", hit[0]) else hit[0]
+        except ValueError:
+            return ""
+    return _text(_ADDRESS.sub(bare, str(value)) if isinstance(value, str) else value, limit)
+
+
+def _page_urls(values: Any, limit: int) -> list[str]:
+    """Addresses of the checked website, as they were read. Unlike a source link, such a page may have no secure version or
+    an address with a question mark."""
+    out: list[str] = []
+    for value in (values if isinstance(values, list) else [])[:60]:
+        if not isinstance(value, str) or len(value) > 500 or any(c.isspace() or c == "\\" or ord(c) < 32 for c in value):
+            continue
+        try:
+            url = urllib.parse.urlsplit(value)
+            safe = url.scheme in ("http", "https") and "." in (url.hostname or "") and not url.username and not url.password
+            bare = _bare_address(value)
+        except ValueError:
+            continue
+        if safe and bare not in out:
+            out.append(bare)
+        if len(out) == limit:
+            break
+    return out
+
+
+def _rows(value: Any) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _found(rows: Any) -> list[dict]:
+    """What a check saw on a page: {url, text}. A row without a safe address or without text is left out."""
+    good = [r for r in (rows if isinstance(rows, list) else [])[:sv.MAX_FOUND] if isinstance(r, dict)]
+    pairs = [(_page_urls([r.get("url")], 1), _bare_text(r.get("text"), sv.MAX_FOUND_TEXT)) for r in good]
+    return [{"url": urls[0], "text": text} for urls, text in pairs if urls and text]
+
+
+def same_scale(one: dict | None, other: dict | None) -> bool:
+    """Whether two site checks counted their score the same way. Checks saved before the versions were named are version 1."""
+    return one is not None and other is not None and (one.get("score_version") or 1) == (other.get("score_version") or 1)
+
+
 def clean_audit(audit: Any) -> dict:
     """Keeps only the fields reports use, with safe types and sizes. Raises ValueError for anything else."""
     if not isinstance(audit, dict):
@@ -263,21 +330,27 @@ def clean_audit(audit: Any) -> dict:
                 for k, v in list(value.items())[:limit]}
 
     problems = []
-    for p in (audit.get("problems") or [])[:MAX_AUDIT_PROBLEMS]:
+    for p in _rows(audit.get("problems"))[:MAX_AUDIT_PROBLEMS]:
         if isinstance(p, dict):
-            problems.append({"check": _text(p.get("check"), 120), "detail": _text(p.get("detail")),
+            problems.append({"check": _text(p.get("check"), 120), "detail": _bare_text(p.get("detail"), MAX_TEXT),
                              "level": _text(p.get("level"), 10), "area": _text(p.get("area"), 30),
-                             "example_urls": fact_checks.safe_evidence_urls(p.get("example_urls"), limit=3),
-                             "money": p.get("money") is True,
+                             "example_urls": _page_urls(p.get("example_urls"), sv.MAX_URLS),
+                             "money": p.get("money") is True, "critical": p.get("critical") is True,
+                             # None is the whole site. A check from before 0.5.20 never said, so nothing is written for it.
+                             **({"pages": p["pages"]} if "pages" in p and (p["pages"] is None or _whole(p["pages"]) is not None) else {}),
+                             "found": _found(p.get("found")),
+                             **({"names": names} if (names := [n for n in _rows(p.get("names")) if n in TRUST_NAMES]) else {}),
                              **({"how_to_fix": _text(p["how_to_fix"])} if p.get("how_to_fix") else {})})
     pages = audit.get("pages_checked")
     passed = audit.get("passed") if isinstance(audit.get("passed"), list) else []
     return {"site": _text(audit.get("site"), 200), "health_score": score, "subscores": numbers(audit.get("subscores"), 10),
             "counts": numbers(audit.get("counts"), 5),
             "pages_checked": int(pages) if isinstance(pages, (int, float)) and not isinstance(pages, bool) else None,
-            "status": _text(audit.get("status") or "ok", 12),
+            "status": _text(audit.get("status") or "ok", 12), "score_version": _whole(audit.get("score_version")) or 1,
+            "notes": [{"kind": _text(n.get("kind"), 30), "text": _bare_text(n.get("text"), 300), **({"to": _bare_text(n["to"], 300)} if n.get("to") else {})}
+                      for n in _rows(audit.get("notes"))[:6] if isinstance(n, dict)],
             "problems": problems, "passed": [_text(name, 120) for name in passed[:120]],
-            "key_pages": fact_checks.safe_evidence_urls(audit.get("key_pages"), limit=10)}
+            "key_pages": _page_urls(audit.get("key_pages"), 10)}
 
 
 def compare_audits(previous: dict | None, record: dict) -> dict | None:
@@ -294,6 +367,9 @@ def compare_audits(previous: dict | None, record: dict) -> dict | None:
            "fixed": [c for c in before if c in passed],
            "new": [c for c in now if c not in before],
            "still_open": [c for c in now if c in before]}
+    if not same_scale(previous, record):
+        return {**out, "fixed": [], "new": [], "note": "The checks themselves changed since the earlier one, so what is new or fixed "
+                                                       "cannot be told apart this time. The next check will show it."}
     if "passed" not in previous:
         # Checks saved by older versions kept only their first ten problems, so a problem missing from that list
         # may simply not have been stored. Say so instead of calling it new.
@@ -719,7 +795,7 @@ async def save_audit(project: str, audit: dict, *, create: bool = True, asked: s
         if earlier:
             previous, _ = saved_records.audit(await be.get(earlier[-1]), earlier[-1])
         trend = None
-        if previous and previous.get("health_score") is not None and record["health_score"] is not None:
+        if same_scale(previous, record) and previous.get("health_score") is not None and record["health_score"] is not None:
             trend = {"previous_date": previous.get("date"), "previous_score": previous["health_score"],
                      "change": record["health_score"] - previous["health_score"]}
         today_key = stg.key(slug, "audit", record["date"])
@@ -731,7 +807,7 @@ async def save_audit(project: str, audit: dict, *, create: bool = True, asked: s
             await be.delete(old)
         meta.setdefault("brand", {}).setdefault("site", own_address(record["site"], audit.get("business")))
         meta["last_audit"] = {"date": record["date"], "health_score": record["health_score"],
-                              "pages_checked": record["pages_checked"]}
+                              "pages_checked": record["pages_checked"], "score_version": record["score_version"]}
         meta["updated"] = today()
         await be.set(stg.key(slug, "meta"), meta)
     return {"project": slug, "saved_on": record["date"], "trend": trend, "created": created,
@@ -1150,7 +1226,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         # History and alerts remain readable if the optional private store is unavailable.
         facts = None
     audits = [{"date": a["date"], "health_score": a.get("health_score"), "subscores": a.get("subscores", {}),
-               "pages_checked": a.get("pages_checked")}
+               "pages_checked": a.get("pages_checked"), "score_version": a.get("score_version") or 1}
               for a in data["audits"]]
     lines = [f"# History: {data['slug']}"]
     if snaps:
@@ -1170,6 +1246,8 @@ async def history(project: str | None = None, answer_review: dict | None = None)
                           "recommendations. Do not subtract these shares: the change to state is `since_last`."]
     if audits:
         lines += ["", "| Site check | Health score |", "|---|---|"] + [f"| {a['date']} | {a['health_score']} |" for a in audits]
+    if any(not same_scale(a, b) for a, b in zip(audits, audits[1:])):
+        lines += ["", "The way the health score is counted changed between these checks. Do not compare the scores before and after."]
     if not snaps and not audits:
         lines += ["", "Nothing saved yet."]
     alert = await scheduled_import.checked_alert(be, data, snaps, cl.DISCOVERY_TYPES)

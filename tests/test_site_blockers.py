@@ -6,11 +6,13 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import site_audit as sa  # noqa: E402
 import site_blockers as sb  # noqa: E402
+import site_checks  # noqa: E402
+import site_pages as sp  # noqa: E402
 
 
 def page(url, **kw):
     base = {"url": url, "final_url": url, "status": 200, "depth": 1, "word_count": 500, "title": "Acme",
-            "h1": ["Acme"], "lead": "", "slug": url.split("example.com")[-1], "cta_early": True,
+            "h1": ["Acme"], "slug": url.split("example.com")[-1], "cta_early": True,
             "hidden_sections": 0, "stock_images": 0, "placeholders": [], "staging_links": [],
             "utm_internal_links": 0, "has_price": True, "blocked_for": [], "canonical": url}
     base.update(kw)
@@ -23,7 +25,7 @@ def names(checks):
 
 class BlockerTests(unittest.TestCase):
     def run_blockers(self, pages, **audit):
-        return names(sb.blocker_checks({"pages": pages, **audit}, pages, sa.check, sa.norm))
+        return names(sb.blocker_checks({"pages": pages, **audit}, pages, sa.check))
 
     def test_pricing_page_blocked_for_google_fails(self):
         pages = [page("https://example.com/pricing", blocked_for=["Googlebot"])]
@@ -49,14 +51,6 @@ class BlockerTests(unittest.TestCase):
         c = self.run_blockers([page("https://example.com/a")], canonical_targets=targets)["Canonical targets work"]
         self.assertEqual(c["level"], "warn")
 
-    def test_address_words_missing_from_title_warns(self):
-        p = page("https://example.com/features", title="What you can do with Acme", h1=["What you can do with Acme"],
-                 lead="What you can do with Acme today.")
-        self.assertEqual(self.run_buyer([p])["Search words at the start of buyer pages"]["level"], "warn")
-
-    def run_buyer(self, pages):
-        return names(sb.buyer_page_checks({"pages": pages}, pages, sa.check))
-
     def test_placeholders_and_staging_links_flagged(self):
         pages = [page("https://example.com/a", placeholders=["{{"], staging_links=["acme.vercel.app"])]
         got = self.run_blockers(pages)
@@ -71,15 +65,15 @@ class BlockerTests(unittest.TestCase):
     def test_sitemap_orphans_only_when_crawl_complete(self):
         pages = [page("https://example.com/"), page("https://example.com/a")]
         smap = ["https://example.com/", "https://example.com/a", "https://example.com/lonely"]
-        inlinked = {sa.norm("https://example.com/a")}
-        full = sb.compare_sitemap(smap, pages, inlinked, sa.norm("https://example.com/"), True, sa.norm)
+        inlinked = {sp.same_key("https://example.com/a")}
+        full = sb.compare_sitemap(smap, pages, inlinked, "https://example.com/", True)
         self.assertEqual(full["orphan_count"], 1)
-        partial = sb.compare_sitemap(smap, pages, inlinked, sa.norm("https://example.com/"), False, sa.norm)
+        partial = sb.compare_sitemap(smap, pages, inlinked, "https://example.com/", False)
         self.assertNotIn("orphans", partial)
 
     def test_sitemap_lists_redirecting_page(self):
-        pages = [page("https://example.com/a", redirects=1)]
-        out = sb.compare_sitemap(["https://example.com/a"], pages, set(), "https://example.com/", False, sa.norm)
+        pages = [page("https://example.com/a", final_url="https://example.com/b", redirects=1)]
+        out = sb.compare_sitemap(["https://example.com/a"], pages, set(), "https://example.com/", False)
         self.assertEqual(out["bad_count"], 1)
 
 
@@ -87,25 +81,18 @@ class BuyerPageTests(unittest.TestCase):
     def run_buyer(self, pages, **audit):
         return names(sb.buyer_page_checks({"pages": pages, **audit}, pages, sa.check))
 
-    def test_matching_words_pass(self):
-        p = page("https://example.com/payroll-software-pricing", title="Payroll software pricing | Acme",
-                 h1=["Payroll software pricing"], lead="Payroll software pricing for small teams starts at $9.")
-        self.assertEqual(self.run_buyer([p])["Search words at the start of buyer pages"]["level"], "pass")
-
-    def test_h1_that_drifts_from_title_warns(self):
-        p = page("https://example.com/pricing", title="Payroll software pricing | Acme", h1=["Simple plans"],
-                 lead="Choose a plan.")
-        self.assertEqual(self.run_buyer([p])["Search words at the start of buyer pages"]["level"], "warn")
-
     def test_no_early_cta_and_hidden_answers(self):
         p = page("https://example.com/vs/rival", cta_early=False, hidden_sections=2)
         got = self.run_buyer([p])
         self.assertIn("Call to action in the first screen", got)
         self.assertIn("Answers hidden in collapsed sections", got)
 
-    def test_no_price_anywhere_warns(self):
+    def test_a_shop_or_a_pricing_page_without_a_price_warns(self):
         pages = [page(f"https://example.com/p{i}", has_price=False) for i in range(3)]
-        self.assertIn("Prices shown as text", self.run_buyer(pages))
+        self.assertEqual(["Prices shown as text"], list(names(site_checks.price_checks(pages, "shop", False))))
+        self.assertEqual([], site_checks.price_checks(pages, "software", False))  # only three pages were read
+        pages.append(page("https://example.com/pricing", has_price=False))
+        self.assertEqual(["Prices shown as text"], list(names(site_checks.price_checks(pages, "software", False))))
 
     def test_missing_trust_pages_named(self):
         got = self.run_buyer([page("https://example.com/a")],
@@ -118,10 +105,6 @@ class BuyerPageTests(unittest.TestCase):
 
 
 class HelperTests(unittest.TestCase):
-    def test_main_phrase_takes_first_segment(self):
-        self.assertEqual(sb.main_phrase("Best payroll app - Acme"), "Best payroll app")
-        self.assertEqual(sb.main_phrase("Payroll | Acme"), "Payroll")
-
     def test_trust_pages(self):
         got = sb.trust_pages({"https://example.com/about-us", "https://example.com/legal/privacy"})
         self.assertTrue(got["about"])
@@ -140,13 +123,12 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(sb.STAGING_HOST.search("staging.acme.com"))
         self.assertFalse(sb.STAGING_HOST.search("www.acme.com"))
 
-    def test_parser_records_link_position_and_lead(self):
+    def test_parser_records_link_position(self):
         p = sa.PageParser()
         p.feed("<html><body><nav>Home About</nav><h1>Payroll pricing</h1><p>Payroll pricing starts at $9 per "
                "month.</p><a href='/signup'>Start free trial</a></body></html>")
         facts = sb.page_facts(p, "https://example.com/pricing", "example.com", "")
         self.assertTrue(facts["cta_early"])
-        self.assertTrue(facts["lead"].startswith("Payroll pricing"))
         self.assertTrue(facts["has_price"])
 
     def test_minified_jsonld_is_not_a_placeholder(self):
@@ -167,8 +149,7 @@ class HelperTests(unittest.TestCase):
     def test_sitemap_on_www_host_matches_crawl(self):
         pages = [page("https://acme.com/"), page("https://acme.com/a?x=1&y=2")]
         locs = sb.sitemap_locs("<urlset><url><loc>https://www.acme.com/a?x=1&amp;y=2</loc></url></urlset>", 10)
-        out = sb.compare_sitemap(locs, pages, {sa.norm("https://acme.com/a?x=1&y=2")}, "https://acme.com/", True,
-                                 sa.norm)
+        out = sb.compare_sitemap(locs, pages, {sp.same_key("https://acme.com/a?x=1&y=2")}, "https://acme.com/", True)
         self.assertEqual(out["listed"], 1)
         self.assertEqual(out["orphan_count"], 0)
 

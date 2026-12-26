@@ -62,12 +62,13 @@ def without_extras(parts: list[str]) -> list[str]:
 
 
 class _Frame:
-    __slots__ = ("tag", "zone", "label", "by", "used", "buffer", "drawn")
+    __slots__ = ("tag", "zone", "label", "by", "used", "buffer", "drawn", "goods")
 
     def __init__(self, tag: str, zone: str) -> None:
         self.tag, self.zone, self.label, self.by, self.used = tag, zone, "", "", False
         self.buffer: list[str] | None = [] if tag in ("li", "tr", "p", "dd") else None
         self.drawn = False
+        self.goods = ""  # the words of a link to a product's own page inside this line
 
 
 class FactParser(HTMLParser):
@@ -85,6 +86,7 @@ class FactParser(HTMLParser):
         self.anchor: dict | None = None
         self.heading: dict | None = None
         self.button: list[str] | None = None
+        self.pressed = False  # inside a real button, whose words belong to no line of a price list
         self.after: list[dict] = []  # the last heading and the last link: text that follows belongs to them
         self.trail: dict[int, str] = {}
 
@@ -117,7 +119,7 @@ class FactParser(HTMLParser):
         elif tag in HEADINGS:
             self.heading = {"level": int(tag[1]), "parts": [], "href": self.anchor["href"] if self.anchor else ""}
         elif tag in ("button", "summary"):
-            self.button = []
+            self.button, self.pressed = [], tag == "button"
 
     def _name_list(self) -> None:
         """Plain words before a nested list are its label: '<li>Locations <ul>...'."""
@@ -197,7 +199,7 @@ class FactParser(HTMLParser):
             self._end_heading(frame)
         elif frame.tag in ("button", "summary") and self.button is not None:
             self._label(clean(" ".join(self.button), 60), "link")
-            self.button = None
+            self.button, self.pressed = None, False
         elif frame.buffer:
             self._end_text(frame)
         if frame.label and not frame.used and frame.by == "heading" and self.stack and frame.tag not in ("li", "nav",
@@ -219,6 +221,10 @@ class FactParser(HTMLParser):
                 "href": anchor["href"], "group": anchor["group"], "zone": frame.zone, "after": ""}
         for above in self.stack:
             above.used = True
+        line = next((f for f in reversed(self.stack[-12:]) if f.tag in ("li", "tr")), None)
+        path = re.sub(r"^https?://[^/]*|[?#].*", "", anchor["href"][:2000], flags=re.S)
+        if line and folder_kind(path)[0] == "product":
+            line.goods = line.goods or " ".join(parts)[:120]
         if len(self.links) < 1500:
             self.links.append(link)
         self.after = [x for x in self.after if "level" in x] + [link]
@@ -248,7 +254,7 @@ class FactParser(HTMLParser):
             if not frame.zone and len(text.split()) >= 6 and len(self.paragraphs) < 12:
                 self.paragraphs.append(text)
         elif len(text) <= 140 and not frame.zone and len(self.rows) < 200:
-            self.rows.append({"text": text, "section": self.trail[max(self.trail)] if self.trail else ""})
+            self.rows.append({"text": text, "goods": frame.goods, "section": self.trail[max(self.trail)] if self.trail else ""})
 
     # ---- text
     def handle_data(self, data):
@@ -280,7 +286,7 @@ class FactParser(HTMLParser):
                 if len(owner["after"]) < 260 and not (self.anchor and "level" not in owner) and zone == owner["zone"]:
                     owner["after"] = (owner["after"] + " " + text)[:400]
         frame = next((f for f in reversed(self.stack[-12:]) if f.buffer is not None), None)
-        if frame and len(frame.buffer) < 60:
+        if frame and len(frame.buffer) < 60 and not (self.pressed and not frame.zone):
             frame.buffer.append(text)
 
 
@@ -344,6 +350,8 @@ def _rows(parser: FactParser) -> list[dict]:
     for row in parser.rows:
         price, start, _ = site_prices.read(row["text"])
         name = row["text"][:start].strip(" .:–—-|…\t") if start > 1 else ""
+        if len(row["goods"]) > 2 and row["goods"] in name:
+            name = row["goods"]  # 'New Out of stock Ceylon tea 80 g' where only 'Ceylon tea 80 g' links to its page
         if price and name and len(name) <= 80:
             out.append({"name": name, "price": price, "section": row["section"]})
     return out[:LIMITS["rows"]]

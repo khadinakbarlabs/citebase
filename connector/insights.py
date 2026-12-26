@@ -244,9 +244,12 @@ def clean_ranks(rows: Any) -> list[dict]:
 
 
 def summarise_ranks(rows: list[dict]) -> dict:
-    found = [r["position"] for r in rows if r["position"] is not None]
-    return {"rows": rows, "keywords": len(rows), "top_3": sum(1 for p in found if p <= 3),
-            "top_10": sum(1 for p in found if p <= 10), "not_found": len(rows) - len(found)}
+    """Every row, with the counts of Google: a search looked up on Bing too is still one search. Without a Google row the
+    counts are of what was checked."""
+    counted = [r for r in rows if r.get("engine", "google") == "google"] or rows
+    found = [r["position"] for r in counted if r["position"] is not None]
+    return {"rows": rows, "keywords": len(counted), "top_3": sum(1 for p in found if p <= 3),
+            "top_10": sum(1 for p in found if p <= 10), "not_found": len(counted) - len(found)}
 
 
 def rank_changes(records: list[dict]) -> list[dict]:

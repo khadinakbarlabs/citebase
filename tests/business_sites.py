@@ -47,7 +47,7 @@ def serve(host: str, pages: dict[str, str], *, robots: str = "User-agent: *\nAll
         if parts.netloc == host and parts.scheme == "http":
             return {"url": url, "status": 301, "headers": {"location": f"https://{host}{path}"}, "body": b"", "ms": 1}
         known = parts.netloc == host
-        return {"url": url, "status": 404 if known else 0, "error": None if known else "no such host",
+        return {"url": url, "status": 404 if known else 0, "error": None if known else "URLError: <urlopen error [Errno -2] Name or service not known>",
                 "headers": {"content-type": "text/html"}, "body": b"", "ms": 1}
 
     class Served:

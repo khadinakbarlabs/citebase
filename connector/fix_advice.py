@@ -10,6 +10,18 @@ ADVICE = {
                             "they visit your pages.",
     "Search + AI crawler access": "Open your robots.txt file and remove the lines that block search or AI answer bots. They can "
                                   "only mention pages they are allowed to read.",
+    "Site hidden from search engines": "Open your site's search settings and turn off \"discourage search engines\" or \"noindex\". "
+                                       "Until then your site cannot be found.",
+    "Site names another website as the original": "Set the canonical address of every page to its own address, in your SEO plugin "
+                                                 "or template. Search engines then show your site again.",
+    "Most pages do not open": "Ask your host today why these pages do not open. Visitors and search engines get an error "
+                              "instead of your page.",
+    "No secure version": "Turn on the security certificate (SSL) in your hosting settings. Browsers then stop warning your "
+                         "visitors.",
+    "Page language mark fits the text": "Set the language of the pages listed here in your site settings, so it matches the words on "
+                                        "them. Search engines then show them to the right people.",
+    "Words left by the website builder": "Replace the sample text on the pages listed here with your own words. Visitors then see a "
+                                         "finished site.",
     "HTTP redirects to HTTPS": "Turn on \"force HTTPS\" in your hosting settings. Every visitor then lands on the secure version "
                                "of your site.",
     "Content present in server HTML": "Ask your developer to send the page text from the server, not only with JavaScript. Many "
@@ -52,6 +64,7 @@ ADVICE = {
                                              "show your real pages instead.",
     "Tracking tags on internal links": "Remove the utm_ part from links between your own pages. Your visitor reports will show "
                                        "the true source again.",
+    # Not checked any more. Checks saved before 26 December 2026 can still show it.
     "Search words at the start of buyer pages": "Use the words your buyers search for in the title, main headline and first "
                                                 "lines of each page listed here. It shows at once what the page is for.",
     "Call to action in the first screen": "Add one clear button, such as \"Book a visit\", under the main headline of each page "
@@ -137,6 +150,8 @@ ADVICE = {
                                 "then pick the right page.",
     "Valid JSON-LD": "Ask your developer to repair the hidden business data on these pages. One typing mistake makes search "
                      "engines skip all of it.",
+    "hreflang x-default": "Add a page for visitors whose language you do not have, in your translation plugin. This is optional. They "
+                          "then land on a page you chose.",
     "hreflang": "Correct the language tags on the pages listed here, in your translation plugin. Visitors then land on the "
                 "version in their own language.",
     "nofollow on links to your own pages": "Remove \"nofollow\" from links to your own pages. It tells search engines not to "

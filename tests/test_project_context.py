@@ -346,16 +346,34 @@ class SeoPlanTests(unittest.TestCase):
         plan = work_plan.build("shop", self.data(audits=[audit]),
                                {"date": "2026-11-18", "gaps": [{"query": "work boots", "impressions": 900}]})
         areas = {s["area"]: s for s in plan["sections"]}
-        self.assertEqual([i["title"] for i in areas["technical"]["items"]], ["robots.txt reachable"])
+        self.assertEqual([i["title"] for i in areas["technical"]["items"]],
+                         ["Make sure your site's robots file loads"])
+        robots = areas["technical"]["items"][0]
+        self.assertEqual((robots["check"], robots["id"]), ("robots.txt reachable", "audit/robots-txt-reachable"))
+        self.assertNotIn("listed pages", robots["how"])
         self.assertEqual(areas["technical"]["items"][0]["priority"], "high")
         on_page = [i["title"] for i in areas["on_page"]["items"]]
-        self.assertEqual(on_page[0], "Published / updated date on long content")
-        self.assertIn("Unique meta descriptions", on_page)
+        self.assertEqual(on_page[0], "Show when long pages were last updated")
+        self.assertIn("Write a different short summary for each key page", on_page)
         self.assertIn("Improve the result for “work boots”", on_page)
         self.assertEqual(areas["on_page"]["items"][1]["pages"], ["https://shop.example/a"])
         self.assertEqual(plan["sources"]["audit_date"], "2026-11-20")
         self.assertEqual(len({i["id"] for s in plan["sections"] for i in s["items"]}),
                          sum(len(s["items"]) for s in plan["sections"]))
+
+    def test_a_site_problem_carries_the_saved_advice_and_keeps_the_order_of_the_check(self):
+        audit = {"date": "2026-12-26", "score_version": 2, "problems": [
+            {"check": "Most pages do not open", "area": "technical", "level": "fail", "critical": True, "pages": 9,
+             "detail": "9 of 12 pages answered 404.", "how_to_fix": "Ask your host why these pages do not open."},
+            {"check": "XML sitemap reachable", "area": "technical", "level": "fail", "detail": "404", "pages": None},
+            {"check": "A check nobody knows", "area": "technical", "level": "fail", "detail": "Odd."}]}
+        items = work_plan.build("shop", self.data(audits=[audit]), None)["sections"][2]["items"]
+        self.assertEqual([i["check"] for i in items], [p["check"] for p in audit["problems"]])
+        self.assertEqual(items[0]["how"], "Ask your host why these pages do not open.")
+        self.assertEqual(items[1]["title"], "Add a sitemap")
+        self.assertIn("list of your pages", items[1]["why"])
+        self.assertEqual((items[2]["title"], items[2]["why"]), ("A check nobody knows", "Odd."))
+        self.assertTrue(all(i["how"] for i in items))
 
 
 if __name__ == "__main__":

@@ -11,6 +11,18 @@ STEP_RULES = [
     ("Search + AI crawler access", "Let search engines and AI answer tools read your site",
      "Your robots file blocks a search or answer bot, so it can't read or recommend you. (Blocking training-only bots "
      "is fine.)", "your site builder or host", "30 minutes"),
+    ("Site hidden from search engines", "Let search engines show your site", "Your site asks them to stay away, so nobody "
+     "finds it there. This comes before everything else.", "you or your site builder", "30 minutes"),
+    ("Site names another website as the original", "Make every page name its own address as the main one",
+     "Search engines show the other website instead of yours.", "your site builder or host", "1 hour"),
+    ("Most pages do not open", "Get your pages to open again", "Nobody can read or recommend a page that does not open.",
+     "your site builder or host", "a few hours"),
+    ("No secure version", "Give your site a secure address (https)", "Browsers warn visitors before they open a site without "
+     "one.", "your site builder or host", "1 hour"),
+    ("Page language mark fits the text", "Correct the language each page says it is in", "A wrong mark can show your page to "
+     "people who do not read its language.", "your site builder or host", "30 minutes"),
+    ("Words left by the website builder", "Replace the sample words your website builder put there", "They tell visitors and "
+     "search engines that the site is not finished.", "you", "15 minutes per page"),
     ("HTTP redirects to HTTPS", "Make the secure version (https) the only version", "Visitors and search engines "
                                                                                     "should always land on the secure "
                                                                                     "address.", "your site builder or host", "1 hour"),
@@ -72,6 +84,7 @@ STEP_RULES = [
                                                                                 "duplicate addresses and break your "
                                                                                 "traffic reports.", "you",
      "30 minutes"),
+    # Not checked any more. Checks saved before 26 December 2026 can still show it.
     ("Search words at the start of buyer pages", "Use the same main words in the title, H1, address and first lines",
      "Google and buyers match a page to a search by these four places first.", "you", "30 minutes per page"),
     ("Call to action in the first screen", "Put a clear next step near the top of buyer pages",
@@ -185,6 +198,8 @@ STEP_RULES = [
     ("Valid JSON-LD", "Repair the hidden page data that has a typing mistake", "Search engines throw away the whole "
                                                                                "block when it cannot be read.",
      "your site builder or host", "30 minutes"),
+    ("hreflang x-default", "Name a page for visitors in other languages, if you want one", "Optional: they then land on a page "
+     "you chose.", "your site builder or host", "30 minutes"),
     ("hreflang", "Correct the tags that link the language versions of your pages", "Wrong tags show visitors the "
                                                                                    "wrong language version.",
      "your site builder or host", "1 to 2 hours"),

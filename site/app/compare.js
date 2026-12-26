@@ -133,6 +133,23 @@
   function shareMove(b) { return rate(b.before) ? toPct(finite(b.now) ? b.now : b.share) - toPct(b.before) : null; }
 
   /* ---------- the name of the next check ---------- */
+  /* ---------- site checks ---------- */
+  // Site scores are counted in versions: 1 for checks saved before it was written down. Only the checks since the last
+  // change of counting are compared: {same: those, oldest first, before: the one before the newest or null, since: the day
+  // the new counting began, '' when all are counted alike, all}. A site that could not be read has no score and counts for neither.
+  function versionOf(audit) { return Number.isInteger(audit.score_version) ? audit.score_version : 1; }
+  function siteChecks(d) {
+    var full = d && d.latest_audit, all = list(d && d.audits).filter(function (a) { return a && finite(a.health_score); });
+    var newest = all[all.length - 1];
+    if (newest && full && !Number.isInteger(newest.score_version) && Number.isInteger(full.score_version) && full.date === newest.date) {
+      all = all.slice(0, -1).concat(Object.assign({}, newest, { score_version: full.score_version }));
+    }
+    var from = all.length;
+    while (from > 0 && versionOf(all[from - 1]) === versionOf(all[all.length - 1])) from--;
+    var same = all.slice(from);
+    return { all: all, same: same, before: same.length > 1 ? same[same.length - 2] : null, since: from > 0 && same.length ? same[0].date : '' };
+  }
+  function sinceText(since) { return since ? 'Counted in a new way since ' + CB.short(CB.days.saved(since)) : ''; }
   // Every check is saved on its own: "baseline" first, then its date, and "-2" for a second one on the same day.
   function nextRound(snapshots, now) {
     var taken = list(snapshots).map(function (s) { return s.snapshot; });
@@ -143,5 +160,5 @@
   }
 
   CB.compare = { scored: scored, sameTools: sameTools, sameCounting: sameCounting, sameReading: sameReading, reading: reading, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, since: since, question: question, judgedAnswers: judgedAnswers,
-    place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
+    siteChecks: siteChecks, sinceText: sinceText, place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
 })();

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.20
+- `audit_site` puts a disaster first: a site that is hidden from search engines, names another website as the original, or whose pages do not open. Such a site never scores above 40.
+- The health score weighs each problem by how many pages it is on. A fault on one page costs less than the same fault everywhere, and things that are fine no longer lift the score. The total always lies between the scores of its areas. Speed is told and not counted, because it is measured from one place. New field `score_version`: scores counted in the two ways are never compared, so the first new check shows no change.
+- A page that is not the website gets no score but a reason: a parked name, a sign-in page, a robot check, an address that does not answer, or a page that stays empty without JavaScript. `status` is then `unreadable` and `unreadable_kind` says which.
+- Each problem says on how many pages it was found (`pages`) and what was seen there (`found`). `notes` tells what was not read, for example pages that refused the reader. Those are no fault of the site.
+- Fewer false alarms: one page under two addresses counts once, prices are asked only of those who sell, dates and writers only of articles, trust pages are found in many languages, and lists that only sort or filter are left out.
+- Addresses with other alphabets, emoji, a port or a dot at the end are read. When only the insecure version of an address answers, that one is read and the report says so.
+- New checks: a page that says it is in another language than it is, and sample words a website builder left behind. The check "Search words at the start of buyer pages" is gone, because it was wrong too often.
+- The robots file is read the way Google reads it: the longest rule wins, `*` and `$` count, and each robot follows its own group. Every way to hide a page is seen, also `none`, a tag for Googlebot only and several headers.
+- Saved addresses keep only the parts that tell two pages apart, such as `page` or `id`. Everything else after the question mark is dropped, because it can be a key.
+- The facts about the business are fewer and right: opening hours, menu words and help pages are no longer listed as services, similar languages are told apart, and a school, charity or public body is named as one.
+- Suggested keywords are real searches. Labels that only sort questions, such as "price", and repeats are left out. What you typed or confirmed stays.
+- Dashboard: a problem has one title, one advice and one place in the order, before and after you save the check. It opens to show the pages and what was seen there. What hides or kills a site comes first and says "Fix now".
+- Dashboard: notes under the score say what was not read. A site that could not be read shows why and one next step, and no number.
+- Dashboard: one to-do for each problem, also when it was saved under an older title. A finished one can be opened again.
+- Dashboard: scores counted in two ways are never compared. The first new check reads "Counted in a new way" and shows no rise or fall.
+- Dashboard: an address that forwards to another one is saved as the one that was checked. Names in other alphabets show as you typed them.
+
 ## 0.5.19
 - The words of an answer decide whether AI recommends you. A list that only names you, a comparison or a warning is no recommendation, and a clear pick counts also inside a table, a footnote or a sentence with links. Saved checks whose answers can be read again are counted once by the new rule, so some scores change. What you marked yourself stays as it is.
 - When the AI check read the whole answer, its verdict counts, with the words that show it. Citebase itself keeps only the start of an answer, and a recommendation often comes later. The first check that reads whole answers is compared with the one before on the part both saved, so the new way of reading never looks like growth. `since_last` says so in `saved_part_only`, and `read_in_full` counts such answers. The trend line, the shared report and the Google Sheets export keep the two ways of reading apart.

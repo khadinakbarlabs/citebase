@@ -135,7 +135,7 @@ async def project_state(slug: str) -> dict:
     rounds = [d for d in (meta.get("snapshots") or {}).values() if d]
     audit = meta.get("last_audit") or {}
     if not audit:  # projects saved before the last check was kept in meta
-        audit = {k: v for k, v in (await history.latest_audit(slug) or {}).items() if k in ("date", "health_score", "pages_checked")}
+        audit = {k: v for k, v in (await history.latest_audit(slug) or {}).items() if k in ("date", "health_score", "pages_checked", "score_version")}
     stage = (setup or {}).get("stage")
     return {
         "site": brand.get("site") or brand.get("domain"),

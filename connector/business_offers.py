@@ -25,6 +25,8 @@ _PICKS = {"featured", "popular", "trending", "highlights", "new", "new in", "new
           "bestsellers", "best sellers", "beliebt", "en vedette", "destacados"}
 _REVIEW = re.compile(r"\b(?:rating|ratings|reviews?|out of 5|in stock|sold out|final stock|save \d+)\b|\d%", re.I)
 _FOR_WHOM = re.compile(r"(?:for|para|für|pour|per|voor)\b", re.I)
+_GOOD_CAUSE = re.compile(r"\b(?:fund|donations?|fundraisers?)$", re.I)  # what a shop gives to, not what it sells
+INSTITUTIONS = ("school", "charity", "public")
 MIN_FAMILY = 3  # pages below one menu entry that make it a part of the business
 
 
@@ -230,14 +232,18 @@ def find(pages: list[dict], brand: str, kind: str, addresses: dict[str, str], *,
         found += sections.from_sections(page, brand, software) + sections.from_price_rows(page, brand, kind)
         found += sections.from_plans(page, brand)
         if scoped:
-            found += sections.from_items(page, brand)
+            tiers = {sw.fold(r["name"]) for r in found if r["type"] == "plan"}
+            found += [r for r in sections.from_items(page, brand) if sw.fold(r["name"]) not in tiers]
         elif kind == "shop":
-            found = [r for r in found if r["name"].split()[0].lower() not in vocab.VERBS_FIRST] + sections.from_listings(
+            found = [r for r in found if r["name"].split()[0].lower() not in vocab.VERBS_FIRST
+                     and not _GOOD_CAUSE.search(r["name"])] + sections.from_listings(
                 page, brand, titles)  # 'Replace bag parts' is a button of the shop
-        if n == 0 and not scoped and not software:
+        if kind in INSTITUTIONS:  # a menu of 'Policies' and 'Term dates' lists pages, only what they call a service is one
+            found = [r for r in found if r["type"] == "service" and (r["source"] == "schema" or kind != "public")]
+        elif n == 0 and not scoped and not software:
             found += families(page, brand, kind) + (trades(page, brand) if kind != "shop" else [])
         rows += [{**_shown_price(r, software), "read": page["url"]} for r in found]
-    if pages and not scoped and kind != "shop" and len({key_of(r["name"]) for r in rows if r["type"] != "plan"}) < ENOUGH:
+    if pages and not scoped and kind not in ("shop", *INSTITUTIONS) and len({key_of(r["name"]) for r in rows if r["type"] != "plan"}) < ENOUGH:
         rows += [{**r, "read": pages[0]["url"]} for r in sections.from_home(pages[0], brand, kind, common)]
     rows, places = same_thing_in_places(rows) if kind != "shop" else (rows, [])  # 'Shirt in navy' names a colour
     # Its own page if a link names one, else the page the offer was read on.

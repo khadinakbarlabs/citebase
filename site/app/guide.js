@@ -19,11 +19,11 @@
     [project + 'answers/questions', 'Follow a buyer question', 'Type “10 person” in the highlighted search box. Read across the row to see which assistants recommended Acme.',
       () => $('input.search'), 'input', el => el.value.trim().length >= 2,
       el => { el.value = '10 person'; fire(el, 'input'); }, 'Each row is one buyer question, checked in every assistant.'],
-    [project + 'site', 'Inspect a website finding', 'Filter the audit to high-priority findings, then open one to see the page and evidence.',
-      () => $('select[aria-label="Filter findings"]'), 'change', el => /high/i.test(el.value + el.selectedOptions[0]?.textContent),
-      el => { const option = [...el.options].find(o => /high/i.test(o.textContent)); if (option) el.value = option.value; fire(el, 'change');
+    [project + 'site', 'Inspect a website finding', 'Filter the list to “Fix first”, then open a problem to see its pages and what was found there.',
+      () => $('select[aria-label="Filter findings"]'), 'change', el => el.value === 'fail',
+      el => { el.value = 'fail'; fire(el, 'change');
         setTimeout(() => { const finding = $('details.audit-finding'); if (finding) finding.open = true; }, 150); },
-      'Findings are grouped as on-page, technical and off-page, with the evidence behind each.'],
+      'The worst problem comes first, and each one says how to fix it.'],
     [project + 'home/todo', 'Choose the next to-do', 'Open the highlighted proof. See the suggested fix, who owns it and how the team will check the change.',
       () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
       'Each to-do links back to the finding or AI answer behind it.'],

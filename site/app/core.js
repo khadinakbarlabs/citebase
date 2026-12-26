@@ -208,7 +208,8 @@
   }
   // Horizontal bars. o: {items:[{label, value, cls, tip, onclick}], max, fmt, width, labelWidth, aria}
   CB.barChart = function (o) {
-    var items = o.items, W = o.width || 460, row = 30, L = o.labelWidth || 150, R = 56, H = items.length * row + 6;
+    // A phone draws the picture smaller, and the words with it, so there it is made as narrow as the phone.
+    var phone = window.innerWidth <= 600, items = o.items, W = Math.min(o.width || 460, phone ? 300 : Infinity), row = 30, L = Math.min(o.labelWidth || 150, phone ? 116 : Infinity), R = 56, H = items.length * row + 6;
     var max = Math.max.apply(null, items.map(function (it) { return it.value; }).concat([o.max || 0, 1e-9]));
     var fmt = o.fmt || CB.num;
     var svg = s('svg', { class: 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.aria });

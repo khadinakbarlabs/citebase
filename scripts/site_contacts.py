@@ -8,6 +8,8 @@ import re
 import unicodedata
 import urllib.parse
 
+from site_pages import ascii_host
+
 PROFILE_HOSTS = {"linkedin.com": "linkedin", "x.com": "x", "twitter.com": "x", "facebook.com": "facebook",
                  "instagram.com": "instagram", "youtube.com": "youtube", "tiktok.com": "tiktok",
                  "github.com": "github", "pinterest.com": "pinterest", "threads.net": "threads",
@@ -47,7 +49,7 @@ def address(base: str, href: str) -> str:
         # The parser drops tabs and line breaks inside an address without a word, so the raw text is checked first.
         if any(unicodedata.category(ch)[0] == "C" for ch in href.strip()):
             return ""
-        url = urllib.parse.urldefrag(urllib.parse.urljoin(base, href.strip()))[0]
+        url = ascii_host(urllib.parse.urldefrag(urllib.parse.urljoin(base, href.strip()))[0])
         parts = urllib.parse.urlsplit(url)
     except ValueError:
         return ""

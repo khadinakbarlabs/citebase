@@ -12,7 +12,7 @@ CODES = ("USD|EUR|GBP|INR|AUD|CAD|NZD|SGD|HKD|CHF|SEK|NOK|DKK|PLN|CZK|HUF|RON|BG
          "JPY|CNY|KRW|TWD|BRL|MXN|ARS|CLP|COP|PEN|UAH|RUB")
 _SIGN = r"(?:US\$|A\$|C\$|NZ\$|S\$|HK\$|R\$|MX\$|\$|£|€|₹|¥|₩|₪|₺|₴|₫|₱|₦|Rs\.?\s?|(?:" + CODES + r")\s?)"
 _AFTER = r"(?:\s?(?:€|£|₽|₴|₺|₫|zł|Kč|kr\.?|лв\.?|грн|руб\.?|Ft|lei|円|元|원)|\s(?:" + CODES + r"))(?!\w)"
-_NUMBER = r"\d{1,3}(?:[.,\s\u00a0\u202f'’]\d{3})+(?:[.,]\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?"
+_NUMBER = r"\d{1,3}(?:[.,\s\u00a0\u202f'’]\d{3}){1,4}(?:[.,]\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?"
 AMOUNT = re.compile(r"(?<![\w.,])(?:(?P<sign>" + _SIGN + r")\s?(?P<n1>" + _NUMBER + r")|(?P<n2>" + _NUMBER
                     + r")(?P<unit>" + _AFTER + r"))")
 _FROM = re.compile(r"(from|starting at|starts at|starting from|ab|dès|à partir de|a partir de|desde|da|vanaf|od|från|"

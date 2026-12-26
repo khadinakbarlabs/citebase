@@ -235,6 +235,18 @@ def read_business(audit: dict, ai_reading: bool = False) -> dict:
     return business_ai.read(audit, facts) if ai_reading else facts
 
 
+def about_business(facts: dict) -> dict:
+    """What the checks need to know: what kind of business this is, and whether a price was read on its pages."""
+    return {"kind": facts.get("kind") or "", "priced": any(o.get("price") for o in facts.get("offers") or [])}
+
+
+def _problem(c: dict) -> dict:
+    return {"level": c["level"], "area": c["area"], "check": c["check"], "detail": c["detail"][:300],
+            "example_urls": [str(u)[:300] for u in c["urls"]], "money": bool(c.get("money")), "critical": c["critical"],
+            "pages": c["pages"], "found": [{**f, "url": f["url"][:300]} for f in c["found"]],
+            **({"names": c["names"]} if c.get("names") else {}), "how_to_fix": fix_rules.how_to_fix(c["check"])}
+
+
 def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0, ai_reading: bool = False) -> dict:
     """ai_reading: also let an AI model read the pages (business_ai.py). It costs money, so only after a clear yes."""
     max_pages = clamp_pages(max_pages)
@@ -246,27 +258,27 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0, ai_readi
         raise ValueError(str(err)) from err
     limits = ("Reads the page text the server sends (no JavaScript is run). Checks up to "
               f"{max_pages} pages. Private and local addresses are refused.")
-    reason = sa.unreadable_reason(audit)
-    if reason:
+    unread = sa.unread(audit)
+    if unread:
+        kind, reason = unread
         # Nothing was read, so there is nothing to score. A number here would be built from checks that pass on an
         # empty list, and it would then be saved as a trend.
         detail = f"Citebase could not read {audit['origin']}: {reason}."
         return {"site": audit["origin"], "pages_checked": 0, "health_score": None, "subscores": {},
-                "counts": {"fail": 1, "warn": 0, "pass": 0}, "status": "unreadable",
+                "counts": {"fail": 1, "warn": 0, "pass": 0}, "status": "unreadable", "unreadable_kind": kind, "notes": sa.notes(audit), "score_version": sa.SCORE_VERSION,
                 "headline": detail + " No score was given.",
                 "problems": [{"level": "fail", "area": "technical", "check": "Site could not be read",
                               "detail": detail[:300], "example_urls": [audit["start"][:300]],
+                              "money": False, "critical": kind == "shut_out", "pages": None, "found": [],
                               "how_to_fix": fix_rules.how_to_fix("Site could not be read")}],
                 "business": None,
                 "passed": [], "limits": limits,
                 "next": "Tell the user the site could not be read and why. Do not show a score. Ask them to check the "
                         "address, or to let crawlers in, then run the check again."}
-    checks = sa.score(audit)
+    facts = read_business(audit, ai_reading)
+    checks = sa.score({**audit, "about": about_business(facts)})
     summary = sa.summarise(checks)
-    problems = [{"level": c["level"], "area": c["area"], "check": c["check"], "detail": c["detail"][:300],
-                 "example_urls": [str(u)[:300] for u in c["urls"][:3]], "money": bool(c.get("money")),
-                 "how_to_fix": fix_rules.how_to_fix(c["check"])}
-                for c in checks if c["level"] != "pass"][:MAX_PROBLEMS]
+    problems = [_problem(c) for c in checks if c["level"] != "pass"][:MAX_PROBLEMS]
     partial = bool(audit.get("stopped_early"))
     if partial:
         limits += f" This check stopped at the time limit after {audit['crawled']} pages, so it covers part of the site."
@@ -287,7 +299,8 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0, ai_readi
             "counts": {k: summary[k] for k in ("fail", "warn", "pass")},
             "status": "partial" if partial else "ok", "headline": headline,
             "problems": problems,
-            "business": read_business(audit, ai_reading),
+            "notes": sa.notes(audit), "score_version": sa.SCORE_VERSION,
+            "business": facts,
             "passed": [c["check"] for c in checks if c["level"] == "pass"],
             "limits": limits,
             "next": nxt}

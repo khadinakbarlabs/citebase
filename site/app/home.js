@@ -232,7 +232,7 @@
       h('span', { class: 'home-next-n', 'aria-hidden': 'true', text: String(i + 1) }),
       h('div', { class: 'home-next-body' },
         h('h3', { text: item.title }), item.text ? h('p', { text: item.text }) : null,
-        h('div', { class: 'home-chips' }, impact(item.help), timeChip(item.time))),
+        h('div', { class: 'home-chips' }, impact(item.help), item.time ? timeChip(item.time) : null)),
       h('div', { class: 'home-next-go' }, main));
   }
   function nextCard(ctx) {
@@ -414,7 +414,7 @@
     var hasNumbers = scores.some(function (sc) { return sc.has; });
     var ask = h('button', { type: 'button', class: 'btn small ghost home-copy home-ask', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask your assistant' }));
     body.appendChild(h('header', { class: 'home-head' },
-      h('div', {}, h('p', { class: 'home-eyebrow', text: age ? 'Last check ' + CB.day(when) + ', ' + age : 'This week' + (when ? ' · last check ' + CB.day(when) : '') }),
+      h('div', {}, h('p', { class: 'home-eyebrow', text: when ? HD.lastChecks(d) + (age ? ', ' + age : '') : 'This week' }),
         h('h2', { class: 'home-title' + (hasNumbers ? ' sr-only' : ''), text: HD.weekSentence(d, scores) }),
         hasNumbers ? null : h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
       ask));

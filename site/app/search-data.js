@@ -158,26 +158,27 @@
     });
     return best && Math.abs(best.diff) >= 3 && Math.abs(best.diff) >= Math.abs(net) * 0.4 ? best : null;
   }
-  function trendInsights(model, out) {
-    var prev = model.previous, now = model.totals, period = 'the previous ' + (model.daily.length || 28) + ' days';
-    if (!prev || !prev.totals || !isNum(now.clicks) || !isNum(prev.totals.clicks)) return;
-    var c = change(now.clicks, prev.totals.clicks);
-    if (!prev.totals.clicks) {
+  // part: the days picked on the page (see range). Google gives its pages for the whole period only.
+  function trendInsights(model, out, part) {
+    var prev = part.prevTotals, now = part.totals, period = 'the previous ' + (part.days || 28) + ' days';
+    if (!prev || !isNum(now.clicks) || !isNum(prev.clicks)) return;
+    var c = change(now.clicks, prev.clicks);
+    if (!prev.clicks) {
       if (now.clicks) out.push({ tone: 'good', big: '+' + fmt(now.clicks), label: 'clicks, new', text: 'Clicks went from 0 to ' + fmt(now.clicks) + ' compared with ' + period + '.' });
     } else if (Math.abs(c.pct) < 0.05) {
       // The real number, as in the Clicks tile below, and the word that says how much it means.
       var same = percent(c.pct) === '0%', way = c.diff > 0 ? 'up ' : 'down ';
       out.push({ tone: 'info', big: same ? '0%' : (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: same ? 'clicks, steady' : 'clicks, normal',
-        text: (same ? 'Clicks held steady: ' : 'Clicks ' + way + percent(c.pct) + ', which is normal: ') + fmt(now.clicks) + ', against ' + fmt(prev.totals.clicks) + ' in ' + period + '.' });
+        text: (same ? 'Clicks held steady: ' : 'Clicks ' + way + percent(c.pct) + ', which is normal: ') + fmt(now.clicks) + ', against ' + fmt(prev.clicks) + ' in ' + period + '.' });
     } else {
-      var page = mainPage(model, c.diff);
-      out.push({ tone: c.diff > 0 ? 'good' : 'bad', big: (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: 'clicks' + (page ? ' · ' + pathOf(page.page) : ''), text: 'Clicks ' + (c.diff > 0 ? 'up ' : 'down ') + percent(c.pct) + ' vs ' + period +
-        ' (' + fmt(prev.totals.clicks) + ' → ' + fmt(now.clicks) + ')' + (page ? ', mostly from ' + pathOf(page.page) : '') + '.' });
+      var page = part.full ? mainPage(model, c.diff) : null;
+      out.push({ tone: c.diff > 0 ? 'good' : 'bad', big: (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: 'clicks' + (page ? ', mostly from ' + pathOf(page.page) : ''), text: 'Clicks ' + (c.diff > 0 ? 'up ' : 'down ') + percent(c.pct) + ' vs ' + period +
+        ' (' + fmt(prev.clicks) + ' → ' + fmt(now.clicks) + ')' + (page ? ', mostly from ' + pathOf(page.page) : '') + '.' });
     }
-    var v = change(now.impressions, prev.totals.impressions);
+    var v = change(now.impressions, prev.impressions);
     if (v && v.pct != null && Math.abs(v.pct) >= 0.1) {
       out.push({ tone: v.diff > 0 ? 'good' : 'bad', big: (v.diff > 0 ? '▲ ' : '▼ ') + percent(v.pct), label: 'times shown', text: 'Google showed your site ' + percent(v.pct) + (v.diff > 0 ? ' more' : ' less') +
-        ' often (' + fmt(prev.totals.impressions) + ' → ' + fmt(now.impressions) + ' impressions).' });
+        ' often (' + fmt(prev.impressions) + ' → ' + fmt(now.impressions) + ' impressions).' });
     }
   }
   function rankInsights(model, out) {
@@ -208,9 +209,10 @@
     return all ? { all: all, share: branded / all, hidden: gap ? gap.hidden : 0 } : null;
   }
   // Plain sentences, each backed by the synced numbers. tone: good, bad or info.
-  function insights(model) {
-    var out = [];
-    trendInsights(model, out);
+  // The first lines follow the days picked on the page. The others are only known for the whole period and say so.
+  function insights(model, days) {
+    var part = range(model, days || Infinity), trend = [], out = [];
+    trendInsights(model, trend, part);
     rankInsights(model, out);
     var wins = model.rows.filter(quickWin).sort(function (a, b) { return b.impressions - a.impressions; });
     if (wins.length) out.push({ tone: 'info', big: String(wins.length), label: 'quick ' + (wins.length === 1 ? 'win' : 'wins'), text: (wins.length === 1 ? '1 search shows' : wins.length + ' searches show') +
@@ -225,7 +227,7 @@
     var device = share(model.devices, 0.6), country = share(model.countries, 0.3);
     if (device) out.push({ tone: 'info', big: percent(device.part), label: 'on ' + deviceName(device.row.device, true), text: percent(device.part) + ' of clicks' + span + ' come from ' + deviceName(device.row.device, true) + '.' });
     if (country) out.push({ tone: 'info', big: percent(country.part), label: countryName(country.row.country), text: 'Most clicks' + span + ' come from ' + countryName(country.row.country) + ' (' + percent(country.part) + ').' });
-    return out.slice(0, 6);
+    return trend.concat(part.full ? out : out.map(function (i) { return Object.assign({}, i, { label: i.label + ', ' + model.daily.length + ' days' }); })).slice(0, 6);
   }
   function deviceName(code, plural) {
     var n = { MOBILE: ['Phone', 'phones'], DESKTOP: ['Computer', 'computers'], TABLET: ['Tablet', 'tablets'] }[String(code).toUpperCase()];

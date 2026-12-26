@@ -121,11 +121,11 @@
         call(S.FULL_PAGES, withAi).then(function (r) { full = r; }, function (e) { problem = e; }).then(function () { over.full = true; settle(); });
       });
     }
-    function stopReading(address) { turn++; if (V.unfinished(draft)) open(draft); else start(S.hostOf(address)); }
+    function stopReading(address) { turn++; if (V.unfinished(draft)) open(draft); else start(S.shownHost(address)); }
     // Reading once more lets AI read along when it was wanted before.
     function readOnceMore(from) { return function () { read(from().address, from(), null); }; }
     function unread(before, found) {
-      var view = V.unread(before, found, { again: readOnceMore(function () { return before; }), change: function () { start(S.hostOf(before.address)); }, go: open });
+      var view = V.unread(before, found, { again: readOnceMore(function () { return before; }), change: function () { start(S.shownHost(before.address)); }, go: open });
       show('unread', view.el); view.focus();
     }
 
@@ -193,13 +193,13 @@
     function leave() {
       if (stage === 'saving') return;
       if (stage === 'wait') { stopReading(draft.address); return; }
-      if (stage === 'unread') { start(S.hostOf(draft.address)); return; }
+      if (stage === 'unread') { start(S.shownHost(draft.address)); return; }
       if (OPEN.indexOf(stage) < 0) { d.close(); return; }
       if (document.querySelector('.su-leave')) return;
       askToLeave(kept, practice, function () { changed = !practice; d.close(); });
     }
 
-    if (V.unfinished(resume)) open(resume); else start(resume ? S.hostOf(resume.address) : '');
+    if (V.unfinished(resume)) open(resume); else start(resume ? S.shownHost(resume.address) : '');
     return d;
   };
 

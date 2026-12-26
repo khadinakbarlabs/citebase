@@ -79,14 +79,14 @@ class DuplicateTests(unittest.TestCase):
     def test_same_h1_flagged_but_canonicalised_copies_are_not(self):
         pages = [page("/a", h1=["Payroll"]), page("/b", h1=["Payroll"]),
                  page("/c", h1=["Payroll"], canonical=BASE + "/a")]
-        c = names(sd.duplicate_checks(pages, sa.check, sa.norm))["Unique H1 headings"]
+        c = names(sd.duplicate_checks(pages, sa.check))["Unique H1 headings"]
         self.assertEqual(c["urls"], [BASE + "/a", BASE + "/b"])
 
 
 class IndexingTests(unittest.TestCase):
     def run_checks(self, read, **audit):
         audit.setdefault("pages", read)
-        return names(sd.indexing_checks(audit, read, sa.check, sa.norm))
+        return names(sd.indexing_checks(audit, read, sa.check))
 
     def test_header_noindex_on_pricing_fails(self):
         c = self.run_checks([page("/pricing", header_robots="noindex")])["noindex sent in the X-Robots-Tag header"]
@@ -101,7 +101,8 @@ class IndexingTests(unittest.TestCase):
         self.assertEqual(c["Mixed index signals"]["level"], "pass")
 
     def test_loops_and_temporary_redirects(self):
-        pages = [page("/a"), {"url": BASE + "/x", "status": 302, "redirect_loop": True, "redirect_codes": [302]}]
+        pages = [page("/a"), {"url": BASE + "/x", "status": 302, "redirect_loop": True, "redirect_codes": [302]},
+                 {"url": BASE + "/orders", "final_url": BASE + "/login", "status": 200, "redirect_codes": [302]}]  # meant to be temporary
         c = self.run_checks(pages[:1], pages=pages)
         self.assertEqual(c["Redirect loops"]["level"], "fail")
         self.assertEqual(c["Permanent redirects (301) for moved pages"]["urls"], [BASE + "/x"])
@@ -168,25 +169,26 @@ class LinkTests(unittest.TestCase):
 
 
 class HreflangTests(unittest.TestCase):
-    def test_one_way_pair_bad_code_and_no_default(self):
+    def test_one_way_pair_and_bad_code(self):
         pages = [page("/en", hreflang_links=[["en", BASE + "/en"], ["de_DE", BASE + "/de"]]),
                  page("/de", hreflang_links=[["de", BASE + "/de"]])]
-        c = names(sd.hreflang_checks(pages, sa.check, sa.norm))
+        c = names(sd.hreflang_checks(pages, sa.check))
         self.assertEqual(c["hreflang return links"]["urls"], [BASE + "/en"])
         self.assertEqual(c["hreflang language codes valid"]["urls"], [BASE + "/en"])
-        self.assertIn("hreflang x-default", c)
+        self.assertNotIn("hreflang x-default", c)  # optional: a site with two languages needs no third choice
 
     def test_no_hreflang_means_no_checks(self):
-        self.assertEqual(sd.hreflang_checks([page("/a")], sa.check, sa.norm), [])
+        self.assertEqual(sd.hreflang_checks([page("/a")], sa.check), [])
 
 
 class OrderTests(unittest.TestCase):
     def test_money_page_problems_sort_first_within_a_level(self):
         checks = [sa.check("warn", "a-area", "Blog thing", "x", [BASE + "/blog/a"]),
                   sa.check("warn", "z-area", "Pricing thing", "x", [BASE + "/blog/b", BASE + "/pricing"]),
-                  sa.check("fail", "z-area", "Broken", "x")]
-        out = sa.order_checks(checks)
-        self.assertEqual([c["check"] for c in out], ["Broken", "Pricing thing", "Blog thing"])
+                  sa.check("fail", "z-area", "Broken", "x"),
+                  sa.check("warn", "z-area", "Images under 300 KB (sample)", "x")]
+        out = sa.order_checks(checks, sa.money_url)
+        self.assertEqual([c["check"] for c in out], ["Broken", "Pricing thing", "Blog thing", "Images under 300 KB (sample)"])
         self.assertEqual(out[1]["urls"][0], BASE + "/pricing")
 
 

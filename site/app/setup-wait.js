@@ -30,7 +30,7 @@
   function view(opts) {
     var S = CB.setupModel, began = Date.now(), quick = null, full = null, quickOver = false, ai = false, done = new Set();
     var list = h('ol', { class: 'su-steps', role: 'list', 'aria-label': 'Progress' }), side = h('div', { class: 'su-side' }), time = h('p', { class: 'su-time' }), said = h('p', { class: 'sr-only', role: 'status' });
-    var slow = h('div', { class: 'su-slow' }), title = h('h2', { tabindex: '-1', text: 'Reading ' + S.hostOf(opts.address) });
+    var slow = h('div', { class: 'su-slow' }), title = h('h2', { tabindex: '-1', text: 'Reading ' + S.shownHost(opts.address) });
     function draw() {
       var steps = S.steps(opts.address, quick, full, ai), fresh = steps.filter(function (s) { return s.state === 'done' && !done.has(s.key); });
       fresh.forEach(function (s) { done.add(s.key); });

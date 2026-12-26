@@ -195,6 +195,14 @@
     const ideaBox=h('div',{});
     const about=CB.aboutWebsite.mount(slug,project,reload);
     root.append(h('h2',{text:'Project setup'}),about.el,ideaBox,status,content);
+    // A link that promises the suggestions lands on them, not at the top of the page. Once: a reload stays where it was.
+    let show = stepRequest() && /[?&]show=1(&|$)/.test(location.hash);
+    function landOn(panel) {
+      if (!show) return;
+      show = false;
+      history.replaceState(null, '', location.pathname + location.search + location.hash.replace(/&show=1/, ''));
+      requestAnimationFrame(() => { panel.scrollIntoView({block:'start'}); panel.focus({preventScroll:true}); });
+    }
     function draw() {
       const token = ++sequence;
       status.textContent='';
@@ -205,6 +213,7 @@
       stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','page');nav.append(b);});
       const panel=h('section',{class:'setup-card',tabindex:'-1'});
       content.replaceChildren(nav,panel);
+      landOn(panel);
       // What is typed or ticked here and not saved yet is kept per step (typed.js) and comes back when the step is drawn again.
       if(words)words.stop();
       words=null;

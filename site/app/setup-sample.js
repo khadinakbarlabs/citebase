@@ -19,14 +19,19 @@
     questions: [ask('Where can I buy the best sourdough bread in Leeds?', 'sourdough bread'), ask('Which bakery in Leeds has the best reviews?', 'sourdough bread'), ask('Who makes the best wedding cakes in Leeds?', 'wedding cakes'),
       ask('How do I choose a wedding cake maker?', 'wedding cakes', 'awareness'), ask('How much does a wedding cake cost in the United Kingdom?', 'wedding cakes'), ask('Who delivers breakfast to offices in Leeds?', 'office breakfast')],
     missing: [], pages: [HOME, HOME + 'weddings'] };
-  function problem(level, area, check, detail, fix, page) { return { level: level, area: area, check: check, detail: detail, how_to_fix: fix, example_urls: [HOME + page], money: false }; }
-  var AUDIT = { site: 'https://maplelane.example', headline: '', status: 'ok', pages_checked: 12, health_score: 72, subscores: { technical: 84, 'on-page': 61, 'ai-search': 70 }, counts: { fail: 2, warn: 4, pass: 21 },
-    problems: [problem('fail', 'on-page', 'Two pages have no title', 'Search results and AI tools show the title first.', 'Give each page its own title, such as “Wedding cakes in Leeds”.', 'weddings'),
-      problem('fail', 'ai-search', 'AI search bots are blocked on one page', 'The menu page tells these bots to stay away.', 'Remove the block for this page in your robots settings.', 'menu'),
-      problem('warn', 'on-page', 'Prices are only in pictures', 'Nobody can search or quote text inside a picture.', 'Write the prices as normal text next to the picture.', 'cakes'),
-      problem('warn', 'technical', 'The sitemap misses four pages', 'Search engines find new pages later without it.', 'Add the four pages to your sitemap.', 'sitemap.xml'),
-      problem('warn', 'on-page', 'Three pages share one description', 'Each page should say what is on it.', 'Write one line for each page.', 'classes'),
-      problem('warn', 'technical', 'Large pictures slow the home page', 'It is slow to open on a phone.', 'Save the pictures in a smaller size.', '')],
+  // pages: how many it concerns, null for the whole site. rows: [page, what was found there].
+  function problem(level, area, check, pages, fix, rows, more) {
+    return Object.assign({ level: level, area: area, check: check, detail: '', critical: false, money: false, pages: pages, how_to_fix: fix, example_urls: rows.map(function (r) { return HOME + r[0]; }),
+      found: rows.filter(function (r) { return r[1]; }).map(function (r) { return { url: HOME + r[0], text: r[1] }; }) }, more);
+  }
+  var AUDIT = { site: 'https://maplelane.example', headline: '', status: 'ok', pages_checked: 12, health_score: 72, score_version: 2, subscores: { technical: 84, 'on-page': 61, 'ai-search': 70 }, counts: { fail: 2, warn: 4, pass: 21 },
+    notes: [{ kind: 'few_pages', text: 'Citebase found 12 pages, so this covers your whole site.' }],
+    problems: [problem('fail', 'ai-search', 'Pages blocked for Google or AI search bots', 1, 'Remove the block for this page in your robots settings.', [['menu', 'Closed to ChatGPT and Perplexity']]),
+      problem('fail', 'on-page', 'Title tag present', 2, 'Give each page its own title, such as “Wedding cakes in Leeds”.', [['weddings', 'No title'], ['offices', 'No title']]),
+      problem('warn', 'on-page', 'Image alt text', 4, 'Describe each picture in a few plain words. It helps blind visitors, and image search can understand it.', [['cakes', 'three-tier-cake.jpg'], ['bread', 'seeded-rye.jpg'], ['', 'shop-front.jpg'], ['classes', '']]),
+      problem('warn', 'technical', 'Images under 300 KB', 1, 'Save the picture in a smaller size. Your home page then opens faster on a phone.', [['', 'shop-front.jpg, 2.4 MB']]),
+      problem('warn', 'on-page', 'Unique meta descriptions', 3, 'Write one line for each page that says what is on it.', [['classes', 'Neighbourhood bakery in Leeds.'], ['cakes', 'Neighbourhood bakery in Leeds.'], ['bread', 'Neighbourhood bakery in Leeds.']]),
+      problem('warn', 'technical', 'About, contact, privacy and terms pages', null, 'Add the missing pages and link them at the bottom of your site.', [], { names: ['privacy', 'terms'] })],
     passed: [], limits: '', key_pages: [], saved: null, next: '', business: BUSINESS };
 
   function copy(value) { return JSON.parse(JSON.stringify(value)); }

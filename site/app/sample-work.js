@@ -21,8 +21,8 @@
         suggested_action:'Find the article behind the citation and see whether it would help its readers to include your business.',
         manual_alternative:'Review the cited domains in AI answers.',evidence_url:section(d,'answers')});
     }
-    for (const check of [...((d.site_changes || {}).new || []), ...((d.site_changes || {}).still_open || [])]) {
-      find.push({id:'sample/site/'+check,title:check,channel:'technical',source:'Site audit',observed_on:audit.date,
+    for (const {check,level,example_urls} of (d.latest_audit || {}).problems || []) {
+      find.push({id:'sample/site/'+check,title:check,channel:'technical',source:'Site audit',observed_on:audit.date,severity:level,page:example_urls[0],
         coverage:'The latest saved site audit lists this issue.',suggested_action:'Review the issue on the Site page and record what needs to change.',
         manual_alternative:'Open the affected page and check it yourself.',evidence_url:section(d,'site')});
     }

@@ -242,9 +242,9 @@
     if (spot) out.push({ key: 'place', label: 'Place among rivals', value: ordinal(spot.rank) + ' of ' + spot.of, change: null, unit: '', note: 'by share of AI answers' });
     var audits = list(d.audits).filter(function (a) { return a && finite(a.health_score); });
     if (audits.length) {
-      var now = audits[audits.length - 1], was = audits.length > 1 ? audits[audits.length - 2] : null;
+      var now = audits[audits.length - 1], checks = CB.compare.siteChecks(d), was = checks.before;
       out.push({ key: 'health', label: 'Site health', value: String(Math.round(now.health_score)), change: was ? Math.round(now.health_score - was.health_score) : null,
-        unit: ' pts', note: (was ? 'since the check before' : 'out of 100') + (finite(now.pages_checked) ? ', from ' + plural(now.pages_checked, 'page', 'pages') : '') });
+        unit: ' pts', note: (was ? 'since the check before' : checks.since ? CB.compare.sinceText(checks.since) : 'out of 100') + (finite(now.pages_checked) ? ', from ' + plural(now.pages_checked, 'page', 'pages') : '') });
     }
     // Dated changes, counted once each (proof.js drops a logged change that repeats a finished to-do).
     var done = CB.proof ? CB.proof.changes(d).length : 0;

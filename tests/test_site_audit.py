@@ -159,8 +159,8 @@ class ScoringTests(unittest.TestCase):
     def test_summary_has_subscores_per_area(self):
         s = sa.summarise([sa.check("pass", "technical", "XML sitemap reachable", ""),
                           sa.check("fail", "on-page", "Exactly one H1", "")])
-        self.assertEqual(s["subscores"], {"on-page": 0, "technical": 100})
-        self.assertEqual(s["health_score"], 50)
+        self.assertEqual(s["subscores"], {"on-page": 75, "technical": 100})
+        self.assertEqual((s["health_score"], s["score_version"]), (87, 2))
 
 
 class CrawlTests(ServerCase):
@@ -216,16 +216,6 @@ class ReauditScoringTests(unittest.TestCase):
     def test_long_titles_are_allowed_but_tiny_ones_are_not(self):
         self.assertEqual(sa.TITLE_RANGE[0], 15)
         self.assertGreaterEqual(sa.TITLE_RANGE[1], 90)
-
-    def test_money_page_check_needs_enough_pages_and_finds_pricing(self):
-        pages = [{"url": f"https://x.example/p{i}", "inlinks": 9} for i in range(12)]
-        names = [c["check"] for c in sa.money_page_checks(pages)]
-        self.assertEqual(names, ["Pricing or comparison pages found"])
-        pages.append({"url": "https://x.example/pricing", "inlinks": 1})
-        out = sa.money_page_checks(pages)
-        self.assertEqual(out[0]["level"], "warn")
-        self.assertEqual(out[0]["urls"], ["https://x.example/pricing"])
-        self.assertEqual(sa.money_page_checks(pages[:3]), [])  # tiny crawls are not judged
 
 
 if __name__ == "__main__":

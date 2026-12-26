@@ -75,7 +75,7 @@ def protect_run_summary(result: dict, tool: str = "scheduled_check") -> dict:
                       "open_todos", "updated", "due")
             protected["projects"] = [only_fields(p, fields) for p in result["projects"]] if result["projects"] is not None else None
         if "audits" in result:
-            protected["audits"] = [only_fields(a, ("date", "health_score")) for a in result["audits"]]
+            protected["audits"] = [only_fields(a, ("date", "health_score", "score_version")) for a in result["audits"]]
         if "snapshots" in result:
             fields = ("saved_on", "prompts", "recommendation_share", "rs_low", "rs_high", "reputation_share",
                       "judged", "unjudged", "read_in_full")

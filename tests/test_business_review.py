@@ -16,6 +16,7 @@ import fix_rules  # noqa: E402
 import models  # noqa: E402
 import site_audit as sa  # noqa: E402
 import site_queue  # noqa: E402
+import site_verdict  # noqa: E402
 import tools  # noqa: E402
 
 HOST = "plainfield.example"
@@ -165,11 +166,12 @@ class FixTests(unittest.TestCase):
 
     def test_every_check_of_the_site_audit_has_advice(self):
         folder = os.path.dirname(sa.__file__)
-        source = "".join(open(os.path.join(folder, f), encoding="utf-8").read() for f in ("site_audit.py", "site_blockers.py",
-                                                                                          "site_deep.py"))
+        source = "".join(open(os.path.join(folder, f), encoding="utf-8").read() for f in ("site_checks.py", "site_blockers.py",
+                                                                                          "site_deep.py", "site_verdict.py"))
         found = re.findall(r'check\([^"]*"(?:fail|warn|pass)"[^"]*(?:"(?:warn|pass|fail)"[^"]*)*"(?:technical|on-page|ai-search)",'
                            r'\s*f?"([^"{]+)', source)
         self.assertGreater(len(found), 60)
+        found += [*site_verdict.CRITICAL, "Site could not be read"]
         self.assertEqual([name for name in found if not fix_rules.how_to_fix(name)], [])
 
     def test_the_price_fix_does_not_name_a_page_the_site_may_not_have(self):

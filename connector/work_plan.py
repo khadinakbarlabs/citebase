@@ -10,6 +10,7 @@ import history
 import drop_diagnosis
 import insights
 import keyword_map
+import site_todos
 import storage
 import work_actions
 import work_alerts
@@ -42,8 +43,8 @@ PRIORITY = {"fail": "high", "warn": "medium"}
 
 
 def _item(slug, bucket, title, why, how, *, source, observed_on=None, pages=None, url=None, priority="medium",
-          next_step=None):
-    return {"id": work_insights._id(slug, "plan", bucket, title, *(pages or [])), "title": title, "why": why,
+          next_step=None, ident=None):
+    return {"id": ident or work_insights._id(slug, "plan", bucket, title, *(pages or [])), "title": title, "why": why,
             "how": how, "source": source, "observed_on": observed_on, "pages": pages or [], "evidence_url": url,
             "priority": priority, "next_step": next_step}
 
@@ -53,11 +54,15 @@ def _audit_items(slug, audit):
     for p in audit.get("problems", []):
         bucket = "on_page" if p.get("area") in ("on-page", "ai-search", "content") else "technical"
         pages = sorted({work_insights._url(u) for u in p.get("example_urls") or []} - {""})
-        items[bucket].append(_item(
-            slug, bucket, p.get("check") or "Site finding", p.get("detail") or "Found in the latest site audit.",
-            "Fix it on the listed pages, then run the site audit again to confirm.",
+        check = p.get("check") or "Site finding"
+        where = "Fix it on the pages listed here" if pages else "Fix it"
+        items[bucket].append({**_item(
+            slug, bucket, site_todos.title(check),
+            site_todos.reason(check) or p.get("detail") or "Found in the latest site audit.",
+            site_todos.advice(check, p.get("how_to_fix")) or f"{where}, then run the site audit again to confirm.",
             source="Site audit", observed_on=audit.get("date"), pages=pages, url=pages[0] if pages else None,
-            priority=PRIORITY.get(p.get("level"), "low"), next_step="action_save"))
+            priority=PRIORITY.get(p.get("level"), "low"), next_step="action_save", ident=site_todos.finding_id(check)),
+            "check": check})
     return items
 
 

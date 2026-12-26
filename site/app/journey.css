@@ -278,3 +278,10 @@ body .pc-tools .project-tool-list{left:auto;right:0;top:calc(100% + 4px);min-wid
   .cx-tile .cx-name h4{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 }
 .cx-you-lab{transform:translateX(calc(-100% - 8px))}
+/* On the narrowest phones the buttons take a line of their own, so a name keeps its words whole. */
+@media (max-width:400px){
+  .cx-tile .cx-name{grid-column:2 / 4}
+  .cx-tile .cx-name h4{overflow-wrap:break-word}
+  .cx-tile .cx-act{grid-column:2 / 4;grid-row:4;justify-self:start}
+  .cx-step + .cx-step::before{width:12px}
+}

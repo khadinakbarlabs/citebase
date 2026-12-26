@@ -8,6 +8,7 @@ from test_site_audit_hardening import html_response  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import site_audit as sa  # noqa: E402
+import site_checks  # noqa: E402
 
 CHECK = "Snippets allowed (no nosnippet / max-snippet:0)"
 WORDS = " ".join(f"w{i}" for i in range(400))
@@ -27,7 +28,7 @@ def analyse(robots=None, header=None):
 
 
 def snippet_checks(pages):
-    return [c for c in sa.ai_search_checks({"signals": {}}, pages) if c["check"] == CHECK]
+    return [c for c in site_checks.ai_search_checks(pages) if c["check"] == CHECK]
 
 
 class DetectionTests(unittest.TestCase):

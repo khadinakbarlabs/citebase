@@ -103,8 +103,8 @@ class SpeedTests(unittest.TestCase):
         self.assertEqual((level, asked), ("pass", ["/p3", "/p3"]))
         self.assertEqual([p["ttfb_ms"] for p in audit["pages"] if p["url"].endswith("/p3")], [200])
 
-    def test_a_page_that_is_slow_on_its_own_stays_slow(self):
-        self.assertEqual(self.crawl({"/p3": 1400}, alone=1300)[0], "warn")
+    def test_pages_that_are_slow_on_their_own_stay_slow(self):
+        self.assertEqual(self.crawl({f"/p{n}": 1400 for n in range(6)}, alone=1300)[0], "warn")
 
     def test_at_most_three_pages_are_timed_again(self):
         slow = {f"/p{n}": 1400 for n in range(9)}

@@ -20,7 +20,7 @@ GENERIC = _words("""
     site solution solutions special specials standard start started status store stores style styles subscription summary
     support system team teams the their this to today tool tools top training try tutorials type types update updates upgrade use
     user users version video videos view web website welcome what with work works workspace you your activity account
-    accounts dashboard dashboards demo demos example examples sample samples test tests notifications profile profiles inbox
+    accounts dashboard dashboards testing demo demos example examples sample samples test tests notifications profile profiles inbox
     featured deal deals cyberdeals cyber monday friday clearance outlet call bestseller bestsellers seller sellers arrival
     arrivals drop drops exclusive exclusives limited international prev previous
     restock restocks restocked treatment treatments procedures conditions specialties specialities areas area practice
@@ -111,6 +111,8 @@ NOT_HIRED = _words("charity foundation nonprofit museum school academy college h
 # On its own such a word tells one make of a thing from another: 'Steel' is a steel something.
 VARIANTS = _words("""original classic steel walnut wood glass black white silver gold copper mini large small medium xl lite
     premium standard plus pro basic deluxe""")
+# 'Dale Plumbing' and 'Hill Dental' are visited or come to the house, although the word names the trade and not the firm.
+TRADE_NAMES = _words("plumbing heating roofing landscaping flooring joinery carpentry plastering dental orthodontic veterinary")
 VISITED = _words("dentist orthodontist plumber electrician roofer locksmith optician osteopath chiropractor physiotherapist")
 BUILDS_HOUSES = _words("house houses home homes custom deck kitchen boat pool garden extension loft new-build")
 # On their own in front of such a noun these still leave it wide open: 'mobile app', 'online platform', 'new company'.
@@ -193,7 +195,7 @@ kids|baby|standard|classic|basic|residential products|commercial products|mobile
 strategy|design|development|research|delivery|hire|testing|planning|advice|treatments|corporate|individuals|private client|
 business services|personal services|other services|specialty care|company|general|apparel|clothing|gear|decor|toys|books|
 wellness|services|products|security|integration|automation|
-technical|product|creative|legal|medical|financial|content""".replace("\n", "").split("|"))
+technical|product|creative|organic|brand|web|experience|data|innovation|transformation|legal|medical|financial|content""".replace("\n", "").split("|"))
 SEASONS = _words("holiday holidays winter summer spring autumn fall christmas xmas easter halloween seasonal")
 # Written in capitals even in a calm sentence.
 ACRONYMS = _words("""

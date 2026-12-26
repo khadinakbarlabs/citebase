@@ -61,7 +61,7 @@ function rig({projects = [], fail = () => {}, losesCheck = () => false, work = t
     setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
   const window = {CB};
   const context = vm.createContext({window, URL, Intl, localStorage, Date, crypto, TextEncoder, BroadcastChannel: class {}});
-  for (const file of ['session.js', 'business-model.js', 'question-drafts.js', 'audit-words.js', 'setup-report-model.js', 'business-saver.js', 'setup-draft.js', 'setup-save.js']) {
+  for (const file of ['session.js', 'business-model.js', 'question-drafts.js', 'audit-words.js', 'site-findings.js', 'host-name.js', 'setup-report-model.js', 'business-saver.js', 'setup-draft.js', 'setup-save.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   const S = CB.setupModel, said = [], kept = [];

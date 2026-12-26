@@ -636,7 +636,8 @@ class ToolTests(unittest.TestCase):
     def test_a_paid_reading_is_shown_even_when_it_cannot_be_saved(self):
         full = mock.AsyncMock(side_effect=ValueError("You already have 100 saved projects. Reuse one of them."))
         with serve(HOST, PIGEON), mock.patch.object(ai_model, "ask", return_value=(GOOD, 0.002)), \
-                mock.patch.object(business_ai, "answers", lambda domain: True), mock.patch.object(runner.hist, "save_audit", full):
+                mock.patch.object(business_ai, "answers", lambda domain: True), mock.patch.object(runner.hist, "save_audit", full), \
+                mock.patch.dict(os.environ, {"CITEBASE_ALLOW_MEMORY": "1"}):
             out = asyncio.run(runner.audit(f"https://{HOST}/", 5, "new project", ai_reading=True))
             self.assertTrue(out["business"]["ai"]["used"])
             self.assertIsNone(out["saved"])
@@ -647,8 +648,8 @@ class ToolTests(unittest.TestCase):
 
     def test_an_unreadable_site_costs_nothing(self):
         ask = mock.Mock()
-        with serve(HOST, PIGEON), mock.patch.object(ai_model, "ask", ask), self.assertRaises(ValueError):
-            tools.run_audit("https://nobody.example/", 15, ai_reading=True)
+        with serve(HOST, PIGEON), mock.patch.object(ai_model, "ask", ask):
+            self.assertIsNone(tools.run_audit("https://nobody.example/", 15, ai_reading=True)["business"])
         with serve(HOST, {}), mock.patch.object(ai_model, "ask", ask):
             self.assertIsNone(tools.run_audit(f"https://{HOST}/", 15, ai_reading=True)["business"])
         ask.assert_not_called()

@@ -19,7 +19,7 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     project = "bakery"
     first, second = "Which bakery delivers fresh bread?", "Where can I buy sourdough nearby?"
     panel = [{"prompt_id": f"q{i}", "prompt": text, "type": kind, "topic": topic}
-             for i, (text, kind, topic) in enumerate([(first, "awareness", "Delivery"), (second, "consideration", "Sourdough")], 1)]
+             for i, (text, kind, topic) in enumerate([(first, "awareness", "Croissants"), (second, "consideration", "Sourdough")], 1)]
     call("save_results", {
         "project": project, "panel": panel, "settings": {"country": "gb", "language": "en", "device": "mobile"},
         "brand": {"name": "Bakery", "domain": "bakery.example", "site": "https://bakery.example/",
@@ -82,7 +82,7 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     expect(editor.get_by_role("button", name="Edit question: " + reworded, exact=True)).to_be_focused()
     saved = setup()["questions"]
     assert [q["prompt"] for q in saved] == [reworded, second, added], saved
-    assert (saved[0]["type"], saved[0]["topic"]) == ("awareness", "Delivery") and saved[0]["prompt_id"] != "q1", saved[0]
+    assert (saved[0]["type"], saved[0]["topic"]) == ("awareness", "Croissants") and saved[0]["prompt_id"] != "q1", saved[0]
     assert sent("questions_update")[-1]["edit"] == [{"prompt_id": "q1", "prompt": reworded}]
 
     # Remove asks once, in the row; Keep changes nothing.
@@ -413,7 +413,7 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     said = editor.get_by_role("status")
     new = editor.get_by_label("New keyword", exact=True)
     expect(used).to_have_text("2 of 20")
-    expect(words).to_have_text(["Delivery", "Sourdough"])
+    expect(words).to_have_text(["Croissants", "Sourdough"])
 
     new.fill("x")
     editor.get_by_role("button", name="Add keyword", exact=True).click()
@@ -422,10 +422,10 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     new.press("Enter")
     expect(said).to_have_text("Saved")
     expect(used).to_have_text("3 of 20")
-    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery"])
+    expect(words).to_have_text(["Croissants", "Sourdough", "fresh bread delivery"])
     expect(new).to_be_focused()
     assert sent("onboarding_save")[-1] == {"revision": sent("onboarding_save")[-1]["revision"], "step": "terms", "manage": True,
-                                          "terms": ["Delivery", "Sourdough", "fresh bread delivery"]}
+                                          "terms": ["Croissants", "Sourdough", "fresh bread delivery"]}
 
     # Paste several: copies and too-short lines are counted and left out.
     editor.get_by_role("button", name="Paste several", exact=True).click()
@@ -437,32 +437,32 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     expect(said).to_have_text("Saved 1. 1 line is still in the box, not added.")
     expect(pasted).to_have_value("x")
     pasted.fill("")
-    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery", "rye bread"])
+    expect(words).to_have_text(["Croissants", "Sourdough", "fresh bread delivery", "rye bread"])
 
     # Remove: a keyword the project found comes back as a suggestion with one-tap Add; a typed one just goes.
-    editor.get_by_role("button", name="Remove keyword: Delivery", exact=True).click()
+    editor.get_by_role("button", name="Remove keyword: Croissants", exact=True).click()
     expect(said).to_have_text("Saved")
     expect(words).to_have_text(["Sourdough", "fresh bread delivery", "rye bread"])
     ideas = editor.get_by_role("list", name="Suggested keywords").get_by_role("button")
-    expect(ideas).to_have_text(["Delivery"])
+    expect(ideas).to_have_text(["Croissants"])
     editor.get_by_role("button", name="Remove keyword: rye bread", exact=True).click()
     expect(words).to_have_text(["Sourdough", "fresh bread delivery"])
-    expect(ideas).to_have_text(["Delivery"])
+    expect(ideas).to_have_text(["Croissants"])
     shot("keywords", editor)
     ideas.first.click()
     expect(said).to_have_text("Saved")
-    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery"])
+    expect(words).to_have_text(["Croissants", "Sourdough", "fresh bread delivery"])
     expect(editor.get_by_role("list", name="Suggested keywords")).to_have_count(0)
 
     # A reload shows the saved keywords. The tracked questions and the guided setup step did not move.
     page.reload()
     expect(used).to_have_text("3 of 20")
-    expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery"])
+    expect(words).to_have_text(["Croissants", "Sourdough", "fresh bread delivery"])
     after = setup()
-    assert tracked(after, "terms", "term") == ["Delivery", "Sourdough", "fresh bread delivery"], after["terms"]
+    assert tracked(after, "terms", "term") == ["Croissants", "Sourdough", "fresh bread delivery"], after["terms"]
     assert after["questions"] == questions and after["stage"] == stage, (after["stage"], stage)
     assert call("get_history", {"project": project})["panel_prompts"] == 5
-    assert work("research_get")["terms"] == ["Delivery", "Sourdough", "fresh bread delivery"]
+    assert work("research_get")["terms"] == ["Croissants", "Sourdough", "fresh bread delivery"]
     page.set_viewport_size(PHONE)
     fits_viewport(page)
     page.set_viewport_size(WIDE)

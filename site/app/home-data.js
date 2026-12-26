@@ -10,7 +10,7 @@
     // Google first page.
     topPosition: 10,
     // Ranking score for "Do this next". Higher shows first.
-    score: { setup: 100, approve: 90, alert: 85, overdue: 75, siteFail: 70, due: 60, review: 55, open: 50,
+    score: { setup: 100, approve: 90, alert: 85, overdue: 75, siteCritical: 95, siteFail: 70, due: 60, review: 55, open: 50,
       siteWarn: 40, opportunity: 35, again: 10 },
     nextCount: 3,
     // A big fall goes first on Home and stops "All done". Every number moves a little by itself, so each rule asks for a
@@ -78,15 +78,17 @@
   function siteScore(d) {
     var audits = (d.audits || []).filter(function (a) { return finite(a.health_score); }), cur = last(audits);
     var base = { key: 'site', label: 'Site health', unit: '/100' };
-    if (!cur) return Object.assign(base, { has: false, help: 'How easy your site is for Google and AI tools to read, out of 100.',
-      empty: 'Shows up after your first site check.' });
-    var prev = audits.length > 1 ? audits[audits.length - 2] : null, change = prev ? cur.health_score - prev.health_score : null;
+    var help = 'How easy your site is for Google and AI tools to read, out of 100.', unread = CB.siteFindings ? CB.siteFindings.unreadable(d.latest_audit) : null;
+    // The newest check could not read the site: an older number would say it is fine.
+    if (unread) return Object.assign(base, { has: false, none: 'Not read', help: help, empty: unread.title + '. ' + unread.next });
+    if (!cur) return Object.assign(base, { has: false, help: help, empty: 'Shows up after your first site check.' });
+    var checks = CB.compare.siteChecks(d), prev = checks.before, change = prev ? cur.health_score - prev.health_score : null;
     var v = cur.health_score, word = v >= HOME_RULES.siteGood ? ['Good', 'good'] : v >= HOME_RULES.siteFair ? ['Fair', 'warn'] : ['Poor', 'bad'];
     var pages = finite(cur.pages_checked) ? plural(cur.pages_checked, 'page', 'pages') : '';
     var problems = siteProblems(d), left = problems.length ? ' · ' + plural(problems.length, 'fix', 'fixes') + ' left' : '';
     return Object.assign(base, { has: true, value: v, word: word[0], tone: word[1], change: change, pages: pages,
-      changeText: (change == null ? 'First site check' : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change)) + ' since last check') + (pages ? ' · from ' + pages : '') + left,
-      trend: audits.map(function (a) { return a.health_score; }), max: 100, date: cur.date,
+      since: checks.since, changeText: (change == null ? CB.compare.sinceText(checks.since) || 'First site check' : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change)) + ' since last check') + (pages ? ' · from ' + pages : '') + left,
+      trend: checks.same.map(function (a) { return a.health_score; }), max: 100, date: cur.date,
       help: 'How easy your site is for Google and AI tools to read. ' + HOME_RULES.siteGood + ' or more is good.' +
         (cur.pages_checked === 1 ? ' A score from 1 page says little about a whole site.' : '') });
   }
@@ -98,10 +100,17 @@
   function scores(d) { return [aiScore(d), googleScore(d), siteScore(d)]; }
 
   /* ---------- one sentence about the week ---------- */
-  function latestDate(d) {
-    var dates = [(last(d.snapshots || []) || {}).saved_on, (last(d.audits || []) || {}).date, (d.ranks || {}).saved_on]
-      .filter(function (x) { return typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x); }).sort();
-    return last(dates);
+  function latestDates(d) {
+    return [['AI check', (last(d.snapshots || []) || {}).saved_on], ['site check', (last(d.audits || []) || {}).date], ['Google check', (d.ranks || {}).saved_on]]
+      .filter(function (x) { return typeof x[1] === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x[1]); }).sort(function (a, b) { return a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0; });
+  }
+  function latestDate(d) { var newest = latestDates(d)[0]; return newest ? newest[1] : undefined; }
+  // "Last site check Dec 26 · last AI check Dec 20": which check a date belongs to, so an old AI number never looks new.
+  function lastChecks(d) {
+    var days = latestDates(d).map(function (x) { return [x[0], CB.days.saved(x[1])]; });
+    if (!days.length) return '';
+    if (days.every(function (x) { return x[1] === days[0][1]; })) return 'Last check ' + CB.day(days[0][1]);
+    return days.filter(function (x, i) { return i === 0 || x[0] === 'AI check'; }).map(function (x, i) { return (i ? 'last ' : 'Last ') + x[0] + ' ' + CB.day(x[1]); }).join(' · ');
   }
   function weekSentence(d, list) {
     list = list || scores(d);
@@ -207,23 +216,23 @@
     });
   }
   function siteItems(d) {
-    var problems = siteProblems(d);
+    var audit = d.latest_audit, F = CB.siteFindings, problems = siteProblems(d);
     if (!problems.length) return [];
-    var fails = problems.filter(function (p) { return p.level === 'fail'; }), main = fails[0] || problems[0];
-    return [item({ id: 'site-fixes', score: fails.length ? HOME_RULES.score.siteFail : HOME_RULES.score.siteWarn,
-      title: 'Fix ' + plural(problems.length, 'site problem', 'site problems') + ' Google and AI tools can see',
-      text: main.detail || main.check || 'The latest site check found pages to fix.', help: fails.length ? 'Big help' : 'Some help',
-      time: '15 min', action: { label: 'See fixes', section: 'site' } })];
+    var unread = F.unreadable(audit), main = F.list(Object.assign({}, audit, { problems: problems }))[0], points = HOME_RULES.score;
+    if (unread || main.critical) return [item({ id: 'site-fixes', score: points.siteCritical, title: unread ? unread.title : main.title,
+      text: unread ? unread.next : main.fix, help: 'Big help', time: '', action: { label: unread ? 'See the site check' : 'See fixes', section: 'site' } })];
+    return [item({ id: 'site-fixes', score: main.first ? points.siteFail : points.siteWarn, title: 'Fix ' + plural(problems.length, 'site problem', 'site problems') + ' Google and AI tools can see',
+      text: 'First: ' + main.title + '.' + (main.fix ? ' ' + main.fix : ''), help: main.first ? 'Big help' : 'Some help', time: '', action: { label: 'See fixes', section: 'site' } })];
   }
-  var FOCUS = { review: ['review', 'Some help', '5 min'], overdue: ['overdue', 'Big help', '15 min'], open: ['open', 'Some help', '15 min'],
-    opportunity: ['opportunity', 'Some help', '20 min'] };
+  // No time beside these: nobody measured how long somebody's own to-do takes.
+  var FOCUS = { review: ['review', 'Some help'], overdue: ['overdue', 'Big help'], open: ['open', 'Some help'], opportunity: ['opportunity', 'Some help'] };
   // skip: record ids the "Needs your yes" queue already lists.
   function focusItems(focus, skip) {
     skip = skip || [];
     return ((focus && focus.items) || []).filter(function (x) { return x && FOCUS[x.priority] && x.title && skip.indexOf(x.record_id) < 0; }).map(function (x, i) {
       var f = FOCUS[x.priority];
       return item({ id: 'focus-' + x.record_id, score: HOME_RULES.score[f[0]] - i * 0.01, title: x.title,
-        text: x.next_step || x.reason || '', help: f[1], time: f[2],
+        text: x.next_step || x.reason || '', help: f[1], time: '',
         action: { label: x.kind === 'action' ? 'Open to-do' : 'Open', section: x.kind === 'action' ? 'todo' : 'evidence', query: 'record=' + encodeURIComponent(x.record_id) } });
     });
   }
@@ -231,7 +240,7 @@
     // Projects without project work keep a simple to-do list in their history.
     return (d.todo || []).filter(function (t) { return t && t.status === 'open' && t.step; }).slice(0, 3).map(function (t, i) {
       return item({ id: 'todo-' + i, score: HOME_RULES.score.open - i * 0.01, title: t.step, text: t.evidence || 'Open your to-do list to work on it or mark it done.',
-        help: 'Some help', time: '15 min', action: { label: 'Open to-do', section: 'todo' } });
+        help: 'Some help', time: '', action: { label: 'Open to-do', section: 'todo' } });
     });
   }
   function dueItems(d) {
@@ -283,11 +292,19 @@
   }
 
   /* ---------- plain-text update for an AI assistant ---------- */
+  // One score as a sentence somebody can forward: no arrows, no short forms.
+  function scoreSentence(sc) {
+    if (!sc.has) return sc.label + ': ' + (sc.none ? sc.none.toLowerCase() + '. ' + sc.empty : 'not measured yet.');
+    var moved = !sc.change ? (sc.change === 0 ? ' The same as the check before.' : '')
+      : ' ' + (sc.change > 0 ? 'Up ' : 'Down ') + plural(Math.abs(sc.change), 'point', 'points') + ' since the check before' + (sc.clear === false ? ', which can be chance.' : '.');
+    if (sc.key === 'google') return sc.label + ': ' + sc.value + ' of ' + plural(sc.total, 'search', 'searches') + '.' +
+      (sc.gained || sc.lost ? ' ' + [sc.gained ? sc.gained + ' new' : '', sc.lost ? sc.lost + ' lost' : ''].filter(Boolean).join(' and ') + ' since the check before.' : '');
+    if (sc.key === 'site') return sc.label + ': ' + sc.value + ' out of 100, ' + sc.word.toLowerCase() + '.' + (moved || (sc.since ? ' ' + CB.compare.sinceText(sc.since) + '.' : ''));
+    return sc.label + ': in ' + sc.value + '% of answers.' + moved;
+  }
   function copyText(name, d, list, next, waiting) {
-    var lines = ['Citebase update for ' + name + (latestDate(d) ? ' (last check ' + latestDate(d) + ')' : ''), '', weekSentence(d, list), ''];
-    list.forEach(function (sc) {
-      lines.push('- ' + sc.label + ': ' + (sc.has ? sc.value + (sc.unit || '') + ' (' + sc.word + '). ' + sc.changeText + '.' : sc.none ? 'not judged. ' + sc.empty : 'not measured yet.'));
-    });
+    var lines = ['Citebase update for ' + name + (latestDate(d) ? '. ' + lastChecks(d).replace(' · ', ', ') + '.' : ''), '', weekSentence(d, list), ''];
+    list.forEach(function (sc) { lines.push('- ' + scoreSentence(sc)); });
     if (waiting && waiting.total) {
       lines.push('', 'Needs my yes (' + waiting.total + '):');
       waiting.groups.forEach(function (g) { g.items.forEach(function (x) { lines.push('- ' + x.title + (x.where ? ' (' + x.where + ')' : '')); }); });
@@ -299,6 +316,6 @@
     return lines.join('\n');
   }
 
-  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, latestDate: latestDate, bigFalls: bigFalls, drops: drops, nextSteps: nextSteps,
+  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, latestDate: latestDate, lastChecks: lastChecks, bigFalls: bigFalls, drops: drops, nextSteps: nextSteps,
     rivals: rivals, pipeline: pipeline, copyText: copyText, siteProblems: siteProblems };
 })();

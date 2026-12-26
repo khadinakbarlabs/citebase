@@ -6,7 +6,7 @@ from collections import Counter
 
 import tools  # noqa: F401  (puts the shared scripts folder on the import path)
 import site_words as sw
-from business_country import ORIGIN, country_code
+from business_country import ORIGIN, _tells, country_code
 from site_business import link_group
 
 MAX_AUDIENCES = MAX_PLACES = 6
@@ -43,11 +43,19 @@ _NOT_PLACE = re.compile(r"\b(?:info|information|map|maps|parking|directions|bann
                         r"near me|details|worldwide|global|globally|international|nationwide|remote|online|everywhere)\b", re.I)
 _NOT_A_GROUP = re.compile(r"\bteam$|\b(?:with|to|of|by|in|on|at|from|that|who)\b", re.I)  # 'the disputes team' is their own
 _FOR = re.compile(r"^.{0,40}\b(?:for|für|pour|para)\s+(?=\w)|^(?:sector|secteur|settore|branche)\s+(?=\w)", re.I)
+# '48oz', 'XL' and 'Large' sit under 'Shop by size'. 'B2B teams' and 'K-12 schools' are customers.
+_SIZE = re.compile(r"\d|^(?:x*s|m|x*l|(?:extra )?(?:small|large)|medium|mini|regular|tall|petite|grande|one size|full size)$", re.I)
+_WITH_DIGIT = re.compile(r"\b(?:[bdc]2[bcg]|k-?12)\b", re.I)
+_THING = re.compile(r"\b(?:analytics|software|apps?|tools?|platforms?|crm|api|plugins?|dashboards?|reporting)$", re.I)
 _LEADING = re.compile(r"^(?:the|all|alle|any|our|other|many|more|most|over|modern|busy|growing|small and|these|those|"
                       r"and|or|every|today's|thousands of|leading|top|best|great|new|existing|seasoned|experienced|"
                       r"ambitious|serious|dedicated|professional|passionate|creative) ", re.I)
 _TOWN = {"gb": re.compile(r"(?:[,.\n]|^)\s*([A-Z][a-z]+(?:[ -][A-Z][a-z]+){0,2}),? +[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b"),
          "us": re.compile(r"(?:[,.\n]|\d)\s*([A-Z][a-z]+(?: [A-Z][a-z]+){0,2}),? +[A-Z]{2}\.?,? \d{5}\b")}
+
+# 'repairs in Elmville, Texas, and surrounding areas', 'Serving Leeds & the surrounding area'
+_AROUND = re.compile(r"\b(?:in|serving|servicing|supplying|covering|across|around)\s+((?-i:[A-Z][\w'’-]+(?: [A-Z][\w'’-]+){0,2}))"
+                     r"(?:,\s*(?-i:[A-Z][\w. ]{1,25}?))?,?\s+(?:and|&)\s+(?:the |its |all )?surrounding\b", re.I)
 
 
 # ---------------------------------------------------------------- customers and places
@@ -134,7 +142,20 @@ def audiences(pages: list[dict], pattern, *, english: bool = True) -> list[dict]
             name = _LEADING.sub("", name)
         if not all(sw.fold(part) in _GENERIC for part in re.split(r"\s+and\s+|\s*&\s*", name)):
             tidy.append((phrase(name) if english else name, url))
-    return _unique([(n, u) for n, u in tidy if _nameable(n, 5) and not _NOT_A_GROUP.search(n)], MAX_AUDIENCES)
+    return _unique([(n, u) for n, u in tidy if _nameable(n, 5) and not _NOT_A_GROUP.search(n) and not _is_a_size(n)
+                    and not (_THING.search(n) and not is_audience(n))], MAX_AUDIENCES)
+
+
+def _is_a_size(name: str) -> bool:
+    return bool(_SIZE.search(_WITH_DIGIT.sub("", name).strip()))
+
+
+def _towns_written(pages: list[dict]) -> list[tuple[str, str]]:
+    """Towns in an address or in 'Leeds and surrounding areas'. One deep page that names a town may speak of somebody else."""
+    found = [(match[1], page) for page in pages for rule in (_AROUND, *_TOWN.values())
+             for match in rule.finditer(page["facts"]["text"])]
+    often = Counter(town for town, _ in {(town, page["url"]) for town, page in found})
+    return [(town, page["url"]) for town, page in found if often[town] > 1 or _tells(page)]
 
 
 def places(pages: list[dict], owner: dict | None, kind: str, extra: list[str], pattern, *, brand: str = "",
@@ -142,14 +163,13 @@ def places(pages: list[dict], owner: dict | None, kind: str, extra: list[str], p
     """Towns, areas and countries the business says it serves, or the town of a business people visit."""
     home = pages[0]["url"] if pages else ""
     rows: list[tuple[str, str]] = []
-    here = kind in ("local", "services") or bool((owner or {}).get("local"))
+    here = kind in ("local", "services", "school") or bool((owner or {}).get("local")) and kind not in ("charity", "public")
     if owner and here and owner["address"].get("locality"):
         rows.append((owner["address"]["locality"], home))
     rows += [(area, home) for area in (owner or {}).get("areas", [])] + _group_links(pages, "place")
     rows += [(name, home) for name in extra]
     if here and not rows:
-        rows += [(match[1], page["url"]) for page in pages for rule in _TOWN.values()
-                 for match in rule.finditer(page["facts"]["text"])]
+        rows += _towns_written(pages)
     for page in pages:
         text = " ".join((page["title"], *page["h1"], page["description"]))
         rows += [(match[1].removeprefix("the "), page["url"]) for match in pattern.finditer(text)
