@@ -498,6 +498,25 @@ class Replies(Sending):
             row = await self.row(jo)
             self.assertEqual((row["suppressed"], "hold" in row), (stop, False))
 
+    async def test_a_question_about_one_contact_never_wipes_out_another(self):
+        ali, jo = await self.contact(), await self.contact("jo@example.org", project="bravo")
+        await self.send(ali, await self.approved(ali))
+        await self.work("outlook_replies_save", "bravo", replies=[{**self.reply(jo, "maybe_stop"), "from": "jo@example.org"}])
+        await self.work("outlook_replies_save", replies=[{**self.reply(ali, "maybe_stop", number=2), "from": "jo@example.org"}])
+        await self.no_stop(ali)
+        self.assertNotIn("hold", await self.row(ali))
+        self.assertIn("hold", await self.row(jo, "bravo"))
+        await self.no_stop(jo, "bravo")
+        self.assertNotIn("hold", await self.row(jo, "bravo"))
+
+    async def test_an_old_bounce_of_somebody_who_answered_later_changes_nothing(self):
+        pid = await self.contact()
+        await self.send(pid, await self.approved(pid))
+        rows = [self.reply(pid, "bounced", "2026-12-07", 1), self.reply(pid, "other", "2026-12-08", 2)]
+        await self.private.set(self.base() + ".outlook-replies", {"replies": [{**r, "source": "outlook"} for r in rows]})
+        self.assertEqual((await self.work("outlook_replies_save", replies=rows))["stopped"], 0)
+        self.assertFalse((await self.row(pid))["suppressed"])
+
     async def test_a_hold_that_comes_in_while_sending_stops_the_email(self):
         pid = await self.contact()
         draft, reserve = await self.approved(pid), offpage.reserve_send

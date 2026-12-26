@@ -83,6 +83,7 @@ test('an unclear wish is asked, never decided',()=>{
   'Please remove this contact','Do not reach out again','Please consider stopping these emails','Nehmen Sie uns von Ihrer Liste.','Bitte aus dem Verteiler nehmen','Lassen Sie mich in Ruhe','Schreibt mir nicht mehr',
   'N’écrivez plus.','N’envoyez plus rien','Enlevez-moi de la liste','Je ne souhaite pas recevoir vos e-mails','Por favor no escriban más.','No envíe más correos','No quiero recibir más correos','Sáquenme de su lista',
   'Cancellatemi dalla lista per favore','Non voglio più ricevere email','Não quero receber mais e-mails','Tire-me da lista','Haal mij van de lijst','Geen mail meer aub','لا تتصل بي','رجاء عدم المراسلة','مجھے ای میل نہ کریں','فہرست سے نکال دیں',
+  'Hey, don’t mail me about this, ok?','Never mail me again about this.','Hören Sie auf, mir zu schreiben','Pas intéressée','No molesten más','Mi cancelli dalla lista','Cancele minha inscrição','Schrijf me uit','الغاء الاشتراك من فضلك','براہ کرم بند کریں، شکریہ',
   'Verwijder mij','توقف عن مراسلتي من فضلك'])
   assert.equal(kind(text),'maybe_stop',text);
 });
@@ -96,6 +97,7 @@ test('a normal answer stays a normal answer, also with our own words quoted belo
   // The usual good answer to "one of your links is broken".
   'That looks quite good, send it over.','We can eliminate the old link and add yours.','No, thank you for reaching out! We will add it.','Der alte Link ist nicht mehr aktuell, danke!','Ich lösche den alten Link und setze Ihren.',
   'Je peux retirer l’ancien lien demain.','Nous allons supprimer le lien mort.','Gracias, eliminamos el enlace roto.','Certo, rimuovo il vecchio link.','Claro, vou remover o link antigo.','Dat artikel bestaat niet meer, maar deze wel.',
+  'Ich leite das an unseren Verteiler weiter.','Basta inviarmi il testo.','Basta enviar o texto.','No me interesa el pago, solo el estudio.','Me tire uma dúvida: qual é o link?','لا أريد مقابلا','Thanks for stopping by, lawyers love this.',
   'نعم، تم إلغاء الرابط القديم وسنضيف رابطكم','پرانا لنک بند کر دیا ہے، نیا بھیج دیں']) assert.equal(kind(text),'other',text);
 });
 test('a very long answer is read in no time',()=>{

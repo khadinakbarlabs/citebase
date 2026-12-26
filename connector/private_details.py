@@ -82,7 +82,12 @@ def _numbers(raw: str, before: str) -> str:
     opened = raw[:1] if raw.startswith("(") and ")" not in raw else ""  # "(0171 5551234)": the bracket is not the number's
     if _is_phone(raw[len(opened):], before):
         return opened + PHONE_HIDDEN
-    first = re.match(r"\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?=[\s,;/])", raw)  # 415-555-0123 24/7
+    if len(re.findall(r"\d", raw)) > 15 and (raw[0] in "+0(" or SAID_PHONE.search(before)):  # a phone number and something behind it
+        cuts = [m for m in re.finditer(r"\s+(?:[-–]\s+)?", raw) if _is_phone(raw[:m.start()], before)]
+        cut = next((m for m in cuts if raw[m.end()] in "+0(" or "\n" in m[0]), cuts[-1] if cuts else None)
+        if cut:
+            return PHONE_HIDDEN + cut[0] + _numbers(raw[cut.end():], "")
+    first = re.match(r"(?:\(?\d{3}\)?[-.]\s?\d{3}[-.]|\(\d{3}\) \d{3}[-. ])\d{4}(?=[\s,;/])", raw)  # 415-555-0123 24/7
     return PHONE_HIDDEN + _numbers_after(raw[first.end():]) if first and _is_phone(first[0], before) else raw
 
 

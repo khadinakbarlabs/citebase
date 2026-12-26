@@ -94,7 +94,7 @@ async def record(store, base: str, reply: dict) -> str | None:
     return "ask" if "hold" in system else "replied" if answered else None
 
 
-async def overlooked(store, base: str, reply: dict, before: str | None) -> bool:
+async def overlooked(store, base: str, reply: dict, before: str | None, saved: list) -> bool:
     """A version before this one saved "stop" as any other answer, and a bounce changed nothing. Is this such a reply?"""
     pid, kind = reply["prospectId"], reply["classification"]
     if kind == "maybe_stop":  # one that was asked about before is not asked again
@@ -102,7 +102,11 @@ async def overlooked(store, base: str, reply: dict, before: str | None) -> bool:
     else:
         people = {pid, outreach.prospect_id(reply["from"])} if kind == "unsubscribe" else {pid} if kind in STOPS else set()
         found = any([not await store.private.get("suppressed." + one) for one in people])
-    return found and bool(await store.read(outreach.prospect_key(base, pid)))
+    row = await store.read(outreach.prospect_key(base, pid)) if found else None
+    if row and kind == "bounced":  # they wrote from this address after that, so it does exist
+        return not any(r["prospectId"] == pid and r["from"] == row["email"] and r["receivedDate"] > reply["receivedDate"]
+                       and r["classification"] in ("other", "maybe_stop") for r in saved)
+    return bool(row)
 
 
 async def execute(project: str, operation: str, data: dict) -> dict:
@@ -132,7 +136,7 @@ async def execute(project: str, operation: str, data: dict) -> dict:
         # Oldest first, so the newest answer of a contact is the one that counts.
         for reply in sorted(cleaned, key=lambda r: r["receivedDate"]):
             if mark(reply["messageId"]) in known:
-                if await overlooked(store, base, reply, said.get(reply["messageId"])):
+                if await overlooked(store, base, reply, said.get(reply["messageId"]), [*saved, *cleaned]):
                     results.append(await record(store, base, reply))
                     late[reply["messageId"]] = reply["classification"]
                 continue

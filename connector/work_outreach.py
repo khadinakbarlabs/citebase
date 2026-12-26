@@ -222,6 +222,9 @@ async def ask(store, row, sender, reason, day, reply):
     waiting = await held(store, row) or {}
     people = list(dict.fromkeys([row["id"], prospect_id(sender), *waiting.get("people", [])]))[:MAX_ASKED]
     for pid in people:
+        note = await store.private.get(hold_key(pid)) if pid != row["id"] else None
+        if isinstance(note, dict) and note.get("reason") and note.get("reply") not in (reply, waiting.get("reply")):
+            continue  # a question of their own, that has to be answered where it was asked
         await hold(store, pid, {**noted, "people": people})
     return {**noted, "people": people}
 

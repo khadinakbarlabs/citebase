@@ -34,7 +34,9 @@ class Hidden(unittest.TestCase):
                             ("call me on 22 123 456", f"call me on {PHONE}"), ("Phone Sam: 12 345 678", f"Phone Sam: {PHONE}"), ("Mobile (work) 98 765 432", f"Mobile (work) {PHONE}"),
                             ("Sam,+15550100199", f"Sam,{PHONE}"), ("Sam,0171 5550199", f"Sam,{PHONE}"), ("Tel.0171 5550199", f"Tel.{PHONE}"),
                             ("555-010-0199/555-010-0198", f"{PHONE}/{PHONE}"), ("555-010-0199 24/7", f"{PHONE} 24/7"),
-                            ("0171 5550199 / 0172 5550198", f"{PHONE} / {PHONE}"), ("0171/5550199", PHONE), ("138 0000 5678", PHONE), ("500-123-456", PHONE)):
+                            ("0171 5550199 / 0172 5550198", f"{PHONE} / {PHONE}"), ("0171/5550199", PHONE),
+                            ("0171 5550199 0172 5550198", f"{PHONE} {PHONE}"), ("0171 5550199\n0172 5550198", f"{PHONE}\n{PHONE}"), ("0171 5550199 - 0172 5550198", f"{PHONE} - {PHONE}"),
+                            ("+49 171 5550199 - 030 5550198", f"{PHONE} - {PHONE}"), ("0171 5550199 27.12.2026", f"{PHONE} 27.12.2026"), ("+44 20 7946 0958 (020) 7946 0959", f"{PHONE} {PHONE}"), ("138 0000 5678", PHONE), ("500-123-456", PHONE)):
             self.assertEqual(hide(text), shown)
         self.assertEqual(hide("phone no. 4500123456"), f"phone no. {PHONE}")
         self.assertEqual(hide("wa: https://wa.me/4917155512345"), f"wa: https://wa.me/{PHONE}")
@@ -48,7 +50,7 @@ class Hidden(unittest.TestCase):
                      "Invoice 2026-00123", "ISBN 978-3-16-148410-0", "SKU 0012345678", "https://acme.example/p/01715551234?x=5551234567",
                      "acme.example/item/0171-5551234", "www.acme.example/2026/11/03", "Follow @acme and medium.com/@jane.doe", "youtube.com/@acme.tv",
                      "Server 192.168.10.24", "Windows 10.0.26100.1234", "4 of 5, 20/30/40", "Open 9:00-17:00, 24/7", "Property 312345678",
-                     "Mobile traffic 1 250 000", "Phone sales 1 250 000 in 2026", "Mobile views 100 000 000", "100-200-300 employees", "0.123456789",
+                     "Mobile traffic 1 250 000", "sizes 320 480 1080 1920", "Rows 120 340 1500 900 12", "300 250 1250 970 250", "Phone sales 1 250 000 in 2026", "Mobile views 100 000 000", "100-200-300 employees", "0.123456789",
                      "Meet at noon, look at page two", "Order no. 555-010-0199", "Scores 10 20 30 40 50", "react@18.2", "best payroll app 2026", "", "7 of 12 answers"):
             self.assertEqual(hide(text), text)
 
