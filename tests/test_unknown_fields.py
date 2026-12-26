@@ -15,11 +15,6 @@ import test_first_day as day
 import work_actions
 
 MADE_UP = "made_up_field"
-# Built by the part of the release that owns the sending of emails. A test that starts to pass is taken off this list.
-WAITING = {"sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save",
-           "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim", "outreach_finish", "outreach_status",
-           "prospects_list", "prospect_save", "draft_save", "draft_approve", "digest_get", "digest_save", "digest_handoff",
-           "outlook_replies_save"}
 
 
 class TheWords(unittest.TestCase):
@@ -84,8 +79,7 @@ class EveryOperation(day.FirstDay):
         before = {store.name: dict(store.records) for store in self.account.stores.values()}
         said = await self.refusals()
         silent = {name: words for name, words in said.items() if f"'{MADE_UP}'" not in words}
-        self.assertEqual({k: v for k, v in silent.items() if k not in WAITING}, {})
-        self.assertEqual(sorted(WAITING - set(silent)), [], "these refuse it now: take them off the list")
+        self.assertEqual(silent, {})
         for name, words in said.items():
             if name not in silent:
                 self.assertRegex(words, "Use only the supported fields: ", name)

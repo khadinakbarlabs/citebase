@@ -391,7 +391,7 @@ class AfterADelete(CutOffSave):
 
     async def test_nothing_is_written_back(self):
         saves = {"content_draft_save": {"type": "answer_article", "title": "LATE", "body": "LATE words"},
-                 "prospect_save": self.CONTACT, "outreach_settings": {"dailyLimit": 10, "expected_revision": 0},
+                 "prospect_save": self.CONTACT, "outreach_settings": {"dailyCap": 10, "expected_revision": 0},
                  "digest_save": {"enabled": True, "recipients": ["late@example.org"], "muteUnchanged": True},
                  "outlook_replies_save": {"replies": []}, "brief_save": {"goal": "LATE", "expected_revision": 1},
                  "action_save": {"title": "LATE"}, "questions_update": {"add": ["Which LATE shop?"], "revision": 0},
