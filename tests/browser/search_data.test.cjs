@@ -35,7 +35,7 @@ test('a full sync says what changed, where from, and only what the numbers show'
  assert.ok(says.includes('good: 1 search moved into the top 10: “crm for teams”.'),says.join('\n'));
  assert.ok(says.includes('bad: 1 search fell out of the top 10: “best crm”.'),says.join('\n'));
  assert.ok(says.some(s=>s.startsWith('info: 2 searches show your site on page one or two but rarely get a click, led by “best crm”')),says.join('\n'));
- assert.ok(says.includes('info: 91% of search clicks in the last 28 days come from people who searched your name. Most visitors already knew you before searching.'),says.join('\n'));
+ assert.ok(says.includes('info: At least 11% of your 280 clicks in the last 28 days came from people who searched your name. Google does not show the searches behind 247 of them.'),says.join('\n'));
  assert.equal(says.length,6,'capped at six sentences');
 });
 
@@ -70,7 +70,12 @@ test('no page is blamed when none explains 40% of the change, or when a full top
 
 test('small changes and a start from zero are worded plainly',()=>{
  const steady=full();steady.previous.totals={clicks:275,impressions:5600};
- assert.equal(D.insights(D.prepare(steady,brand))[0].text,'Clicks held steady: 280, against 275 in the previous 28 days.');
+ assert.equal(D.insights(D.prepare(steady,brand))[0].text,'Clicks up 2%, which is normal: 280, against 275 in the previous 28 days.');
+ assert.deepEqual(plain(D.insights(D.prepare(steady,brand)).slice(0,1).map(i=>[i.big,i.label])),[['▲ 2%','clicks, normal']],'the same number as the Clicks tile');
+ steady.previous.totals={clicks:292,impressions:5600};
+ assert.equal(D.insights(D.prepare(steady,brand))[0].big,'▼ 4%');
+ steady.previous.totals={clicks:280,impressions:5600};
+ assert.deepEqual(plain(D.insights(D.prepare(steady,brand)).slice(0,1).map(i=>[i.big,i.label])),[['0%','clicks, steady']]);
  const fresh=full();fresh.previous.totals={clicks:0,impressions:0};
  assert.equal(D.insights(D.prepare(fresh,brand))[0].text,'Clicks went from 0 to 280 compared with the previous 28 days.');
 });
@@ -111,4 +116,36 @@ test('clicks Google does not list are counted so the gap can be explained',()=>{
  assert.equal(D.hiddenClicks(D.prepare(record({}),brand)),null);
  const many=Array.from({length:1000},(_,i)=>({term:'q'+i,clicks:1,impressions:10,position:9}));
  assert.equal(D.hiddenClicks(D.prepare(record({rows:many,totals:{clicks:1200,impressions:20000}}),brand)).capped,true);
+});
+
+test('a site that Google has known for less than two periods is not compared, and the page says when it will be',()=>{
+ const flat=(from,count)=>({...full(),observed_at:day(58),daily:days(Math.max(28,from),Math.min(28,from+count-28),10),
+  previous:{...full().previous,daily:from<28?days(from,28-from,10):[],totals:{clicks:Math.max(0,28-from)*10,impressions:9}}});
+ const model=D.prepare(flat(17,39),brand);
+ assert.equal(model.previous,null,'11 of 28 days is no period to compare with');
+ assert.doesNotMatch(D.insights(model).map(i=>i.big+i.text).join(),/211|up |more often|▲/);
+ assert.equal(model.comparedFrom,day(17+55+3),'two full periods after its first day, and Google is 3 days behind');
+ assert.equal(D.range(model,28).comparedFrom,day(75));assert.equal(D.range(model,28).prevTotals,null);
+ const first=D.prepare(flat(55,1),brand);
+ assert.equal(first.previous,null);assert.equal(D.range(first,7).prevTotals,null,'the last 7 days have no 7 days before them either');
+ assert.equal(D.range(first,7).comparedFrom,day(55+13+3));
+ assert.ok(D.prepare(flat(0,56),brand).previous);
+});
+test('a quiet site that Google has known for longer is compared as before',()=>{
+ const quiet=full();quiet.previous.daily=days(9,19,12);
+ assert.equal(D.prepare(quiet,brand).previous,null);
+ quiet.history_monthly=[{month:'2025-10',clicks:0,impressions:4},{month:'2025-12',clicks:3,impressions:40}];
+ assert.ok(D.prepare(quiet,brand).previous);assert.equal(D.prepare(quiet,brand).comparedFrom,null);
+ delete quiet.history_monthly;quiet.history={months:[{month:'2025-11',clicks:1,impressions:9}]};
+ assert.ok(D.prepare(quiet,brand).previous);
+});
+test('the share of clicks from your name is counted over all clicks, as in the search history',()=>{
+ const r={...full(),rows:[{term:'acme crm',clicks:240,impressions:900,position:1},{term:'best crm',clicks:60,impressions:900,position:9}],totals:{clicks:1000,impressions:9000}};
+ const says=plain(D.insights(D.prepare(r,brand))).find(i=>/your name/.test(i.label));
+ assert.deepEqual([says.big,says.label],['24%','or more searched your name']);
+ assert.equal(says.text,'At least 24% of your 1,000 clicks in the last 28 days came from people who searched your name. Google does not show the searches behind 700 of them.');
+ r.totals={clicks:300,impressions:9000};
+ const all=plain(D.insights(D.prepare(r,brand))).find(i=>/your name/.test(i.label));
+ assert.deepEqual([all.big,all.label],['80%','searched your name']);
+ assert.equal(all.text,'80% of your 300 clicks in the last 28 days came from people who searched your name. Most visitors already knew you.');
 });

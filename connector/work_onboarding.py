@@ -361,6 +361,9 @@ def reworded(questions, edit, remove):
     return out
 
 
+MAX_RETIRED = 400
+
+
 def edit_questions(questions, data):
     """Add, remove or reword tracked questions. Reports compare only the questions both rounds share, so this stays fair."""
     work.valid_keys(data, ("revision", "add", "remove", "edit"))
@@ -545,8 +548,19 @@ async def publish_questions(be, project, panel, state):
     if not panel:
         panel = await history.first_panel(be, project, questions)
     if panel != questions:
+        await retire(be, project, panel, questions)
         await be.set(storage.key(project, "panel"), questions)
     return state
+
+
+async def retire(be, project, panel, questions):
+    """Remembers questions that are no longer asked, so an older check keeps the number it had with them."""
+    meta = await history._require_project(project)
+    asked = {q["prompt_id"] for q in questions}
+    gone = {q["prompt_id"]: q for q in [*saved_records.panel(meta.get("retired"))[0], *panel] if q["prompt_id"] not in asked}
+    retired = list(gone.values())[-MAX_RETIRED:]
+    if retired != (meta.get("retired") or []):
+        await be.set(storage.key(project, "meta"), {**meta, "retired": retired})
 
 
 async def execute(project, operation, data):

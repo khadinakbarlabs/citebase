@@ -53,7 +53,7 @@
     site_changes: { since: '2026-12-12', fixed: ['Missing meta descriptions', 'AI bots blocked in robots.txt', 'No FAQ schema'], 'new': ['Slow main image'], still_open: ['Thin pricing page'] },
     experiments: [{ date: '2026-12-20', action: 'Published "Payroll for 10-person teams" guide', mechanism: 'Answers a buying question directly' },
       { date: '2027-01-08', action: 'Got listed on a comparison page', mechanism: 'Site cited for rivals in 6 answers' },
-      { date: '2027-01-22', action: 'Published 3 site fixes from the January site check', mechanism: 'Clearer titles and FAQ markup on the pricing pages' }],
+      { date: '2027-01-22', action: 'Published 3 site fixes from the last site check', mechanism: 'Clearer titles and FAQ markup on the pricing pages' }],
     settings: { country: 'us', language: 'en', frequency: 'monthly' },
     todo: [{ step: 'Unblock GPTBot and PerplexityBot', status: 'done', updated: '2026-11-20' }, { step: 'Add FAQ schema to the pricing page', status: 'done', updated: '2026-12-02' },
       { step: 'Pitch capterra.com for the payroll comparison', status: 'open', updated: '2027-02-14',

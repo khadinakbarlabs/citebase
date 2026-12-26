@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.19
+- The words of an answer decide whether AI recommends you. A list that only names you, a comparison or a warning is no recommendation, and a clear pick counts also inside a table, a footnote or a sentence with links. Saved checks whose answers can be read again are counted once by the new rule, so some scores change. What you marked yourself stays as it is.
+- When the AI check read the whole answer, its verdict counts, with the words that show it. Citebase itself keeps only the start of an answer, and a recommendation often comes later. The first check that reads whole answers is compared with the one before on the part both saved, so the new way of reading never looks like growth. `since_last` says so in `saved_part_only`, and `read_in_full` counts such answers. The trend line, the shared report and the Google Sheets export keep the two ways of reading apart.
+- An answer whose wording cannot be judged is left out of the score and counted beside it, and a Google search without an AI answer no longer counts as an answer that leaves you out. `get_history` says for how many searches Google showed one in `no_ai_answer`.
+- A brand whose name is part of a longer name, or of another word, is no longer mixed up with it.
+- An old check keeps the number it had with the questions it asked, also when you remove or reword questions later. A change between two checks is counted on the questions both asked.
+- `since_last` says in `clear` whether a change is bigger than chance. "Named" is counted for each question, the same way as "recommended".
+- Slack tells good news about AI answers only when the change is bigger than chance. The alert about lost recommendations also comes when Google shows no AI answer for one of the searches that week.
+- `save_results` warns when a round then mixes answers to current questions with answers to questions no longer asked.
+- Dashboard: "Growing", "Dropping", "What worked", the green and red arrows and the notice about a big fall show only for a change bigger than chance. A smaller one reads "No clear change".
+- Dashboard: one change has one number on every page, percentage bars run from 0 to 100, and each share says what it counts.
+- Dashboard: Competitors shows its ranking with your own place marked, and the table fits small phones.
+- Dashboard: no "All done" beside a number that went down, and one state for each to-do.
+- Dashboard: the Google page compares only full periods and counts searches for your name one way.
+- Dashboard: saved moments show your own day, and schedules the day of their own clock.
+- Dashboard: the sample keeps what you type while you look around, and a practice setup asks before it closes.
+
 ## 0.5.18
 - Two saves in one project at the same moment are both kept, also when one is an automatic check. They take turns, in every process of Citebase.
 - `save_results` and `audit_site` refuse details that belong to another business than the saved project, and name both. A project of its own name takes them. New field `brand.replaces` moves a project to a new address on purpose.

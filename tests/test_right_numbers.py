@@ -65,7 +65,7 @@ class LikeForLikeTests(Saved):
         h = self.save(rows("baseline", "chatgpt"), rows("later", "chatgpt") + rows("later", "claude", {"p1", "p2"}))
         since = h["snapshots"][-1]["since_last"]
         self.assertEqual((since["change"], since["engines_new"]), (0, ["claude"]))
-        self.assertEqual(since["mentioned"], {"before": 0, "now": 0})
+        self.assertEqual(since["mentioned"], {"before": 0, "now": 0, "clear": False})
 
     def test_nothing_shared_gives_no_change(self):
         since = self.save(rows("baseline", "chatgpt", {"p1"}), rows("later", "claude", {"p1"}))["snapshots"][-1]["since_last"]
@@ -88,11 +88,11 @@ class RivalPlaceTests(Saved):
     def test_sixteen_rivals_ahead_make_you_seventeenth(self):
         board = self.save(rows("baseline", "chatgpt", {"p1"}, rivals=self.RIVALS))["rivals"]
         self.assertEqual((board["place"]["rank"], board["place"]["of"]), (17, 17))
-        self.assertEqual(len(board["brands"]), 13)  # the twelve most named, and you
+        self.assertEqual(len(board["brands"]), 17)  # every rival with its number, and you
         you = board["brands"][-1]
         self.assertTrue(you["you"])
         self.assertEqual(you["rank"], 17)
-        self.assertEqual([b["rank"] for b in board["brands"][:12]], list(range(1, 13)))
+        self.assertEqual([b["rank"] for b in board["brands"][:16]], list(range(1, 17)))
 
     def test_place_moves_only_on_what_both_checks_have(self):
         board = self.save(rows("baseline", "chatgpt", {"p1", "p2"}) + rows("baseline", "gemini", rivals="Rival 01"),
@@ -212,7 +212,7 @@ class OtherLanguageTests(Saved):
 
     def test_an_unread_answer_is_left_out_of_the_share(self):
         out = self.imported([PICKS["de"], NOT_PICKS["de"][1], NOT_PICKS["de"][1]])
-        self.assertTrue(any("cannot judge yet" in n for n in out["notes"]))
+        self.assertTrue(any("could not be judged" in n for n in out["notes"]))
         h = run(hist.history("north"))
         snap = h["snapshots"][-1]
         self.assertEqual((snap["judged"], snap["unjudged"], snap["recommendation_share"]), (1, 2, 1.0))

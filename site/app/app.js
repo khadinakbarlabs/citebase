@@ -37,10 +37,11 @@
     }));
   }
   function legend(items) { return h('div', { class: 'legend' }, items.map(function (it) { return h('span', {}, h('i', { class: it[1] }), it[0]); })); }
-  function arrow(dlt, unit) {
+  // clear === false: the move can be chance, so it is grey.
+  function arrow(dlt, unit, clear) {
     if (!Number.isFinite(dlt)) return h('span', { class: 'flat', text: '–' });
     if (!Math.round(dlt)) return h('span', { class: 'flat', text: '= same' });
-    return h('span', { class: 'delta ' + (dlt > 0 ? 'up' : 'down'), text: (dlt > 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(dlt)) + (unit || '') });
+    return h('span', { class: clear === false ? 'flat' : 'delta ' + (dlt > 0 ? 'up' : 'down'), text: (dlt > 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(dlt)) + (unit || '') });
   }
   function tableToggle(chart, table) {
     var holder = h('div', {}, chart), on = false;
@@ -206,10 +207,10 @@
         h('span', { class: 'portfolio-score' }, h('b', { text: String(score) }), h('span', { text: '/100' }),
           Number.isInteger(p.pages_checked) ? h('small', { class: 'portfolio-pages', text: CB.pagesRead(p.pages_checked) }) : null,
           h('meter', { min: '0', max: '100', low: '60', high: '80', optimum: '100', value: String(score), 'aria-hidden': 'true' }))),
-      cell('Last site audit', p.last_site_check ? h('time', { datetime: p.last_site_check, text: day(p.last_site_check) }) :
+      cell('Last site audit', p.last_site_check ? h('time', { datetime: p.last_site_check, text: day(CB.days.saved(p.last_site_check)) }) :
         h('span', { class: 'portfolio-missing', text: score === null ? 'None saved' : 'Date unavailable' })),
       cell('AI checks', h('span', { class: 'portfolio-rounds' }, h('b', { text: String(p.rounds || 0) }),
-        p.last_round_saved ? h('small', { text: short(p.last_round_saved), title: day(p.last_round_saved) }) : null)),
+        p.last_round_saved ? h('small', { text: short(CB.days.saved(p.last_round_saved)), title: day(CB.days.saved(p.last_round_saved)) }) : null)),
       h('td', { class: 'portfolio-links' }, h('div', { role: 'group', 'aria-label': 'Open sections for ' + name },
         section('site', 'Site audit'), section('answers', 'AI answers'), section('todo', 'To-do'))));
   }
@@ -390,7 +391,7 @@
     var moved = false;
     CB.tool('save_results', { project: shell.slug, brand: { name: name } }).then(function (r) {
       var c = r.rescored; moved = !!c && (c.recommended_before !== c.recommended_after || c.named_before !== c.named_after);
-      if (moved) recounts.set(id, { title: 'Your numbers were counted again', text: 'Citebase now counts answers more strictly. ' + CB.brandDetails.rescoreText(c) + ' Nothing was asked again.' });
+      if (moved) recounts.set(id, { title: 'Your numbers were counted again', text: CB.brandDetails.recountText(c) + ' Nothing was asked again.' });
     }, function () {
       recounts.set(id, { title: 'Your numbers still use the older counting', text: 'Citebase could not count your saved answers again. It tries once more the next time you open the dashboard.' });
     }).then(function () {
@@ -611,8 +612,8 @@
   function exportProject(slug, d, which, btn) {
     var pctValue = function (v) { return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 10 : ''; };
     if (which !== 'csv') CB.projectFile.download(slug, d, btn);
-    if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)'],
-      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts].concat(x.judged === 0 ? ['', '', ''] : [pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high)], [ pctValue(x.mentioned_rate), pctValue(x.cited_rate)]); }));
+    if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)', 'Answers judged', 'Read in full'],
+      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts].concat(x.judged === 0 ? ['', '', ''] : [pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high)], [ pctValue(x.mentioned_rate), pctValue(x.cited_rate), measured(x.judged) ? x.judged : '', measured(x.read_in_full) ? x.read_in_full : '']); }));
   }
 
   /* ---------- project overview ---------- */
@@ -710,6 +711,11 @@
           h('span', { class: 'engine-value', text: pct(value) }), h('span', { class: 'engine-arrow', 'aria-hidden': 'true', text: '→' })));
       })));
   }
+  // The move between the last two of these checks, when they are the two the other pages compare. null otherwise.
+  function latestMove(snaps) {
+    var moved = CB.compare.since(snaps), end = snaps.length - 1;
+    return moved && moved.now === snaps[end] && moved.before === snaps[end - 1] ? moved : null;
+  }
   function shareChart(snaps, engines, metric, compact, log) {
     var labels = snaps.map(CB.roundLabel), mname = METRICS.filter(function (m) { return m[0] === metric; })[0][1];
     var recommendation = metric === 'recommendation_share';
@@ -718,10 +724,11 @@
       return record[metric];
     }
     function hasRange(s) { return value(s, s) != null && rate(s.rs_low) && rate(s.rs_high) && s.rs_low <= s.rs_high; }
+    var breaks = recommendation ? snaps.map(function (x, i) { return i; }).filter(function (i) { return i && !CB.compare.sameCounting(snaps[i - 1], snaps[i], engines); }) : [];
     var series, band = null, leg;
     if (!engines || !engines.length) {
       series = [{ name: 'All AI tools', cls: 'cb', vals: snaps.map(function (x) { return value(x, x); }) }];
-      if (recommendation && snaps.every(hasRange)) band = { lo: snaps.map(function (x) { return x.rs_low; }), hi: snaps.map(function (x) { return x.rs_high; }) };
+      if (recommendation && !breaks.length && snaps.every(hasRange)) band = { lo: snaps.map(function (x) { return x.rs_low; }), hi: snaps.map(function (x) { return x.rs_high; }) };
       leg = legend([['All AI tools', 'cb']].concat(band ? [['Probably between', 'band']] : []));
     } else {
       series = engines.map(function (k) { return { name: CB.engine(k), cls: CB.ecls(k), vals: snaps.map(function (x) { return value(x, x.by_engine && x.by_engine[k]); }) }; });
@@ -735,24 +742,26 @@
     var placed = log && log.length ? CB.proof.place(log, snaps.map(function (x) { return x.saved_on; })) : [];
     var marks = CB.proof.chartMarks(placed);
     if (marks.length) leg.appendChild(h('span', {}, h('i', { class: 'mark' }), 'Change logged'));
+    if (breaks.length) leg.appendChild(h('span', { text: 'New line: answers read another way' }));
     // Scale the axis to the data (12 to 41% is drawn on 0 to 60%, not 0 to 100%).
     var tops = [].concat.apply([], series.map(function (se) { return se.vals; })).concat(band ? band.hi : []).filter(rate);
     var ceiling = [0.2, 0.4, 0.6, 0.8].filter(function (v) { return v >= Math.max.apply(null, tops.concat([0])) * 1.05; })[0] || 1;
-    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, max: ceiling, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
+    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, breaks: breaks, band: band, max: ceiling, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
       endLabels: !compact && series.length > 1,
-      tipTitle: function (i) { return CB.roundName(snaps[i]) + ' · ' + day(snaps[i].saved_on); },
+      tipTitle: function (i) { return CB.roundName(snaps[i]) + ' · ' + day(CB.days.saved(snaps[i].saved_on)); },
       tipExtra: function (i) { var x = snaps[i]; return (recommendation && !engines && hasRange(x) ? ['Probably between ' + pct(x.rs_low) + '–' + pct(x.rs_high)] : [])
         .concat(measured(x.prompts) ? [num(x.prompts) + ' buying questions'] : []).concat(recommendation && x.older_metric ? ['Earlier counting method'] : []); } }));
-    var rows = snaps.map(function (x, i) { var r = { round: CB.roundName(x) + (recommendation && x.older_metric ? ' (earlier method)' : ''), date: day(x.saved_on) }; series.forEach(function (se, j) { r['s' + j] = se.vals[i]; }); return r; });
+    var rows = snaps.map(function (x, i) { var r = { round: CB.roundName(x) + (recommendation && x.older_metric ? ' (earlier method)' : ''), date: day(CB.days.saved(x.saved_on)) }; series.forEach(function (se, j) { r['s' + j] = se.vals[i]; }); return r; });
     var tbl = CB.table([{ key: 'round', label: 'AI check' }, { key: 'date', label: 'Saved' }].concat(series.map(function (se, j) {
       return { key: 's' + j, label: se.name, num: true, render: function (r) { return pct(r['s' + j]); } }; })), rows, { plain: true });
     var t = tableToggle(chart, tbl);
     var sub = recommendation ? 'Average recommendation rate across buying questions.' : metric === 'mentioned_rate' ? 'Share of buying answers that name you.' : 'Share of buying answers that link your site.';
     if (recommendation && snaps.some(function (x) { return x.older_metric; })) sub += ' Earlier counting methods are excluded.';
+    if (breaks.length) sub += ' The line starts anew where the answers were read another way: in full, or only at their start. Full answers show more recommendations.';
     // One line over checks with different AI tools moves for that reason alone, so the page says it.
     var mixed = !(engines && engines.length) && snaps.some(function (x) { return (x.engines || []).slice().sort().join() !== (snaps[0].engines || []).slice().sort().join(); });
     if (mixed) sub += ' Not every check asked the same AI tools. Pick one AI tool to compare like with like.';
-    var list = series.length === 1 ? CB.proof.changeList(placed, series[0].vals, pct, function (v) { return v * 100; }) : null;
+    var list = series.length === 1 ? CB.proof.changeList(placed, series[0].vals, pct, recommendation && !(engines && engines.length) ? latestMove(snaps) : null, breaks) : null;
     return card(mname + ' over time', sub, list ? h('div', {}, t.body, list) : t.body, t.button);
   }
 
@@ -877,7 +886,7 @@
     if (!moved) return empty('Compare two AI checks', 'Every check reads 0% so far, so nothing has moved yet.');
     var a = h('select', { 'aria-label': 'First AI check' }), b = h('select', { 'aria-label': 'Second AI check' });
     snaps.forEach(function (x, i) {
-      var name = x.snapshot === 'baseline' ? 'Starting point (' + short(x.saved_on) + ')' : CB.roundName(x);
+      var name = x.snapshot === 'baseline' ? 'Starting point (' + short(CB.days.saved(x.saved_on)) + ')' : CB.roundName(x);
       a.appendChild(h('option', { value: String(i), selected: i === 0, text: name }));
       b.appendChild(h('option', { value: String(i), selected: i === snaps.length - 1, text: name }));
     });
@@ -885,11 +894,12 @@
     function draw() {
       CB.clear(out);
       var A = snaps[+a.value], B = snaps[+b.value], verdict;
-      var sameMethod = !A.older_metric && !B.older_metric && A.metric_version === B.metric_version;
+      var sameMethod = !A.older_metric && !B.older_metric && A.metric_version === B.metric_version, sameCounting = CB.compare.sameCounting(A, B);
       var sameCoverage = roundCoverage(A) === roundCoverage(B);
       if (A === B) verdict = ['info', 'Pick two different AI checks.'];
       else if (!sameMethod) verdict = ['warn', 'Different counting method. Rates shown separately.'];
-      else if (A.judged === 0 || B.judged === 0) verdict = ['warn', 'Citebase cannot judge the language of ' + (A.judged === B.judged ? 'these answers' : 'the answers in ' + CB.roundName(A.judged === 0 ? A : B)) + ' yet, so there is no score to compare.'];
+      else if (!sameCounting) verdict = ['warn', 'These checks did not read the same part of the answers, in full or only the start. Their recommendation rates are not compared.'];
+      else if (A.judged === 0 || B.judged === 0) verdict = ['warn', 'Citebase cannot judge the wording of ' + (A.judged === B.judged ? 'these answers' : 'the answers in ' + CB.roundName(A.judged === 0 ? A : B)) + ', so there is no score to compare.'];
       else if (!sameCoverage) verdict = ['warn', 'These checks asked different questions or AI tools, so the totals are not compared. A change shows only for an AI tool that was asked the same way in both.'];
       else if ([A.rs_low, A.rs_high, B.rs_low, B.rs_high].every(rate)) {
         verdict = ['info', 'The recommendation range was ' + pct(A.rs_low) + '–' + pct(A.rs_high) + ' in ' + CB.roundName(A) +
@@ -899,17 +909,20 @@
       out.appendChild(h('p', { class: 'verdict ' + verdict[0] }, verdict[0] === 'info' ? h('span', { class: 'sr-only', text: verdict[1] + ' ' }) : verdict[1],
         CB.hasProjectWork && project && A !== B ? h('a', { class: 'comparison-evidence', href: projectUrl(project, 'evidence') + '?view=changes', title: 'See the latest matched questions', text: 'Matched questions →' }) : null));
       function share(r) { return r && r.judged !== 0 ? r.recommendation_share : null; }
-      var rows = [{ name: 'All AI tools', same: sameCoverage, a: share(A), b: share(B), am: A.mentioned_rate, bm: B.mentioned_rate }];
+      var rows = [{ name: 'All AI tools', same: sameCoverage, a: share(A), b: share(B), ra: A, rb: B, am: A.mentioned_rate, bm: B.mentioned_rate }];
       engines.forEach(function (k) {
         var ea = (A.by_engine || {})[k], eb = (B.by_engine || {})[k];
-        if (ea || eb) rows.push({ name: CB.engine(k), same: JSON.stringify(toolCoverage(A, k)) === JSON.stringify(toolCoverage(B, k)), a: share(ea), b: share(eb), am: ea ? ea.mentioned_rate : null, bm: eb ? eb.mentioned_rate : null });
+        if (ea || eb) rows.push({ name: CB.engine(k), same: JSON.stringify(toolCoverage(A, k)) === JSON.stringify(toolCoverage(B, k)), a: share(ea), b: share(eb), ra: ea, rb: eb, am: ea ? ea.mentioned_rate : null, bm: eb ? eb.mentioned_rate : null });
       });
-      function chg(r, x, y) { return A !== B && sameMethod && r.same && rate(x) && rate(y) ? y - x : null; }
+      function pts(v) { return Math.round(v * 100); }
+      // Bigger than chance: the likely ranges of the two checks do not touch.
+      function apart(x, y) { return [x.rs_low, x.rs_high, y.rs_low, y.rs_high].every(rate) && (x.rs_low > y.rs_high || y.rs_low > x.rs_high); }
+      function chg(r, x, y, any) { return A !== B && sameMethod && (any || (r.ra === A ? sameCounting : CB.compare.sameReading(r.ra, r.rb))) && r.same && rate(x) && rate(y) ? y - x : null; }
       out.appendChild(CB.table([{ key: 'name', label: 'AI tool' },
         { key: 'a', label: CB.roundName(A), num: true, render: function (r) { return pct(r.a); } },
         { key: 'b', label: CB.roundName(B), num: true, render: function (r) { return pct(r.b); } },
-        { key: 'chg', label: 'Recommended (pts)', num: true, sortValue: function (r) { return chg(r, r.a, r.b); }, render: function (r) { var c = chg(r, r.a, r.b); return c == null ? '–' : arrow(c * 100, ''); } },
-        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r, r.am, r.bm); }, render: function (r) { var c = chg(r, r.am, r.bm); return c == null ? '–' : arrow(c * 100, ''); } }], rows, { plain: true }));
+        { key: 'chg', label: 'Recommended (pts)', num: true, sortValue: function (r) { return chg(r, r.a, r.b); }, render: function (r) { var c = chg(r, r.a, r.b); return c == null ? '–' : arrow(pts(r.b) - pts(r.a), '', apart(r.ra, r.rb)); } },
+        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r, r.am, r.bm, true); }, render: function (r) { var c = chg(r, r.am, r.bm, true); return c == null ? '–' : arrow(pts(r.bm) - pts(r.am), '', false); } }], rows, { plain: true }));
     }
     a.addEventListener('change', draw); b.addEventListener('change', draw); draw();
     return card('Compare two AI checks', 'Pick any two AI checks to see what moved, overall and per AI tool.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));
@@ -941,6 +954,7 @@
     // The saved list, with add, reword and remove, sits on this page, also for a project with no questions yet.
     // The Questions tile counts the tracked list, the same number as the editor's "N of 50".
     var onTracked = null, onCount = null, trackedCount = null;
+    var shownNote = h('p', { class: 'note q-shown', role: 'status', hidden: true });
     function counted(state) { trackedCount = CB.questionsEditor.savedCount(state); if (onCount) onCount(); }
     var manage = CB.hasProjectWork && CB.questionsEditor
       ? CB.questionsEditor.mount(slug, { cls: 'card', ideas: qs.length || d.panel_prompts ? null : suggestionsFrom(d), onLoad: counted, onState: function (state) { counted(state); if (onTracked) onTracked(state.questions || []); } }) : null;
@@ -985,6 +999,8 @@
       CB.clear(statsBox);
       [stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || qs.length : trackedCount)), wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
         stat('Lost', String(lostN), lostN ? 'bad' : null)].forEach(function (tile) { statsBox.appendChild(tile); });
+      shownNote.textContent = CB.questionsEditor.shownText(qs.length, trackedCount == null ? !CB.demo && d.panel_prompts : trackedCount);
+      shownNote.hidden = !shownNote.textContent;
     }
     drawStats(); onCount = drawStats;
     body.appendChild(statsBox);
@@ -995,7 +1011,7 @@
     var cols = [{ key: 'question', label: 'Question', sortValue: function (q) { return q.question.toLowerCase(); }, render: function (q) {
         return h('div', { class: 'qtext' }, h('span', { text: q.question }), q.topic ? h('span', { class: 'tag', text: q.topic }) : null); } },
       { key: 'rate', label: 'Recommended', num: true, sortValue: share, render: function (q) {
-        if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'These answers are in a language Citebase cannot judge yet', text: 'Not judged' });
+        if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'Citebase cannot judge the wording of these answers', text: 'Not judged' });
         var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(share(q) * 100) + '%';
         return h('div', { class: 'meter', title: q.recommended + ' of ' + judged(q) + ' answers' + (q.unjudged ? ', ' + q.unjudged + ' not judged' : '') }, h('span', { class: 'track' }, bar), h('b', { text: q.recommended + '/' + judged(q) })); } }]
       .concat(engines.map(function (k) { return { key: k, label: CB.engine(k).replace('Google AI ', 'AI '), num: true,
@@ -1013,7 +1029,7 @@
         if (!m) return h('span', { class: 'flat', text: 'new' });
         if (groups.gained[1](q)) return h('span', { class: 'delta up', text: '★ new win' });
         if (groups.lost[1](q)) return h('span', { class: 'delta down', text: '✕ lost' });
-        return arrow(m.change); } }]);
+        return arrow(m.change, '', false); } }]);
     var table = CB.table(cols, [], { sort: 'rate', empty: 'No question matches these filters.' });
     function rows() {
       var t = view.qSearch.trim().toLowerCase();
@@ -1047,7 +1063,7 @@
       byAi.setAttribute('aria-pressed', String(on)); tableBox.classList.toggle('q-byai-off', !on);
     });
     body.appendChild(card('Every test question', 'Latest AI check. Hover a cell for details, click a column to sort. Darker squares: more answers recommended you. Questions you never win are the best ideas for new pages.',
-      h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, topics.length > 1 ? topicSel : null, search, engines.length ? byAi : null)), tableBox), exportBtn));
+      h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, topics.length > 1 ? topicSel : null, search, engines.length ? byAi : null)), shownNote, tableBox), exportBtn));
   }
 
   function suggestionsFrom(d) {
@@ -1137,7 +1153,7 @@
       CB.flows.checkSite(project, website, route);
     } });
     body.appendChild(h('header', { class: 'audit-heading' }, h('div', {}, h('h2', { text: 'Site audit' }),
-      h('p', { text: aud ? 'Last checked ' + day(aud.date) + (Number.isInteger(aud.pages_checked) ?
+      h('p', { text: aud ? 'Last checked ' + day(CB.days.saved(aud.date)) + (Number.isInteger(aud.pages_checked) ?
         ' · ' + aud.pages_checked + (aud.pages_checked === 1 ? ' page checked' : ' pages checked') : '') :
         'Check how search engines and AI assistants can read your website.' })), run));
     if (!aud) {
@@ -1174,8 +1190,8 @@
     if (CB.hasProjectWork && !CB.demo && CB.siteHealth) body.appendChild(CB.siteHealth.speed(project));
     var trend = audits.length > 1 ? CB.lineChart({ labels: audits.map(function (a) { return short(a.date); }), max: 100, height: 150,
       fmt: function (v) { return Number.isFinite(v) ? String(Math.round(v)) : '–'; }, aria: 'Site health by audit', series: [
-        { name: 'Site health', cls: 'cb', vals: audits.map(projectHealth) }], tipTitle: function (i) { return day(audits[i].date); } }) : null;
-    body.appendChild(card('Audit history', null, h('div', { class: 'audit-history' }, trend, CB.table([{ key: 'date', label: 'Checked', render: function (a) { return day(a.date); } }, { key: 'health_score', label: 'Score', num: true }]
+        { name: 'Site health', cls: 'cb', vals: audits.map(projectHealth) }], tipTitle: function (i) { return day(CB.days.saved(audits[i].date)); } }) : null;
+    body.appendChild(card('Audit history', null, h('div', { class: 'audit-history' }, trend, CB.table([{ key: 'date', label: 'Checked', render: function (a) { return day(CB.days.saved(a.date)); } }, { key: 'health_score', label: 'Score', num: true }]
       .concat(keys.map(function (k) { return { key: k, label: auditArea(k), num: true, render: function (a) { return a.subscores && a.subscores[k] != null ? String(a.subscores[k]) : '–'; } }; })),
       audits.slice().reverse(), { plain: true }))));
   }

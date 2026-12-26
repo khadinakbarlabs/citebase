@@ -16,10 +16,10 @@
     var loading = row && !row.loaded;
     return h('span', { class: 'fv-dash' }, h('span', { 'aria-hidden': 'true', text: '–' }), h('span', { class: 'sr-only', text: why || (loading ? 'Not loaded yet' : 'Not saved yet') }));
   }
-  function change(n) {
+  function change(n, clear) {
     if (n == null) return null;
     if (!n) return h('span', { class: 'flat', text: 'No change' });
-    return h('span', { class: 'delta ' + (n > 0 ? 'up' : 'down'), text: (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + ' pts' });
+    return h('span', { class: !clear ? 'flat' : 'delta ' + (n > 0 ? 'up' : 'down'), text: (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + ' pts' });
   }
 
   /* ---------- reading the projects (shared by the table, the inbox and the sidebar count) ---------- */
@@ -136,13 +136,13 @@
       var url = ctx.projectUrl(r.slug, 'home');
       var needs = r.waiting == null ? dash(r) : r.waiting ? h('a', { class: 'pill fv-need', href: '#/inbox?project=' + encodeURIComponent(r.slug), text: r.waiting + (r.waiting === 1 ? ' needs you' : ' need you') })
         // Home shows the fall first, so this table never says "All done" over it.
-        : r.fell ? h('a', { class: 'pill fv-need', href: url, text: 'Big fall' }) : h('span', { class: 'pill fv-done', text: 'All done' });
+        : r.fell ? h('a', { class: 'pill fv-need', href: url, text: 'Big fall' }) : r.dropped ? h('span', { class: 'muted', text: 'Nothing' }) : h('span', { class: 'pill fv-done', text: 'All done' });
       function td(label, content) { return h('td', { 'data-label': label }, h('span', { class: 'portfolio-cell-label', 'aria-hidden': 'true', text: label }), content); }
       return h('tr', { 'data-project': r.slug },
         h('th', { scope: 'row' }, h('span', { class: 'fv-name' }, CB.journey.badge(r.name, 'sm'),
           h('span', {}, h('a', { href: url, class: 'fv-open', text: r.name }), h('span', { class: 'portfolio-domain', text: r.site })))),
-        td('AI recommends you', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : r.aiNone ? h('span', { class: 'muted', title: 'The answers are in a language Citebase cannot judge yet', text: r.aiNone }) : dash(r)),
-        td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
+        td('AI recommends you', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : r.aiNone ? h('span', { class: 'muted', title: 'Citebase cannot judge the wording of these answers', text: r.aiNone }) : dash(r)),
+        td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change, r.ai.clear) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
         td('Place among rivals', r.place ? h('span', { class: 'num', text: r.place.text }) : dash(r)),
         td('Site health', r.health == null ? dash(r, 'No site check saved') : h('span', {}, h('b', { class: 'num', text: String(r.health) }), h('span', { class: 'muted', text: '/100' }),
           r.pages == null ? null : h('small', { class: 'portfolio-pages', text: CB.pagesRead(r.pages) }))),
@@ -171,7 +171,7 @@
       CB.clear(tiles).append(
         tile('Projects', String(sum.projects), sum.loaded < sum.projects ? 'Reading details…' : 'All read'),
         tile('Waiting for your yes', sum.queuesKnown ? String(sum.things) : '–', sum.queuesKnown ? 'in ' + sum.needing + (sum.needing === 1 ? ' project' : ' projects') : 'Reading…'),
-        tile('Dropping since last check', sum.loaded ? String(sum.dropping) : '–', sum.loaded ? 'AI score went down' : 'Reading…'));
+        tile('Dropping since last check', sum.loaded ? String(sum.dropping) : '–', sum.loaded ? 'Clear drop in the AI score' : 'Reading…'));
       count.textContent = rows.length === all.length ? '' : rows.length + ' of ' + all.length + ' shown';
       var capped = list.length > FD.RULES.loadMost;
       var failed = list.filter(function (p) { var hit = cache.rows[p.project]; return hit && !hit.ok; }).length;
@@ -284,7 +284,7 @@
     var select = h('select', { class: 'fv-cmp-sel', id: 'fv-cmp-' + slug, 'data-compare': slug }, h('option', { value: '', text: 'No one' }),
       names.map(function (n) { return h('option', { value: n, selected: comparePick[slug] === n, text: n }); }));
     function bar(side, mine) {
-      var fill = h('span', { class: 'home-bar-fill' }); fill.style.width = Math.max(2, side.pct) + '%';
+      var fill = h('span', { class: 'home-bar-fill' }); fill.style.width = CB.compare.barWidth(side.share);
       return h('li', { class: 'home-bar' + (mine ? ' me' : '') },
         h('span', { class: 'home-bar-name', text: side.name }), h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
         h('span', { class: 'home-bar-val', text: side.pct + '%' }));

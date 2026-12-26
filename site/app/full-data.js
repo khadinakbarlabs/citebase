@@ -22,7 +22,7 @@
     var rest = n % 100, one = n % 10;
     return n + (rest >= 11 && rest <= 13 ? 'th' : one === 1 ? 'st' : one === 2 ? 'nd' : one === 3 ? 'rd' : 'th');
   }
-  function stamp(v) { return /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : null; }
+  function stamp(v) { return /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? CB.days.saved(v).slice(0, 10) : null; }
 
   /* ---------- one table row ---------- */
   function brandsOf(d) {
@@ -36,7 +36,7 @@
   }
   function ai(d) {
     var HD = CB.homeData, sc = HD && d ? HD.scores(d)[0] : null;
-    return sc && sc.has ? { value: sc.value, change: finite(sc.change) ? sc.change : null } : null;
+    return sc && sc.has ? { value: sc.value, change: finite(sc.change) ? sc.change : null, clear: !!sc.clear } : null;
   }
   // Why a saved AI check has no number, in two words ('' when it has one or there is no check).
   function aiNone(d) { var sc = CB.homeData && d ? CB.homeData.scores(d)[0] : null; return (sc && sc.none) || ''; }
@@ -58,7 +58,7 @@
   // p: the project's row in the projects list. d: its saved history, q: its queue (home-queue.js), both null until read.
   function row(p, d, q) {
     return { slug: p.project, name: p.label || p.brand || p.project, site: hostOf(p.site) || p.project, loaded: !!d,
-      ai: ai(d), aiNone: aiNone(d), fell: !!(d && CB.homeData) && CB.homeData.bigFalls(d).length > 0, place: d ? place(d) : null, health: health(p, d), pages: pages(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
+      ai: ai(d), aiNone: aiNone(d), fell: !!(d && CB.homeData) && CB.homeData.bigFalls(d).length > 0, dropped: !!(d && CB.homeData) && CB.homeData.drops(d).length > 0, place: d ? place(d) : null, health: health(p, d), pages: pages(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
   }
 
   /* ---------- sort, search, filter ---------- */
@@ -93,7 +93,7 @@
   var FILTERS = {
     all: function () { return true; },
     needs: function (r) { return r.waiting > 0; },
-    drop: function (r) { return !!r.ai && finite(r.ai.change) && r.ai.change < 0; }
+    drop: function (r) { return !!r.ai && r.ai.clear && r.ai.change < 0; }
   };
   function filter(rows, kind) { return rows.filter(FILTERS[kind] || FILTERS.all); }
   function summary(rows) {

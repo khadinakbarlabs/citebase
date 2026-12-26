@@ -114,10 +114,10 @@
       var failed = runs.filter(function (r) { return /FAILED|TIMED-OUT|ABORTED/.test(r.status); }).length;
       body.appendChild(h('div', { class: 'stats' }, stat('Checks', String(runs.length)), stat('Running', String(running), running ? 'warn' : null),
         stat('Done', String(runs.length - running - failed), 'good'), stat('Failed', String(failed), failed ? 'bad' : null)));
-      var days = [], tally = {};
-      for (var i = 13; i >= 0; i--) { var dd = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); days.push(dd); tally[dd] = { done: 0, run: 0, bad: 0 }; }
+      var days = CB.days.last(14), tally = {};
+      days.forEach(function (dd) { tally[dd] = { done: 0, run: 0, bad: 0 }; });
       runs.forEach(function (r) {
-        var k = (r.startedAt || '').slice(0, 10);
+        var k = CB.days.local(r.startedAt);
         if (k in tally) tally[k][/RUNNING|READY/.test(r.status) ? 'run' : r.status === 'SUCCEEDED' ? 'done' : 'bad']++;
       });
       body.appendChild(card('Checks per day', 'The last 14 days. Filled green is done, striped red is failed or stopped, an empty ring is still running.', dayStrip(days, tally)));
@@ -179,7 +179,7 @@
         CB.clear(glance);
         more.open = !g || g.tone === 'action' || !!header.problem; // why the last check went wrong is written inside
         if (!g) return;
-        var next = g.next ? new Date(g.next) : null, nextText = next && !isNaN(next) ? CB.short(g.next) : '';
+        var next = g.next ? new Date(g.next) : null, nextText = next && !isNaN(next) ? CB.short(g.next, g.zone) : '';
         glance.appendChild(h('div', { class: 'sched-glance', 'data-tone': g.tone, 'aria-label': 'Schedule at a glance' },
           h('span', { class: 'sched-state' }, h('span', { class: 'sched-dot', 'aria-hidden': 'true' }), g.state),
           h('span', { class: 'sched-chip', title: g.rule + (g.zone ? ' · ' + g.zone : '') }, CB.icon('calendar', 'ic'), g.rule),

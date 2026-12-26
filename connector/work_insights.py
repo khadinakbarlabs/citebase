@@ -160,7 +160,8 @@ def _changes(data, query):
     candidates = [(l, d) for l, d in rounds[:-1] if end and d <= target]
     previous, start = candidates[-1] if candidates else (rounds[-2] if end and not since and len(rounds) >= 2 else (None, None))
     gap = (end - start).days if start and end else None
-    before, after = _cells(data["runs"], previous), _cells(data["runs"], current)
+    pair = history.cl.same_way(*([r for r in data["runs"] if r["snapshot"] == label] for label in (previous, current)))
+    before, after = (_cells(rows, label) for rows, label in zip(pair, (previous, current)))
     hashes = data["meta"].get("panel_hashes") or {}
     same_panel = hashes.get(previous) and hashes.get(current) and hashes[previous] == hashes[current]
     panel_state = "unverified" if not hashes.get(previous) or not hashes.get(current) else "matched" if same_panel else "changed"
@@ -276,7 +277,7 @@ async def _runs(be, data, query):
     records = []
     panel = {q["prompt_id"] for q in data["panel"]}
     sampled_cells = defaultdict(set)
-    for row in data["runs"]:
+    for row in (*data["runs"], *data.get("silent", ())):  # a search without a Google AI answer was asked too
         sampled_cells[row["snapshot"]].add((row["prompt_id"], row["platform"]))
     for label, when in _rounds(data):
         cells = sampled_cells[label]

@@ -49,10 +49,16 @@ def fell(result):
     before.update(recommendation_share=1.0, saved_on="2026-12-01")
     now.update(recommendation_share=0.06, saved_on="2026-12-22")
     before["by_engine"]["chatgpt"]["recommendation_share"], now["by_engine"]["chatgpt"]["recommendation_share"] = 1.0, 0.06
-    now["since_last"] = {**now["since_last"], "before": 1.0, "now": 0.06}  # the service's own comparison of the two checks
+    now["since_last"] = {**now["since_last"], "before": 1.0, "now": 0.06, "clear": True}  # the service's own comparison of the two checks
     result["audits"] = [{"date": "2026-12-01", "health_score": 97, "pages_checked": 20}, {"date": "2026-12-22", "health_score": 8, "pages_checked": 20}]
     result["ranks"] = {"saved_on": "2026-12-22", "positions": [
         {"keyword": f"inbox tool {i}", "engine": "google", "before": i, "now": 40 + i, "checked_before": True, "moved_up_by": -40} for i in range(1, 6)]}
+
+
+def slipped(result):
+    """The same project after a small step back: one search left Google page one."""
+    result["ranks"] = {"saved_on": "2026-12-22", "positions": [
+        {"keyword": f"inbox tool {i}", "engine": "google", "before": i, "now": 14 if i == 5 else i, "checked_before": True, "moved_up_by": i - 14 if i == 5 else 0} for i in range(1, 6)]}
 
 
 # Search Console is connected in every project here: a report with steady clicks, or one with a tenth of the clicks before.
@@ -68,7 +74,7 @@ class Service:
     """The real local service with some reads turned off or changed on the way back."""
 
     def __init__(self, page, url):
-        self.down, self.falling, self.reads = set(), False, []
+        self.down, self.falling, self.slipping, self.reads = set(), False, False, []
         page.route(url, self.answer)
 
     def answer(self, route):
@@ -78,11 +84,11 @@ class Service:
         self.reads.append(name)
         if name in self.down:
             route.fulfill(status=502, content_type="text/html", body="<h1>502 Bad Gateway</h1>")
-        elif name == "research_get" or (self.falling and name == "get_history" and args.get("project")):
+        elif name == "research_get" or ((self.falling or self.slipping) and name == "get_history" and args.get("project")):
             answer = route.fetch()
             body = answer.json()
             if name == "get_history":
-                fell(body["result"])
+                (fell if self.falling else slipped)(body["result"])
             else:
                 body["result"]["result"]["first_party"]["gsc"] = {**GSC, "totals": FELL if self.falling else STEADY}
             route.fulfill(response=answer, json=body)
@@ -118,6 +124,7 @@ def walk(page, base, call, ops):
     for width in WIDTHS:
         page.set_viewport_size({"width": width, "height": 900})
         check_unread(page, service, home, queue, shot)
+        check_slip(page, service, home, queue, falls, shot)
         check_falls(page, service, home, queue, falls, shot)
         print(f"PASS at {width}px: a failed read is said with Try again, a big fall comes first, and All done only when both are clear")
         check_drafts(page, base, call, shot, width)
@@ -245,6 +252,21 @@ def check_unread(page, service, home, queue, shot):
 def one_strong_button(page):
     strong = page.locator(".home-queue").locator("a.btn:not(.ghost), button.btn:not(.ghost)").filter(visible=True)
     assert strong.count() == 1, strong.all_inner_texts()
+
+
+def check_slip(page, service, home, queue, falls, shot):
+    """One search left page one: no alarm, but also no green tick and no "No alerts." under it."""
+    service.slipping = True
+    home("calm")
+    expect(queue.get_by_role("heading", level=2)).to_have_text("Nothing needs your yes")
+    expect(queue).to_contain_text("1 search dropped off Google page one.")
+    expect(falls).to_have_count(0)
+    expect(page.get_by_text("All done")).to_have_count(0)
+    expect(page.locator(".hq-done-mark")).to_have_count(0)
+    expect(page.get_by_text("No other alerts.", exact=True)).to_be_visible()
+    expect(page.get_by_text("No alerts.", exact=True)).to_have_count(0)
+    shot("c6-slip")
+    service.slipping = False
 
 
 def check_falls(page, service, home, queue, falls, shot):

@@ -155,7 +155,7 @@ def schedule_alert(event):
 async def alerts(slug):
     be = await storage.get_backend()
     data = await history.load_project(slug)
-    snaps = await asyncio.to_thread(history.snapshot_trend, data) if data["runs"] else []
+    snaps = await asyncio.to_thread(history.snapshot_trend, data) if history.asked(data)[0] else []
     ranks = await scheduled_tracking.signal_records(slug, "ranks")
     links = await scheduled_tracking.signal_records(slug, "backlinks")
     found = []

@@ -839,8 +839,8 @@ def next_steps(audit: dict | None = None, report: dict | None = None, max_steps:
             share = overall.get("recommendation_share", 0)
             if share is not None and share < 0.2:
                 steps.append({"step": "Get your brand onto the pages AI already trusts for your topic",
-                              "why": f"AI recommends you in about {share * 100:.0f}% of buying questions. Lists, review sites and "
-                                     "community answers it already cites are the fastest way in.",
+                              "why": f"AI recommends you in about {share * 100:.0f}% of its answers to buying questions. Lists, "
+                                     "review sites and community answers it already cites are the fastest way in.",
                               "who": "you, with Claude's help", "effort": "a few hours per week",
                               "urgency": "do first", "based_on": "AI recommendation results"})
             ctrl = overall.get("control_false_positive")

@@ -49,9 +49,9 @@ function rankingsTab(history){
  return table(['Search','Search engine','Position now','Position before','Moved up by'],rows);
 }
 function answersTab(history){
- const questions=list(history?.questions).map(q=>[q.question,q.type,q.answers,q.recommended,q.before?q.before.recommended:'']);
+ const questions=list(history?.questions).map(q=>[q.question,q.type,q.answers,q.recommended,q.before?q.before.recommended:'',q.before?(q.before.now_recommended??q.recommended):'']);
  const sites=list(history?.citation_gap).map(s=>[s.site,s.answers_citing_it,s.answers_for_rivals_without_you,s.engines,s.rivals_named]);
- const top=table(['Question','Type','AI answers','Answers that recommend you','Recommended in the round before'],questions);
+ const top=table(['Question','Type','AI answers','Answers that recommend you','Recommended in the round before','Recommended now, counted the same way'],questions);
  const cited=table(['Site AI cites','Answers citing it','Answers naming rivals, not you','AI assistants','Rivals named'],sites);
  return [...top,[],...cited].slice(0,MAX_ROWS);
 }

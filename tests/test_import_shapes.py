@@ -86,7 +86,7 @@ class AiOverviewsTests(unittest.TestCase):
         self.assertFalse(row["recommended"])  # no wording to judge, and a position is not a recommendation
         self.assertEqual(row["position"], 2)
         self.assertEqual(row["cited_domains"], "acme.com;rival.example")
-        self.assertEqual(row["competitors"], "Rival")
+        self.assertEqual(row["competitors"], ["Rival"])
         self.assertEqual(out["detected"], {"google-ai-overviews": 1})
 
     def test_an_early_position_alone_never_makes_it_recommended(self):
@@ -109,7 +109,7 @@ class AiOverviewsTests(unittest.TestCase):
         self.assertEqual(row["answered_at"], "2026-11-07T10:00:00Z")
         self.assertEqual(row["engine_version"], "")  # this Actor names no model
 
-    def test_no_overview_for_a_question_is_a_not_recommended_row_and_is_said(self):
+    def test_a_question_without_an_overview_is_left_out_and_is_said(self):
         out = convert(aio(matched=False, present=False, sources=[]))
         row = out["runs"][0]
         self.assertFalse(row["mentioned"] or row["cited"] or row["recommended"])
@@ -155,7 +155,7 @@ class AiModeTests(unittest.TestCase):
         self.assertTrue(row["mentioned"])
         self.assertTrue(row["cited"])
         self.assertFalse(row["recommended"])
-        self.assertEqual(row["competitors"], "Rival")
+        self.assertEqual(row["competitors"], ["Rival"])
         self.assertEqual(row["position"], 1)
         self.assertEqual(row["source"], "serpapi")
         self.assertEqual(row["answered_at"], "2026-11-07T11:00:00Z")
@@ -215,7 +215,7 @@ class VisibilityTrackerTests(unittest.TestCase):
         self.assertEqual(row["engine_version"], "gpt-4o")
         self.assertEqual(row["answered_at"], "2026-11-07T10:00:00Z")
         self.assertEqual(row["cited_domains"], "acme.com;rival.example")
-        self.assertEqual(row["competitors"], "rival.example")
+        self.assertEqual(row["competitors"], ["rival.example"])
         self.assertEqual(out["detected"], {"ai-search-visibility-tracker": 1})
         self.assertEqual(len(out["needs_review"]), 1)
 
@@ -238,7 +238,7 @@ class VisibilityTrackerTests(unittest.TestCase):
 
     def test_competing_domains_may_be_objects(self):
         out = convert(tracker(competing_domains=[{"domain": "rival.example", "count": 2}, "other.example"]))
-        self.assertEqual(out["runs"][0]["competitors"], "rival.example;other.example")
+        self.assertEqual(out["runs"][0]["competitors"], ["rival.example", "other.example"])
 
 
 class CitationsTrackerTests(unittest.TestCase):

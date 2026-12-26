@@ -9,9 +9,10 @@
   var FILTERS = [['all', 'All'], ['yes', 'Names you'], ['no', 'Leaves you out']];
 
   // quiet: the unit and the "since" words stay for screen readers and a hover tip, not on screen.
-  function change(n, unit, after, quiet) {
+  // clear: the move is bigger than chance. Only then it is green or red.
+  function change(n, unit, after, quiet, clear) {
     if (n == null) return null;
-    var tone = !n ? 'flat' : n > 0 ? 'up' : 'down';
+    var tone = !n || !clear ? 'flat' : n > 0 ? 'up' : 'down';
     if (quiet) return h('span', { class: 'c4-chg', title: !n ? 'No change' : Math.abs(n) + (unit || '') + (after ? ' ' + after : '') },
       h('span', { class: tone === 'flat' ? 'flat' : 'delta ' + tone }, !n ? '–' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n),
         h('span', { class: 'sr-only', text: (n > 0 ? ' up' : n < 0 ? ' down' : ' no change') + (unit || '') + (after ? ' ' + after : '') })));
@@ -35,7 +36,7 @@
     function only(key) { return !!(view.engines && view.engines.length === 1 && view.engines[0] === key); }
     bars.forEach(function (bar) {
       var fill = h('span', { class: 'c4-bar-fill ' + CB.ecls(bar.key) });
-      fill.style.width = Math.max(bar.pct || 0, 1) + '%';
+      fill.style.width = CB.compare.barWidth(bar.value);
       var name = CB.engine(bar.key), said = bar.pct == null ? name + ': not judged' : name + ': recommends you in ' + bar.pct + '% of answers';
       group.appendChild(h('button', { type: 'button', class: 'c4-bar', 'data-engine': bar.key, 'aria-pressed': String(only(bar.key)),
         'aria-label': said + '. Show only ' + name,
@@ -47,12 +48,13 @@
     var card = h('section', { class: 'card c4-hero c4-lead', 'aria-label': 'Recommended by AI' },
       h('div', { class: 'c4-hero-grid' },
         h('div', { class: 'c4-lead-score' },
-          h('p', { class: 'c4-k', title: (top.snapshot === 'baseline' ? 'Starting point' : 'Latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') },
-            'Recommended by AI', h('span', { class: 'sr-only', text: ' · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(top.saved_on) : '') })),
-          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }), change(top.change, ' pts', 'since the check before')),
-          top.low != null && top.high != null ? h('p', { class: 'c4-range', title: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) },
-            h('span', { 'aria-hidden': 'true', text: CB.pct(top.low) + ' to ' + CB.pct(top.high) }), h('span', { class: 'sr-only', text: 'Probably between ' + CB.pct(top.low) + ' and ' + CB.pct(top.high) + '.' })) : null,
-          yard ? h('p', { class: 'c4-yard', title: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text },
+          h('p', { class: 'c4-k', title: (top.snapshot === 'baseline' ? 'Starting point' : 'Latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') },
+            'Recommended by AI', h('span', { class: 'sr-only', text: ' · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') })),
+          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }), change(top.change, ' pts', 'since the check before', false, top.clear)),
+          top.low != null && top.high != null ? [h('p', { class: 'c4-range', text: 'Likely ' + CB.pct(top.low) + ' to ' + CB.pct(top.high) }),
+            h('p', { class: 'c4-why', text: 'AI tools answer a little differently each time, so one check gives a range.' })] : null,
+          // Named counts answers and recommended counts questions: when the two do not fit on one card, only the score is shown.
+          yard && yard.you >= (top.pct || 0) ? h('p', { class: 'c4-yard', title: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text },
             h('span', { 'aria-hidden': 'true', text: 'Named in ' + yard.you + '%' }), h('span', { class: 'sr-only', text: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text })) : null,
           top.note ? h('p', { class: 'c4-lead-note', text: top.note }) : null),
         bars.length ? h('div', { class: 'c4-lead-tools' },
@@ -82,10 +84,9 @@
   function rivalsBoard(rv) {
     var spot = M.place(rv);
     if (!spot) return null;
-    var top = Math.max.apply(null, spot.rows.map(function (r) { return r.share; }).concat([1e-9]));
     var rows = spot.rows.map(function (r) {
       var bar = h('span', { class: 'board-bar' + (r.you ? ' you' : '') });
-      bar.style.width = Math.max(2, r.share / top * 100) + '%';
+      bar.style.width = CB.compare.barWidth(r.share);
       return h('tr', { class: r.you ? 'is-you' : null },
         h('td', { class: 'board-rank', text: String(r.rank) }),
         h('th', { scope: 'row', class: 'board-name' }, h('span', { class: 'c4-name' }, avatar(r.name, r.you), h('span', { text: r.name }),

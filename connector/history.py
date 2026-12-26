@@ -541,6 +541,9 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             notes += [f"Round '{label}': {w}" for w in cl.context_warnings(
                 cl.round_context(existing, label), cl.round_context(fresh, label), "saved", "new",
                 "between the saved answers and these new ones", "the saved answers", "the new answers")]
+            if any(r.get("prompt_id") not in panel_rows for r in existing) and any(r.get("prompt_id") in panel_rows for r in fresh):
+                notes.append(f"Round '{label}' also holds answers to questions that are no longer asked. Its number counts "
+                             "both. Use a new round name to keep the older number as it was.")
             new_rows = existing + [{**r, "repeat": int(r["repeat"]) + top.get((r["prompt_id"], r["platform"]), 0)}
                                    for r in fresh]
         if any(r.get("answer_text") for r in new_rows):
@@ -553,10 +556,13 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
                     ref = fact_checks.answer_id(row)
                     text[ref] = row.pop("answer_text")
                     row["answer_ref"] = ref
+                    if row.get("quote"):  # wording, so it is kept with the answer and not in the row
+                        text[fact_checks.quote_ref(ref)] = row["quote"]
                     if imported or row.get("source_dataset_id"):  # judged by Citebase, not by a person
                         # `said` is the check's own verdict, before the wording of the answer was read.
                         said = row.get("said") or row
                         row["check"] = {**{f: said.get(f) for f in rescore.FIELDS}, "names": judged_as["names"],
+                                        **({"in_full": 1} if cl.read_in_full(row) else {}),
                                         **({"cited": int(said["cited"])} if said.get("cited", row["cited"]) != row["cited"] else {})}
                 saved_rows.append(row)
             encoded = json.dumps(text).encode()
@@ -566,7 +572,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             answer_records[label] = (record, text)
             new_rows = [{**row, "answer_record": record} if row.get("answer_ref") in text else row
                         for row in saved_rows]
-        to_write[label] = [{k: v for k, v in row.items() if k != "said"} for row in new_rows]
+        to_write[label] = [{k: v for k, v in row.items() if k not in ("said", "quote")} for row in new_rows]
 
     # 2) write rounds, then the question list, then meta last
     from work_actions import JUST_SAVED, RevisionStore, prefix, tag  # that module imports this one
@@ -733,7 +739,7 @@ async def save_audit(project: str, audit: dict, *, create: bool = True, asked: s
             "warnings": new_project_warnings(slug, created, others)}
 
 
-MAX_QUESTION_VIEW = 80
+MAX_QUESTION_VIEW = 200  # as many as a project can hold
 SIGNAL_KINDS = ("bots", "traffic", "ranks", "search", "backlinks", "rival_snapshot")
 MAX_SIGNALS = 24  # per kind: two years of monthly pastes
 KEEP_SIGNALS = {"ranks": 104, "rival_snapshot": 36}  # two years of weekly positions, three years of monthly snapshots
@@ -941,21 +947,32 @@ async def load_project(project: str) -> dict[str, Any]:
     exps, broken = saved_records.changes(exps)
     bad += broken
     run_rows: list[dict] = []
+    silent: list[dict] = []
+    no_answer: dict[str, dict] = {}  # searches for which Google showed no AI answer: said on the page, never counted
     answered: dict[str, str] = {}
     # Answers to a question that was since removed or reworded stay stored, but every view and comparison reads
     # only the questions the project tracks now. Without this, one removed question would break the whole project.
     tracked = {q["prompt_id"] for q in panel}
+    # The number of a check is the one it had with the questions it asked: see `asked`.
+    retired = [q for q in saved_records.panel(meta.get("retired"))[0] if q["prompt_id"] not in tracked]
+    known, once = tracked | {q["prompt_id"] for q in retired}, []
     for label, rows in zip(labels, fetched[:len(labels)]):
         rows, broken = saved_records.answers(rows, label)
         bad += broken
-        run_rows += [r for r in rows if r["prompt_id"] in tracked]
+        in_check = [r for r in rows if r["prompt_id"] in known]
+        once += [r for r in in_check if not cl.no_answer(r)]
+        run_rows += [r for r in in_check if r["prompt_id"] in tracked and not cl.no_answer(r)]
+        if none := [r for r in in_check if cl.no_answer(r)]:
+            silent += [r for r in none if r["prompt_id"] in tracked]
+            no_answer[label] = {"searches": sum(r["platform"] == "google-aio" for r in in_check), "without": len(none)}
         answered[label] = max((str(r.get("date") or "") for r in rows), default="")
     # A round that `meta` lost track of (a save that stopped half way) is dated by its own answers. Falling back to
     # the project's creation date would sort the newest round first and make an old one look current.
     snapshots = {label: (meta.get("snapshots") or {}).get(label) or answered[label] or today() for label in labels}
     audits = [saved_records.audit(a, k) for k, a in zip(audit_keys, fetched[len(labels):]) if a is not None]
     bad += [name for _, names in audits for name in names]
-    return {"slug": slug, "meta": {**meta, "snapshots": snapshots}, "panel": panel, "runs": run_rows,
+    return {"slug": slug, "meta": {**meta, "snapshots": snapshots}, "panel": panel, "runs": run_rows, "no_answer": no_answer, "silent": silent,
+            "asked": {"runs": once, "panel": [*panel, *retired]},
             "experiments": exps, "audits": [a for a, _ in audits if a], "unreadable": saved_records.noted(bad)}
 
 
@@ -965,10 +982,18 @@ def _share_text(snap: dict) -> str:
     return f"{100 * snap['recommendation_share']:.1f}% ({100 * snap['rs_low']:.1f} to {100 * snap['rs_high']:.1f})"
 
 
+def asked(data: dict) -> tuple[list[dict], list[dict]]:
+    """(answers, questions) with those since removed from tracking, for every number of a whole check. Taking out the
+    questions you lose must not turn an old 50% into 100%."""
+    whole = data.get("asked") or data
+    return whole["runs"], whole["panel"]
+
+
 def snapshot_trend(data: dict) -> list[dict]:
-    panel = _by_id(data["panel"])
+    runs, questions = asked(data)
+    panel = _by_id(questions)
     rounds: dict[str, list[dict]] = {}
-    for row in data["runs"]:
+    for row in runs:
         rounds.setdefault(row["snapshot"], []).append(row)
     out, last = [], {}  # last: the newest earlier round of each way of counting
     # oldest first by first-save date; rounds first saved on the same day keep the order they were saved in
@@ -979,15 +1004,17 @@ def snapshot_trend(data: dict) -> list[dict]:
             earlier = last.get(s["metric_version"])
             if s["judged"] or not earlier:
                 last[s["metric_version"]] = label  # a round without a share is nothing to compare the next one with
+            silent = (data.get("no_answer") or {}).get(label)
             context = cl.compact_context(cl.round_context(rows, label))
             recorded = any(len(entry) > 1 for entry in context.values())
             out.append({"snapshot": label, "saved_on": saved_on, "prompts": s["prompts"],
-                        "engines": sorted(context), "context": context if recorded else {},
+                        "engines": sorted({*context, *(["google-aio"] if silent else [])}), "context": context if recorded else {},
                         "recommendation_share": s["recommendation_share"], "rs_low": s["rs_low"], "rs_high": s["rs_high"],
                         "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
                         "reputation_share": s["reputation_share"], "reputation_prompts": s["reputation_prompts"],
                         "metric_version": s["metric_version"], "older_metric": s["older_metric"],
-                        "judged": s["judged"], "unjudged": s["unjudged"],
+                        "judged": s["judged"], "unjudged": s["unjudged"], "read_in_full": s["read_in_full"],
+                        "no_ai_answer": silent,
                         "since_last": like_for_like.since(rounds[earlier], rows, panel, (earlier, label)) if earlier else None,
                         "by_engine": _by_engine(rows, panel, label, sorted(context))})
     return out
@@ -1001,7 +1028,7 @@ def _by_engine(runs: list[dict], panel: dict, label: str, engines: list[str]) ->
         if s:
             out[name] = {"prompts": s["prompts"], "recommendation_share": s["recommendation_share"], "rs_low": s["rs_low"],
                          "rs_high": s["rs_high"], "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
-                         "judged": s["judged"], "unjudged": s["unjudged"]}
+                         "judged": s["judged"], "unjudged": s["unjudged"], "read_in_full": s["read_in_full"]}
     return out
 
 
@@ -1015,7 +1042,8 @@ def question_view(data: dict, snaps: list[dict]) -> list[dict]:
     now = insights.question_breakdown(data["runs"], data["panel"], latest)
     previous = (snaps[-1].get("since_last") or {}).get("previous")
     judged = [[r for r in data["runs"] if r["snapshot"] == label and not cl.not_judged(r)] for label in (previous, latest)]
-    old, new = like_for_like.shared_rows(*judged)
+    old, new = cl.same_way(*like_for_like.shared_rows(*judged))
+    old, new = ([r for r in rows if not cl.not_judged(r)] for rows in (old, new))
     before, again = ({q["prompt_id"]: q for q in insights.question_breakdown(rows, data["panel"], label)}
                      for rows, label in ((old, previous), (new, latest)))
     out = []
@@ -1136,6 +1164,10 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         if any(s["older_metric"] for s in snaps):
             lines += ["", "Rounds marked 'older counting' were saved before Citebase stopped counting every plain mention "
                           "as a recommendation. Do not compare them with newer rounds."]
+        if any(not like_for_like.counted_alike(a, b) for a, b in zip(snaps, snaps[1:])):
+            whole = ", ".join(f"{s['snapshot']} {s['read_in_full']} of {s['judged']}" for s in snaps if s["judged"])
+            lines += ["", f"Answers read in full: {whole}. Other answers were read only at their start, which shows fewer "
+                          "recommendations. Do not subtract these shares: the change to state is `since_last`."]
     if audits:
         lines += ["", "| Site check | Health score |", "|---|---|"] + [f"| {a['date']} | {a['health_score']} |" for a in audits]
     if not snaps and not audits:
@@ -1186,11 +1218,11 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "search_demand": signals["search"][-1] if signals["search"] else None,
             "ranks": ranks, "backlinks": backlinks, "rival_snapshot": rival_snapshot,
             "questions": question_view(data, snaps),
-            "engine_report": engine_report.engine_report(data["runs"], snaps, meta.get("brand")),
+            "engine_report": engine_report.engine_report(asked(data)[0], snaps, meta.get("brand")),
             "scheduled_alert": alert,
             "answer_review": review,
             "fact_check_summary": facts,
-            "rivals": insights.rivals(data["runs"], data["panel"], meta.get("brand"), [x["snapshot"] for x in snaps]),
+            "rivals": insights.rivals(*asked(data), meta.get("brand"), [x["snapshot"] for x in snaps]),
             "citation_gap": insights.citation_gap(data["runs"], data["panel"], meta.get("brand"),
                                                   snaps[-1]["snapshot"] if snaps else None),
             **({"unreadable": left_out} if left_out else {}),
@@ -1199,15 +1231,16 @@ async def history(project: str | None = None, answer_review: dict | None = None)
 
 def measure_loaded(data: dict, baseline: str = "", current: str = "") -> dict:
     """Recommendation Share report from an already loaded project (CPU work: call from a thread)."""
-    if not data["runs"] and data.get("unreadable"):
+    if not asked(data)[0] and data.get("unreadable"):
         raise ValueError(saved_records.left_out_line(data["unreadable"]) + " So there is nothing to measure.")
-    if not data["runs"]:
+    runs, questions = asked(data)
+    if not runs:
         raise ValueError("This project has no saved AI-answer results yet. Save some with save_results first.")
     exp_rows = tools.normalise_experiments(data["experiments"])
     order = [s["snapshot"] for s in snapshot_trend(data)]  # save order, not alphabetical
     base = stg.clean_part(baseline) if baseline else (order[0] if order else "")
     cur = stg.clean_part(current) if current else (order[-1] if order else "")
-    result = tools.measure_rows(_by_id(data["panel"]), data["runs"], exp_rows, base, cur)
+    result = tools.measure_rows(_by_id(questions), runs, exp_rows, base, cur)
     extra = cl.panel_warnings(data["panel"], data["meta"].get("brand"))
     if extra:
         result["warnings"] = [*result["warnings"], *extra]

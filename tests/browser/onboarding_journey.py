@@ -8,6 +8,7 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.set_content('<main></main>')
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))
+    page.add_script_tag(path=str(ROOT / 'site/app/days.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/icons.js'))
     for name in ('add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
         page.add_script_tag(path=str(ROOT / f'site/app/{name}.js'))

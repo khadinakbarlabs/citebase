@@ -562,7 +562,7 @@
   F.importRuns = function (runs, projects, done) {
     if (sampleOnly()) return;
     var sel = h('select', {}, projects.map(function (p) { return h('option', { value: p.project, text: p.label || p.brand || p.project }); }));
-    var round = h('input', { type: 'text', value: new Date().toISOString().slice(0, 10) });
+    var round = h('input', { type: 'text', value: CB.days.today() });
     var add = h('input', { type: 'checkbox' });
     var err = h('p', { class: 'form-err', role: 'alert' });
     var ids = runs.map(function (r) { return r.defaultDatasetId; });

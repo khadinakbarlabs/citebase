@@ -54,16 +54,16 @@ def alert_message(alert: dict) -> dict:
 def ai_change(snaps: list[dict]) -> dict | None:
     """Mention and citation rates in the last two AI rounds, on the AI tools and questions both have."""
     moved = (snaps[-1].get("since_last") or {}) if snaps else {}
-    out = {name: {side: round(moved[name][side], 3) for side in ("before", "now")}
+    out = {name: {**{side: round(moved[name][side], 3) for side in ("before", "now")}, "clear": bool(moved[name].get("clear"))}
            for name in ("mentioned", "cited") if moved.get(name)}
     return out or None
 
 
 def ai_won(change: dict | None) -> dict | None:
-    """A good-news message when AI answers mention or cite the brand at least 5 points more often."""
+    """A good-news message when AI answers mention or cite the brand at least 5 points more often, and by more than chance."""
     if not change:
         return None
-    up = [name for name, v in change.items() if v["now"] - v["before"] >= AI_MOVE]
+    up = [name for name, v in change.items() if v.get("clear") and v["now"] - v["before"] >= AI_MOVE]
     if not up:
         return None
     items = [f"AI answers {name} you in {round(100 * change[name]['now'])}% "
@@ -121,7 +121,7 @@ async def queue_after_check(project: str, result: dict, status: str) -> int:
         import work_alerts
         found = (await work_alerts.alerts(slug)).get("alerts") or []
         data = await history.load_project(slug)
-        snaps = await asyncio.to_thread(history.snapshot_trend, data) if data["runs"] else []
+        snaps = await asyncio.to_thread(history.snapshot_trend, data) if history.asked(data)[0] else []
         change = ai_change(snaps)
         messages = [weekly_message(slug, result, status, found, change)]
         messages += [alert_message(a) for a in found]

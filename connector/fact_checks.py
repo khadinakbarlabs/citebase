@@ -28,13 +28,20 @@ def text_answers(rows: list[dict]) -> dict[str, dict]:
     return {row["answer_ref"]: row for row in rows if row.get("answer_ref")}
 
 
+def quote_ref(ref: str) -> str:
+    """Where the words that recommend the brand are kept, beside the answer. They can come from the part that is not saved."""
+    return hashlib.sha256(f"quote:{ref}".encode()).hexdigest()
+
+
 async def load_text(be, answers: dict) -> dict:
+    """{answer: its saved text}, and under `quote_ref` the words that recommend the brand when the whole answer was read."""
     records = {row["answer_record"] for row in answers.values()}
     if not records:
         return {}
+    wanted = {*answers, *map(quote_ref, answers)}
     store = await be.private_store()
     fetched = await asyncio.gather(*(store.get(record) for record in records))
-    return {ref: text for record in fetched if record for ref, text in record.items() if ref in answers}
+    return {ref: text for record in fetched if record for ref, text in record.items() if ref in wanted}
 
 
 def clean_source(value: str) -> str:
@@ -118,6 +125,12 @@ async def save_claims(be, project: str, snapshot: str, claims: list, today: str)
     return len(merged)
 
 
+def _because(text: dict, ref: str, row: dict, brand: dict | None) -> str:
+    if not row.get("recommended"):
+        return ""
+    return row.get("in_full") and text.get(quote_ref(ref)) or wording.read(text[ref], brand)["quote"]
+
+
 async def review_page(be, data: dict, snapshot: str, offset: int) -> dict:
     if snapshot not in data["meta"]["snapshots"]:
         raise ValueError("Choose a saved round to review.")
@@ -136,7 +149,7 @@ async def review_page(be, data: dict, snapshot: str, offset: int) -> dict:
             "answers": [{"answer_id": ref, "question": questions.get(r["prompt_id"]), "engine": r["platform"],
                          "text": text[ref], "truncated": bool(r.get("answer_truncated")),
                          "counted_as": wording.counted_as(r),
-                         "because": wording.read(text[ref], brand)["quote"] if r.get("recommended") else ""}
+                         "because": _because(text, ref, r, brand)}
                         for ref, r in displayed.items()],
             "claims": claims, "next_offset": offset + PAGE_SIZE if offset + PAGE_SIZE < len(answers) else None,
             "note": REVIEW_NOTE}

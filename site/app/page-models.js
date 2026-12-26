@@ -53,9 +53,9 @@
     if (!last) return null;
     var moved = blank ? null : C.since(snapshots), base = { saved_on: last.saved_on || '', snapshot: last.snapshot || '' };
     if (blank) return Object.assign(base, { value: null, pct: null, change: null, low: null, high: null, note: C.unjudgedText(last) });
-    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null,
+    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null, clear: !!(moved && moved.clear),
       low: rate(last.rs_low) ? last.rs_low : null, high: rate(last.rs_high) ? last.rs_high : null,
-      note: [moved && moved.text, C.unjudgedText(last)].filter(Boolean).join(' ') });
+      note: [moved && moved.text, C.unjudgedText(last), C.silentText(last)].filter(Boolean).join(' ') });
   }
   function toolBars(snapshots) {
     var rounds = CB.compare.scored(snapshots), last = rounds[rounds.length - 1];
@@ -76,10 +76,10 @@
     var sorted = spot.brands, me = sorted.find(function (b) { return b.you; }), other = sorted.find(function (b) { return !b.you; });
     var pct = function (b) { return Math.round(b.share * 100) + '%'; };
     var head = 'You are ' + ordinal(spot.rank) + ' of ' + spot.of + '.';
-    var tail = spot.rank === 1 ? other.name + ' is next, named in ' + pct(other) + ' of answers.' : other.name + ' is 1st, named in ' + pct(other) + ' of answers.';
+    var tail = spot.rank === 1 && spot.level ? spot.level.name + ' is level with you, named in ' + pct(spot.level) + ' of answers.' : spot.rank === 1 ? other.name + ' is next, named in ' + pct(other) + ' of answers.' : other.name + ' is 1st, named in ' + pct(other) + ' of answers.';
     return { rank: spot.rank, of: spot.of, you: me.name, text: head + ' ' + tail, head: head,
       rows: sorted.map(function (b, i) {
-        return { rank: b.you ? spot.rank : finite(b.rank) ? b.rank : i + 1, name: b.name, you: !!b.you, share: b.share, answers: finite(b.answers) ? b.answers : null,
+        return { rank: spot.rankOf(b, i), name: b.name, you: !!b.you, share: b.share, answers: finite(b.answers) ? b.answers : null,
           change: CB.compare.shareMove(b) };
       }) };
   }
@@ -237,8 +237,8 @@
   function reportSummary(d) {
     d = d || {};
     var out = [], top = lead(d.snapshots), spot = place(d.rivals);
-    if (top) out.push({ key: 'ai', label: 'Recommended by AI', value: top.pct == null ? 'Not judged' : top.pct + '%', change: top.change, unit: ' pts',
-      note: top.note || (top.change == null ? 'First saved AI check' : 'since the check before') });
+    if (top) out.push({ key: 'ai', label: 'Recommended by AI', value: top.pct == null ? 'Not judged' : top.pct + '%', change: top.change, clear: top.clear, unit: ' pts',
+      note: [top.change == null ? (top.note ? '' : 'First saved AI check') : 'since the check before', top.note].filter(Boolean).join('. ') });
     if (spot) out.push({ key: 'place', label: 'Place among rivals', value: ordinal(spot.rank) + ' of ' + spot.of, change: null, unit: '', note: 'by share of AI answers' });
     var audits = list(d.audits).filter(function (a) { return a && finite(a.health_score); });
     if (audits.length) {

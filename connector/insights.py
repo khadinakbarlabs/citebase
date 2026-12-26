@@ -86,7 +86,7 @@ def citation_gap(runs: list[dict], panel: list[dict], brand: dict | None, snapsh
         if not domains:
             continue
         with_sources += 1
-        rivals = _items(row.get("competitors"))
+        rivals = named_rivals(row.get("competitors"))
         left_out = bool(rivals) and not _truthy(row.get("mentioned")) and not _truthy(row.get("recommended"))
         for domain in domains:
             site = sites.setdefault(domain, {"site": domain, "answers": 0, "rival_answers": 0, "with_you": 0,
@@ -270,7 +270,19 @@ def rank_changes(records: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- who AI names: you against your rivals
-MAX_RIVALS = 12
+MAX_RIVALS = 40  # as many as a project can track
+OLD_CUT = 300
+
+
+def named_rivals(raw) -> list[str]:
+    """Whole names. Older rows hold one text of names, cut at OLD_CUT letters: the last one there may be half a name."""
+    if isinstance(raw, (list, tuple)):
+        parts = [str(v) for v in raw]
+    else:
+        text = str(raw or "")
+        parts = text.split(";") if ";" in text else re.split(r"[,|]", text)
+        parts = parts[:-1] if len(text) == OLD_CUT and len(parts) > 1 else parts
+    return list(dict.fromkeys(n.strip()[:120] for n in parts if n.strip()))
 
 
 def _round_board(rows: list[dict], mine: set[str]) -> dict | None:
@@ -284,18 +296,12 @@ def _round_board(rows: list[dict], mine: set[str]) -> dict | None:
     for row in rows:
         if _truthy(row.get("mentioned")):
             you += 1
-            try:
-                pos = float(str(row.get("position") or "").strip())
-                if 0 < pos < 100:
-                    positions.append(pos)
-            except ValueError:
-                pass
+            if isinstance(row.get("place"), int) and row["place"] > 0:  # `position` is another number: how early in the text
+                positions.append(row["place"])
             mood = str(row.get("sentiment") or "").strip().lower()
             if mood:
                 feeling[mood] += 1
-        raw = row.get("competitors")
-        parts = [str(v) for v in raw] if isinstance(raw, (list, tuple)) else re.split(r"[;,|]", str(raw or ""))
-        for name in dict.fromkeys(n.strip()[:80] for n in parts if n.strip()):
+        for name in named_rivals(row.get("competitors")):
             if brand_scope.key(name) in mine:
                 continue
             entry = names.setdefault(name.lower(), [name, 0])

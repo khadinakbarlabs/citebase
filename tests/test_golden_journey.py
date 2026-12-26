@@ -259,7 +259,7 @@ class GoldenJourney(ServerCase):
         # 7. measure the saved project: headline, verdict wording, smallest visible change
         measured = await web.call("measure_recommendation_share", project=PROJECT)
         self.assertEqual((measured["baseline"], measured["current"], measured["project"]), (BASELINE, LATER, PROJECT))
-        self.assertTrue(measured["headline"].startswith("AI recommends you in 55.0% of buying questions (likely range "))
+        self.assertTrue(measured["headline"].startswith("AI recommends you in 55.0% of its answers to buying questions (likely range "))
         self.assertEqual(measured["summary"]["all"]["metric_version"], tools.cl.METRIC_VERSION)
         self.assertAlmostEqual(measured["summary"]["all"]["reputation_share"], 1.0)
         self.assertEqual(measured["change"]["all"]["verdict"], "improved")

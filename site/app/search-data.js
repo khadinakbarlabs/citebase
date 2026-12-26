@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var CB = window.CB;
-  var DAY = 86400000;
+  var DAY = 86400000, PERIOD = 28;
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   function sum(rows, key) { return rows.reduce(function (n, r) { return n + (isNum(r[key]) ? r[key] : 0); }, 0); }
   // Clicks, impressions, click rate and impression-weighted position of a list of rows.
@@ -68,16 +68,40 @@
     (rows || []).forEach(function (r) { if (r && r[key] != null && !(r[key] in map)) map[r[key]] = r; });
     return map;
   }
+  /* ---------- how long Google has known this site ---------- */
+  var GOOGLE_LAG = 3; // days; a sync says its own when it can
+  function plusDays(date, n) { return new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10); }
+  function seen(r) { return !!r && ((r.clicks || 0) > 0 || (r.impressions || 0) > 0); }
+  // The first day with data in this report. null: the report has no days to go by.
+  function firstDay(report) {
+    var prev = report.previous || {};
+    return (prev.daily || []).concat(report.daily || []).filter(function (d) { return seen(d) && typeof d.date === 'string'; })
+      .map(function (d) { return d.date; }).sort()[0] || null;
+  }
+  // A quiet site has days without data, so a month with data before `date` proves the site is not new.
+  function knownBefore(report, date) {
+    var months = ((report.history || {}).months || []).concat(report.history_monthly || []);
+    return months.some(function (m) { return seen(m) && String(m.month) < date.slice(0, 7); });
+  }
+  // Two periods are compared only when both are complete. Otherwise: the day on which the first comparison can be made.
+  function comparedFrom(report, start, length) {
+    var first = firstDay(report);
+    if (!first || !start || first <= start || knownBefore(report, start)) return null;
+    var lag = Math.round((Date.parse(String(report.observed_at || '').slice(0, 10)) - Date.parse(report.end_date)) / DAY);
+    return plusDays(first, 2 * length - 1 + (lag >= 0 ? lag : GOOGLE_LAG));
+  }
   // One model for the tab: current rows, filled daily series, previous period and brand words.
+  // previous is null, and comparedFrom a date, while Google has not known the site for two whole periods.
   function prepare(report, brand) {
     report = report || {};
     var rows = (report.rows || []).filter(function (r) { return r && r.term != null; });
-    var prev = report.previous && typeof report.previous === 'object' ? report.previous : null;
+    var saved = report.previous && typeof report.previous === 'object' ? report.previous : null;
     var daily = Array.isArray(report.daily) && report.daily.length ? fillDays(report.daily, report.start_date, report.end_date) : [];
+    var soon = saved && comparedFrom(report, saved.start_date, daily.length || PERIOD), prev = soon ? null : saved;
     var prevDaily = prev && Array.isArray(prev.daily) ? fillDays(prev.daily, prev.start_date, prev.end_date) : [];
     var now = report.totals && isNum(report.totals.clicks) ? report.totals : daily.length ? totals(daily) : totals(rows);
     if (!rows.length && !daily.length && isNum(report.clicks)) now = { clicks: report.clicks, impressions: report.impressions, ctr: null, position: null };
-    return { report: report, rows: rows, daily: daily, totals: now, terms: brandTerms(brand),
+    return { report: report, comparedFrom: soon || null, rows: rows, daily: daily, totals: now, terms: brandTerms(brand),
       pages: report.pages || [], countries: report.countries || [], devices: report.devices || [],
       previous: prev ? { start_date: prev.start_date, end_date: prev.end_date, daily: prevDaily, rows: prev.rows || [], pages: prev.pages || [],
         totals: prev.totals && isNum(prev.totals.clicks) ? prev.totals : prevDaily.length ? totals(prevDaily) : null } : null,
@@ -102,10 +126,12 @@
     var n = model.daily.length;
     if (!n || days >= n) {
       return { days: n || null, daily: model.daily, totals: model.totals, prevDaily: model.previous ? model.previous.daily : [],
-        prevTotals: (model.previous && model.previous.totals) || null, full: true };
+        prevTotals: (model.previous && model.previous.totals) || null, comparedFrom: model.comparedFrom, full: true };
     }
     var cur = model.daily.slice(n - days), before = n >= days * 2 ? model.daily.slice(n - days * 2, n - days) : [];
-    return { days: days, daily: cur, totals: totals(cur), prevDaily: before, prevTotals: before.length ? totals(before) : null, full: false };
+    var soon = before.length ? comparedFrom(model.report, before[0].date, days) : null;
+    if (soon) before = [];
+    return { days: days, daily: cur, totals: totals(cur), prevDaily: before, prevTotals: before.length ? totals(before) : null, comparedFrom: soon, full: false };
   }
   function change(now, before) {
     if (!isNum(now) || !isNum(before)) return null;
@@ -139,7 +165,10 @@
     if (!prev.totals.clicks) {
       if (now.clicks) out.push({ tone: 'good', big: '+' + fmt(now.clicks), label: 'clicks, new', text: 'Clicks went from 0 to ' + fmt(now.clicks) + ' compared with ' + period + '.' });
     } else if (Math.abs(c.pct) < 0.05) {
-      out.push({ tone: 'info', big: '0%', label: 'clicks, steady', text: 'Clicks held steady: ' + fmt(now.clicks) + ', against ' + fmt(prev.totals.clicks) + ' in ' + period + '.' });
+      // The real number, as in the Clicks tile below, and the word that says how much it means.
+      var same = percent(c.pct) === '0%', way = c.diff > 0 ? 'up ' : 'down ';
+      out.push({ tone: 'info', big: same ? '0%' : (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: same ? 'clicks, steady' : 'clicks, normal',
+        text: (same ? 'Clicks held steady: ' : 'Clicks ' + way + percent(c.pct) + ', which is normal: ') + fmt(now.clicks) + ', against ' + fmt(prev.totals.clicks) + ' in ' + period + '.' });
     } else {
       var page = mainPage(model, c.diff);
       out.push({ tone: c.diff > 0 ? 'good' : 'bad', big: (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: 'clicks' + (page ? ' · ' + pathOf(page.page) : ''), text: 'Clicks ' + (c.diff > 0 ? 'up ' : 'down ') + percent(c.pct) + ' vs ' + period +
@@ -170,6 +199,14 @@
     var best = rows.slice().sort(function (a, b) { return b.clicks - a.clicks; })[0];
     return best && all >= 10 && best.clicks / all >= min ? { row: best, part: best.clicks / all } : null;
   }
+  // The part of all clicks that came from searches with your name, counted as the search history counts it. Google hides
+  // the search behind some clicks, so with hidden ones the part is the least it can be. null without a name or a search.
+  function nameShare(model) {
+    if (!model.terms.length || !model.rows.length) return null;
+    var gap = hiddenClicks(model), all = gap ? gap.all : sum(model.rows, 'clicks');
+    var branded = sum(model.rows.filter(function (r) { return isBranded(r.term, model.terms); }), 'clicks');
+    return all ? { all: all, share: branded / all, hidden: gap ? gap.hidden : 0 } : null;
+  }
   // Plain sentences, each backed by the synced numbers. tone: good, bad or info.
   function insights(model) {
     var out = [];
@@ -178,11 +215,12 @@
     var wins = model.rows.filter(quickWin).sort(function (a, b) { return b.impressions - a.impressions; });
     if (wins.length) out.push({ tone: 'info', big: String(wins.length), label: 'quick ' + (wins.length === 1 ? 'win' : 'wins'), text: (wins.length === 1 ? '1 search shows' : wins.length + ' searches show') +
       ' your site on page one or two but rarely ' + (wins.length === 1 ? 'gets' : 'get') + ' a click, led by ' + names([wins[0].term]) + '. A clearer page title could win those clicks.' });
-    var clicks = sum(model.rows, 'clicks'), span = ' in the last ' + (model.daily.length || 28) + ' days';
-    if (model.terms.length && clicks >= 10) {
-      var branded = sum(model.rows.filter(function (r) { return isBranded(r.term, model.terms); }), 'clicks') / clicks;
-      out.push({ tone: 'info', big: percent(branded), label: 'searched your name', text: percent(branded) + ' of search clicks' + span + ' come from people who searched your name. ' +
-        (branded < 0.5 ? 'Most come from people who did not know you yet.' : 'Most visitors already knew you before searching.') });
+    var named = nameShare(model), span = ' in the last ' + (model.daily.length || 28) + ' days';
+    if (named && named.all >= 10) {
+      out.push({ tone: 'info', big: percent(named.share), label: (named.hidden ? 'or more ' : '') + 'searched your name',
+        text: (named.hidden ? 'At least ' : '') + percent(named.share) + ' of your ' + fmt(named.all) + ' clicks' + span + ' came from people who searched your name. ' +
+          (named.hidden ? 'Google does not show the searches behind ' + fmt(named.hidden) + ' of them.'
+            : named.share < 0.5 ? 'Most come from people who did not know you yet.' : 'Most visitors already knew you.') });
     }
     var device = share(model.devices, 0.6), country = share(model.countries, 0.3);
     if (device) out.push({ tone: 'info', big: percent(device.part), label: 'on ' + deviceName(device.row.device, true), text: percent(device.part) + ' of clicks' + span + ' come from ' + deviceName(device.row.device, true) + '.' });
@@ -211,6 +249,6 @@
     return c.toUpperCase();
   }
   CB.searchData = { totals: totals, fillDays: fillDays, pathOf: pathOf, brandTerms: brandTerms, isBranded: isBranded,
-    quickWin: quickWin, bands: bands, hiddenClicks: hiddenClicks, prepare: prepare, ranges: ranges, range: range, change: change, insights: insights,
+    quickWin: quickWin, bands: bands, hiddenClicks: hiddenClicks, prepare: prepare, ranges: ranges, range: range, change: change, insights: insights, nameShare: nameShare,
     deviceName: deviceName, countryName: countryName };
 })();

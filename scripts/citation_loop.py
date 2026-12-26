@@ -37,7 +37,7 @@ import brand_scope
 
 PANEL_COLS = ["prompt_id", "prompt", "type", "topic"]
 RUN_COLS = ["run_id", "snapshot", "date", "prompt_id", "platform", "repeat", "mentioned", "cited",
-            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment", "unjudged",
+            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment", "unjudged", "no_answer", "links_unknown", "in_full", "by_words",
             "engine_version", "country", "language", "device", "source", "answered_at"]
 EXP_COLS = ["exp_id", "date", "action", "mechanism", "target_prompt_ids", "url", "status", "recheck_after", "notes"]
 TYPES = ("awareness", "consideration", "brand", "control")
@@ -51,8 +51,10 @@ MIN_PROMPTS = 20
 MIN_REPEATS = 3
 MIN_CONTROLS = 5
 # metric_version 1 (rounds saved before this field existed): any non-negative mention counted as a
-# recommendation and brand-name questions sat inside the headline. 2: buying questions only, stricter rule.
-METRIC_VERSION = 2
+# recommendation and brand-name questions sat inside the headline. 2: buying questions only, stricter rule. 3: the words of
+# the answer decide, not the mood the check reported; a search without an AI answer is left out.
+METRIC_VERSION = 3
+QUOTE_LIMIT = 240  # the words of an answer that recommend the brand
 DISCOVERY_TYPES = ("awareness", "consideration")
 RULE_OF_THREE = 3.0  # upper bound on a rate after 0 hits in n units (about 95%)
 MIN_ACTIONABLE = 0.10  # a change smaller than this (10 points) is not worth acting on
@@ -98,7 +100,7 @@ def write_csv(p: str, cols: list[str], rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def wilson(k: int, n: int) -> tuple[float, float, float]:
+def wilson(k: float, n: int) -> tuple[float, float, float]:
     """Wilson 95% interval for k successes in n pooled trials. Returns (rate, low, high)."""
     if n == 0:
         return 0.0, 0.0, 0.0
@@ -299,8 +301,18 @@ def clean_sentiment(value) -> str:
     return text if text in SENTIMENTS else ""
 
 
+def _as_checked(raw: dict) -> dict:
+    """A row sent straight from the AI check: a verdict it could not give is no "no", and one on the whole answer says so."""
+    if raw.get("brand_recommended", 0) is None:
+        return {"unjudged": int(to_bool(raw.get("brand_mentioned") or raw.get("mentioned") or 0)), "recommended": 0,
+                **{k: v for k, v in raw.items() if k != "brand_recommended"}}
+    if raw.get("recommendation_check") == "read_in_full":
+        return {"in_full": 1, **raw}
+    return raw
+
+
 def normalise_run(raw: dict, panel: dict[str, dict], snapshot: str, n: int) -> dict:
-    row = {ALIASES.get(k, k): v for k, v in raw.items()}
+    row = {ALIASES.get(k, k): v for k, v in _as_checked(raw).items()}
     pid = str(row.get("prompt_id", "")).strip()
     if pid not in panel:
         raise ValueError(f"unknown prompt_id {pid!r}")
@@ -322,8 +334,25 @@ def normalise_run(raw: dict, panel: dict[str, dict], snapshot: str, n: int) -> d
            "metric_version": version, "sentiment": clean_sentiment(row.get("sentiment"))}
     out.update({field: clean_prov(field, row.get(field)) for field in PROVENANCE})
     out["answered_at"] = answered_at
-    if not_judged(row) and out["mentioned"] and not rec:
+    if not_judged(row) and not rec:
         out["unjudged"] = 1
+    if read_in_full(row):
+        out["in_full"] = 1
+        if str(row.get("by_words", "")) in ("0", "1", "True", "False"):
+            out["by_words"] = to_bool(row["by_words"])
+        said = row.get("said")
+        if isinstance(said, dict) and bool(said.get("recommended")) != bool(rec):
+            out["by_words"] = rec  # a person corrected the verdict of the check: that counts in every comparison
+        quote = row.get("quote")
+        if rec and isinstance(quote, str) and quote.strip():
+            out["quote"] = " ".join(quote.split())[:QUOTE_LIMIT]
+    for flag in ("no_answer", "links_unknown"):
+        if to_bool(row.get(flag) or 0):
+            out[flag] = 1
+    try:
+        out.update({"place": int(row["place"])} if int(row.get("place") or 0) > 0 else {})
+    except (TypeError, ValueError):
+        pass  # not a place: left out, never guessed
     text = row.get("answer_text")
     if isinstance(text, str) and text.strip():
         text = text.strip()
@@ -399,9 +428,75 @@ def on_platform(row: dict, platform) -> bool:
     return row["platform"] in platform if isinstance(platform, (set, frozenset, list, tuple)) else row["platform"] == platform
 
 
+def no_answer(row: dict) -> bool:
+    """True when Google showed no AI answer for the search. It says nothing about the brand, so nothing counts it.
+    Older imported rows have no mark; they are known by holding no text, no source and no name."""
+    if str(row.get("no_answer") or "").strip().lower() in TRUE:
+        return True
+    imported = bool(row.get("source_dataset_id") or row.get("check"))  # a person's own "no" stays a no
+    return row.get("platform") == "google-aio" and imported and not any(
+        row.get(k) for k in ("mentioned", "cited", "recommended", "answer_text", "answer_ref", "cited_domains", "cited_urls",
+                             "competitors", "unjudged"))
+
+
 def not_judged(row: dict) -> bool:
-    """True for an answer that names the brand in a language whose wording could not be read. It is not a "no"."""
+    """True for an answer nobody could judge: a language Citebase cannot read, or saved without its words. It is not a "no"."""
     return str(row.get("unjudged") or "").strip().lower() in TRUE
+
+
+def read_in_full(row: dict) -> bool:
+    """True when the whole answer was read for the verdict, not only the first part that is saved."""
+    return str(row.get("in_full") or "").strip().lower() in TRUE
+
+
+def by_saved_words(row: dict) -> dict:
+    """The answer as the rules read its saved part, the way every check was counted before whole answers were read."""
+    if not read_in_full(row):
+        return row
+    said = str(row.get("by_words", "")).strip().lower()
+    known = said in ("0", "1")
+    return {**{k: v for k, v in row.items() if k not in ("in_full", "by_words", "unjudged")},
+            "recommended": int(said == "1"), **({} if known else {"unjudged": 1})}
+
+
+def same_way(before: list[dict], now: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Both checks counted the same way, AI tool by AI tool. Reading whole answers finds recommendations the saved part
+    does not show, so a check read in full next to one that was not would look like growth. When both read most answers of
+    a tool in full, the few that could not be read are left out, or they would look like a loss."""
+    whole = read_whole_tools(before) & read_whole_tools(now)
+
+    def count(row: dict) -> dict:
+        if row["platform"] not in whole:
+            return by_saved_words(row)
+        if read_in_full(row) or no_answer(row) or not (row.get("check") or row.get("source_dataset_id")):
+            return row  # the last: judged by a person
+        return {**row, "recommended": 0, "unjudged": 1}
+    return tuple([count(row) for row in rows] for rows in (before, now))
+
+
+def read_whole_tools(rows: list[dict]) -> set[str]:
+    """The AI tools of which a check read more than half of the answers in full."""
+    answers = _by_tool([row for row in rows if not no_answer(row)])
+    return {tool for tool, own in answers.items() if 2 * sum(map(read_in_full, own)) > len(own)}
+
+
+def saved_part_only(before: list[dict], now: list[dict]) -> bool:
+    """True when some whole answers of these checks are counted on their saved part, to compare them fairly."""
+    whole = read_whole_tools(before) & read_whole_tools(now)
+    return any(read_in_full(row) and row["platform"] not in whole for row in [*before, *now])
+
+
+def _by_tool(rows: list[dict]) -> dict[str, list[dict]]:
+    tools: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        tools[row["platform"]].append(row)
+    return tools
+
+
+def _pair(runs: list[dict], base: str, cur: str) -> list[dict]:
+    """The rows of two checks, counted the same way."""
+    before, now = same_way(*([r for r in runs if r["snapshot"] == label and not no_answer(r)] for label in (base, cur)))
+    return [*before, *now]
 
 
 def prompt_props(runs: list[dict], panel: dict, snapshot: str, platform, controls: bool,
@@ -419,10 +514,26 @@ def prompt_props(runs: list[dict], panel: dict, snapshot: str, platform, control
     return {pid: sum(v) / len(v) for pid, v in acc.items()}
 
 
-def pooled(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> tuple[int, int]:
+def counted(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> list[dict]:
+    """The buying answers of one check that say something about `field`."""
     rows = [r for r in runs if r["snapshot"] == snapshot and on_platform(r, platform)
             and prompt_group(panel[r["prompt_id"]]["type"]) == "discovery"]
+    if field == "cited":  # links the check could not look at are unknown, not missing
+        rows = [r for r in rows if not to_bool(r.get("links_unknown") or 0)]
+    return rows
+
+
+def pooled(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> tuple[int, int]:
+    rows = counted(runs, panel, snapshot, platform, field)
     return sum(int(r[field]) for r in rows), len(rows)
+
+
+def question_rates(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> dict[str, float]:
+    """{question: share of its answers that name (or link) the brand}, buying questions only."""
+    each: dict[str, list[int]] = defaultdict(list)
+    for row in counted(runs, panel, snapshot, platform, field):
+        each[row["prompt_id"]].append(int(row[field]))
+    return {pid: sum(v) / len(v) for pid, v in each.items()}
 
 
 def run_version(row: dict) -> int:
@@ -439,11 +550,11 @@ def snapshot_version(runs: list[dict], snapshot: str) -> int:
 
 
 def _headline(ci: tuple, judged: int, unjudged: int) -> str:
-    left_out = (f"{unjudged} answer{' names' if unjudged == 1 else 's name'} you in a language Citebase cannot judge "
-                "yet, so " + ("it is" if unjudged == 1 else "they are") + " left out.") if unjudged else ""
+    left_out = (f"{unjudged} answer{' is' if unjudged == 1 else 's are'} left out, because Citebase cannot judge "
+                f"{'its' if unjudged == 1 else 'their'} wording.") if unjudged else ""
     if not judged:
         return f"No answer could be judged. {left_out}"
-    return (f"AI recommends you in {pct(ci[0])} of buying questions "
+    return (f"AI recommends you in {pct(ci[0])} of its answers to buying questions "
             f"(likely range {pct(ci[1])} to {pct(ci[2])}). {left_out}").strip()
 
 
@@ -467,10 +578,12 @@ def snapshot_summary(runs, panel, snapshot, platform) -> dict | None:
            "reputation_high": rep_ci[2] if rep_ci else None, "reputation_prompts": len(brand),
            "metric_version": version, "older_metric": version < METRIC_VERSION,
            "judged": len(buying) - len(unjudged), "unjudged": len(unjudged),
+           "read_in_full": sum(read_in_full(r) for r in buying if not not_judged(r)),
            "headline": _headline(ci, len(buying) - len(unjudged), len(unjudged))}
     for field in ("mentioned", "cited"):
-        k, n = pooled(runs, panel, snapshot, platform, field)
-        out[f"{field}_rate"], out[f"{field}_low"], out[f"{field}_high"] = wilson(k, n)
+        rates = list(question_rates(runs, panel, snapshot, platform, field).values())  # one voice for each question, like the share above
+        out[f"{field}_rate"], out[f"{field}_low"], out[f"{field}_high"] = (
+            wilson(sum(rates), len(rates)) if rates else (None, None, None))
     reps = defaultdict(int)
     for r in runs:
         if r["snapshot"] == snapshot and on_platform(r, platform):
@@ -508,6 +621,7 @@ def drift_note(label: str, drift: float | None, raw: str) -> str:
 
 
 def compare(runs, panel, base, cur, platform) -> dict | None:
+    runs = _pair(runs, base, cur)
     b = prompt_props(runs, panel, base, platform, False)
     c = prompt_props(runs, panel, cur, platform, False)
     shared = sorted(set(b) & set(c))
@@ -534,6 +648,7 @@ def compare(runs, panel, base, cur, platform) -> dict | None:
 def diff_in_diff(runs, panel, base, cur, targets: set[str], exclude=frozenset(), platform=None) -> dict | None:
     """Target prompts vs the other buying questions. `exclude` = prompts other changes targeted (left out of the
     comparison group unless that would leave fewer than MIN_PEERS)."""
+    runs = _pair(runs, base, cur)
     b = prompt_props(runs, panel, base, platform, False)
     c = prompt_props(runs, panel, cur, platform, False)
     both = set(b) & set(c)

@@ -32,9 +32,10 @@ import wording  # noqa: E402
 
 PLATFORM_ALIASES = {"google_ai_overviews": "google-aio", "ai_overviews": "google-aio", "google-ai-overviews": "google-aio",
                     "ai_mode": "google-aimode", "google_ai_mode": "google-aimode", "google-ai-mode": "google-aimode"}
-METRIC_VERSION = 2  # keep equal to citation_loop.METRIC_VERSION (a test checks this)
+METRIC_VERSION = 3  # keep equal to citation_loop.METRIC_VERSION (a test checks this)
 MAX_REVIEW = 25
 MAX_NOTES = 12
+MAX_NAMES, NAME_LIMIT = 60, 120  # rivals or websites kept with one answer
 REVIEW_ORDER = {"neutral": 0, "mixed": 0, "unknown": 0, "positive": 1, "negative": 2}  # close calls before clear ones
 CONTEXT_KEYS = ("country", "language", "device", "location")
 CONTEXT_STAMPED = ("country", "language", "device")  # location has no field on a run row
@@ -44,7 +45,7 @@ VISIBILITY, CITATIONS = "ai-search-visibility-tracker", "ai-citations-tracker"
 BRAND_MONITOR_KEYS = ("brand_mentioned", "is_cited_as_source", "cited_urls", "mention_position_score",
                       "competitor_mentions", "sentiment", "brand_mention_count")
 QUERY_KEYS = ("query", "prompt", "question", "searchQuery", "keyword")
-TEXT_KEYS = ("responseText", "aiOverviewText", "overviewText", "answerText", "answer", "text", "summary")
+TEXT_KEYS = ("aioText", "responseText", "aiOverviewText", "overviewText", "answerText", "answer", "text", "summary")
 PROVENANCE_KEYS = {
     "engine_version": ("model_used", "modelUsed", "model", "engine_version"),
     "country": ("countryCode", "country_code", "country"),
@@ -117,7 +118,7 @@ def judge(item: dict) -> tuple[bool, bool, str, str]:
         return False, False, sentiment, ""
     if sentiment == "negative":
         return True, False, sentiment, "negative wording"
-    if sentiment == "positive":
+    if sentiment == "positive":  # only the start: read_answer lets the words of the answer decide
         return True, True, sentiment, ""
     why = "no sentiment given" if not sentiment else f"{sentiment} wording"
     if has_position(item.get("mention_position_score")):
@@ -218,9 +219,14 @@ def snippet_around(text: str, brand: dict, width: int = 300) -> str:
     return plain[:width]
 
 
-def competitors_in(blob: str, brand: dict) -> str:
+def competitors_in(blob: str, brand: dict) -> list[str]:
     low = norm_text(blob)
-    return ";".join(c for c in brand["competitors"] if low and term_pattern(c.lower()).search(low))[:300]
+    return [c for c in brand["competitors"] if low and term_pattern(c.lower()).search(low)]
+
+
+def whole_list(names) -> list[str]:
+    """Names as a list of whole names. One text of all of them was cut in the middle of a name."""
+    return list(dict.fromkeys(n for n in (" ".join(str(raw or "").split())[:NAME_LIMIT] for raw in names) if n))[:MAX_NAMES]
 
 
 def clean_context(context) -> dict[str, str]:
@@ -303,11 +309,11 @@ def platform_of(item: dict) -> str:
 # ---------------------------------------------------------------- one adapter per kind
 # Each returns the judged part of a row: platform, mentioned, cited, recommended, position, competitors,
 # cited_domains, plus review = None (nothing to check) or {sentiment, mention_count, reason, context}.
-def judged(platform, mentioned, cited, position="", competitors="", cited_domains=(), review=None, recommended=False,
-           sentiment=""):
-    return {"platform": platform, "mentioned": mentioned, "cited": cited, "recommended": recommended,
-            "position": position, "competitors": competitors, "sentiment": sentiment if mentioned else "",
-            "cited_domains": ";".join(sorted({d for d in cited_domains if d}))[:500], "review": review}
+def judged(platform, mentioned, cited, position="", competitors=(), cited_domains=(), review=None, recommended=False,
+           sentiment="", **flags):
+    return {**flags, "platform": platform, "mentioned": mentioned, "cited": cited, "recommended": recommended,
+            "position": position, "competitors": whole_list(competitors), "sentiment": sentiment if mentioned else "",
+            "cited_domains": ";".join(sorted({d for d in cited_domains if d})[:MAX_NAMES]), "review": review}
 
 
 def review_entry(reason: str, context: str = "", count: int = 0, sentiment: str = "unknown") -> dict:
@@ -335,10 +341,10 @@ def adapt_brand_monitor(item: dict, brand, tally: Tally) -> dict:
     if mentioned and not recommended:
         review = review_entry(reason, item.get("mention_context") or "", whole_number(item.get("brand_mention_count")),
                               sentiment or "unknown")
-    return judged(platform, mentioned, is_cited(bool(item.get("is_cited_as_source")), urls, brand),
-                  item.get("mention_position_score") or "",
-                  ";".join(str(c) for c in (item.get("competitor_mentions") or []))[:300], map(domain_of, urls), review,
-                  recommended, sentiment)
+    cited = is_cited(bool(item.get("is_cited_as_source")), urls, brand)
+    unknown = {"links_unknown": 1} if item.get("citation_status") == "unverified" and not cited else {}
+    return judged(platform, mentioned, cited, item.get("mention_position_score") or "", item.get("competitor_mentions") or [],
+                  map(domain_of, urls), review, recommended, sentiment, **unknown)
 
 
 def adapt_ai_overviews(item: dict, brand, tally: Tally) -> dict:
@@ -347,7 +353,7 @@ def adapt_ai_overviews(item: dict, brand, tally: Tally) -> dict:
         raise Skip("needs_brand")
     if item.get("aioPresent") is False:
         tally.no_overview += 1
-        return judged("google-aio", False, False)
+        return judged("google-aio", False, False, no_answer=1)
     sources = [s for s in (item.get("sources") or []) if isinstance(s, dict)]
     text = first_text(item, TEXT_KEYS)
     domains = [as_domain(s) for s in sources]
@@ -369,7 +375,7 @@ def adapt_ai_overviews(item: dict, brand, tally: Tally) -> dict:
             else "matched by the Actor but not in a listed source"
         context = f"{own[0].get('title') or ''} ({url_of(own[0])})" if cited else (snippet_around(text, brand) if named else "")
         review = review_entry(f"{where}; a Google AI Overview {NO_WORDING}", context, named or int(mentioned))
-    return judged("google-aio", mentioned, cited, position, competitors_in(blob, brand) if brand else "", domains, review)
+    return judged("google-aio", mentioned, cited, position, competitors_in(blob, brand) if brand else (), domains, review)
 
 
 def adapt_ai_mode(item: dict, brand, tally: Tally) -> dict:
@@ -405,7 +411,7 @@ def adapt_visibility(item: dict, brand, tally: Tally) -> dict:
     if cited:
         where = f"cited as a source (rank {position})" if position != "" else "cited as a source"
         review = review_entry(f"{where}; this result lists sources only and {NO_WORDING}", next((p for p in pages if p), ""))
-    return judged(platform, False, cited, position, ";".join(competing)[:300],
+    return judged(platform, False, cited, position, competing,
                   [as_domain(p) for p in pages] + competing, review)
 
 
@@ -425,22 +431,56 @@ def adapt_citations(item: dict, brand, tally: Tally) -> dict:
         lead = ("the only evidence is a link inside the answer text, not a listed source" if evidence == {"answer_link"}
                 else "cited as a source")
         review = review_entry(f"{lead}; this result {NO_WORDING}", tracked[0] if tracked else "")
-    return judged(platform, False, cited, "", "", domains, review)
+    return judged(platform, False, cited, "", (), domains, review)
 
 
 ADAPTERS = {BRAND_MONITOR: adapt_brand_monitor, AI_OVERVIEWS: adapt_ai_overviews, AI_MODE: adapt_ai_mode,
             VISIBILITY: adapt_visibility, CITATIONS: adapt_citations}
 
 
+WORDLESS_ENGINES = ("google-aio", "google-aimode")  # without their text nothing about them can be judged
 SAID = ("mentioned", "recommended", "sentiment")  # kept as the check said it, when the answer itself says more
 
 
+def read_whole(row: dict, answer: str, item: dict, known: dict) -> dict | None:
+    """The row with the verdict of a check that read the whole answer, of which only the first part is saved. None when the
+    check gave no such verdict, or gave it about another name."""
+    same_name = wording.names({"name": item.get("brand_name")}).keys() & wording.names(known).keys()
+    how, picks = item.get("recommendation_check"), item.get("brand_recommended")
+    if how not in ("read_in_full", "not_named") or not isinstance(picks, bool) or not same_name:
+        return None
+    check = {**{f: row[f] for f in SAID}, "recommended": picks, "in_full": 1}
+    said = wording.verdict(check, list(wording.names(known)), answer, bool(item.get("answer_truncated")), known)
+    if not said.get("in_full") or how == "not_named" and said["mentioned"]:
+        return None  # written another way than the check looked for: the saved words decide
+    out = {**row, **{f: said[f] for f in SAID}, "in_full": 1, "said": {f: check[f] for f in SAID},
+           "review": row["review"] if row["sentiment"] == "negative" and not picks else None}
+    if said["by_words"] is not None:
+        out["by_words"] = said["by_words"]
+    quote = item.get("recommendation_quote")
+    return {**out, "quote": quote} if said["recommended"] and isinstance(quote, str) else out
+
+
 def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
-    """The row after reading the answer itself: it can show a mention or a clear recommendation the check missed."""
+    """The row after reading the answer itself. Its words decide: they can show a name or a pick the check missed, and
+    friendly words about somebody else are no recommendation of the brand."""
     if not answer:
-        return row
+        wordless = row["platform"] in WORDLESS_ENGINES or "sentiment" not in item and "brand_mentioned" not in item
+        return {**row, "unjudged": True} if wordless and not row.get("no_answer") else row
     known = brand if isinstance(brand, dict) and brand else {"name": item.get("brand_name")}
-    said = wording.verdict(row, list(wording.names(known)), answer, False, known)
+    cut = bool(item.get("answer_truncated"))
+    said = wording.verdict(row, list(wording.names(known)), answer, cut, known)
+    row = {**row, "competitors": wording.really_named(answer, row["competitors"]),
+           "place": wording.place(answer, row["competitors"], known)}
+    whole = read_whole(row, answer, item, known)
+    if whole:
+        return whole
+    if row["mentioned"] and not said["mentioned"]:
+        return {**row, "mentioned": False, "recommended": False, "sentiment": "", "review": None, "said": {f: row[f] for f in SAID}}
+    if row["recommended"] and not said["recommended"]:
+        review = review_entry("friendly wording, but the answer does not pick the brand", item.get("mention_context") or answer,
+                              whole_number(item.get("brand_mention_count")), row["sentiment"] or "unknown")
+        return {**row, "recommended": False, "review": review, "unjudged": said["unjudged"], "said": {f: row[f] for f in SAID}}
     if said["recommended"] and not row["recommended"]:
         return {**row, "mentioned": True, "recommended": True, "sentiment": said["sentiment"], "review": None,
                 "said": {f: row[f] for f in SAID}}
@@ -475,11 +515,10 @@ def _example(code: str, example: str) -> str:
 def notes_for(tally: Tally, shapes: dict[str, int]) -> list[str]:
     notes = []
     if tally.no_overview:
-        notes.append(f"{tally.no_overview} question(s) had no Google AI Overview, so they are saved as not mentioned and "
-                     "not recommended.")
+        notes.append(f"{tally.no_overview} question(s) had no Google AI Overview. They are left out of the score.")
     if tally.unjudged:
-        notes.append(f"{tally.unjudged} answer(s) name the brand in a language Citebase cannot judge yet, and the check gave "
-                     "no verdict. They are saved as not judged and left out of the share, not counted as a no.")
+        notes.append(f"{tally.unjudged} answer(s) could not be judged: their language cannot be read yet, or the check saved "
+                     "no text. They are saved as not judged and left out of the share, not counted as a no.")
     wordless = [SHAPE_LABELS[s] for s in shapes if s in SHAPE_LABELS]
     if wordless:
         notes.append(f"Results from {', '.join(wordless)} have no wording to judge: they count as cited (or mentioned), "
@@ -554,6 +593,9 @@ def convert(items: list[dict], panel: list[dict], snapshot: str, brand: dict | N
             "answer_truncated": (item.get("answer_truncated") is True or len(answer) > cl.ANSWER_TEXT_LIMIT)
             if answer else None,
             "date": day.isoformat() if day else None, "metric_version": METRIC_VERSION, **stamp})
+        runs[-1].update({k: row[k] for k in ("no_answer", "links_unknown", "place", "in_full", "quote") if row.get(k)})
+        if "by_words" in row:
+            runs[-1]["by_words"] = row["by_words"]
         if row.get("said"):
             runs[-1]["said"] = row["said"]
         if row.get("unjudged"):

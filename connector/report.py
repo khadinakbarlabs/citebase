@@ -39,8 +39,9 @@ def esc(x: Any) -> str:
     return html.escape("" if x is None else str(x), quote=True)
 
 
-def spark(points: list[tuple[str, float, float, float]], unit_pct: bool) -> str:
-    """Inline SVG line: points are (label, value, low, high). The range is drawn as a soft band."""
+def spark(points: list[tuple[str, float, float, float]], unit_pct: bool, breaks: tuple[int, ...] = ()) -> str:
+    """Inline SVG line: points are (label, value, low, high). The range is drawn as a soft band. The line starts anew at
+    each index in `breaks`."""
     if len(points) < 2:
         return ""
     hi = max(max(p[3] for p in points), 1e-9)
@@ -49,15 +50,18 @@ def spark(points: list[tuple[str, float, float, float]], unit_pct: bool) -> str:
     def y(v: float) -> float:
         return H - PAD - (v / hi) * (H - 2 * PAD)
 
-    band = " ".join(f"{x:.1f},{y(p[3]):.1f}" for x, p in zip(xs, points)) + " " + \
-        " ".join(f"{x:.1f},{y(p[2]):.1f}" for x, p in reversed(list(zip(xs, points))))
-    line = " ".join(f"{x:.1f},{y(p[1]):.1f}" for x, p in zip(xs, points))
+    placed, edges = list(zip(xs, points)), [0, *breaks, len(points)]
+    parts = [placed[a:b] for a, b in zip(edges, edges[1:])]
+    band = "".join('<polygon points="' + " ".join([*(f"{x:.1f},{y(p[3]):.1f}" for x, p in part),
+                                                   *(f"{x:.1f},{y(p[2]):.1f}" for x, p in reversed(part))])
+                   + '" fill="var(--acc)" opacity=".15"/>' for part in parts)
+    line = "".join('<polyline points="' + " ".join(f"{x:.1f},{y(p[1]):.1f}" for x, p in part)
+                   + '" fill="none" stroke="var(--acc)" stroke-width="2.5"/>' for part in parts)
     dots = "".join(f'<circle cx="{x:.1f}" cy="{y(p[1]):.1f}" r="3.5" fill="var(--acc)"/>' for x, p in zip(xs, points))
     labels = "".join(f'<text x="{x:.1f}" y="{H - 6}" font-size="10" fill="var(--mute)" text-anchor="middle">{esc(str(p[0])[:10])}</text>'
                      for x, p in zip(xs, points))
     top = f"{100 * hi:.0f}%" if unit_pct else f"{hi:.0f}"
-    return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="Trend chart"><polygon points="{band}" fill="var(--acc)" opacity=".15"/>'
-            f'<polyline points="{line}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>{dots}{labels}'
+    return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="Trend chart">{band}{line}{dots}{labels}'
             f'<text x="4" y="14" font-size="10" fill="var(--mute)">{top}</text></svg>')
 
 
@@ -150,12 +154,16 @@ def ai_part(name: str, snaps: list[dict], measure: dict | None, private_warnings
         if left_out:
             says += f' {left_out} answer{"" if left_out == 1 else "s"} in a language Citebase cannot judge yet left out.'
         measured = [s for s in snaps if judged(s)]
+        breaks = tuple(i for i in range(1, len(measured)) if not hist.like_for_like.counted_alike(measured[i - 1], measured[i]))
         out += (f'<div class="card"><div class="big">{share_cell(last)}</div><p>{says}</p>'
-                f'{spark([(s["snapshot"], s["recommendation_share"], s["rs_low"], s["rs_high"]) for s in measured], True)}</div>')
+                f'{spark([(s["snapshot"], s["recommendation_share"], s["rs_low"], s["rs_high"]) for s in measured], True, breaks)}</div>')
         out += "<h2>Every round</h2>" + table(
             ["Round", "Saved", "Recommended", "Named", "Linked"],
             [[s["snapshot"], s["saved_on"], share_cell(s), pct(s["mentioned_rate"]), pct(s["cited_rate"])]
              for s in snaps])
+        if breaks:
+            out += ("<p><small>The line starts anew where the answers were read another way: in full, or only at their start. "
+                    "Full answers show more recommendations, so do not compare those rounds.</small></p>")
     rows = [(k, v) for k, v in (measure or {}).get("change", {}).items() if v]
     if rows:
         out += "<h2>Change since the start</h2><table><tr><th>Engine</th><th>Change</th><th>Verdict</th></tr>" + "".join(
@@ -249,8 +257,9 @@ async def make_prospect_report(data: dict) -> dict:
     name = (data["meta"].get("brand") or {}).get("name")
     if not name:
         raise ValueError("Save the brand's public name before creating a prospect audit.")
-    buying = {q["prompt_id"] for q in data["panel"] if q["type"] in hist.cl.DISCOVERY_TYPES}
-    rows = [r for r in data["runs"] if r["snapshot"] == current["snapshot"] and r["prompt_id"] in buying]
+    runs, questions = hist.asked(data)
+    buying = {q["prompt_id"] for q in questions if q["type"] in hist.cl.DISCOVERY_TYPES}
+    rows = [r for r in runs if r["snapshot"] == current["snapshot"] and r["prompt_id"] in buying]
     first, last = hist.cl.round_dates(rows, current["snapshot"])
     dates = f"{first} to {last}" if first and last and first != last else str(first or last or current["saved_on"])
     page = render_prospect(name, current, dates, len(rows))
@@ -278,7 +287,7 @@ async def prepare(project: str) -> dict:
     data = await hist.load_project(project)
     snaps = await asyncio.to_thread(hist.snapshot_trend, data)
     measure, skipped = None, None
-    if snaps and data["runs"]:
+    if snaps:
         try:
             measure = await asyncio.to_thread(hist.measure_loaded, data)
         except ValueError as err:

@@ -177,10 +177,10 @@ class ImportTests(unittest.TestCase):
         out = self.convert(item("Deskly and Mail Otter both have inboxes.", mentioned=False, sentiment=""))
         self.assertEqual((out["summary"]["mentioned"], out["summary"]["recommended"], len(out["needs_review"])), (1, 0, 1))
 
-    def test_negative_wording_never_counts_by_itself(self):
-        out = self.convert(item(sentiment="negative"))
-        self.assertEqual(out["summary"]["recommended"], 0)
-        self.assertEqual(len(out["needs_review"]), 1)
+    def test_a_clear_pick_counts_against_a_negative_mood_and_a_plain_mention_does_not(self):
+        self.assertEqual(self.convert(item(sentiment="negative"))["summary"]["recommended"], 1)
+        out = self.convert(item("Deskly and Mail Otter both have inboxes.", sentiment="negative"))
+        self.assertEqual((out["summary"]["recommended"], len(out["needs_review"])), (0, 1))
 
     def test_a_plain_mention_still_goes_to_review(self):
         out = self.convert(item("Deskly and Mail Otter both have inboxes."))
@@ -263,11 +263,12 @@ class RescoreTests(ProjectCase):
         self.assertEqual((await self.names("Mail Otter"))["rescored"]["recommended_after"], 1)
 
     async def test_adding_a_name_never_takes_a_score_away(self):
-        for text in ("HP is the best option for offices.", "That brand suits offices well."):
+        for text, picked in (("HP is the best option for offices.", True), ("That brand suits offices well.", False)):
             storage.set_backend(storage.MemoryBackend())
             await self.save({"name": "HP", "domain": "hp.com"}, text, truncated=False, sentiment="positive", recommended=True)
             await self.names("HP", ["Hewlett Packard"])
-            self.assertTrue((await self.row())["recommended"], text)
+            row = await self.row()
+            self.assertEqual((bool(row["mentioned"]), bool(row["recommended"])), (True, picked), text)
 
     async def test_a_failed_try_on_an_old_round_does_not_hand_its_scores_to_the_new_name(self):
         await self.save({"name": "Oldco"}, "Oldco handles this well.", truncated=False, sentiment="positive", recommended=True)

@@ -38,11 +38,11 @@
     if (!isNum(last.brand_clicks) || !last.clicks) return null;
     var brand = Math.max(0, Math.min(1, last.brand_clicks / last.clicks)), other = 1 - brand;
     function seg(cls, share) { var i = h('i', { class: cls }); if (i.style) i.style.setProperty('--w', String(share)); return i; }
-    var note = 'Share of ' + CB.short(last.month) + ' clicks from searches with your name, and from everything else (whole month, not the last 28 days)';
-    return h('div', { class: 'sr-split2', title: note, role: 'img', 'aria-label': note + ': brand ' + pct(last.brand_clicks, last.clicks) + ', everything else ' + pct(last.other_clicks, last.clicks) },
+    var note = 'Share of ' + CB.short(last.month) + ' clicks from searches with your name, and from everything else (whole month, not the last 28 days). Google hides some searches, so the first is the least it can be';
+    return h('div', { class: 'sr-split2', title: note, role: 'img', 'aria-label': note + ': your name at least ' + pct(last.brand_clicks, last.clicks) + ', everything else up to ' + pct(last.other_clicks, last.clicks) },
       h('div', { class: 'sr-split2-bar', 'aria-hidden': 'true' }, seg('is-brand', brand), seg('is-other', other)),
-      h('div', { class: 'sr-split2-key', 'aria-hidden': 'true' }, h('span', { class: 'is-brand', text: 'Brand ' + pct(last.brand_clicks, last.clicks) }),
-        h('span', { class: 'is-other', text: 'Everything else ' + pct(last.other_clicks, last.clicks) })));
+      h('div', { class: 'sr-split2-key', 'aria-hidden': 'true' }, h('span', { class: 'is-brand', text: 'Searched your name: at least ' + pct(last.brand_clicks, last.clicks) }),
+        h('span', { class: 'is-other', text: 'Everything else: up to ' + pct(last.other_clicks, last.clicks) })));
   }
   function topsBlock(tops) {
     if (!Array.isArray(tops) || !tops.length) return null;
@@ -102,14 +102,15 @@
     return c;
   }
   // Fictional months and hidden searches for the demo project, built from the 28-day sample.
-  function withSample(out) {
+  // brandPart: the share of the sample's clicks that came from its name, so the newest month says the same as the 28 days.
+  function withSample(out, brandPart) {
     var now = new Date(), months = [], tops = [], terms = (out.rows || []).map(function (r) { return r.term; });
     var named = (out.rows || []).reduce(function (n, r) { return n + r.clicks; }, 0);
     var all = (out.daily || []).reduce(function (n, d) { return n + d.clicks; }, 0);
     for (var i = 22; i >= 1; i--) {
       var d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)), m = d.toISOString().slice(0, 7);
       var grow = 0.55 + (22 - i) * 0.025, season = [0.92, 0.95, 1.04, 1, 1.02, 0.9, 0.84, 0.88, 1.05, 1.08, 1.06, 0.86][d.getUTCMonth()];
-      var clicks = Math.round(all * 1.08 * grow * season), brand = Math.round(clicks * (0.48 - (22 - i) * 0.008));
+      var clicks = Math.round(all * 1.08 * grow * season), brand = Math.round(clicks * ((isNum(brandPart) ? brandPart : 0.3) + (i - 1) * 0.008));
       months.push({ month: m, clicks: clicks, impressions: clicks * 31, position: Math.round((11.4 - (22 - i) * 0.12) * 10) / 10,
         brand_clicks: brand, other_clicks: clicks - brand });
       if (i <= 13) tops.push({ month: m, searches: terms.slice(0, 5).map(function (t, k) { return { term: t, clicks: Math.round(clicks * (0.2 - k * 0.03)) }; }),

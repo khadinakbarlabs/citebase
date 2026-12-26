@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load() {
   const window = {CB: {hasProjectWork: true}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js', 'full-data.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js', 'full-data.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -68,8 +68,13 @@ test('search and filters', () => {
   assert.equal(F.search(rows, '  ').length, 2);
   assert.equal(F.filter(rows, 'needs').length, 1);
   assert.equal(F.filter(rows, 'drop').length, 0);
-  const down = Object.assign({}, rows[0], {ai: {value: 20, change: -3}});
+  const down = Object.assign({}, rows[0], {ai: {value: 20, change: -30, clear: true}});
   assert.equal(F.filter([down], 'drop').length, 1);
+  const chance = Object.assign({}, rows[0], {ai: {value: 20, change: -3, clear: false}});
+  assert.equal(F.filter([chance], 'drop').length, 0);
+  const check = (name, share, more) => ({snapshot: name, saved_on: '2026-12-0' + (name === 'a' ? 1 : 9), prompts: 30, engines: ['chatgpt'], recommendation_share: share, by_engine: {}, ...more});
+  const read = clear => F.row(acme, {snapshots: [check('a', .7), check('b', .3, {since_last: {previous: 'a', engines: ['chatgpt'], engines_gone: [], engines_new: [], before: .7, now: .3, questions: 30, by_engine: {}, clear}})]}, null);
+  assert.deepEqual([true, false].map(c => F.filter([read(c)], 'drop').length), [1, 0], 'a saved project, read the way the page reads it');
   const s = F.summary(rows);
   assert.deepEqual(plain({projects: s.projects, needing: s.needing, things: s.things, loaded: s.loaded}), {projects: 2, needing: 1, things: 2, loaded: 2});
 });

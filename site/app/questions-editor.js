@@ -16,6 +16,10 @@
     if (clean.length > MAX_LENGTH) return 'Keep the question under ' + MAX_LENGTH + ' characters.';
     return null;
   }
+  // An assistant may save more questions than this page adds: then "200 of 50" would make no sense.
+  function countText(used) { return used > MAX ? used + ' questions' : used + ' of ' + MAX; }
+  // Beside a results table that holds fewer questions than the tracked list; '' when it holds them all.
+  function shownText(rows, tracked) { return tracked > rows ? 'This table shows ' + rows + ' of your ' + tracked + ' questions.' : ''; }
   function room(tracked) { return Math.max(0, MAX - (tracked || []).length); }
   // Pasted lines sorted into what can be added and what is left out, and why.
   function parseLines(text, tracked) {
@@ -201,7 +205,7 @@
           h('div', { class: 'qe-row-act', role: 'group', 'aria-label': 'Remove this question?' }, h('span', { class: 'qe-ask', text: 'Remove?' }),
             h('button', { type: 'button', class: 'btn tiny qe-yes', text: 'Remove', 'aria-label': 'Yes, remove: ' + text,
               onclick: function () { save([{ remove: [q.prompt_id] }], focusOn('.qe-remove', index)); } }), keep),
-          h('small', { class: 'qe-hint', text: 'Its past answers leave your reports.' }));
+          h('small', { class: 'qe-hint', text: 'The next check leaves it out. Older results stay as they were.' }));
       }
       return h('li', { class: 'qe-row' }, h('span', { class: 'qe-text', text: text }),
         h('div', { class: 'qe-row-act' },
@@ -222,7 +226,7 @@
     function draw() {
       rescue();
       var tracked = state.questions || [], ideas = offers(state, opts.ideas), full = tracked.length >= MAX, draft = unsaved(state), used = savedCount(state);
-      var counter = h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': used + ' of ' + MAX + ' questions used', text: used + ' of ' + MAX });
+      var counter = h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': used > MAX ? countText(used) : countText(used) + ' questions used', text: countText(used) });
       top.replaceChildren(h('div', {}, h('h3', { text: 'Tracked questions' }), h('p', { class: 'sub', text: 'Asked in every AI check.' })), counter);
       boxes.draw();
       var parts = [];
@@ -270,7 +274,7 @@
     return host;
   }
 
-  CB.questionsEditor = { card: card, mount: mount, MAX: MAX, PER_SAVE: PER_SAVE, tidy: tidy, wordingError: wordingError, room: room, offers: offers, unsaved: unsaved, savedCount: savedCount, keepChange: keepChange,
+  CB.questionsEditor = { card: card, mount: mount, MAX: MAX, PER_SAVE: PER_SAVE, tidy: tidy, wordingError: wordingError, room: room, countText: countText, shownText: shownText, offers: offers, unsaved: unsaved, savedCount: savedCount, keepChange: keepChange,
     parseLines: parseLines, linesSummary: linesSummary, chunks: chunks, rewordChange: rewordChange, rewordFallback: rewordFallback,
     staleList: staleList, rewordUnsupported: rewordUnsupported, practise: practise };
 })();

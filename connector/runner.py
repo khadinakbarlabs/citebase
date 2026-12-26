@@ -766,7 +766,8 @@ async def save_scheduled_round(project, config, snapshot, datasets, context, exp
         data = await hist.load_project(project)
     linked = (data["meta"].get("imports") or {}).get(snapshot) or []
     panel = {q["prompt_id"]: q["prompt"] for q in data["panel"]}
-    answers = Counter((panel.get(r["prompt_id"]), r["platform"]) for r in data["runs"] if r["snapshot"] == snapshot)
+    answers = Counter((panel.get(r["prompt_id"]), r["platform"]) for r in (*data["runs"], *data["silent"])  # both were asked
+                      if r["snapshot"] == snapshot)
     complete = len(linked) == expected_datasets and (planned_answers is None or answers == planned_answers)
     coverage = {"status": "imported" if complete else "partial", "saved_answers": sum(answers.values()),
                 "expected_answers": sum(planned_answers.values()) if planned_answers is not None else None,

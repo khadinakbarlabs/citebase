@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load(projectWork) {
   const window = {CB: {hasProjectWork: projectWork}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'compare.js', 'home-data.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'home-data.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -77,7 +77,7 @@ test('Home scores read the saved checks of the sample project', () => {
   const last = d.snapshots[d.snapshots.length - 1], before = d.snapshots[d.snapshots.length - 2];
   assert.equal(ai.value, Math.round(last.recommendation_share * 100));
   assert.equal(ai.change, Math.round((last.recommendation_share - before.recommendation_share) * 100));
-  assert.equal(ai.word, ai.change >= H.RULES.aiGrowingPts ? 'Growing' : ai.change <= H.RULES.aiDroppingPts ? 'Dropping' : 'Steady');
+  assert.equal(ai.word, Math.abs(ai.change) < 15 ? 'No clear change' : ai.change > 0 ? 'Growing' : 'Dropping');
   const rows = d.ranks.positions.filter(p => p.engine === 'google');
   assert.equal(google.value, rows.filter(p => p.now != null && p.now <= 10).length);
   assert.equal(google.total, rows.length);

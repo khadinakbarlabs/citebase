@@ -14,7 +14,7 @@
     if (!state.site) return { tone: 'action', label: 'Needs action', detail: 'Signed in to Webflow. Choose site to pick the one that uses this website address.' };
     var last = state.log && state.log[0];
     return { tone: 'good', label: 'Connected', account: state.site,
-      sync: last ? 'Last send ' + CB.day(String(last.on).slice(0, 10)) + ' · ' + last.text : 'Nothing sent yet.',
+      sync: last ? 'Last send ' + CB.day(last.on) + ' · ' + last.text : 'Nothing sent yet.',
       detail: state.collection ? 'Blog posts go to “' + state.collection + '” as drafts. Nothing goes live without your OK.'
         : 'To send articles, choose your blog collection. Page fixes work now.' };
   }

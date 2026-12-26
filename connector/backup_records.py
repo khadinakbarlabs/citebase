@@ -231,6 +231,7 @@ META = shape({}, {
     "snapshots": soft(table(label, day, storage.MAX_SNAPSHOTS), {}), "panel_hashes": soft(table(label, text(80)), {}),
     "imports": soft(table(label, many(dataset, 1000)), {}),
     "todo": soft(many(shape({"step": text(200, empty=False), "status": one_of(*history.TODO_STATES)}, {"updated": text(40)}), history.MAX_TODO), []),
+    "retired": soft(lambda value: sound(checked(QUESTION), value, 400)[0], None),  # questions only older checks asked
     "last_audit": soft(shape({"date": day}, {"health_score": whole(0, 100), "pages_checked": whole()}), None),
     "scored": soft(shape({"rule": whole(0, 1000)}, {"names": many(text(200), 50), "domains": many(text(300), 50)}), None)})
 
@@ -273,13 +274,13 @@ VERDICT = {**COUNTED, "unjudged": flag, "sentiment": text(20)}
 ANSWER = shape(
     {"prompt_id": text(MAX_TEXT, empty=False), "platform": text(MAX_TEXT, empty=False), "snapshot": label, "repeat": whole(1, 10**6),
      "date": text(40), **COUNTED},
-    {"unjudged": flag, "sentiment": text(20), "run_id": text(MAX_TEXT), "position": either(text(MAX_TEXT), number),
+    {"unjudged": flag, "in_full": flag, "by_words": flag, "no_answer": flag, "links_unknown": flag, "place": whole(1, 1000), "sentiment": text(20), "run_id": text(MAX_TEXT), "position": either(text(MAX_TEXT), number),
      "competitors": either(text(10 * MAX_TEXT), many(text(MAX_TEXT), MAX_LIST)),
      "cited_domains": either(text(10 * MAX_TEXT), many(text(MAX_TEXT), MAX_LIST)), "metric_version": whole(1, 1000),
      **{name: text(MAX_TEXT) for name in (*cl.PROVENANCE, "answered_at")}, "answer_truncated": yes_no,
      "answer_ref": hex64, "answer_record": text(300), "source_dataset_id": dataset,
      "cited_urls": lambda value: [url for url in many(link, 200)(value) if url],
-     "check": shape({}, {**VERDICT, "names": many(text(MAX_TEXT), MAX_LIST)})})
+     "check": shape({}, {**VERDICT, "in_full": flag, "names": many(text(MAX_TEXT), MAX_LIST)})})
 
 
 def answers_of(value, match, into):

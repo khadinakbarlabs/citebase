@@ -523,7 +523,7 @@ class RivalBoardTests(Base):
             for r in (1, 2):
                 named = p["prompt_id"] in you_ids
                 out.append({"snapshot": snapshot, "prompt_id": p["prompt_id"], "platform": "chatgpt", "repeat": r,
-                            "mentioned": named, "recommended": named, "position": 2 if named else "",
+                            "mentioned": named, "recommended": named, "place": 2 if named else None,
                             "sentiment": sentiment if named else "", "competitors": rivals_by_id.get(p["prompt_id"], "")})
         return out
 
@@ -563,4 +563,4 @@ class ImportKeepsSentimentTests(unittest.TestCase):
         by = {r["platform"]: r for r in rows}
         self.assertEqual(by["chatgpt"]["sentiment"], "negative")
         self.assertNotIn("sentiment", by["perplexity"])  # not named: no feeling to record
-        self.assertEqual(by["chatgpt"]["competitors"], "Rival")
+        self.assertEqual(by["chatgpt"]["competitors"], ["Rival"])

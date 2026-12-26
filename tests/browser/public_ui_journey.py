@@ -128,6 +128,12 @@ def check_public_journey(page, base):
     # An actual click path through the sample must leave fixture rows intact after a reload.
     page.get_by_role("button", name="New to-do", exact=True).click()
     page.get_by_label("Action", exact=True).fill("Private fixture write")
+    # "Close and keep it" keeps its promise in the sample too, for this visit and without writing anything to the browser.
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Close and keep it").click()
+    page.get_by_role("button", name="New to-do", exact=True).click()
+    expect(page.get_by_label("Action", exact=True)).to_have_value("Private fixture write")
+    assert "Private fixture" not in page.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}])")
     page.get_by_role("button", name="Save to-do", exact=True).click()
     message = "Sign in with Apify to save changes to your own project. The sample is read-only."
     expect(page.get_by_role("alert").filter(has_text=message)).to_be_visible()

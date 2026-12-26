@@ -269,7 +269,8 @@
     });
     return box;
   };
-  const states = [['open','Open'], ['in_progress','In progress'], ['approved','Approved'], ['done','Change recorded'], ['skipped','Dismissed']];
+  const states = [['open','Open'], ['in_progress','In progress'], ['approved','Approved'], ['done','Done'], ['skipped','Dismissed']];
+  UI.actionState = status => (states.find(([key]) => key === status) || ['', words(status)])[1];
   function actionEditor(project, action, refresh, windowTitle) {
     // A new to-do is saved once under its origin, however often it is sent.
     const mark = action.id ? {} : {finding_id: action.finding_id || 'manual/' + crypto.randomUUID()};
@@ -416,7 +417,7 @@
     }
     if (item.status === 'done' && item.page_url && CB.indexNow && !CB.demo) buttons.appendChild(CB.indexNow.tellButton(project, [item.page_url]));
     if (extra.length) buttons.appendChild(moreMenu(extra));
-    const status = (states.find(([key]) => key === item.status) || ['',words(item.status)])[1];
+    const status = UI.actionState(item.status);
     const linkedFinding = /^[0-9a-f]{24}$/.test(item.finding_id) || (CB.demo && (item.finding_id || '').startsWith('sample/'));
     const finding = linkedFinding ?
       h('a',{class:'ext',href:recordRoute(project,'evidence',item.finding_id),text:'Open original finding'}) : null;
@@ -519,7 +520,7 @@
       missing = [list.left_out ? (list.left_out === 1 ? 'One to-do' : list.left_out + ' to-dos') + ' could not be read. Nothing was deleted.' : '',
         list.not_listed ? 'The ' + list.not_listed + ' oldest finished to-dos are not in this list. The project download holds them.' : ''].filter(Boolean).join(' ');
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
-      const today = new Date().toISOString().slice(0, 10);
+      const today = CB.days.today();
       const targets = await publishTargets(project, list.actions || []);
       return (list.actions || []).map((item, order) => ({...item, _order:order,
         _tags:CB.actionTags.describe(item, byId.get(item.finding_id), today)}))
