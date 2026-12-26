@@ -36,6 +36,7 @@ test('history card shows saved months, the year-before change and brand lines', 
   const all = texts(card).join(' | ');
   for (const want of ['Search history', '150', '100', '▲ 50%', '70%', 'Brand note', 'acme pricing', '/pricing']) assert.ok(all.includes(want), want);
   assert.deepEqual(JSON.parse(JSON.stringify(charts[0].series.map(s => s.name))), ['All clicks', 'Brand', 'Everything else']);
+  assert.ok(all.includes('Searched your name: at least 30%') && all.includes('Everything else: up to 70%'), all);
 });
 
 test('before months are saved, Google 16 months show without the partial first and last month', () => {
@@ -59,4 +60,14 @@ test('hidden searches card: share, upper bound wording and safe links', () => {
   const links = [];
   (function walk(n) { if (n.tag === 'a') links.push(n.href); n.children.filter(c => c instanceof Node).forEach(walk); })(card);
   assert.deepEqual(links, ['https://acme.io/blog'], 'unsafe address shown as text, not a link');
+});
+
+test('the sample says one share of clicks from your name in both places', () => {
+  const {CB} = load();
+  vm.runInNewContext(fs.readFileSync('site/app/search-data.js', 'utf8'), {window: {CB}, URL, Intl});
+  Object.assign(CB, {host: u => new URL(u).hostname, journey: {}});
+  vm.runInNewContext(fs.readFileSync('site/app/search.js', 'utf8'), {window: {CB}, URL, Intl});
+  const brand = {name: 'Acme Payroll', site: 'https://acmepayroll.example'}, report = CB.searchSample({brand}), model = CB.searchData.prepare(report, brand);
+  const said = CB.searchData.insights(model).find(i => /your name/.test(i.label)), last = report.history.months.slice(-1)[0];
+  assert.equal(said.big, Math.round(last.brand_clicks / last.clicks * 100) + '%');
 });
