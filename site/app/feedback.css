@@ -153,6 +153,17 @@ p.empty{margin:0}
 .other-version{display:grid;gap:8px;width:100%}
 .other-version[hidden]{display:none}
 .other-version dd{white-space:pre-wrap;overflow-wrap:anywhere}
+/* The line under the tick box of the Google Sheets export: .small-note is made to stand close under a heading. */
+.sheets-export .check + .small-note{margin:8px 0 16px}
+/* A Google Doc and its draft that both changed: the two texts beside each other (google-docs.js). */
+.two-ways{display:grid;gap:12px;font-size:var(--fs-md);line-height:1.45}
+.two-ways p{margin:0}
+.two-ways mark{background:var(--warn-soft);color:inherit}
+.two-texts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.one-text h3{margin:0 0 8px;font-size:var(--fs-md);font-weight:600}
+.one-text-words{display:grid;gap:8px;align-content:start;max-height:40vh;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:var(--r-md);overflow-wrap:anywhere}
+.one-text-words h4{margin:0;font-size:var(--fs-md);font-weight:600}
+.left-behind{margin:0;padding-left:24px}
 dialog.dlg:focus-visible{outline:none} /* the window itself gets the focus while its button waits */
 @media (max-width:600px){
   body :is(.dlg-foot,.typed-back,.clash) .btn{min-height:44px!important} /* over the 40px of full.css */

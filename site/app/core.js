@@ -626,7 +626,7 @@
     'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record', 'speed_import', 'replies_import',
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
     'content_draft_save', 'project_rename', 'project_delete', 'check_job_save', 'check_job_clear',
-    'plays_import', 'outreach_settings', 'outreach_finish', 'dnc_save', 'doc_link_save', 'doc_import_save',
+    'plays_import', 'outreach_settings', 'outreach_finish', 'dnc_save', 'doc_link_save', 'doc_import_save', 'doc_put_back',
     'outlook_replies_save', 'outreach_release', 'outreach_undo', 'contact_confirm', 'reply_decide', 'people_message', 'share_stop', 'business_save', 'project_restore']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))

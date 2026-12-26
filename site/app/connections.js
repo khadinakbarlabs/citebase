@@ -239,7 +239,7 @@
     if (live && CB.googleDocs) CB.googleDocs.connectionActions(docs, slug); else offline(docs, 'Google Docs');
 
     var sheets = card({ key: 'sheets', name: 'Google Sheets', icon: 'logo-google', logo: true, manage: live,
-      short: 'Copy this project to Sheets', text: 'Copies this project into one Google Sheet you own. Citebase can only open the sheets it made.' });
+      short: 'Copy this project to Sheets', text: 'Copies this project into one Google Sheet you own. Email addresses of contacts stay out unless you tick the box. Citebase can only open the sheets it made.' });
     if (live && CB.sheetsUI) { sheets.set(CB.sheetsUI.status(null));
       sheets.slot.appendChild(CB.sheetsUI.controls(slug, { returnTo: 'connections', setState: function (s) { sheets.set(CB.sheetsUI.status(s)); } }));
     } else offline(sheets, 'Google account');

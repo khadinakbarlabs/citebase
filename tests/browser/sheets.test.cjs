@@ -28,6 +28,51 @@ test('not connected, connected without and with an export', () => {
   assert.equal(done.sync, 'Last export Dec 15, 2026');
 });
 
+test('a sheet that was made and not filled yet is no export', () => {
+  assert.match(ui.status({configured: true, connected: true, sheet: {url: 'x', exported_at: null}}).sync, /No export yet/);
+});
+
+const {h, byText, all, settle} = require('./_dom.cjs');
+const SHEET = 'https://docs.google.com/spreadsheets/d/' + 'a'.repeat(44) + '/edit';
+function screen(answers, opts) {
+  const sent = [], states = [];
+  const fetch = async (url, init) => {
+    const body = JSON.parse(init.body); sent.push(body);
+    const answer = answers[body.action];
+    if (answer instanceof Error) throw answer;
+    return {ok: answer.status === undefined || answer.status < 400, status: answer.status || 200, json: async () => { if (!answer.data) throw Error('no JSON'); return answer.data; }};
+  };
+  const Own = {...PLAIN_WORDS, h, day: d => d, token: 't', sessionId: () => 1};
+  runInNewContext(readFileSync(join(__dirname, '../../site/app/sheets.js'), 'utf8'), {window: {CB: Own}, fetch});
+  return {box: Own.sheetsUI.controls('shop', {setState: s => states.push(s), ...opts}), sent, states};
+}
+const ON = {data: {configured: true, connected: true, sheet: null}};
+
+test('contacts go into the sheet only with the tick, and the tick is gone after each export', async () => {
+  const s = screen({status: ON, export: {data: {url: SHEET, created: true}}});
+  await settle();
+  const tick = all(s.box).find(n => n.attrs.type === 'checkbox');
+  assert.equal(tick.checked, false);
+  assert.ok(byText(s.box, 'Include contacts and their email addresses'));
+  const press = () => byText(s.box, 'Export to Google Sheets').fire('click');
+  tick.checked = true; await press(); await settle();
+  assert.equal(tick.checked, false);
+  await press(); await settle();
+  assert.deepEqual(s.sent.filter(b => b.action === 'export').map(b => b.contacts), [true, false]);
+});
+
+test('a busy Google is no broken connection, and a lost answer has one button that looks', async () => {
+  const busy = 'Google is not answering. Nothing was changed. Try again in a minute.';
+  const s = screen({status: ON, export: {status: 503, data: {error: busy}}});
+  await settle(); await byText(s.box, 'Export to Google Sheets').fire('click'); await settle();
+  assert.ok(byText(s.box, busy));
+  assert.equal(s.states.some(state => state && state.error), false);
+  const lost = screen({status: ON, export: new TypeError('Failed to fetch')});
+  await settle(); await byText(lost.box, 'Export to Google Sheets').fire('click'); await settle();
+  assert.match(lost.box.textContent, /We don’t know if your Google Sheet was updated/);
+  assert.ok(byText(lost.box, 'Look again'));
+});
+
 test('an error needs action and says how to recover', () => {
   const s = ui.status({error: 'Reconnect Google Sheets and allow Citebase to create its spreadsheet.'});
   assert.equal(s.tone, 'action');

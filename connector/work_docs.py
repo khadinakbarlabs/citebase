@@ -5,11 +5,15 @@ A content draft is an answer article, a comparison page or a page refresh the us
 the doc with the user's own `drive.file` grant and records the doc here. "Bring back edits" reads the doc
 text back, replaces the draft text, marks it "edited in Google Docs" and re-runs the content checks.
 
+A draft that was edited in Citebase since the copy is not replaced until the caller says which text to keep. The text
+that loses stays as the draft's earlier version, one step back, and `doc_put_back` swaps the two.
+
 Doc text is treated as data only: it is stored and checked, never followed as instructions.
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import re
 
@@ -24,6 +28,7 @@ import work_outreach
 TYPES = {"answer_article": "Answer article", "comparison_page": "Comparison page", "refresh": "Page refresh"}
 STATES = ("in_progress", "approved")
 KINDS = ("content", "outreach")
+KEEP = ("google_doc", "draft")
 MAX_BODY = 60_000
 MAX_TITLE = 200
 MAX_DRAFTS = 200
@@ -32,6 +37,12 @@ OUTREACH_BODY = 8000
 DOC_ID = re.compile(r"[A-Za-z0-9_-]{20,128}")
 DRAFT_ID = re.compile(r"cd-[0-9a-f]{32}")
 PROSPECT_ID = re.compile(r"[0-9a-f]{64}")
+DOC_FORMATS = (1, 2)  # how the doc was written: 1 = marks typed out as text, 2 = real formatting
+DOC_REVISION = re.compile(r"[\x21-\x7e]{1,400}")
+DOC_PRINT = re.compile(r"[0-9a-f]{64}")
+STAMP = {"doc_format": lambda v: type(v) is int and v in DOC_FORMATS,
+         "doc_revision": lambda v: isinstance(v, str) and bool(DOC_REVISION.fullmatch(v)),
+         "doc_print": lambda v: isinstance(v, str) and bool(DOC_PRINT.fullmatch(v))}
 CONTROL = re.compile(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]")
 
 
@@ -73,6 +84,33 @@ def checks_for(text: str, target_search: str = "") -> dict:
 
 def doc_key(base: str, kind: str, ident: str) -> str:
     return f"{base}.gdoc.{kind}.{ident}"
+
+
+def earlier_key(base: str, kind: str, ident: str) -> str:
+    return f"{base}.gdoc-earlier.{kind}.{ident}"
+
+
+def text_hash(source: dict) -> str:
+    return hashlib.sha256(f"{source['title']}\n{source['body']}".encode()).hexdigest()
+
+
+def stamp_of(data: dict) -> dict:
+    """What the dashboard noted about the doc as it stood when it was last written or read."""
+    given = {name: data[name] for name in STAMP if name in data}
+    if not all(STAMP[name](value) for name, value in given.items()):
+        raise ValueError("That Google Doc could not be recognised. Open the draft in Google Docs again.")
+    return given
+
+
+def draft_changed(link: dict | None, source: dict) -> bool:
+    """Was the draft edited in Citebase since it was last copied or brought back? An approval gives it a new revision too,
+    so where the link knows the text that was copied, the text decides."""
+    if not link:
+        return False
+    known = link.get("imported_revision")
+    if source["revision"] == (link.get("exported_revision") if known is None else known):
+        return False
+    return link.get("copied_text") != text_hash(source)
 
 
 def kind_and_id(data: dict) -> tuple[str, str]:
@@ -209,66 +247,147 @@ async def source_for(slug, store, base, kind, ident) -> dict:
             "target_search": ""}
 
 
+async def keep_earlier(store, base, source, title, body, origin) -> str:
+    """The text that is about to lose. One per draft: the next one takes its place."""
+    at = now()
+    await store.store.set(earlier_key(base, source["kind"], source["id"]),
+                          {"title": title, "body": body, "from": origin, "at": at})
+    return at
+
+
 async def link_save(store, base, data, source) -> dict:
     doc_id = doc_id_of(data)
     revision = data.get("exported_revision")
     if type(revision) is not int or revision != source["revision"]:
         raise ValueError("The draft changed while it was being copied. Open it in Google Docs again.")
+    stamp = stamp_of(data)
+    replaced = clean_text(data.get("replaced_text"), "document text", MAX_BODY)
+    title = clean_text(data.get("replaced_title"), "title", MAX_TITLE) or source["title"]
     key = doc_key(base, source["kind"], source["id"])
     previous = await store.store.get(key) or {}
+    earlier_at = previous.get("earlier_at")
+    if replaced:
+        earlier_at = await keep_earlier(store, base, source, title, replaced, "google_doc")
     link = {"doc_id": doc_id, "url": doc_url(doc_id), "exported_at": now(), "exported_revision": revision,
+            "copied_text": text_hash(source), **stamp, **({"earlier_at": earlier_at} if earlier_at else {}),
             "imported_at": previous.get("imported_at") if previous.get("doc_id") == doc_id else None}
     await store.store.set(key, link)
     return link
 
 
-async def import_content(store, base, data, source):
-    title = (clean_text(data.get("title"), "title", MAX_TITLE) or source["title"]).split("\n", 1)[0]
-    body = clean_text(data.get("text"), "document text", MAX_BODY, required=True)
-    key = base + ".content." + source["id"]
-    current = await store.get(key)
-    work_actions.validate_revision(data, current["revision"])
-    checks = checks_for(body, current["target_search"])
-    updated = {**current, "title": title, "body": body, "status": "in_progress", "edited_in": "google_docs",
-               "checks": checks, "revision": current["revision"] + 1, "updated_at": now()}
-    return await store.set(key, updated), checks
+def fields_of(data, source) -> tuple[str, str]:
+    """The title and the text that came in, cleaned the way the draft's kind needs."""
+    email = source["kind"] == "outreach"
+    title = clean_text(data.get("title"), "subject" if email else "title", 250 if email else MAX_TITLE) or source["title"]
+    body = clean_text(data.get("text"), "email text" if email else "document text", OUTREACH_BODY if email else MAX_BODY, required=True)
+    return title.split("\n", 1)[0], body
 
 
-async def import_outreach(slug, data, source):
-    subject = (clean_text(data.get("title"), "subject", 250) or source["title"]).split("\n", 1)[0]
-    body = clean_text(data.get("text"), "email text", OUTREACH_BODY, required=True)
-    saved = (await work_outreach.execute(slug, "draft_save", {
-        "prospectId": source["id"], "subject": subject, "body": body,
-        "expected_revision": data.get("expected_revision")}))["draft"]
-    return {**saved, "edited_in": "google_docs"}, checks_for(body)
+async def replace_draft(be, slug, store, base, source, revision, title, body, edited_in) -> dict:
+    """The draft with another text. It needs a fresh approval. An email goes through work_outreach, which takes the
+    project's turn itself, so this must not be called while it is held."""
+    if source["kind"] == "outreach":
+        return (await work_outreach.execute(slug, "draft_save", {"prospectId": source["id"], "subject": title, "body": body,
+                                                                 "expected_revision": revision}))["draft"]
+    async with history.saving(be, slug):
+        key = base + ".content." + source["id"]
+        current = await store.get(key)
+        work_actions.validate_revision({"expected_revision": revision}, current["revision"])
+        return await store.set(key, {**current, "title": title, "body": body, "status": "in_progress", "edited_in": edited_in,
+                                     "checks": checks_for(body, current["target_search"]), "revision": current["revision"] + 1,
+                                     "updated_at": now()})
+
+
+async def swap_text(be, slug, store, base, source, revision, title, body, edited_in) -> tuple[dict, str]:
+    """Keeps the present text as the earlier version, then replaces it. When that is refused the earlier version stays
+    what it was."""
+    key = earlier_key(base, source["kind"], source["id"])
+    before = await store.store.get(key)
+    async with history.saving(be, slug):
+        at = await keep_earlier(store, base, source, source["title"], source["body"], "citebase")
+    try:
+        return await replace_draft(be, slug, store, base, source, revision, title, body, edited_in), at
+    except ValueError:
+        async with history.saving(be, slug):
+            await store.store.set(key, before)
+        raise
+
+
+async def update_link(be, slug, store, key, **fields) -> dict | None:
+    async with history.saving(be, slug):
+        link = await store.store.get(key)
+        if link:
+            link = {**link, **fields}
+            await store.store.set(key, link)
+        return link
+
+
+async def answer(store, base, source, saved, link) -> dict:
+    """A changed draft as the dashboard shows it, with the checks on its text."""
+    if source["kind"] == "content":
+        return {"draft": present(saved, link), "checks": saved.get("checks") or checks_for(saved["body"], saved["target_search"])}
+    return {"draft": saved, "checks": checks_for(saved["body"]), "google_doc": link}
+
+
+async def saved_draft(slug, store, base, source) -> dict:
+    if source["kind"] == "content":
+        return await store.get(base + ".content." + source["id"])
+    rows = (await work_outreach.execute(slug, "prospects_list", {}))["prospects"]
+    return next(r for r in rows if r["id"] == source["id"])["draft"]
 
 
 async def doc_import(be, slug, store, base, data):
-    work_actions.valid_keys(data, ("kind", "id", "doc_id", "title", "text", "expected_revision"))
+    work_actions.valid_keys(data, ("kind", "id", "doc_id", "title", "text", "expected_revision", "keep", *STAMP))
     kind, ident = kind_and_id(data)
-    doc_id = doc_id_of(data)
+    doc_id, stamp, keep = doc_id_of(data), stamp_of(data), data.get("keep")
+    if "keep" in data and keep not in KEEP:
+        raise ValueError("Choose which text to keep: 'google_doc' or 'draft'.")
     source = await source_for(slug, store, base, kind, ident)
     key = doc_key(base, kind, ident)
     link = await store.store.get(key)
     if not link or link.get("doc_id") != doc_id:
         raise ValueError("This Google Doc is not the one Citebase made for this draft. Open the draft in Google Docs again.")
-    if kind == "content":
+    title, body = fields_of(data, source)
+    work_actions.validate_revision(data, source["revision"])
+    if (title, body) == (source["title"], source["body"]):
+        link = await update_link(be, slug, store, key, **stamp, imported_revision=source["revision"], copied_text=text_hash(source))
+        return await answer(store, base, source, await saved_draft(slug, store, base, source), link)
+    if keep is None and draft_changed(link, source):
+        raise ValueError("This draft was edited in Citebase after it was copied to Google Docs. Nothing was saved. Read both "
+                         "texts, then say which one to keep: 'google_doc' or 'draft'. The other one stays as the earlier version.")
+    if keep == "draft":
+        # The link still says that the draft changed: bringing the doc back later is asked about again.
         async with history.saving(be, slug):
-            saved, checks = await import_content(store, base, data, source)
-            link = {**link, "imported_at": now(), "imported_revision": saved["revision"]}
-            await store.store.set(key, link)
-        return {"draft": present(saved, link), "checks": checks, "edited_in": "google_docs"}
-    saved, checks = await import_outreach(slug, data, source)  # takes the project lock itself
-    async with history.saving(be, slug):
-        link = {**link, "imported_at": now(), "imported_revision": saved["revision"]}
-        await store.store.set(key, link)
-    return {"draft": saved, "checks": checks, "edited_in": "google_docs", "google_doc": link}
+            at = await keep_earlier(store, base, source, title, body, "google_doc")
+        link = await update_link(be, slug, store, key, **stamp, earlier_at=at)
+        return await answer(store, base, source, await saved_draft(slug, store, base, source), link)
+    saved, at = await swap_text(be, slug, store, base, source, data["expected_revision"], title, body, "google_docs")
+    link = await update_link(be, slug, store, key, **stamp, imported_at=now(), imported_revision=saved["revision"], earlier_at=at,
+                             copied_text=text_hash({"title": title, "body": body}))
+    if kind == "outreach":
+        saved = {**saved, "edited_in": "google_docs"}
+    return {**await answer(store, base, source, saved, link), "edited_in": "google_docs"}
+
+
+async def put_back(be, slug, store, base, data):
+    """Swaps the draft with its earlier version, so pressing it twice changes nothing."""
+    work_actions.valid_keys(data, ("kind", "id", "expected_revision"))
+    kind, ident = kind_and_id(data)
+    source = await source_for(slug, store, base, kind, ident)
+    earlier = await store.store.get(earlier_key(base, kind, ident))
+    if not earlier:
+        raise ValueError("There is no earlier version of this draft.")
+    work_actions.validate_revision(data, source["revision"])
+    title, body = fields_of({"title": earlier["title"], "text": earlier["body"]}, source)
+    saved, at = await swap_text(be, slug, store, base, source, data["expected_revision"], title, body, "")
+    link = await update_link(be, slug, store, doc_key(base, kind, ident), earlier_at=at)
+    return await answer(store, base, source, saved, link)
 
 
 async def execute(project, operation, data):
     slug = storage.clean_slug(project)
     if operation not in {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save",
-                         "doc_import_save"}:
+                         "doc_import_save", "doc_put_back"}:
         raise ValueError("Unknown project work operation.")
     if not isinstance(data, dict):
         raise ValueError("Send project work fields as an object.")
@@ -297,11 +416,15 @@ async def execute(project, operation, data):
         work_actions.valid_keys(data, ("kind", "id"))
         kind, ident = kind_and_id(data)
         source = await source_for(slug, store, base, kind, ident)
-        return {"draft": source, "google_doc": await store.store.get(doc_key(base, kind, ident))}
+        link = await store.store.get(doc_key(base, kind, ident))
+        return {"draft": source, "google_doc": link, "draft_changed": draft_changed(link, source),
+                "earlier": await store.store.get(earlier_key(base, kind, ident))}
     if operation == "doc_link_save":
-        work_actions.valid_keys(data, ("kind", "id", "doc_id", "exported_revision"))
+        work_actions.valid_keys(data, ("kind", "id", "doc_id", "exported_revision", "replaced_title", "replaced_text", *STAMP))
         kind, ident = kind_and_id(data)
         source = await source_for(slug, store, base, kind, ident)
         async with history.saving(be, slug):
             return {"google_doc": await link_save(store, base, data, source)}
+    if operation == "doc_put_back":
+        return await put_back(be, slug, store, base, data)
     return await doc_import(be, slug, store, base, data)

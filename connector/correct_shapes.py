@@ -134,6 +134,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "doc_draft_get": {"kind": "content", "id": HEX},
     "doc_link_save": {"kind": "content", "id": HEX, "doc_id": "d" * 44, "exported_revision": 1},
     "doc_import_save": {"kind": "content", "id": HEX, "doc_id": "d" * 44, "title": "Payroll for small teams", "text": "Payroll takes an hour a month.", "expected_revision": 1},
+    "doc_put_back": {"kind": "content", "id": HEX, "expected_revision": 2},
     "check_job_save": {"job": {"at": "2026-12-01T09:00:00.000Z"}, "expected_revision": 0},
     "check_job_clear": {"at": "2026-12-01T09:00:00.000Z", "expected_revision": 1},
     "project_rename": {"name": "Acme Payroll"},

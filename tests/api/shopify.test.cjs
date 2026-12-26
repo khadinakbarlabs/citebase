@@ -92,6 +92,26 @@ test('article text becomes safe HTML: typed HTML is shown, never run', () => {
   assert.doesNotMatch(html, /href="javascript/);
 });
 
+test('tables, pictures and slanted text in an article become real HTML, and only safe HTML', () => {
+  const html = admin.toHtml('## Plans\n\n| Plan | Seats |\n| --- | --- |\n| **Small** | 5 <b>x</b> |\n\n![A "blue" chart](https://acme.io/chart.png)\n\nThis is *new*.\n\n- one\n  - deeper');
+  assert.match(html, /<h3>Plans<\/h3>/);
+  assert.match(html, /<table><thead><tr><th>Plan<\/th><th>Seats<\/th><\/tr><\/thead><tbody><tr><td><strong>Small<\/strong><\/td><td>5 &lt;b&gt;x&lt;\/b&gt;<\/td><\/tr><\/tbody><\/table>/);
+  assert.match(html, /<img src="https:\/\/acme\.io\/chart\.png" alt="A &quot;blue&quot; chart">/);
+  assert.match(html, /<em>new<\/em>/);
+  assert.match(html, /<ul><li>one<ul><li>deeper<\/li><\/ul><\/li><\/ul>/);
+});
+
+test('an article picture that is not a safe https address is never loaded, and nothing typed becomes an attribute', () => {
+  const bad = ['![a](http://acme.io/a.png)', '![a](javascript:alert(1))', '![a](data:image/svg+xml,<svg onload=alert(1)>)', '![x" onerror="alert(1)](https://acme.io/a.png)',
+    '![a](https://acme.io/a.png"onerror="alert(1))', '| <img src=x onerror=alert(1)> |\n| --- |\n| <script>alert(1)</script> |', '[a](https://acme.io/"onclick="alert(1))'];
+  for (const text of bad) {
+    const tags = admin.toHtml(text).match(/<[^>]*>/g) || [];
+    for (const tag of tags) assert.match(tag, /^<\/?(p|table|thead|tbody|tr|th|td)>$|^<\/a>$|^<a href="https?:\/\/[^"\s]*">$|^<img src="https:\/\/[^"\s]*" alt="[^"]*">$/, text);
+  }
+  assert.doesNotMatch(admin.toHtml(bad[0]), /<img/);
+  assert.match(admin.toHtml(bad[0]), /href="http:\/\/acme\.io\/a\.png"/, 'it is a link instead of being dropped');
+});
+
 test('page SEO uses the global title_tag and description_tag metafields', async () => {
   let sent;
   const gql = async (query, variables) => { sent = {query, variables}; return {metafieldsSet: {metafields: [{key: 'title_tag', value: 'New'}], userErrors: []}}; };

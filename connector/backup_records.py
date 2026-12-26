@@ -467,8 +467,13 @@ def article(value, match, into):
 
 def google_doc(value, match, into):
     row = shape({"doc_id": like(work_docs.DOC_ID.pattern), "exported_revision": whole(0, MAX_REVISION)},
-                {"exported_at": text(60), "imported_at": text(60), "imported_revision": whole(0, MAX_REVISION)})(value)
+                {"exported_at": text(60), "imported_at": text(60), "imported_revision": whole(0, MAX_REVISION), "earlier_at": text(60),
+                 "copied_text": hex64, "doc_format": whole(1, max(work_docs.DOC_FORMATS)), "doc_revision": like(work_docs.DOC_REVISION.pattern),
+                 "doc_print": hex64})(value)
     return {**row, "url": work_docs.doc_url(row["doc_id"])}
+
+
+EARLIER = shape({"title": text(250, line=True, empty=False), "body": text(work_docs.MAX_BODY, empty=False)}, {"from": text(20), "at": text(60)})
 
 
 MEASURE = shape({"event": one_of("dismiss", *work_insights.EVENTS), "date": day}, {name: whole(0, 10**8) for name in work_insights.MONEY})
@@ -540,6 +545,7 @@ KINDS = [(re.compile(pattern), Kind(place, rule, part)) for pattern, place, rule
     (rf"issue\.({DAY})", "work", simply(ISSUE), "weekly summary"),
     (rf"content\.({work_docs.DRAFT_ID.pattern})", "versions", article, "articles"),
     (rf"gdoc\.(?:content\.{work_docs.DRAFT_ID.pattern}|outreach\.[a-f0-9]{{64}})", "work", google_doc, "Google Docs links"),
+    (rf"gdoc-earlier\.(?:content\.{work_docs.DRAFT_ID.pattern}|outreach\.[a-f0-9]{{64}})", "work", simply(EARLIER), "Google Docs links"),
     (r"offer-metrics\.dismiss-[a-f0-9]{24}", "work", simply(MEASURE), "notes"),
     (r"offer-metrics\.event-[a-f0-9]{24}", "versions", simply(MEASURE), "notes"),
 )]

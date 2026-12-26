@@ -14,6 +14,7 @@ const gbpEnabled=()=>process.env.CITEBASE_GOOGLE_GBP_ENABLED==='1';
 const {indexReport}=require('./_lib/google-indexing');
 const sheets=require('./_lib/google-sheets');
 const {docsAction}=require('./_lib/google-docs');
+const {busy,client,plainly,twice,nothingChanged}=require('./_lib/google-busy');
 const signIn=require('./_lib/connect-return');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 const tokenUrl='https://oauth2.googleapis.com/token';
@@ -121,15 +122,25 @@ module.exports=async function(req,res){
   if(body.action==='disconnect'){await save({});return json(200,{disconnected:true,googlePermissionRevoked:false});}
   if(!conn?.refresh)return json(409,{error:'Connect your Google account.'});
   // Google answers 400 or 401 when the saved sign-in was removed or ran out: say so, so the page can offer "Sign in again".
-  const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh}).catch(error=>{if(error?.status===400||error?.status===401)return null;throw error;});
+  const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh}).catch(error=>{
+   if(error?.status===400||error?.status===401)return null;
+   if(service==='docs'||service==='sheets')return {unreachable:true};
+   throw error;
+  });
+  if(token?.unreachable)return json(503,{error:busy('Google')});
   if(!token)return json(409,{error:'Your Google sign-in ended. Sign in again.',expired:true});
   if(!token.access_token)throw Error('Grant expired');
   const google=(url,payload)=>request(url,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined});
+  // Docs and Sheets: what went wrong as one sentence for the person, and what the page can offer next.
+  const refused=problem=>{
+   const error=plainly(problem),{status=409,expired,gone,unsure,look,google_doc}=error;
+   return json(error.userMessage?status:409,{error:error.userMessage||error.message,expired,gone,unsure,look,google_doc});
+  };
   if(service==='sheets'){
    if(body.action!=='export'||!token.scope?.split(' ').includes(scopes.sheets))return json(403,{error:'Reconnect Google Sheets and allow Citebase to create its spreadsheet.'});
    const credential='Bearer '+access;
    const citebase=async(tool,args)=>{
-    const reply=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',timeout:120000,headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool,arguments:args})});
+    const reply=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',timeout:100000,headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool,arguments:args})});
     if(reply.ok!==true||!reply.result)throw Error('Project data unavailable');
     return reply.result;
    };
@@ -144,16 +155,20 @@ module.exports=async function(req,res){
     }
     return last?api(base+last):null;
    };
-   const settle=promise=>promise.catch(error=>error instanceof Error?error:Error('Unavailable'));
-   const [history,gsc,ga4,plan,prospects]=await Promise.all([settle(citebase('get_history',{project})),settle(latest('gsc')),settle(latest('ga4')),
-    settle(citebase('project_work',{project,operation:'seo_plan',data:{}}).then(r=>r.result)),
-    settle(citebase('project_work',{project,operation:'prospects_list',data:{}}).then(r=>r.result))]);
-   await requireActive();
-   const before=await api(sheetRecord);
-   const done=await sheets.exportSheet(google,{title:sheets.sheetTitle(site),tabs:sheets.buildTabs({history,gsc,ga4,plan,prospects}),savedId:before?.spreadsheetId});
-   const exported_at=new Date().toISOString();
-   await api(sheetRecord,{method:'PUT',body:{spreadsheetId:done.spreadsheetId,exported_at}});
-   return json(200,{url:done.url,created:done.created,tabs:done.tabs,exported_at});
+   const settle=load=>twice(load).catch(error=>error instanceof Error?error:Error('Unavailable'));
+   const [history,gsc,ga4,plan,prospects]=await Promise.all([settle(()=>citebase('get_history',{project})),settle(()=>latest('gsc')),settle(()=>latest('ga4')),
+    settle(()=>citebase('project_work',{project,operation:'seo_plan',data:{}}).then(r=>r.result)),
+    settle(()=>citebase('project_work',{project,operation:'prospects_list',data:{}}).then(r=>r.result))]);
+   try{
+    if([history,plan,prospects].every(part=>part instanceof Error))throw nothingChanged('Citebase');  // the last export stays as it is
+    await requireActive();
+    const before=await twice(()=>api(sheetRecord)).catch(()=>{throw nothingChanged('Citebase');}),note=(spreadsheetId,exported_at)=>api(sheetRecord,{method:'PUT',body:{spreadsheetId,exported_at}});
+    const done=await sheets.exportSheet(client(token.access_token),{title:sheets.sheetTitle(site),tabs:sheets.buildTabs({history,gsc,ga4,plan,prospects,contacts:body.contacts===true}),
+     savedId:before?.spreadsheetId,made:id=>note(id,null)});
+    const exported_at=new Date().toISOString();
+    await twice(()=>note(done.spreadsheetId,exported_at)).catch(()=>{});  // the sheet is filled and its link is saved: only the date would be missing
+    return json(200,{url:done.url,created:done.created,tabs:done.tabs,exported_at});
+   }catch(problem){return refused(problem);}
   }
   const credential='Bearer '+access;
   const work=async(operation,data)=>{
@@ -168,8 +183,8 @@ module.exports=async function(req,res){
   };
   if(service==='docs'){
    if(!token.scope?.split(' ').includes(scopes.docs))return json(403,{error:'Reconnect Google Docs and allow Citebase to make its own docs.'});
-   try{return json(200,await docsAction(body,{work,google,requireActive}));}
-   catch(error){return json(409,{error:error.userMessage||'Could not finish this Google Docs step. Try again, or reconnect Google Docs.'});}
+   try{return json(200,await docsAction(body,{work,google:client(token.access_token),requireActive}));}
+   catch(problem){return refused(problem);}
   }
   if(service==='gmail'){
    if(body.action!=='send'||!token.scope?.split(' ').includes(scopes.gmail))return json(403,{error:'Reconnect Gmail and approve sending this saved draft.'});

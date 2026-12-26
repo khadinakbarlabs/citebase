@@ -9,7 +9,7 @@ const {join}=require('node:path');
 const sheets=require('../../site/api/_lib/google-sheets');
 const {scopes}=require('../../site/api/_lib/google-reporting');
 
-const ID='a'.repeat(44);
+const ID='a'.repeat(44),BUSY='Google is not answering. Nothing was changed. Try again in a minute.';
 const history={
  ranks:{positions:[{keyword:'best crm',engine:'google',now:4,before:7,moved_up_by:3},{keyword:'crm tool',engine:'google',now:null,before:null,moved_up_by:null}]},
  questions:[{question:'Which CRM is best?',type:'buying',answers:6,recommended:2,before:{answers:6,recommended:1}}],
@@ -30,8 +30,8 @@ test('builds six named tabs from the saved project records',()=>{
  assert.deepEqual(tab('Rankings')[2],['crm tool','google','Not found','','']);
  assert.deepEqual(tab('AI answers')[1],['Which CRM is best?','buying',6,2,1,2]);
  assert.deepEqual(tab('AI answers')[4],['g2.com',5,3,'chatgpt, perplexity','Rival']);
- assert.deepEqual(tab('Backlink prospects')[0],['Their page','Email','Type','Outreach status','Last contact','Next follow-up','Last reply','Email draft','Why them']);
- assert.deepEqual(tab('Backlink prospects')[1],['https://blog.example/guide','ana@blog.example','editor','replied','2026-12-01','','asked price (2026-12-03)','Approved','Writes about AI search']);
+ assert.deepEqual(tab('Backlink prospects')[0],['Their page','Type','Outreach status','Last contact','Next follow-up','Last reply','Email draft','Why them']);
+ assert.deepEqual(tab('Backlink prospects')[1],['https://blog.example/guide','editor','replied','2026-12-01','','asked price (2026-12-03)','Approved','Writes about AI search']);
  assert.deepEqual(tab('Action plan')[1],['On-page','high','Fix titles','Too long','Shorten','/a, /b']);
 });
 
@@ -40,6 +40,8 @@ test('empty, failed and oversized sources stay readable and bounded',()=>{
  const tabs=sheets.buildTabs({history:Error('down'),gsc:big,ga4:null,plan:{},prospects:{prospects:[]}});
  const tab=name=>tabs.find(t=>t.title===name).values;
  assert.equal(tab('Search').length,sheets.MAX_ROWS);
+ assert.equal(tab('Search')[0].at(-1),'Showing 499 of 3000','the sheet itself says that it was cut');
+ assert.ok(tab('Search')[1][0].endsWith('…'),'and so does a long cell');
  assert.equal(tab('Search')[1][0].length,sheets.MAX_CELL);
  assert.match(tab('Rankings')[0][0],/Could not read/);
  assert.match(tab('Traffic')[0][0],/Could not read/,'no GA4 import and history failed');
@@ -48,6 +50,27 @@ test('empty, failed and oversized sources stay readable and bounded',()=>{
  assert.deepEqual(sheets.buildTabs({history:{},gsc:null,ga4:null,plan:{},prospects:{}})[1].values,
   [['Month','Visits from AI','All visits'],['Nothing saved yet.']],'pasted export used when GA4 is not connected');
  for(const t of tabs)for(const row of t.values)for(const v of row)assert.ok(['string','number'].includes(typeof v));
+});
+
+test('a tab that fits says nothing, and each table in one tab counts for itself',()=>{
+ const rows=n=>Array.from({length:n},(_,i)=>({term:'t'+i,clicks:1,impressions:1,position:1}));
+ const search=n=>sheets.buildTabs({history:{},gsc:{rows:rows(n)},ga4:null,plan:{},prospects:{}})[0].values;
+ assert.equal(search(499)[0].length,4);
+ assert.equal(search(500)[0].at(-1),'Showing 499 of 500');
+ const answers=sheets.buildTabs({history:{questions:Array.from({length:700},(_,i)=>({question:'q'+i})),citation_gap:Array.from({length:600},(_,i)=>({site:i+'.example'}))},gsc:null,ga4:null,plan:{},prospects:{}})[3].values;
+ assert.equal(answers[0].at(-1),'Showing 499 of 700');
+ const second=answers.findIndex(row=>row[0]==='Site AI cites');
+ assert.equal(answers[second].at(-1),'Showing 498 of 600','the sites are not pushed out by many questions');
+ assert.ok(answers.length<=1000,'a new Google Sheet has 1,000 rows');
+});
+
+test('email addresses of contacts stay out unless they were asked for',()=>{
+ const people={prospects:[{...prospects.prospects[0],readerFit:'Write to ana@blog.example or press@blog.example',sourceUrl:'https://blog.example/?to=ana%40blog.example'}]};
+ const data={history,gsc,ga4,prospects:people,plan:{sections:[{label:'Off-page',items:[{title:'Answer ana@blog.example'}]}]}};
+ for(const contacts of [undefined,false,'true',1])assert.doesNotMatch(JSON.stringify(sheets.buildTabs({...data,contacts})),/@blog|%40blog|"Email"/,String(contacts));
+ const tab=sheets.buildTabs({...data,contacts:true}).find(t=>t.title==='Backlink prospects').values;
+ assert.deepEqual([tab[0][1],tab[1][1]],['Email','ana@blog.example']);
+ assert.match(tab[1].at(-1),/press@blog\.example/);
 });
 
 test('AI source names match the dashboard copy in traffic-sources.js',()=>{
@@ -97,20 +120,38 @@ test('later exports update the same spreadsheet: add missing tabs, clear, rewrit
  assert.ok(calls[3].url.endsWith('/values:batchUpdate'));
  assert.equal(calls.some(c=>c.url.endsWith('/v4/spreadsheets')),false,'no second spreadsheet');
  // Deleted by the user, or made under another Google account: make a new one.
- for(const status of [404,403]){
-  const again=fakeGoogle([['?fields=',err(status)],['/values',{}],['/v4/spreadsheets',{spreadsheetId:'b'.repeat(44)}]]);
+ for(const fault of [err(404),Object.assign(err(403),{reason:'PERMISSION_DENIED'})]){
+  const again=fakeGoogle([['?fields=',fault],['/values',{}],['/v4/spreadsheets',{spreadsheetId:'b'.repeat(44)}]]);
   assert.equal((await sheets.exportSheet(again.google,{title:'t',tabs,savedId:ID})).created,true);
  }
  // A passing outage must not make a duplicate.
- const outage=fakeGoogle([['?fields=',err(503)]]);
- await assert.rejects(sheets.exportSheet(outage.google,{title:'t',tabs,savedId:ID}));
- assert.equal(outage.calls.length,1);
+ for(const fault of [err(503),err(429),Error('no answer'),Object.assign(err(403),{reason:'RATE_LIMIT_EXCEEDED'})]){
+  const outage=fakeGoogle([['?fields=',fault]]);
+  await assert.rejects(sheets.exportSheet(outage.google,{title:'t',tabs,savedId:ID}),error=>error.userMessage===BUSY);
+  assert.equal(outage.calls.length,2,'tried once more, then left alone');
+ }
+ const off=fakeGoogle([['?fields=',Object.assign(err(403),{reason:'SERVICE_DISABLED'})]]);
+ await assert.rejects(sheets.exportSheet(off.google,{title:'t',tabs,savedId:ID}),/Google did not allow this/);
+});
+
+test('a new sheet is noted before it is filled, and a lost answer is said, not guessed',async()=>{
+ const down=Object.assign(Error('x'),{status:503}),noted=[];
+ const half=fakeGoogle([['/values:batchUpdate',down],['/v4/spreadsheets',{spreadsheetId:ID}]]);
+ await assert.rejects(sheets.exportSheet(half.google,{title:'t',tabs,made:async id=>noted.push(id)}),/may be empty now\. Export again in a minute/);
+ assert.deepEqual(noted,[ID],'the next export fills the same sheet');
+ const lost=fakeGoogle([['/v4/spreadsheets',Error('no answer')]]);
+ await assert.rejects(sheets.exportSheet(lost.google,{title:'t',tabs}),error=>error.unsure===true&&error.look.url.startsWith('https://drive.google.com/drive/search?q='));
+ assert.equal(lost.calls.length,1,'a second try could make a second sheet');
+ const refused=fakeGoogle([['/v4/spreadsheets',down]]);
+ await assert.rejects(sheets.exportSheet(refused.google,{title:'t',tabs}),error=>error.userMessage===BUSY);
+ const unclear=fakeGoogle([['?fields=',{spreadsheetId:ID,sheets:tabs.map(x=>({properties:{title:x.title}}))}],['batchClear',down]]);
+ await assert.rejects(sheets.exportSheet(unclear.google,{title:'t',tabs,savedId:ID}),error=>error.userMessage===BUSY);
 });
 
 // ---------- /api/google with service "sheets" ----------
 const actor=require('../../site/api/actor');
 const session=require('../../site/api/session');
-const records=new Map();
+const records=new Map(),storage={};
 actor.projectStorage=async()=>({id:'store1',access:'RESTRICTED'});
 actor.apifyStorage=async(_,path,opt)=>{
  if(path.endsWith('.meta'))return {brand:{site:'https://example.com/'}};
@@ -118,6 +159,7 @@ actor.apifyStorage=async(_,path,opt)=>{
   const prefix=new URL('https://x/'+path).searchParams.get('prefix');
   return {items:[...records.keys()].map(k=>k.split('/records/')[1]).filter(k=>k.startsWith(prefix)).sort().map(key=>({key})),isTruncated:false};
  }
+ if(path.endsWith('.sheets-export')&&(opt?storage.noWrites:storage.noReads))throw Error('no answer');
  if(opt){records.set(path,opt.body);return null;}
  return records.get(path);
 };
@@ -137,11 +179,12 @@ test('Sheets asks only for drive.file, on its own grant, and exports the project
  records.set('key-value-stores/store1/records/p.site-one.google.gsc.2026-11-01',{...gsc,rows:[{term:'old',clicks:1,impressions:1,position:9}]});
  records.set('key-value-stores/store1/records/p.site-one.google.gsc.2026-12-09',gsc);
  records.set('key-value-stores/store1/records/p.site-one.google.gsc-index.2026-12-10',{rows:[]});
- let grantedScope=scopes.sheets;const google=[],actorCalls=[];
+ let grantedScope=scopes.sheets,engine=200;const google=[],actorCalls=[];
  t.mock.method(global,'fetch',async(url,opts)=>{
   url=String(url);
   if(url.includes('oauth2.googleapis.com/token'))return Response.json({refresh_token:'fixture-refresh',access_token:'fixture-google',scope:grantedScope});
   if(url.includes('apify.actor/run')){
+   if(engine!==200)return Response.json({},{status:engine});
    const body=JSON.parse(opts.body);actorCalls.push(body);
    assert.equal(opts.headers['X-Citebase-Authorization'],'Bearer apify-fixture');
    assert.doesNotMatch(opts.body,/fixture-refresh|fixture-google/);
@@ -186,6 +229,24 @@ test('Sheets asks only for drive.file, on its own grant, and exports the project
  const second=await post('export');
  assert.equal(second.data.created,false,'the same sheet is updated');
  assert.equal(google.some(g=>g.url.endsWith('/v4/spreadsheets')),false);
+
+ const contacts=()=>JSON.stringify(google.find(g=>g.url.endsWith('/values:batchUpdate')).body).includes('ana@blog.example');
+ assert.equal(contacts(),false);
+ google.length=0;await post('export',{contacts:true});assert.equal(contacts(),true);
+ google.length=0;await post('export');assert.equal(contacts(),false,'off again the next time');
+
+ google.length=0;engine=502;
+ const down=await post('export');
+ assert.deepEqual([down.statusCode,down.data.error],[503,'Citebase is not answering. Nothing was changed. Try again in a minute.']);
+ assert.equal(google.length,0,'the last good export is not written over');
+ engine=200;
+ storage.noReads=true;
+ const blind=await post('export');
+ assert.deepEqual([blind.statusCode,blind.data.error,google.length],[503,'Citebase is not answering. Nothing was changed. Try again in a minute.',0],'without the link a second sheet would be made');
+ storage.noReads=false;storage.noWrites=true;
+ const noted=await post('export');
+ assert.deepEqual([noted.statusCode,noted.data.url],[200,first.data.url],'the sheet is filled: only the date of the export is missing');
+ storage.noWrites=false;
 
  assert.equal((await post('send')).statusCode,403,'export is the only Sheets action');
  grantedScope=scopes.gsc;

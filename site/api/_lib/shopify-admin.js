@@ -1,6 +1,7 @@
 'use strict';
 // Shopify Admin GraphQL calls Citebase makes: find a page by its public address, set its SEO
 // title and meta description, list blogs, create a hidden article draft, publish an article.
+const {htmlOf} = require('./draft-text');
 const VERSION = '2026-10';
 const HANDLE = /^[a-z0-9][a-z0-9_-]{0,254}$/i;
 
@@ -106,35 +107,8 @@ async function blogs(gql) {
   return (data.blogs.nodes || []).map(b => ({id: b.id, title: b.title, handle: b.handle}));
 }
 
-const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-function inline(text) {
-  return escape(text)
-    .replace(/\*\*([^*]+)\*\*/g, (_, bold) => '<strong>' + bold + '</strong>')
-    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)"]+)\)/g, (_, label, href) => '<a href="' + href + '">' + label + '</a>');
-}
-/** Plain text or simple Markdown → safe HTML. Any HTML typed in is shown as text, never run. */
-function toHtml(text) {
-  const out = [];
-  let list = null, para = [];
-  const flushPara = () => { if (para.length) out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; };
-  const flushList = () => { if (list) out.push('<' + list.tag + '>' + list.items.map(i => '<li>' + inline(i) + '</li>').join('') + '</' + list.tag + '>'); list = null; };
-  for (const raw of String(text).replace(/\r\n?/g, '\n').split('\n')) {
-    const line = raw.trim();
-    const heading = /^(#{1,4})\s+(.+)$/.exec(line), bullet = /^[-*]\s+(.+)$/.exec(line), numbered = /^\d+[.)]\s+(.+)$/.exec(line);
-    if (!line) { flushPara(); flushList(); continue; }
-    if (heading) { flushPara(); flushList(); const level = Math.min(heading[1].length + 1, 4); out.push('<h' + level + '>' + inline(heading[2]) + '</h' + level + '>'); continue; }
-    if (bullet || numbered) {
-      flushPara();
-      const tag = bullet ? 'ul' : 'ol';
-      if (!list || list.tag !== tag) { flushList(); list = {tag, items: []}; }
-      list.items.push((bullet || numbered)[1]);
-      continue;
-    }
-    flushList(); para.push(line);
-  }
-  flushPara(); flushList();
-  return out.join('\n');
-}
+/** Plain text or simple Markdown → safe HTML, the same way a draft goes to Google Docs. Any HTML typed in is shown as text, never run. */
+const toHtml = text => htmlOf(String(text));
 
 /** Creates the article hidden from shoppers. Publishing is a separate, approved step. */
 async function createDraft(gql, draft) {

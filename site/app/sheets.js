@@ -13,7 +13,7 @@
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect to copy this project into a Google Sheet you own. Citebase can only open sheets it made.' };
     return { tone: 'good', label: 'Connected',
-      sync: state.sheet ? 'Last export ' + CB.day(state.sheet.exported_at) : 'No export yet. Choose Export to Google Sheets.',
+      sync: state.sheet && state.sheet.exported_at ? 'Last export ' + CB.day(state.sheet.exported_at) : 'No export yet. Choose Export to Google Sheets.',
       detail: 'Each export updates the same sheet, so its link stays the same.' };
   }
   function safeSheetUrl(url) {
@@ -21,16 +21,20 @@
   }
 
   async function call(project, action, extra) {
-    var response = await fetch('/api/google/', { method: 'POST', credentials: 'same-origin',
-      headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.assign({ project: project, service: 'sheets', action: action }, extra || {})) });
-    var data = await response.json().catch(function () { return {}; });
-    if (!response.ok) throw Object.assign(Error(data.error || 'Google Sheets is unavailable.'), { store: data.store, expired: data.expired === true });
+    var unsure = action === 'export' ? 'We don’t know if your Google Sheet was updated.' : '', response, data;
+    try {
+      response = await fetch('/api/google/', { method: 'POST', credentials: 'same-origin',
+        headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.assign({ project: project, service: 'sheets', action: action }, extra || {})) });
+    } catch (e) { throw unsure ? Object.assign(Error(unsure), { unsure: true }) : e; }
+    try { data = await response.json(); } catch (e) { data = unsure ? { error: unsure, unsure: true } : {}; }
+    if (!response.ok || data.error === unsure && unsure) throw Object.assign(Error(data.error || 'Google Sheets is unavailable.'),
+      { status: response.status, store: data.store, expired: data.expired === true, unsure: data.unsure === true, look: data.look });
     return data;
   }
   var api = {
     status: function (project) { return call(project, 'status'); },
-    exportNow: function (project) { return call(project, 'export'); },
+    exportNow: function (project, contacts) { return call(project, 'export', { contacts: contacts === true }); },
     disconnect: function (project) { return call(project, 'disconnect'); },
     connect: async function (project, returnTo) {
       var account = CB.sessionId(), result = await call(project, 'connect', returnTo ? { return_to: returnTo } : {});
@@ -50,7 +54,10 @@
     opts = opts || {};
     var h = CB.h, box = h('div', { class: 'sheets-export' }), note = h('p', { class: 'small-note', 'aria-live': 'polite' });
     var actions = h('div', { class: 'actions' }), link = h('p', { class: 'sheets-link' }), again = null;
-    box.append(actions, note, link);
+    // Other people's addresses stay out unless this box is ticked, and it is off again after every export.
+    var tick = h('input', { type: 'checkbox' });
+    var contacts = h('label', { class: 'check', hidden: true }, tick, h('span', { text: 'Include contacts and their email addresses' }));
+    box.append(actions, contacts, note, link);
     var report = function (state) { if (opts.setState) opts.setState(state); };
     function button(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
@@ -62,7 +69,15 @@
       return b;
     }
     // The card on Connections says the reason itself. Anywhere else it stands here, with the button for it.
+    // A busy service or a lost answer says nothing about the connection, so the card keeps its state.
     function failed(e) {
+      if (e.unsure || e.status === 503) {
+        var next = e.look ? h('a', { class: 'ext', href: CB.safeUrl(e.look.url), target: '_blank', rel: 'noopener noreferrer', text: e.look.label })
+          : e.unsure ? h('button', { type: 'button', class: 'btn ghost small', text: 'Look again', onclick: load }) : null;
+        note.replaceChildren(h('span', { text: next ? e.message + ' ' : e.message }));
+        if (next) note.appendChild(next);
+        return;
+      }
       note.textContent = opts.compact ? e.message : '';
       if (opts.compact && e.expired && !(again && again.isConnected)) again = reconnect();
       report({ error: e.message, store: e.store });
@@ -72,7 +87,7 @@
     async function load() {
       var state;
       try { state = await api.status(project); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url);
+      report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url); contacts.hidden = !state.connected; tick.checked = false;
       note.textContent = '';
       if (state.configured === false) { if (opts.compact) note.textContent = sheetsStatus(state).detail; return; }
       if (state.error && opts.compact) note.textContent = state.error;
@@ -82,7 +97,9 @@
       }
       button('Export to Google Sheets', async function () {
         note.textContent = 'Copying your project into Google Sheets…';
-        var r = await api.exportNow(project);
+        var wanted = tick.checked;
+        tick.checked = false;
+        var r = await api.exportNow(project, wanted);
         note.textContent = r.created ? 'Your Google Sheet is ready.' : 'Your Google Sheet is up to date.';
         showLink(r.url);
         report(await api.status(project).catch(function () { return state; }));
@@ -98,7 +115,7 @@
 
   // The Overview block: one button, plus the sheet link after an export.
   function overview(project) {
-    var h = CB.h, text = 'Searches, AI visits, rankings, AI answers, backlink prospects and your plan, in one sheet you own.';
+    var h = CB.h, text = 'Searches, AI visits, rankings, AI answers, backlink prospects and your plan, in one sheet you own. Email addresses of contacts stay out unless you tick the box.';
     // Same look as the other report tiles: icon and title, one button, the sentence behind the "?".
     function head() {
       return h('div', { class: 'card-top' }, h('div', {}, h('h3', {}, h('span', { class: 'report-ic', 'aria-hidden': 'true' }, CB.icon('grid', 'ic')), 'Export to Google Sheets'),
