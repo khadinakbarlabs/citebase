@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.20
+- `audit_site` puts a disaster first: a site that is hidden from search engines, names another website as the original, or whose pages do not open. Such a site never scores above 40.
+- The health score weighs each problem by how many pages it is on. A fault on one page costs less than the same fault everywhere, and things that are fine no longer lift the score. Speed is told and not counted, because it is measured from one place. New field `score_version`: scores counted in the two ways are never compared, so the first new check shows no change.
+- A page that is not the website gets no score but a reason: a parked name, a sign-in page, a robot check, an address that does not answer, or a page that stays empty without JavaScript. `status` is then `unreadable` and `unreadable_kind` says which.
+- Each problem says on how many pages it was found (`pages`) and what was seen there (`found`). `notes` tells what was not read, for example pages that refused the reader. Those are no fault of the site.
+- Fewer false alarms: one page under two addresses counts once, prices are asked only of those who sell, dates and writers only of articles, trust pages are found in many languages, and lists that only sort or filter are left out.
+- Addresses with other alphabets, emoji, a port or a dot at the end are read. When only the insecure version of an address answers, that one is read and the report says so.
+- New checks: a page that says it is in another language than it is, and sample words a website builder left behind. The check "Search words at the start of buyer pages" is gone, because it was wrong too often.
+
 ## 0.5.19
 - The words of an answer decide whether AI recommends you. A list that only names you, a comparison or a warning is no recommendation, and a clear pick counts also inside a table, a footnote or a sentence with links. Saved checks whose answers can be read again are counted once by the new rule, so some scores change. What you marked yourself stays as it is.
 - When the AI check read the whole answer, its verdict counts, with the words that show it. Citebase itself keeps only the start of an answer, and a recommendation often comes later. The first check that reads whole answers is compared with the one before on the part both saved, so the new way of reading never looks like growth. `since_last` says so in `saved_part_only`, and `read_in_full` counts such answers. The trend line, the shared report and the Google Sheets export keep the two ways of reading apart.
