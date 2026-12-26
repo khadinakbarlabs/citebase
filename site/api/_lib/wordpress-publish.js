@@ -93,34 +93,54 @@ function sameTerm(term,name){
 }
 const fingerprint=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,32);
 
-// Checks that the action is an approved metadata fix and still says exactly what the person reviewed.
-function checkFix(action,confirm){
+// Only an approved title or description fix with a page address can be sent. Returns '' or what is wrong.
+function checkFix(action){
  if(!action||action.status!=='approved'||!Number.isInteger(action.approval_revision))return 'Approve this fix in To do first.';
  if(!action.page_url||!(action.after_title||action.after_description))return 'This fix has no page address or new title or description to send.';
- if(!confirm||confirm.confirm!==true||confirm.approval_revision!==action.approval_revision||
-  (confirm.after_title||'')!==(action.after_title||'')||(confirm.after_description||'')!==(action.after_description||''))
-  return 'This fix changed since you reviewed it. Reload the page and check it again.';
  return '';
 }
-// Builds the wp/v2 update for one post or page from an approved fix. `current` is the edit-context post.
-// Writes SEO fields only where the site already exposes them; otherwise says what to do by hand.
-function fixRequest(action,current){
- const body={},notes=[],meta=current&&current.meta&&typeof current.meta==='object'&&!Array.isArray(current.meta)?current.meta:{};
- const seoTitle=SEO_TITLE_KEYS.find(k=>Object.hasOwn(meta,k));
- const seoDescription=SEO_DESCRIPTION_KEYS.find(k=>Object.hasOwn(meta,k));
- const metaBody={};
+const raw=value=>typeof value==='string'?value:typeof value?.raw==='string'?value.raw:typeof value?.rendered==='string'?value.rendered:undefined;
+const metaOf=current=>current?.meta&&typeof current.meta==='object'&&!Array.isArray(current.meta)?current.meta:{};
+// The words one field of a post holds now, exactly as WordPress keeps them. undefined when the site does not say.
+function fieldNow(current,field){
+ if(field.key==='headline')return raw(current?.title);
+ if(field.key==='summary')return raw(current?.excerpt);
+ return raw(metaOf(current)[field.meta]);
+}
+// What an approved fix can change on one post or page. `current` is the edit-context post. Search fields only where the
+// site already exposes them. The headline and the summary are seen by visitors, so they are optional: a person ticks them.
+function fixFields(action,current){
+ const meta=metaOf(current),notes=[],fields=[];
+ const add=(key,kind,label,next,more)=>{const field={key,kind,label,next,...more};fields.push({...field,now:fieldNow(current,field)??''});};
  if(action.after_title){
-  body.title=action.after_title;
-  if(seoTitle)metaBody[seoTitle]=action.after_title;
+  const key=SEO_TITLE_KEYS.find(k=>Object.hasOwn(meta,k));
+  if(key)add('search_title','title','Search title',action.after_title,{meta:key});
+  else notes.push('Your site does not let apps change the search title. Tick the headline to change that, or paste the new title into your SEO plugin by hand.');
+  add('headline','title','Headline visitors see',action.after_title,{optional:true});
  }
  if(action.after_description){
-  if(seoDescription)metaBody[seoDescription]=action.after_description;
-  else if(current&&Object.hasOwn(current,'excerpt')){
-   body.excerpt=action.after_description;
-   notes.push('Your site does not let apps change the search description directly, so Citebase put it in the summary (excerpt). If you use Yoast or Rank Math, paste it into their description box too.');
-  }else notes.push('Your site does not let apps change the search description of this page. Paste it into your SEO plugin’s description box by hand.');
+  const key=SEO_DESCRIPTION_KEYS.find(k=>Object.hasOwn(meta,k)),summary=Object.hasOwn(current,'excerpt');
+  if(key)add('search_description','description','Search description',action.after_description,{meta:key});
+  else notes.push('Your site does not let apps change the search description. '+(summary?'Tick the summary to change that, or paste':'Paste')+' the new description into your SEO plugin by hand.');
+  if(summary)add('summary','description','Summary (excerpt)',action.after_description,{optional:true});
  }
- if(Object.keys(metaBody).length)body.meta=metaBody;
- return {body,notes,seo:{title:seoTitle||null,description:seoDescription||null}};
+ return {fields,notes};
 }
-module.exports={siteHost,sameSite,samePage,slugFromUrl,cleanHtml,checkDraft,draftRequest,restType,sameTerm,fingerprint,checkFix,fixRequest};
+// What search engines show for this post now, as far as the site says. An SEO plugin's own template ("%title%") says nothing.
+function shownNow(current){
+ const meta=metaOf(current),head=current?.yoast_head_json||{};
+ const own=keys=>keys.map(k=>raw(meta[k])).find(Boolean),plain=value=>typeof value==='string'&&!/%\w+%/.test(value)?value:undefined;
+ return {title:plain(own(SEO_TITLE_KEYS)||head.title||raw(current?.title)),description:plain(own(SEO_DESCRIPTION_KEYS)||head.description)};
+}
+// The wp/v2 update that writes these fields and nothing else.
+function fixBody(fields){
+ const body={},meta={};
+ for(const field of fields){
+  if(field.key==='headline')body.title=field.next;
+  else if(field.key==='summary')body.excerpt=field.next;
+  else meta[field.meta]=field.next;
+ }
+ if(Object.keys(meta).length)body.meta=meta;
+ return body;
+}
+module.exports={siteHost,sameSite,samePage,slugFromUrl,cleanHtml,checkDraft,draftRequest,restType,sameTerm,fingerprint,checkFix,fixFields,fixBody,fieldNow,shownNow};

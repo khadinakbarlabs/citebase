@@ -27,7 +27,7 @@ class WordPressPublishTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             build_site.build("https://citebase.example/", out)
-            for rel in ("api/wordpress.js", "api/_lib/wordpress-publish.js", "api/_lib/wordpress-site.js", "app/wordpress.js"):
+            for rel in ("api/wordpress.js", "api/_lib/wordpress-publish.js", "api/_lib/wordpress-site.js", "api/_lib/live-page.js", "app/wordpress.js"):
                 self.assertTrue((out / rel).is_file(), rel)
             page = (ROOT / "site/app/index.html").read_text()
             self.assertLess(page.index('src="wordpress.js"'), page.index('src="connections.js"'))

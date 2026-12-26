@@ -8,7 +8,7 @@ const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
 const CB = {...PLAIN_WORDS, day: d => d.slice(0, 10)};
-runInNewContext(readFileSync(join(__dirname, '../../site/app/webflow.js'), 'utf8'), {window: {CB}});
+for (const file of ['live-page', 'webflow']) runInNewContext(readFileSync(join(__dirname, '../../site/app', file + '.js'), 'utf8'), {window: {CB}});
 const status = CB.webflowUI.status;
 
 test('switched off reads as Not available, never as connected', () => {
@@ -38,7 +38,8 @@ test('an error asks for action and points at Reconnect Webflow', () => {
 
 test('send states are plain words', () => {
   assert.equal(CB.webflowUI.sentLabel({status: 'draft_in_webflow'}), 'Draft in Webflow');
-  assert.equal(CB.webflowUI.sentLabel({status: 'outcome_unknown'}), 'Not confirmed. Check Webflow.');
+  assert.equal(CB.webflowUI.sentLabel({status: 'outcome_unknown'}), 'We don’t know if it arrived.');
+  assert.equal(CB.webflowUI.sentLabel({status: 'publish_unknown'}), 'We don’t know if it is live.');
   assert.equal(CB.webflowUI.sentLabel(null), '');
 });
 
@@ -57,7 +58,7 @@ test('the Connections page lists a Webflow card and the dashboard loads webflow.
 });
 
 test('a click right after the question opens is the second half of a double-click and never confirms', () => {
-  const {tooSoon, SETTLE_MS} = CB.webflowUI;
+  const {tooSoon, SETTLE_MS} = CB.livePage;
   assert.ok(SETTLE_MS > 500, 'a system double-click may take half a second');
   assert.equal(tooSoon(1000, 1150), true);
   assert.equal(tooSoon(1000, 1000 + SETTLE_MS), false);
@@ -68,8 +69,9 @@ test('a click right after the question opens is the second half of a double-clic
 test('no Webflow button turns into its own confirmation', () => {
   const code = readFileSync(join(__dirname, '../../site/app/webflow.js'), 'utf8');
   assert.doesNotMatch(code, /confirmButton|armed/);
-  // Every change goes through the asking window, except publishing, which has its own box to tick.
-  const changes = [...code.matchAll(/call\(project, '(send_fix|article_approve|article_send|article_publish)'/g)];
-  assert.equal(changes.length, 5);
-  assert.equal([...code.matchAll(/\bask\('/g)].length, 4);
+  // Page changes go through the window that shows now and new, articles through the asking window,
+  // and publishing has its own box to tick.
+  assert.equal([...code.matchAll(/call\(project, '(article_approve|article_send|article_publish)'/g)].length, 3);
+  assert.equal([...code.matchAll(/\bask\('/g)].length, 2);
+  assert.doesNotMatch(code, /call\(project, '(send_fix|undo)'/);
 });

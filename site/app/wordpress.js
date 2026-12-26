@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var CB = window.CB;
-  var KIND = { draft: 'Draft', publish: 'Published', fix: 'Fix' };
+  var KIND = { draft: 'Draft', publish: 'Published', fix: 'Fix', undo: 'Undone' };
 
   /* ---------- status logic (pure; covered by tests/browser/wordpress_ui.test.cjs) ---------- */
   function status(state) {
@@ -34,7 +34,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Object.assign(Error(data.error || 'WordPress is unavailable.'), { store: data.store });
+    if (!response.ok) throw Object.assign(Error(data.error || 'WordPress is unavailable.'), { store: data.store, data: data });
     return data;
   }
 
@@ -50,11 +50,18 @@
       { label: label, onclick: async function (close, btn) {
         error.textContent = '';
         try { await win.hold(btn, opts.busy || 'Sending…', function () { return run(function () { if (win.typed) win.typed.saved(); close(); }); }); }
-        catch (e) { error.textContent = e.message; }
+        catch (e) { error.textContent = e.message; if (e.label) btn.textContent = e.label; }
       } }], { wide: true, typed: opts.typed });
     return win;
   }
+  // An answer that got lost: the button of this window looks first, and names what it does.
+  function relabel(e, label) { return Object.assign(e, { label: label }); }
+  function sentBefore(project, draft, first, onSent) {
+    CB.livePage.sentBefore({ app: 'WordPress', thing: 'draft', title: first.title, url: first.edit_url,
+      send: async function () { onSent(await call(project, 'draft', { draft: draft, confirm: true, again: true })); } });
+  }
   function draftForm(project, website, onSent) {
+    var lost = null; // the draft whose answer got lost
     var type = h('select', {}, h('option', { value: 'post', text: 'Blog post' }), h('option', { value: 'page', text: 'Page' }));
     var title = h('input', { type: 'text', maxlength: '300', required: true });
     var slug = h('input', { type: 'text', maxlength: '200', placeholder: 'best-payroll-app' });
@@ -71,11 +78,21 @@
       if (slug.value.trim()) draft.slug = slug.value.trim();
       if (excerpt.value.trim()) draft.excerpt = excerpt.value.trim();
       if (type.value === 'post') { draft.categories = list(cats.value); draft.tags = list(tags.value); }
-      var sent = await call(project, 'draft', { draft: draft, confirm: true });
-      close(); onSent(sent);
+      if (lost) {
+        var there = await call(project, 'draft_find', { draft: lost });
+        lost = null;
+        if (!there.found) throw relabel(Error('It is not in WordPress. You can send it again.'), 'Send as draft');
+        close(); onSent(there); return;
+      }
+      var sent;
+      try { sent = await call(project, 'draft', { draft: draft, confirm: true }); }
+      catch (e) { if (!e.data || !e.data.lost) throw e; lost = draft; throw relabel(e, 'Look in WordPress'); }
+      close();
+      if (sent.duplicate) sentBefore(project, draft, sent, onSent); else onSent(sent);
     }, { typed: project + '/wordpress/draft' });
   }
   async function publishDialog(project, postId, onDone) {
+    var lost = false;
     var current = await call(project, 'draft_status', { post_id: postId });
     if (['draft', 'pending'].indexOf(current.status) < 0) throw Error('This post is no longer a draft. Check it in WordPress.');
     ask('Publish this draft?', [
@@ -83,7 +100,15 @@
       h('p', {}, h('a', { href: CB.safeUrl(current.edit_url), target: '_blank', rel: 'noopener noreferrer', text: 'Review it in WordPress first' })),
       h('p', { class: 'muted', text: 'If you edit it in WordPress after opening this box, close it and choose Publish again.' })
     ], 'Publish now', async function (close) {
-      var done = await call(project, 'publish', { post_id: postId, modified: current.modified, confirm: true });
+      if (lost) {
+        var now = await call(project, 'draft_status', { post_id: postId });
+        lost = false;
+        if (now.status !== 'publish') throw relabel(Error('It is not live yet. You can publish it again.'), 'Publish now');
+        close(); onDone(now); return;
+      }
+      var done;
+      try { done = await call(project, 'publish', { post_id: postId, modified: current.modified, confirm: true }); }
+      catch (e) { if (!e.data || !e.data.lost) throw e; lost = true; throw relabel(e, 'Look in WordPress'); }
       close(); onDone(done);
     }, { busy: 'Publishing…' });
   }
@@ -197,54 +222,50 @@
         return;
       }
       if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
-        draftForm(project, state.website, function (sent) { CB.toast(sent.duplicate ? 'This draft was already sent. Open it in WordPress.' : 'Sent as a draft. Review it in WordPress, then publish.', { tone: 'ok', ms: 9000 }); load(); });
+        draftForm(project, state.website, function (sent) { CB.toast((sent.found ? 'It arrived as a draft.' : 'Sent as a draft.') + ' Review it in WordPress, then publish.', { tone: 'ok', ms: 9000 }); load(); });
       }));
       // The name every message uses, also after WordPress ended the sign-in while the card still says Connected.
       actions.append(button('Reconnect WordPress', connect, true), button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('wordpress', async function () { card.tell((await call(project, 'disconnect')).note); await load(); });
       }, true));
       var published = (state.recent || []).filter(function (e) { return e.kind === 'publish'; }).map(function (e) { return e.post_id; });
+      var undo = state.undo || {};
       (state.recent || []).forEach(function (e) {
         var link = CB.safeUrl(e.kind === 'draft' ? e.edit_url : e.url);
         var row = h('li', {}, h('span', { text: KIND[e.kind] + ' · ' + CB.day(e.at) + ' · ' }), link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: e.title }) : h('span', { text: e.title }));
         if (e.kind === 'draft' && published.indexOf(e.post_id) < 0) row.append(' ', button('Publish', function () {
           return publishDialog(project, e.post_id, function (done) { CB.toast('Published. It is live at ' + (done.url || 'your site') + '.', { tone: 'ok', ms: 9000 }); load(); });
         }, true));
+        if (e.kind === 'fix' && undo[e.action_id] && undo[e.action_id].at === e.at) row.append(' ', button('Undo', function () { undoWindow(project, e.action_id, load); }, true));
         recent.append(row);
       });
     }
     load();
   }
 
-  /* ---------- "Send to WordPress" on an approved fix (To do) ---------- */
-  // One status check per project and page view decides whether the button shows at all.
-  var connected = {};
-  function isConnected(project) {
-    if (!connected[project]) connected[project] = call(project, 'status')
-      .then(function (s) { return Boolean(s.connected && s.site && s.site.matches !== false); }, function () { delete connected[project]; return null; });
-    return connected[project];
+  /* ---------- "Send to WordPress" on an approved fix, "Undo" on a sent one (To do) ---------- */
+  // One status check per project and page view decides which button shows at all.
+  var states = {};
+  function stateOf(project) {
+    if (!states[project]) states[project] = call(project, 'status').catch(function () { delete states[project]; return null; });
+    return states[project];
   }
+  function ready(s) { return Boolean(s.connected && s.site && s.site.matches !== false); }
+  function isConnected(project) { return stateOf(project).then(function (s) { return s && ready(s); }); }
+  function server(project) { return function (action, extra) { return call(project, action, extra); }; }
+  function changed(project, then) { return function () { delete states[project]; if (then) then(); }; }
+  function undoWindow(project, id, then) { CB.livePage.undoWindow('WordPress', server(project), id, changed(project, then)); }
   function fixButton(project, item, refresh) {
-    if (CB.demo || item.status !== 'approved' || !item.page_url || !(item.after_title || item.after_description)) return null;
+    if (CB.demo || ['approved', 'done'].indexOf(item.status) < 0 || !item.page_url || !(item.after_title || item.after_description)) return null;
     var slot = h('span', { class: 'wp-fix' });
-    isConnected(project).then(function (yes) { if (yes) slot.append(sendButton(project, item, refresh)); });
+    var small = function (text, run) { slot.append(h('button', { type: 'button', class: 'btn tiny', text: text, onclick: run })); };
+    stateOf(project).then(function (state) {
+      if (!state || !ready(state)) return;
+      if (item.status === 'approved') small('Send to WordPress', function () { CB.livePage.fixWindow('WordPress', server(project), item.id, changed(project, refresh)); });
+      else if ((state.undo || {})[item.id]) small('Undo', function () { undoWindow(project, item.id, refresh); });
+    });
     return slot;
   }
-  function sendButton(project, item, refresh) {
-    return h('button', { type: 'button', class: 'btn tiny', text: 'Send to WordPress', onclick: function () {
-      var rows = [['Page', item.page_url], ['New title', item.after_title], ['New search description', item.after_description]]
-        .filter(function (r) { return r[1]; }).map(function (r) { return h('p', {}, h('strong', { text: r[0] + ': ' }), h('span', { text: r[1] })); });
-      ask('Change this page in WordPress?', rows.concat(h('p', { class: 'muted', text: 'This changes the live page on your website right away. You approved this fix; choose Send to WordPress to apply it.' })),
-        'Send to WordPress', async function (close) {
-          var r = await call(project, 'fix', { action_id: item.id, approval_revision: item.approval_revision,
-            after_title: item.after_title || '', after_description: item.after_description || '', confirm: true });
-          close();
-          CB.flows.dialog('Sent to WordPress', h('div', {}, h('p', { text: 'The page is updated.' + (r.action_recorded ? ' This fix is marked done.' : ' Mark this fix done in To do.') }),
-            (r.notes || []).map(function (n) { return h('p', { class: 'muted', text: n }); })), [{ label: 'Close' }]);
-          if (refresh) refresh();
-        });
-    } });
-  }
 
-  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, isConnected: isConnected, list: list, connectDialog: connectDialog, again: again, codeDialog: codeDialog, BLOCKED: BLOCKED };
+  CB.wordpressUI = { status: status, manage: manage, fixButton: fixButton, isConnected: isConnected, list: list, connectDialog: connectDialog, again: again, codeDialog: codeDialog, draftForm: draftForm, BLOCKED: BLOCKED };
 })();

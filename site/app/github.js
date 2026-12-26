@@ -65,7 +65,8 @@
         (r.can_write ? '' : ' · you cannot write here'));
     }));
     var error = h('p', { role: 'alert', class: 'form-err' });
-    info.append(CB.connectSteps.indicator(2), h('p', { text: 'Pick the repository whose code builds this website. Citebase only ever opens pull requests there.' }), list, error, install || '');
+    info.append(CB.connectSteps.indicator(2), h('p', { text: 'Pick the repository whose code builds this website. Citebase only ever opens pull requests there.' }), list,
+      found.not_shown ? h('p', { text: found.not_shown + ' more repositories are not shown. If yours is missing, give Citebase only that repository on GitHub.' }) : '', error, install || '');
     var save = h('button', { type: 'button', class: 'btn', text: 'Use this repository' });
     save.addEventListener('click', async function () {
       var chosen = list.querySelector('input:checked');
@@ -79,45 +80,73 @@
 
   /* ---------- review and publish ---------- */
   // opts.files: extra files from other screens, e.g. [indexNowFile(key)] or {kind:'site_file', public_path:'/llms.txt', content}.
+  // opts.look: an earlier press got no answer, so this review first says whether that pull request arrived.
   async function publish(project, opts) {
     opts = opts || {};
     var h = CB.h, F = CB.flows, files = opts.files || [];
     var box = h('div', { class: 'form gh-review', 'aria-live': 'polite' }, h('p', { text: 'Reading your repository and the fixes you approved…' }));
     var dialog = F.dialog('Publish as pull request', box, [{ label: 'Cancel', ghost: true }], { wide: true });
+    // sent: the fixes of the pull request that got no answer.
+    function lookButton(sent) {
+      dialog.foot.appendChild(h('button', { type: 'button', class: 'btn', text: 'Look on GitHub', onclick: function () {
+        dialog.close(); return publish(project, Object.assign({}, opts, { look: true, sent: sent || opts.sent }));
+      } }));
+    }
+    function pullLink(w) { return h('a', { class: 'ext', href: CB.safeUrl(w.url), target: '_blank', rel: 'noopener noreferrer', text: 'pull request #' + w.number }); }
+    // Draws one review: the first one, or the fresh one the server sends when something changed since.
+    function draw(plan, first) {
+      var waiting = plan.waiting || [];
+      CB.clear(box);
+      if (first) box.append(h('p', { role: 'alert' }, h('strong', { text: first })));
+      box.append(h('p', { text: 'Repository: ' + plan.repo + ' · goes into ' + plan.branch + ' only after someone merges it.' }));
+      if (plan.files.length) {
+        box.append(h('h3', { text: 'What will change' }), h('ul', {}, plan.files.map(function (f) { return h('li', { text: describe(f) }); })));
+        if (plan.applied.length) box.append(h('ul', { class: 'gh-fixes' }, plan.applied.map(function (a) {
+          return h('li', {}, h('b', { text: a.title || a.page_url }), h('p', { text: 'Page ' + a.field + ' on ' + a.page_url }),
+            h('p', { text: 'Before: ' + a.before }), h('p', { text: 'After: ' + a.after }));
+        })));
+      } else box.append(h('p', { text: waiting.length && !plan.skipped.length ? 'Every approved fix is in an open pull request already.'
+        : 'There is nothing new to publish. Approve a title or description fix in To-do first.' }));
+      if (waiting.length) box.append(h('h3', { text: 'Already waiting on GitHub' }),
+        h('p', { text: 'Merge or close the pull request there. After that these fixes can be sent again.' }),
+        h('ul', {}, waiting.map(function (w) { return h('li', {}, w.title + ': ', pullLink(w)); })));
+      if (plan.skipped.length) box.append(h('h3', { text: 'Needs a hand edit' }), h('ul', {}, plan.skipped.map(function (s) {
+        return h('li', { text: (s.title || s.page_url) + ': ' + s.reason });
+      })));
+      if (plan.errors.length) box.append(h('h3', { text: 'Fix these first' }), h('ul', { role: 'alert' }, plan.errors.map(function (m) { return h('li', { text: m }); })));
+      if (plan.files.length && !plan.errors.length) question(plan);
+    }
+    function question(plan) {
+      var agree = h('input', { type: 'checkbox' }), error = h('p', { role: 'alert', class: 'form-err' });
+      box.append(h('label', { class: 'check' }, agree, 'I approve opening this pull request. My developer or I will review it before merging.'), error);
+      var go = h('button', { type: 'button', class: 'btn', text: 'Open pull request', disabled: true });
+      agree.addEventListener('change', function () { go.disabled = !agree.checked; });
+      go.addEventListener('click', async function () {
+        go.disabled = true; error.textContent = 'Opening the pull request…';
+        try {
+          var done = await call(project, 'publish', { files: files, plan: plan.plan, confirm: true });
+          CB.clear(box).append(h('p', { text: 'Pull request #' + done.number + ' is open on GitHub. Nothing is live until it is merged.' }),
+            h('a', { class: 'ext', href: CB.safeUrl(done.url), target: '_blank', rel: 'noopener noreferrer', text: 'Open the pull request on GitHub' }),
+            done.saved ? '' : h('p', { text: 'The link could not be saved to this project. Keep it from GitHub.' }));
+          go.remove();
+          if (opts.onDone) opts.onDone(done);
+        } catch (e) {
+          var data = e.data || {};
+          if (data.review) { go.remove(); return draw(data.review, e.message); }
+          error.textContent = e.message;
+          if (data.lost) { go.remove(); agree.disabled = true; return lookButton(plan.applied.map(function (a) { return a.action_id; })); } // the only button left looks
+          go.disabled = !agree.checked;
+        }
+      });
+      dialog.foot.appendChild(go);
+    }
     var plan;
     try { plan = await call(project, 'preview', { files: files }); }
-    catch (e) { CB.clear(box).appendChild(h('p', { role: 'alert', text: e.message })); return; }
-    CB.clear(box);
-    box.append(h('p', { text: 'Repository: ' + plan.repo + ' · goes into ' + plan.branch + ' only after someone merges it.' }));
-    if (plan.files.length) {
-      box.append(h('h3', { text: 'What will change' }), h('ul', {}, plan.files.map(function (f) { return h('li', { text: describe(f) }); })));
-      if (plan.applied.length) box.append(h('ul', { class: 'gh-fixes' }, plan.applied.map(function (a) {
-        return h('li', {}, h('b', { text: a.title || a.page_url }), h('p', { text: 'Page ' + a.field + ' on ' + a.page_url }),
-          h('p', { text: 'Before: ' + a.before }), h('p', { text: 'After: ' + a.after }));
-      })));
-    } else box.append(h('p', { text: 'There is nothing new to publish. Approve a title or description fix in To-do first.' }));
-    if (plan.skipped.length) box.append(h('h3', { text: 'Needs a hand edit' }), h('ul', {}, plan.skipped.map(function (s) {
-      return h('li', { text: (s.title || s.page_url) + ': ' + s.reason });
-    })));
-    if (plan.errors.length) box.append(h('h3', { text: 'Fix these first' }), h('ul', { role: 'alert' }, plan.errors.map(function (m) { return h('li', { text: m }); })));
-    if (!plan.files.length || plan.errors.length) return;
-    var agree = h('input', { type: 'checkbox' });
-    var error = h('p', { role: 'alert', class: 'form-err' });
-    box.append(h('label', { class: 'check' }, agree, 'I approve opening this pull request. My developer or I will review it before merging.'), error);
-    var go = h('button', { type: 'button', class: 'btn', text: 'Open pull request', disabled: true });
-    agree.addEventListener('change', function () { go.disabled = !agree.checked; });
-    go.addEventListener('click', async function () {
-      go.disabled = true; error.textContent = 'Opening the pull request…';
-      try {
-        var done = await call(project, 'publish', { files: files, plan: plan.plan, confirm: true });
-        CB.clear(box).append(h('p', { text: 'Pull request #' + done.number + ' is open on GitHub. Nothing is live until it is merged.' }),
-          h('a', { class: 'ext', href: CB.safeUrl(done.url), target: '_blank', rel: 'noopener noreferrer', text: 'Open the pull request on GitHub' }),
-          done.saved ? '' : h('p', { text: 'The link could not be saved to this project. Keep it from GitHub.' }));
-        go.remove();
-        if (opts.onDone) opts.onDone(done);
-      } catch (e) { error.textContent = e.message; go.disabled = !agree.checked; }
-    });
-    dialog.foot.appendChild(go);
+    catch (e) { CB.clear(box).appendChild(h('p', { role: 'alert', text: e.message })); if (opts.look) lookButton(); return; }
+    // Fixes that wait now and were in the lost pull request: it is there.
+    var came = opts.look && (plan.arrived || (plan.waiting || []).some(function (w) { return (opts.sent || []).indexOf(w.action_id) >= 0; }));
+    draw(plan, !opts.look ? '' : came ? 'It arrived. The pull request is open on GitHub.' : 'It did not arrive. You can open it again.');
+    if (came && opts.onDone) opts.onDone();
   }
 
   /* ---------- Connections card ---------- */
@@ -165,14 +194,22 @@
   /* ---------- Actions page button ---------- */
   function publishButton(project) {
     if (CB.demo || !CB.hasProjectWork) return null;
-    var b = CB.h('button', { type: 'button', class: 'btn ghost', text: 'Publish as pull request' });
+    var h = CB.h, b = h('button', { type: 'button', class: 'btn ghost', text: 'Publish as pull request' }), note = h('p', { class: 'gh-why', role: 'status' });
+    // Why it cannot open yet, next to the button. The person goes to Connections only by choosing the link.
+    function why(text, link) {
+      note.replaceChildren(text);
+      if (link) note.append(' ', h('a', { class: 'ext', href: CB.nav ? CB.nav.href(project, 'connections') : '#/p/' + encodeURIComponent(project) + '/settings/connections', text: link }));
+    }
     b.addEventListener('click', async function () {
       var state;
+      note.replaceChildren();
       try { state = await call(project, 'status'); } catch (e) { return CB.toast(e.message, true); } // not known: stay here and say why
-      if (state.configured && state.connected && state.repo) return publish(project, {});
-      location.hash = CB.nav ? CB.nav.href(project, 'connections') : '#/p/' + encodeURIComponent(project) + '/settings/connections';
+      if (state.configured === false) return why('GitHub publishing is not switched on for this Citebase website yet.');
+      if (!state.connected) return why('Connect GitHub first. Then your approved fixes can go out as a pull request.', 'Connect GitHub');
+      if (!state.repo) return why('Choose your repository first. It is the one that holds this website.', 'Choose repository');
+      return publish(project, {});
     });
-    return b;
+    return h('span', { class: 'gh-publish' }, b, note);
   }
 
   CB.githubUI = { manage: manage, publish: publish, publishButton: publishButton, chooseRepo: chooseRepo,

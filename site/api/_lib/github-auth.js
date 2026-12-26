@@ -59,7 +59,9 @@ async function request(url, options = {}) {
   const text = Buffer.concat(chunks).toString('utf8');
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-  if (!res.ok) throw new GitHubError('GitHub request failed', res.status);
+  // GitHub says "too many requests" with a 403 as well; its headers tell the difference.
+  const tooMany = res.status === 403 && (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after'));
+  if (!res.ok) throw new GitHubError('GitHub request failed', tooMany ? 429 : res.status);
   return data;
 }
 
