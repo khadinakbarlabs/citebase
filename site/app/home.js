@@ -398,7 +398,7 @@
     var latest = CB.demo ? Date.parse((HD.latestDate(d) || '') + 'T12:00:00') : NaN;
     return Number.isFinite(latest) ? Math.max(Date.now(), latest) : Date.now();
   }
-  // The project on Home now and a promise of its big falls, so the alerts line lower down never says "No alerts" beside one.
+  // The project on Home now and a promise of what went down, so the alerts line lower down never says "No alerts" beside one.
   var onScreen = null;
   function fallsOf(slug) { return onScreen && onScreen.slug === slug ? onScreen.falls : Promise.resolve([]); }
   function render(body, d, slug, ctx) {
@@ -435,12 +435,12 @@
     showFalls(HD.bigFalls(d, null));
     // again: "Try again" was pressed. Its button is gone after the redraw, so the keyboard stays in this card.
     function show(src, again) {
-      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc);
+      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc), drops = HD.drops(d, src.gsc, src.alerts);
       state.queue = HQ.queue(d, src);
       state.next = HD.nextSteps(d, Object.assign({}, src, { falls: falls, queued: true, queuedRecords: state.queue.records }));
       ctx.next = state.next;
       showFalls(falls);
-      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls, drops: HD.drops(d, src.gsc, src.alerts),
+      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls, drops: drops,
         retry: function () { read(true).then(drawMore); } });
       if (again && (document.activeElement === document.body || queueEl.contains(document.activeElement))) { queueEl.tabIndex = -1; queueEl.focus({ preventScroll: true }); }
       next.fill(state.next);
@@ -450,7 +450,7 @@
       if (ctx.badges) ctx.badges(state.queue.counts);
       var card = ctx.week ? ctx.week(src) : null;
       if (card) firstWeek.appendChild(card);
-      return falls;
+      return falls.concat(drops);
     }
     function read(again) {
       var falls = load(slug, d).then(function (src) { return queueEl.isConnected ? show(src, again) : []; });
