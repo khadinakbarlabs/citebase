@@ -279,7 +279,7 @@ async def prepare(project: str) -> dict:
     data = await hist.load_project(project)
     snaps = await asyncio.to_thread(hist.snapshot_trend, data)
     measure, skipped = None, None
-    if snaps and data["runs"]:
+    if snaps:
         try:
             measure = await asyncio.to_thread(hist.measure_loaded, data)
         except ValueError as err:

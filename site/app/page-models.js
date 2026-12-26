@@ -237,8 +237,8 @@
   function reportSummary(d) {
     d = d || {};
     var out = [], top = lead(d.snapshots), spot = place(d.rivals);
-    if (top) out.push({ key: 'ai', label: 'Recommended by AI', value: top.pct == null ? 'Not judged' : top.pct + '%', change: top.change, unit: ' pts',
-      note: top.note || (top.change == null ? 'First saved AI check' : 'since the check before') });
+    if (top) out.push({ key: 'ai', label: 'Recommended by AI', value: top.pct == null ? 'Not judged' : top.pct + '%', change: top.change, clear: top.clear, unit: ' pts',
+      note: [top.change == null ? (top.note ? '' : 'First saved AI check') : 'since the check before', top.note].filter(Boolean).join('. ') });
     if (spot) out.push({ key: 'place', label: 'Place among rivals', value: ordinal(spot.rank) + ' of ' + spot.of, change: null, unit: '', note: 'by share of AI answers' });
     var audits = list(d.audits).filter(function (a) { return a && finite(a.health_score); });
     if (audits.length) {

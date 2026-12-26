@@ -97,18 +97,23 @@
     return h('span', { class: 'proof-effect' + tone, title: text }, short, h('span', { class: 'sr-only', text: text.slice(short.length) }));
   }
   // The list is one "5 changes" row until it is opened; the numbered marks on the chart stay as they were.
-  function changeList(placed, vals, fmt, delta) {
+  // latest: the comparison of the last two checks as the other pages show it (compare.js since), for the last gap only.
+  // Green and red need a move bigger than chance, which only that comparison can tell.
+  function changeList(placed, vals, fmt, latest) {
     if (!placed.length) return null;
     var items = h('ol', {}, placed.map(function (m) {
-      var tone = '';
+      var tone = '', pair = vals;
       if (m.where === 'chart' && vals[m.gap] != null && vals[m.gap + 1] != null) {
-        var dlt = delta(vals[m.gap + 1] - vals[m.gap]);
-        tone = !Math.round(dlt) ? ' flat' : dlt > 0 ? ' up' : ' down';
+        tone = ' flat';
+        if (latest && m.gap === vals.length - 2) {
+          pair = vals.slice(0, -2).concat([latest.from == null ? null : latest.from / 100, latest.to == null ? null : latest.to / 100]);
+          if (latest.clear) tone = latest.change > 0 ? ' up' : ' down';
+        }
       }
       return h('li', { class: 'proof-item' + (m.where === 'chart' ? '' : ' off') },
         h('span', { class: 'proof-num', text: m.where === 'chart' ? String(m.n) : '·' }),
         h('span', { class: 'proof-what' }, h('b', { text: m.text }), h('small', { text: label(m.date) })),
-        proofEffect(tone, effect(m, vals, fmt, placed)));
+        proofEffect(tone, effect(m, pair, fmt, placed)));
     }));
     return h('div', { class: 'proof-list' },
       h('details', { class: 'proof-all' },

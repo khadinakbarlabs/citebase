@@ -541,6 +541,9 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             notes += [f"Round '{label}': {w}" for w in cl.context_warnings(
                 cl.round_context(existing, label), cl.round_context(fresh, label), "saved", "new",
                 "between the saved answers and these new ones", "the saved answers", "the new answers")]
+            if any(r.get("prompt_id") not in panel_rows for r in existing) and any(r.get("prompt_id") in panel_rows for r in fresh):
+                notes.append(f"Round '{label}' also holds answers to questions that are no longer asked. Its number counts "
+                             "both. Use a new round name to keep the older number as it was.")
             new_rows = existing + [{**r, "repeat": int(r["repeat"]) + top.get((r["prompt_id"], r["platform"]), 0)}
                                    for r in fresh]
         if any(r.get("answer_text") for r in new_rows):

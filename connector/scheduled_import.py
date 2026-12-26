@@ -117,9 +117,11 @@ def latest_alert(data: dict, snapshots: list[dict], discovery_types: tuple[str, 
     questions = {q["prompt_id"]: q["prompt"] for q in data["panel"] if q["type"] in discovery_types}
     coverage = {old: Counter(), new: Counter()}
     winners, unread = {old: set(), new: set()}, set()
+    # Google shows an AI answer one week and none the next. Such a search says nothing in either check.
+    silent = {(row["prompt_id"], row["platform"]) for row in data.get("silent") or () if row["snapshot"] in coverage}
     for row in data["runs"]:
         label, prompt_id = row["snapshot"], row["prompt_id"]
-        if label in coverage and prompt_id in questions:
+        if label in coverage and prompt_id in questions and (prompt_id, row["platform"]) not in silent:
             key = (prompt_id, row["platform"], *(row.get(f) or "" for f in
                                                  ("engine_version", "country", "language", "device", "source")))
             coverage[label][key] += 1

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import statistics
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
@@ -41,17 +42,26 @@ def _moved(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, 
         return None
     was, is_now = _mean([b[p] for p in both]), _mean([n[p] for p in both])
     out = {"before": round(was, 4), "now": round(is_now, 4), "change": points(was, is_now), "questions": len(both)}
-    if platform is None:
-        _, low, high = cl.boot_ci([n[p] - b[p] for p in both], lo=-1.0, hi=1.0)
-        out["clear"] = low > 0 or high < 0  # more than chance alone moves this many questions
-    return out
+    return out if platform else {**out, "clear": _clear(b, n, both)}
+
+
+def _clear(before: dict[str, float], now: dict[str, float], both: list[str]) -> bool:
+    """True when the move is more than chance alone moves this many questions: the 95% range of the average move, question
+    by question, does not reach zero. When every question moved the same way and as far, three over n is that range."""
+    moves = [now[p] - before[p] for p in both]
+    mean = abs(_mean(moves))
+    if len(moves) < 2 or not mean:
+        return False
+    spread = statistics.stdev(moves)
+    return mean > (cl.Z95 * spread / math.sqrt(len(moves)) if spread else cl.RULE_OF_THREE / len(moves))
 
 
 def _rate(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, str], field: str) -> dict | None:
-    was, is_now = (cl.mean_rate(rows, panel, label, None, field) for rows, label in zip((before, now), labels))
-    if was is None or is_now is None:
+    b, n = (cl.question_rates(rows, panel, label, None, field) for rows, label in zip((before, now), labels))
+    both = sorted(set(b) & set(n))
+    if not both:
         return None
-    return {"before": round(was, 4), "now": round(is_now, 4)}
+    return {"before": round(_mean([b[p] for p in both]), 4), "now": round(_mean([n[p] for p in both]), 4), "clear": _clear(b, n, both)}
 
 
 def since(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, str]) -> dict:

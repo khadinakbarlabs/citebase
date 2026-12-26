@@ -65,7 +65,7 @@ class LikeForLikeTests(Saved):
         h = self.save(rows("baseline", "chatgpt"), rows("later", "chatgpt") + rows("later", "claude", {"p1", "p2"}))
         since = h["snapshots"][-1]["since_last"]
         self.assertEqual((since["change"], since["engines_new"]), (0, ["claude"]))
-        self.assertEqual(since["mentioned"], {"before": 0, "now": 0})
+        self.assertEqual(since["mentioned"], {"before": 0, "now": 0, "clear": False})
 
     def test_nothing_shared_gives_no_change(self):
         since = self.save(rows("baseline", "chatgpt", {"p1"}), rows("later", "claude", {"p1"}))["snapshots"][-1]["since_last"]

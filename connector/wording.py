@@ -96,17 +96,20 @@ _HEADING_REACH = 3
 # Another brand picked elsewhere in the same answer. "If you need calls, choose Y" and budget picks are side notes.
 _NAME = r"(?<!\w)[\"'(]?(?!(?:which|what|who|that|this|it)\b)(?-i:[A-Z])\w{1,40}\b"
 _OTHER_PICK = re.compile(
-    r"\b(?:go(?:ing)? with|choose|pick|opt for|recommend|suggest|start with|switch to|use|try|should (?:buy|get)) "
+    r"\b(?:go(?:ing)? with|end(?:ing|s)? up with|choose|pick|opt for|recommend|suggest|start with|switch to|use|try|should (?:buy|get)) "
     r"(?:using |trying )?" + _NAME
     + r"|" + _NAME + r" (?:wins|(?:is|would be|works) (?:\w+ )?better)\b|\bwinner(?: is|:) " + _NAME
     + r"|" + _NAME + r"(?: (?-i:[A-Z])\w+)? (?:is|would be|remains) (?:\w+ly )?(?:my|our|the) (?:overall )?(?:best|top|better|strongest)\b"
     + r"|\b(?:best|top|better|my|our) (?:[\w-]+ ){0,6}(?:is|would be) " + _NAME
     + r"|^\W*(?:" + _LABEL + r"|recommended) ?[:\u2013\u2014-] ?" + _NAME
+    + r"|^\W*(?:(?:my|our|the) )?(?:best|top) (?:pick|choice|option)\b[^:.?!]{0,40}: ?" + _NAME
     + r"|" + _NAME + r"[^:.?!]{0,40}[^\w\s]\W*" + _LABEL + r"\W*$", re.I)
 _SIDE_NOTE = re.compile(r"\b(?:if|when|once)\b|\b(?:budget|cheap\w*|free|low-cost|affordable|alternatives?)\b", re.I)
 # Words about the brand elsewhere in the answer that take a pick back.
-# A page's title ("Best CRM in 2026: #1 pick") and a button ("Try Zentro") name no winner.
-_TITLE = re.compile(r"^\W*(?:the )?(?:best|top)\b(?! overall).*\b20\d\d\b|^\W*(?:try|visit|get|use)(?: [A-Z][\w.]*){1,3}\W*$", re.I)
+# A page's title ("Best CRM in 2026: #1 pick") and a button ("Try Zentro") name no winner; "Use Zentro." does, and so does
+# "Top pick for 2026: Zentro."
+_TITLE = re.compile(r"^\W*(?:the )?(?:best|top)\b(?! overall)(?!.*\b(?:pick|choice|option)\b[^:]*: ?(?-i:[A-Z])).*\b20\d\d\b"
+                    r"|^\W*(?:try|visit|get)(?: [A-Z]\w*(?:\.\w+)*){1,3}[^\w.!]*$", re.I)
 _TAKEN_BACK = re.compile(
     r"\b(?:avoid|skip|steer clear of|stay away from) (?:it|" + BRAND + r")|\b(?:myths?|misconceptions?|discontinued|disagree)\b"
     r"|" + BRAND + r"[\"')]?\?|\bterrible\b|\b(?:it|" + BRAND + r") (?:\w+ ){0,5}(?:closed|shut)\b"
@@ -377,7 +380,7 @@ def _uses(key: str, text: str) -> bool:
 
 
 def verdict(check: dict, checked_as: list[str], text: str, cut: bool, brand: dict | None) -> dict:
-    """How one answer counts for `brand`: {mentioned, recommended, sentiment, unread, unjudged}.
+    """How one answer counts for `brand`: {mentioned, recommended, sentiment, unread, unjudged, read}.
 
     `check` is what the check itself said, about the names in `checked_as`. What it said is kept while it is still
     about the same brand, so adding a name can never take a score away. When a name was removed and the answer uses it,
@@ -389,6 +392,7 @@ def verdict(check: dict, checked_as: list[str], text: str, cut: bool, brand: dic
            **_decide(check, checked_as, text, cut, brand, found)}
     out["unjudged"] = (out["mentioned"] and not out["recommended"] and not found["judged"]
                        and out["sentiment"] not in OWN_VERDICT)
+    out["read"] = not out["unread"] and (found["judged"] or found["recommended"])  # the words decided, not the check
     return out
 
 

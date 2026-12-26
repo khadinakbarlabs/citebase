@@ -120,7 +120,7 @@
       }
       head.replaceChildren(trackedStat,
         stat('AI names you', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check', '', !you),
-        stat('Rival AI names most', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && top.share > you.share ? 'bad' : '', !top),
+        stat('Rival AI names most', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && CB.compare.barWidth(top.share) !== CB.compare.barWidth(you.share) && top.share > you.share ? 'bad' : '', !top),
         stat('Sites citing rivals, not you', gap == null ? '–' : String(gap), gap ? 'Your outreach list' : 'Needs an AI check', '', !gap));
     }
 

@@ -83,12 +83,12 @@ class GoogleTests(unittest.TestCase):
         self.assertEqual(summary(rows)["recommendation_share"], 1)
 
     def test_older_rows_without_an_ai_answer_are_known_by_their_emptiness(self):
-        bare = {"platform": "google-aio", "answered_at": "2026-11-07T10:00:00Z", "mentioned": 0, "cited": 0, "recommended": 0, "cited_domains": "", "competitors": ""}
+        bare = {"platform": "google-aio", "source_dataset_id": "ds1", "mentioned": 0, "cited": 0, "recommended": 0, "cited_domains": "", "competitors": ""}
         self.assertTrue(cl.no_answer(bare))
         self.assertFalse(cl.no_answer({**bare, "cited_domains": "zentro.example"}))
         self.assertFalse(cl.no_answer({**bare, "answer_ref": "abc"}))
         self.assertFalse(cl.no_answer({**bare, "platform": "chatgpt"}))
-        self.assertFalse(cl.no_answer({**bare, "answered_at": ""}))  # saved by a person: their "no" counts
+        self.assertFalse(cl.no_answer({**bare, "source_dataset_id": "", "answered_at": "2026-11-07T10:00:00Z"}))  # saved by a person: their "no" counts
 
 
 class SavedTests(unittest.IsolatedAsyncioTestCase):

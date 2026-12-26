@@ -18,7 +18,7 @@ from citation_loop import METRIC_VERSION, no_answer, run_version
 RULE = 3  # raise when wording.read changes, so older rounds are read the same way before a new one is compared
 MAX_CHANGES = 20
 FIELDS = ("mentioned", "recommended", "sentiment")
-STORED = (*FIELDS, "unjudged", "cited", "check", "place", "competitors", "metric_version")
+STORED = (*FIELDS, "unjudged", "no_answer", "cited", "check", "place", "competitors", "metric_version")
 
 
 def signature(brand: dict | None) -> dict:
@@ -44,7 +44,9 @@ def _again(row: dict, text: str, brand: dict, checked_as: list[str], counted: li
               "sentiment": result["sentiment"], "unjudged": int(result["unjudged"]), "cited": _cited(row, was_cited, brand, counted)}
     if scored["cited"] != (row.get("cited") or 0):
         check = {**check, "cited": was_cited}
-    row = {**row, "metric_version": METRIC_VERSION, "place": wording.place(text, insights.named_rivals(row.get("competitors")), brand)}
+    # The first version counted every friendly mention as a yes. One that cannot be read again is not made comparable.
+    current = result["read"] or not result["recommended"] or run_version(row) >= 2
+    row = {**row, **({"metric_version": METRIC_VERSION} if current else {}), "place": wording.place(text, insights.named_rivals(row.get("competitors")), brand)}
     if row["place"] is None:
         row = {k: v for k, v in row.items() if k != "place"}
     if "check" not in row and set(checked_as) == set(wording.names(brand)) and all(
@@ -70,8 +72,10 @@ def _cited(row: dict, was_cited, brand: dict, counted=()) -> int:
 def _unread(row: dict) -> dict:
     """A row whose words are not saved. One a person judged, or a search without an AI answer, counts as it always did. A
     Google answer cannot be judged. Any other keeps its old score and its old version, so no page compares it with a new one."""
-    if run_version(row) >= 2 and (not _by_citebase(row) or no_answer(row)):
-        return {**row, "metric_version": METRIC_VERSION}
+    if no_answer(row):
+        return {**row, "metric_version": METRIC_VERSION, "no_answer": 1}
+    if not _by_citebase(row):
+        return {**row, "metric_version": METRIC_VERSION} if run_version(row) >= 2 else row
     if row.get("platform") in ("google-aio", "google-aimode") and not row.get("recommended"):
         return {**row, "metric_version": METRIC_VERSION, "unjudged": 1}
     return row
@@ -85,6 +89,21 @@ def _id(row: dict) -> tuple:
     return row.get("answer_ref") or "", row.get("prompt_id"), row.get("platform"), row.get("repeat")
 
 
+def _round(rows: list[dict], texts: dict, brand: dict, checked_as: list[str], counted: list[str]) -> tuple[list, list, int]:
+    """(rows to store, [(before, after)] of those read again, how many could not be read) of one check."""
+    after, pairs, unread = [], [], 0
+    for row in rows:
+        text = texts.get(row.get("answer_ref")) if _by_citebase(row) else None
+        if not text:
+            after.append(_unread(row))
+            continue
+        new, missing = _again(row, text, brand, checked_as, counted)
+        unread += missing
+        pairs.append((row, new))
+        after.append(new)
+    return after, pairs, unread
+
+
 async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
     """{rounds: {label: rows to store}, pairs: [(before, after)], unread}. Reads only; nothing is stored."""
     checked_as = (meta.get("scored") or {}).get("names") or sorted(wording.names(meta.get("brand")))
@@ -96,16 +115,10 @@ async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
         rows, _ = saved_records.answers(rows, label)
         ours = {ref: r for ref, r in fact_checks.text_answers(rows or []).items() if _by_citebase(r)}
         texts = await fact_checks.load_text(be, ours)
-        after = []
-        for row in rows or []:
-            text = texts.get(row.get("answer_ref")) if _by_citebase(row) else None
-            if not text:
-                after.append(_unread(row))
-                continue
-            new, missing = _again(row, text, brand, checked_as, counted)
-            unread += missing
-            pairs.append((row, new))
-            after.append(new)
+        # Reading the words of a full project takes a while, and other people's pages must not wait for it.
+        after, read, missing = await asyncio.to_thread(_round, rows or [], texts, brand, checked_as, counted)
+        unread += missing
+        pairs += read
         if any(new != old for new, old in zip(after, rows or [])):
             rounds[label] = after
     return {"rounds": rounds, "pairs": pairs, "unread": unread}
@@ -127,9 +140,14 @@ async def apply(be, slug: str, meta: dict, brand: dict) -> dict | None:
         # Read again right before writing: a scheduled check may have added answers to this round meanwhile.
         key = stg.key(slug, "runs", label)
         scored = {_id(row): {f: row[f] for f in STORED if f in row} for row in rows}
+
+        def again(row):  # a mark the new reading took away goes too; an answer added meanwhile stays as it came
+            new = scored.get(_id(row))
+            return row if new is None else _tidy({**{k: v for k, v in row.items() if k not in STORED}, **new})
+
         raw = await be.get(key)
         current, _ = saved_records.answers(raw, label)
-        await be.set(key, [*(_tidy({**row, **scored.get(_id(row), {})}) for row in current),
+        await be.set(key, [*map(again, current),
                            *saved_records.unread(raw, label)])
     return totals(planned) if planned["pairs"] else None
 

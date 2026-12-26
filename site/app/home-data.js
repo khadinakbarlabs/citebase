@@ -159,7 +159,7 @@
   function drops(d, gsc, alerts) {
     var ai = aiScore(d), google = googleScore(d), site = siteScore(d), out = [], told = [];
     if (google.lost) { told.push(FALL_ALERTS.google); out.push(plural(google.lost, 'search', 'searches') + ' dropped off Google page one.'); }
-    if (ai.change < 0) { told.push(FALL_ALERTS.ai); out.push('AI recommendations went down ' + plural(-ai.change, 'point', 'points') + ', to ' + ai.to + '%.'); }
+    if (ai.change < 0) { told.push(FALL_ALERTS.ai); out.push('AI recommendations went down ' + plural(-ai.change, 'point', 'points') + (ai.to === ai.value ? ', to ' + ai.to + '%.' : '. ' + ai.note)); }
     if (site.change < 0) out.push('Site health went down ' + plural(-site.change, 'point', 'points') + ', to ' + site.value + '.');
     var m = gsc && CB.searchData ? CB.searchData.prepare(gsc) : null, was = m && m.previous && m.previous.totals ? m.previous.totals.clicks : null;
     var less = was && finite(m.totals.clicks) ? (was - m.totals.clicks) / was : 0;

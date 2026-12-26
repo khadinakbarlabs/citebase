@@ -22,7 +22,7 @@
     var rest = n % 100, one = n % 10;
     return n + (rest >= 11 && rest <= 13 ? 'th' : one === 1 ? 'st' : one === 2 ? 'nd' : one === 3 ? 'rd' : 'th');
   }
-  function stamp(v) { return /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? CB.days.local(v).slice(0, 10) : null; }
+  function stamp(v) { return /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? CB.days.saved(v).slice(0, 10) : null; }
 
   /* ---------- one table row ---------- */
   function brandsOf(d) {
@@ -58,7 +58,7 @@
   // p: the project's row in the projects list. d: its saved history, q: its queue (home-queue.js), both null until read.
   function row(p, d, q) {
     return { slug: p.project, name: p.label || p.brand || p.project, site: hostOf(p.site) || p.project, loaded: !!d,
-      ai: ai(d), aiNone: aiNone(d), fell: !!(d && CB.homeData) && CB.homeData.bigFalls(d).length > 0, place: d ? place(d) : null, health: health(p, d), pages: pages(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
+      ai: ai(d), aiNone: aiNone(d), fell: !!(d && CB.homeData) && CB.homeData.bigFalls(d).length > 0, dropped: !!(d && CB.homeData) && CB.homeData.drops(d).length > 0, place: d ? place(d) : null, health: health(p, d), pages: pages(p, d), waiting: q ? q.total : null, last: lastCheck(p, d) };
   }
 
   /* ---------- sort, search, filter ---------- */

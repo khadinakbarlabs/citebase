@@ -99,7 +99,7 @@ def write_csv(p: str, cols: list[str], rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def wilson(k: int, n: int) -> tuple[float, float, float]:
+def wilson(k: float, n: int) -> tuple[float, float, float]:
     """Wilson 95% interval for k successes in n pooled trials. Returns (rate, low, high)."""
     if n == 0:
         return 0.0, 0.0, 0.0
@@ -412,7 +412,7 @@ def no_answer(row: dict) -> bool:
     Older imported rows have no mark; they are known by holding no text, no source and no name."""
     if str(row.get("no_answer") or "").strip().lower() in TRUE:
         return True
-    imported = any(row.get(k) for k in ("source_dataset_id", "source", "answered_at"))  # a person's own "no" stays a no
+    imported = bool(row.get("source_dataset_id") or row.get("check"))  # a person's own "no" stays a no
     return row.get("platform") == "google-aio" and imported and not any(
         row.get(k) for k in ("mentioned", "cited", "recommended", "answer_text", "answer_ref", "cited_domains", "cited_urls",
                              "competitors", "unjudged"))
@@ -452,14 +452,12 @@ def pooled(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -
     return sum(int(r[field]) for r in rows), len(rows)
 
 
-def mean_rate(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> float | None:
-    """How often buying answers name (or link) the brand, counted per question like the recommendation share, so the two
-    can stand side by side. None without an answer that says so either way."""
+def question_rates(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> dict[str, float]:
+    """{question: share of its answers that name (or link) the brand}, buying questions only."""
     each: dict[str, list[int]] = defaultdict(list)
     for row in counted(runs, panel, snapshot, platform, field):
         each[row["prompt_id"]].append(int(row[field]))
-    rates = [sum(v) / len(v) for v in each.values()]
-    return sum(rates) / len(rates) if rates else None
+    return {pid: sum(v) / len(v) for pid, v in each.items()}
 
 
 def run_version(row: dict) -> int:
@@ -506,9 +504,9 @@ def snapshot_summary(runs, panel, snapshot, platform) -> dict | None:
            "judged": len(buying) - len(unjudged), "unjudged": len(unjudged),
            "headline": _headline(ci, len(buying) - len(unjudged), len(unjudged))}
     for field in ("mentioned", "cited"):
-        k, n = pooled(runs, panel, snapshot, platform, field)
-        _, out[f"{field}_low"], out[f"{field}_high"] = wilson(k, n) if n else (None, None, None)
-        out[f"{field}_rate"] = mean_rate(runs, panel, snapshot, platform, field)
+        rates = list(question_rates(runs, panel, snapshot, platform, field).values())  # one voice for each question, like the share above
+        out[f"{field}_rate"], out[f"{field}_low"], out[f"{field}_high"] = (
+            wilson(sum(rates), len(rates)) if rates else (None, None, None))
     reps = defaultdict(int)
     for r in runs:
         if r["snapshot"] == snapshot and on_platform(r, platform):

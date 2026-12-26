@@ -22,9 +22,9 @@
     return h('button', { type: 'button', class: 'btn small' + (ghost ? ' ghost' : ''), text: label, onclick: run });
   }
 
-  function change(n, unit) {
+  function change(n, unit, clear) {
     if (n == null) return null;
-    return h('span', { class: !n ? 'flat' : 'delta ' + (n > 0 ? 'up' : 'down'), text: !n ? 'No change' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + unit });
+    return h('span', { class: !n || clear === false ? 'flat' : 'delta ' + (n > 0 ? 'up' : 'down'), text: !n ? 'No change' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + unit });
   }
   // The numbers a shared report leads with, from the latest saved checks. Left out when nothing is saved yet.
   function summaryStrip(d, slug) {
@@ -36,7 +36,7 @@
         h('p', { class: 'sub', text: name + (last && last.saved_on ? ' · last AI check ' + CB.day(CB.days.saved(last.saved_on)) : '') }))),
       h('dl', { class: 'c4-stats' }, stats.map(function (s) {
         return h('div', { class: 'c4-stat', 'data-stat': s.key }, h('dt', { text: s.label }), h('dd', {}, h('b', { text: s.value }),
-          quiet(h('small', {}, change(s.change, s.unit)), s.note)));
+          quiet(h('small', {}, change(s.change, s.unit, s.clear)), s.note)));
       })));
   }
   // The weekly summary is real text Citebase prepares (Outreach › Weekly client summary). This only reads and shows it.

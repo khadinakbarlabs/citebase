@@ -220,7 +220,13 @@ div.c4-email-body p { margin: 0 0 8px; }
   .c4-mini li { flex-wrap: wrap; }
   .c4-gsc-empty { min-height: 300px; }
   .proof-why > summary, .c4-ans-note > summary, .c4-fold > summary, .c4-site .work-details > summary { min-height: 40px; }
-  .c4-board .board-share { min-width: 6.5rem; }
+  .c4-board .board-share { min-width: 0; }
+  .c4-board .board-val { width: auto; }
+}
+@media (max-width: 360px) {
+  .c4-board .c4-name { flex-wrap: wrap; }
+  .c4-board .c4-name > :first-child { display: none; }
+  .c4-board .you-tag { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   dialog.dlg.side-panel[open] { animation: none; }

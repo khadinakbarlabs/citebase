@@ -76,12 +76,20 @@ test('the change list states what the line did across the gap and flags shared g
     {t: proof.time('2026-12-20'), date: '2026-12-20', text: 'Guide'},
     {t: proof.time('2027-01-08'), date: '2027-01-08', text: 'Listing'},
     {t: proof.time('2027-03-01'), date: '2027-03-01', text: 'Later'}], ROUNDS);
-  const list = proof.changeList(placed, [0.12, 0.15, 0.23, 0.31], pct, v => v * 100);
+  const list = proof.changeList(placed, [0.12, 0.15, 0.23, 0.31], pct, null);
   const effects = find(list, 'proof-effect').map(text);
   assert.equal(effects[0], '15% → 23% by the next check (1 other change in the same gap)');
   assert.equal(effects[2], 'Waiting for the next check');
-  assert.ok(find(list, 'proof-effect')[0].attrs.class.includes('up'));
-  assert.equal(proof.changeList([], [], pct, v => v), null);
+  assert.ok(find(list, 'proof-effect')[0].attrs.class.includes('flat'), 'an older gap: nobody measured whether it is more than chance');
+  // The last gap reads the same as Home: the questions both checks asked, green or red only for a clear move.
+  const last = proof.place([{t: proof.time('2027-01-01'), date: '2027-01-01', text: 'Page'}], ROUNDS.slice(0, 3));
+  const said = move => find(proof.changeList(last, [0.12, 0.55, 0.62], pct, move), 'proof-effect')[0];
+  const down = {from: 55, to: 50, change: -5, clear: false};
+  assert.deepEqual([last[0].where, last[0].gap], ['chart', 1]);
+  assert.match(text(said(down)), /^55% → 50%/);
+  assert.ok(said(down).attrs.class.includes('flat'));
+  assert.ok(said({from: 55, to: 20, change: -35, clear: true}).attrs.class.includes('down'));
+  assert.equal(proof.changeList([], [], pct, null), null);
 });
 
 test('leaderboard ranks by share, marks you and states your rank and change', () => {

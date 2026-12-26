@@ -175,3 +175,17 @@ test('the page says for how many questions Google showed an AI answer', () => {
   assert.equal(said({searches: 1, without: 1}), 'Google showed no AI answer for your question.');
   assert.equal(said(null), '');
 });
+
+test('a report strip and the projects table follow the same rule', () => {
+  const CB = load(['days.js', 'compare.js', 'home-data.js', 'home-queue.js', 'page-models.js', 'full-data.js']);
+  const d = clear => ({snapshots: [{snapshot: 'a', saved_on: '2026-12-01', prompts: 20, engines: ['chatgpt'], recommendation_share: .5, by_engine: {}},
+    {snapshot: 'b', saved_on: '2026-12-20', prompts: 22, engines: ['chatgpt'], recommendation_share: .62, by_engine: {},
+      since_last: {previous: 'a', engines: ['chatgpt'], engines_gone: [], engines_new: [], before: .55, now: .5, questions: 18, by_engine: {}, clear}}]});
+  const strip = CB.pageModels.reportSummary(d(false))[0];
+  assert.deepEqual([strip.change, strip.clear], [-5, false]);
+  assert.match(strip.note, /^since the check before\. The change is counted on the 18 questions/);
+  const row = CB.fullData.row({project: 'x', site: 'x.example'}, d(false), {total: 0});
+  assert.deepEqual([row.waiting, row.fell, row.dropped], [0, false, true], 'so the table does not say All done');
+  // The sentence about the drop never names a number that stands nowhere on the page.
+  assert.match(CB.homeData.drops(d(false))[0], /^AI recommendations went down 5 points\. The change is counted on the 18 questions/);
+});

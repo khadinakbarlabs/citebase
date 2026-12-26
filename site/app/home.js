@@ -79,7 +79,7 @@
     var value = sc.key === 'ai' ? sc.value + '%' : String(sc.value);
     var spark = sparkline(sc.trend || [], sc.max, sc.label + ' over the last checks');
     card.append(
-      h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : null), deltaChip(sc)));
+      h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : sc.key === 'google' && sc.total ? h('small', { text: ' of ' + sc.total }) : null), deltaChip(sc)));
     if (sc.note) card.append(h('p', { class: 'home-score-note', text: sc.note }));
     var eng = sc.key === 'ai' ? engineBars(d, slug) : null;
     if (eng) { card.classList.add('has-engines'); card.append(eng); card.hasEngines = true; }
@@ -208,7 +208,7 @@
         return h('li', { class: 'hq-item', 'data-fall': f.key },
           h('span', { class: 'hq-ic', 'aria-hidden': 'true' }, CB.icon('alert')),
           h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', text: f.title }),
-            h('p', { class: 'hq-where', text: f.text + (f.date ? ' ' + (f.dated || 'Checked') + ' ' + CB.short(f.date) + '.' : '') })),
+            h('p', { class: 'hq-where', text: f.text + (f.date ? ' ' + (f.dated || 'Checked') + ' ' + CB.short(CB.days.saved(f.date)) + '.' : '') })),
           h('a', { class: 'btn small hq-go' + (i ? ' ghost' : ''), href: CB.nav.href(slug, f.action.section), 'aria-label': f.action.label + ': ' + f.title, text: f.action.label }));
       })));
   }
