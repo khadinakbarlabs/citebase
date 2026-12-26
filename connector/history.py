@@ -556,10 +556,13 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
                     ref = fact_checks.answer_id(row)
                     text[ref] = row.pop("answer_text")
                     row["answer_ref"] = ref
+                    if row.get("quote"):  # wording, so it is kept with the answer and not in the row
+                        text[fact_checks.quote_ref(ref)] = row["quote"]
                     if imported or row.get("source_dataset_id"):  # judged by Citebase, not by a person
                         # `said` is the check's own verdict, before the wording of the answer was read.
                         said = row.get("said") or row
                         row["check"] = {**{f: said.get(f) for f in rescore.FIELDS}, "names": judged_as["names"],
+                                        **({"in_full": 1} if cl.read_in_full(row) else {}),
                                         **({"cited": int(said["cited"])} if said.get("cited", row["cited"]) != row["cited"] else {})}
                 saved_rows.append(row)
             encoded = json.dumps(text).encode()
@@ -569,7 +572,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             answer_records[label] = (record, text)
             new_rows = [{**row, "answer_record": record} if row.get("answer_ref") in text else row
                         for row in saved_rows]
-        to_write[label] = [{k: v for k, v in row.items() if k != "said"} for row in new_rows]
+        to_write[label] = [{k: v for k, v in row.items() if k not in ("said", "quote")} for row in new_rows]
 
     # 2) write rounds, then the question list, then meta last
     from work_actions import JUST_SAVED, RevisionStore, prefix, tag  # that module imports this one
@@ -1010,7 +1013,7 @@ def snapshot_trend(data: dict) -> list[dict]:
                         "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
                         "reputation_share": s["reputation_share"], "reputation_prompts": s["reputation_prompts"],
                         "metric_version": s["metric_version"], "older_metric": s["older_metric"],
-                        "judged": s["judged"], "unjudged": s["unjudged"],
+                        "judged": s["judged"], "unjudged": s["unjudged"], "read_in_full": s["read_in_full"],
                         "no_ai_answer": silent,
                         "since_last": like_for_like.since(rounds[earlier], rows, panel, (earlier, label)) if earlier else None,
                         "by_engine": _by_engine(rows, panel, label, sorted(context))})
@@ -1025,7 +1028,7 @@ def _by_engine(runs: list[dict], panel: dict, label: str, engines: list[str]) ->
         if s:
             out[name] = {"prompts": s["prompts"], "recommendation_share": s["recommendation_share"], "rs_low": s["rs_low"],
                          "rs_high": s["rs_high"], "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
-                         "judged": s["judged"], "unjudged": s["unjudged"]}
+                         "judged": s["judged"], "unjudged": s["unjudged"], "read_in_full": s["read_in_full"]}
     return out
 
 
@@ -1039,7 +1042,8 @@ def question_view(data: dict, snaps: list[dict]) -> list[dict]:
     now = insights.question_breakdown(data["runs"], data["panel"], latest)
     previous = (snaps[-1].get("since_last") or {}).get("previous")
     judged = [[r for r in data["runs"] if r["snapshot"] == label and not cl.not_judged(r)] for label in (previous, latest)]
-    old, new = like_for_like.shared_rows(*judged)
+    old, new = cl.same_way(*like_for_like.shared_rows(*judged))
+    old, new = ([r for r in rows if not cl.not_judged(r)] for rows in (old, new))
     before, again = ({q["prompt_id"]: q for q in insights.question_breakdown(rows, data["panel"], label)}
                      for rows, label in ((old, previous), (new, latest)))
     out = []
@@ -1160,6 +1164,10 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         if any(s["older_metric"] for s in snaps):
             lines += ["", "Rounds marked 'older counting' were saved before Citebase stopped counting every plain mention "
                           "as a recommendation. Do not compare them with newer rounds."]
+        if any(not like_for_like.counted_alike(a, b) for a, b in zip(snaps, snaps[1:])):
+            whole = ", ".join(f"{s['snapshot']} {s['read_in_full']} of {s['judged']}" for s in snaps if s["judged"])
+            lines += ["", f"Answers read in full: {whole}. Other answers were read only at their start, which shows fewer "
+                          "recommendations. Do not subtract these shares: the change to state is `since_last`."]
     if audits:
         lines += ["", "| Site check | Health score |", "|---|---|"] + [f"| {a['date']} | {a['health_score']} |" for a in audits]
     if not snaps and not audits:

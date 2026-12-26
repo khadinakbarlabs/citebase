@@ -28,7 +28,7 @@ test('builds six named tabs from the saved project records',()=>{
  assert.match(tab('Search')[0][3],/2026-11-12 to 2026-12-09/);
  assert.deepEqual(tab('Traffic').slice(1),[['Perplexity','perplexity',30],['ChatGPT','chatgpt.com',9]],'only AI visits, most first');
  assert.deepEqual(tab('Rankings')[2],['crm tool','google','Not found','','']);
- assert.deepEqual(tab('AI answers')[1],['Which CRM is best?','buying',6,2,1]);
+ assert.deepEqual(tab('AI answers')[1],['Which CRM is best?','buying',6,2,1,2]);
  assert.deepEqual(tab('AI answers')[4],['g2.com',5,3,'chatgpt, perplexity','Rival']);
  assert.deepEqual(tab('Backlink prospects')[0],['Their page','Email','Type','Outreach status','Last contact','Next follow-up','Last reply','Email draft','Why them']);
  assert.deepEqual(tab('Backlink prospects')[1],['https://blog.example/guide','ana@blog.example','editor','replied','2026-12-01','','asked price (2026-12-03)','Approved','Writes about AI search']);

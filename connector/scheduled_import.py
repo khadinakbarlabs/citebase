@@ -119,7 +119,10 @@ def latest_alert(data: dict, snapshots: list[dict], discovery_types: tuple[str, 
     winners, unread = {old: set(), new: set()}, set()
     # Google shows an AI answer one week and none the next. Such a search says nothing in either check.
     silent = {(row["prompt_id"], row["platform"]) for row in data.get("silent") or () if row["snapshot"] in coverage}
-    for row in data["runs"]:
+    # Whole answers show recommendations the saved part does not, so both checks are counted the same way.
+    from like_for_like import cl
+    pair = cl.same_way(*([row for row in data["runs"] if row["snapshot"] == label] for label in (old, new)))
+    for row in (row for rows in pair for row in rows):
         label, prompt_id = row["snapshot"], row["prompt_id"]
         if label in coverage and prompt_id in questions and (prompt_id, row["platform"]) not in silent:
             key = (prompt_id, row["platform"], *(row.get(f) or "" for f in

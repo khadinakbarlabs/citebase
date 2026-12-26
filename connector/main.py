@@ -78,8 +78,10 @@ def protect_run_summary(result: dict, tool: str = "scheduled_check") -> dict:
             protected["audits"] = [only_fields(a, ("date", "health_score")) for a in result["audits"]]
         if "snapshots" in result:
             fields = ("saved_on", "prompts", "recommendation_share", "rs_low", "rs_high", "reputation_share",
-                      "judged", "unjudged")
-            protected["snapshots"] = [only_fields(s, fields) for s in result["snapshots"]]
+                      "judged", "unjudged", "read_in_full")
+            moved = ("before", "now", "change", "questions", "clear", "saved_part_only")
+            protected["snapshots"] = [{**only_fields(s, fields), "since_last": only_fields(s["since_last"], moved)
+                                       if isinstance(s.get("since_last"), dict) else None} for s in result["snapshots"]]
         if "markdown" in result:
             protected["markdown"] = "Open the signed-in project for its full history, questions and evidence."
         if "next" in result:

@@ -47,8 +47,8 @@
       from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur)].filter(Boolean).join(' '),
       changeText: !moved ? 'First AI check, nothing to compare yet' : change == null ? 'Not compared with the last check'
         : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
-      // The line joins only checks that asked the same AI tools as the newest one, or it would move for that reason alone.
-      trend: rounds.filter(function (s) { return C.sameTools(s, cur); }).map(function (s) { return s.recommendation_share; }), max: 1, date: cur.saved_on,
+      // The line joins only checks that asked the same AI tools and were counted the same way as the newest one, or it would move for that reason alone.
+      trend: rounds.filter(function (s) { return C.sameTools(s, cur) && C.sameCounting(s, cur); }).map(function (s) { return s.recommendation_share; }), max: 1, date: cur.saved_on,
       help: 'How often AI tools recommend you in their answers to the ' + (finite(cur.prompts) ? cur.prompts + ' ' : '') + 'buying questions you track.' });
   }
   function googleRows(ranks) {

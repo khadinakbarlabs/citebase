@@ -99,13 +99,15 @@
   // The list is one "5 changes" row until it is opened; the numbered marks on the chart stay as they were.
   // latest: the comparison of the last two checks as the other pages show it (compare.js since), for the last gap only.
   // Green and red need a move bigger than chance, which only that comparison can tell.
-  function changeList(placed, vals, fmt, latest) {
+  // breaks: the checks from which the score is counted another way; the line on both sides of one is not one line.
+  function changeList(placed, vals, fmt, latest, breaks) {
     if (!placed.length) return null;
     var items = h('ol', {}, placed.map(function (m) {
-      var tone = '', pair = vals;
+      var tone = '', pair = vals, told = latest && m.gap === vals.length - 2,
+        apart = !told && m.where === 'chart' && (breaks || []).indexOf(m.gap + 1) >= 0;
       if (m.where === 'chart' && vals[m.gap] != null && vals[m.gap + 1] != null) {
         tone = ' flat';
-        if (latest && m.gap === vals.length - 2) {
+        if (told) {
           pair = vals.slice(0, -2).concat([latest.from == null ? null : latest.from / 100, latest.to == null ? null : latest.to / 100]);
           if (latest.clear) tone = latest.change > 0 ? ' up' : ' down';
         }
@@ -113,7 +115,7 @@
       return h('li', { class: 'proof-item' + (m.where === 'chart' ? '' : ' off') },
         h('span', { class: 'proof-num', text: m.where === 'chart' ? String(m.n) : '·' }),
         h('span', { class: 'proof-what' }, h('b', { text: m.text }), h('small', { text: label(m.date) })),
-        proofEffect(tone, effect(m, pair, fmt, placed)));
+        proofEffect(apart ? '' : tone, apart ? 'Counted another way by the next check' : effect(m, pair, fmt, placed)));
     }));
     return h('div', { class: 'proof-list' },
       h('details', { class: 'proof-all' },

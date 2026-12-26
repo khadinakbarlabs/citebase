@@ -121,7 +121,7 @@
   // CB.toast lives in feedback.js (stacked toasts with icons and actions).
 
   /* ---------- charts: inline SVG, hover tooltips, no libraries ---------- */
-  // o: {labels, series:[{name, cls, vals}], band:{lo,hi}, max, fmt, width, height, aria, tipTitle(i), tipExtra(i), endLabels}
+  // o: {labels, series:[{name, cls, vals}], breaks:[index the line starts anew at], band:{lo,hi}, max, fmt, width, height, aria, tipTitle(i), tipExtra(i), endLabels}
   // The chart is drawn at the width it is shown at, so its labels keep one size on a wide card and on a phone.
   CB.lineChart = function (o) {
     var H = o.height || 230, drawn = o.width || 460;
@@ -173,7 +173,7 @@
     var ends = [];
     o.series.forEach(function (se) {
       var d = '', pen = 'M', lastI = -1;
-      se.vals.forEach(function (v, i) { if (v == null) { pen = 'M'; return; } d += pen + x(i) + ' ' + y(v) + ' '; pen = 'L'; lastI = i; });
+      se.vals.forEach(function (v, i) { if (v == null) { pen = 'M'; return; } if (o.breaks && o.breaks.indexOf(i) >= 0) pen = 'M'; d += pen + x(i) + ' ' + y(v) + ' '; pen = 'L'; lastI = i; });
       if (n > 1) svg.appendChild(s('path', { class: 'ln ' + se.cls, d: d }));
       se.vals.forEach(function (v, i) { if (v != null) svg.appendChild(s('circle', { class: 'pt ' + se.cls, cx: x(i), cy: y(v), r: i === n - 1 ? 5 : 4 })); });
       if (o.endLabels && lastI >= 0) ends.push({ y: y(se.vals[lastI]), x: x(lastI), text: se.name + ' ' + fmt(se.vals[lastI]) });

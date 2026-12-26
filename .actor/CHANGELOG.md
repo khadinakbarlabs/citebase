@@ -2,6 +2,7 @@
 
 ## 0.5.19
 - The words of an answer decide whether AI recommends you. A list that only names you, a comparison or a warning is no recommendation, and a clear pick counts also inside a table, a footnote or a sentence with links. Saved checks whose answers can be read again are counted once by the new rule, so some scores change. What you marked yourself stays as it is.
+- When the AI check read the whole answer, its verdict counts, with the words that show it. Citebase itself keeps only the start of an answer, and a recommendation often comes later. The first check that reads whole answers is compared with the one before on the part both saved, so the new way of reading never looks like growth. `since_last` says so in `saved_part_only`, and `read_in_full` counts such answers. The trend line, the shared report and the Google Sheets export keep the two ways of reading apart.
 - An answer whose wording cannot be judged is left out of the score and counted beside it, and a Google search without an AI answer no longer counts as an answer that leaves you out. `get_history` says for how many searches Google showed one in `no_ai_answer`.
 - A brand whose name is part of a longer name, or of another word, is no longer mixed up with it.
 - An old check keeps the number it had with the questions it asked, also when you remove or reword questions later. A change between two checks is counted on the questions both asked.

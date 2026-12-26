@@ -22,6 +22,20 @@
   function isCurrent(round) { return !!round && round.prompts !== 0 && !round.older_metric && (!isJudged(round) || rate(round.recommendation_share)); }
   // false when no answer could be judged: a language Citebase cannot read, or answers saved without their words. Then there is no score, not a score of 0%.
   function isJudged(round) { return round.judged !== 0; }
+  // How the answers behind a rate were read: 'full', 'part' (only the start that is saved) or 'mixed'. null: none was judged.
+  // The service has the same rule in like_for_like.py (counted_alike).
+  function reading(rec) {
+    if (!rec || rec.judged === 0) return null;
+    var share = finite(rec.read_in_full) && rec.judged ? rec.read_in_full / rec.judged : 0;
+    return share >= 0.9 ? 'full' : share > 0 ? 'mixed' : 'part';
+  }
+  function sameReading(a, b) { var x = reading(a), y = reading(b); return !x || !y || (x === y && x !== 'mixed'); }
+  // Two checks counted the same way, over all and for each AI tool. Reading whole answers finds more recommendations, so a line
+  // from one to the other says nothing. tools: only these AI tools.
+  function sameCounting(a, b, tools) {
+    var x = a.by_engine || {}, y = b.by_engine || {};
+    return (list(tools).length > 0 || sameReading(a, b)) && (list(tools).length ? list(tools) : Object.keys(x)).every(function (k) { return !x[k] || !y[k] || sameReading(x[k], y[k]); });
+  }
   function scored(snapshots) { return list(snapshots).filter(function (r) { return isCurrent(r) && isJudged(r); }); }
   // The newest check, when it has answers but no score.
   function unjudged(snapshots) {
@@ -56,6 +70,9 @@
       (added.length ? words(added) + (added.length === 1 ? ' is' : ' are') + ' new in this check. ' : '') +
       'The change compares only ' + words(both) + '.';
   }
+  function wholeText(s) {
+    return s.saved_part_only ? 'Not every answer in these checks was read in full, so the change compares the start of each.' : '';
+  }
   function sameTools(a, b) { return list(a.engines).slice().sort().join() === list(b.engines).slice().sort().join(); }
   // Checks read through an older service, and the sample, carry no comparison: then only equal AI tools are compared.
   function own(before, now) {
@@ -79,7 +96,7 @@
     var has = rate(s.before) && rate(s.now), by = {};
     Object.keys(s.by_engine || {}).forEach(function (k) { if (finite(s.by_engine[k])) by[k] = toPct(s.by_engine[k]); });
     return { from: has ? toPct(s.before) : null, to: has ? toPct(s.now) : null, change: has ? toPct(s.now) - toPct(s.before) : null,
-      byTool: by, text: [sentence(s), has ? shared(s, before, now) : ''].filter(Boolean).join(' '), before: before, now: now,
+      byTool: by, text: [sentence(s), has ? shared(s, before, now) : '', has ? wholeText(s) : ''].filter(Boolean).join(' '), before: before, now: now,
       // Bigger than chance alone moves this many questions. An older service does not say, then only a large move counts.
       clear: !has ? false : typeof s.clear === 'boolean' ? s.clear : Math.abs(toPct(s.now) - toPct(s.before)) >= CLEAR_PTS };
   }
@@ -125,6 +142,6 @@
     return name;
   }
 
-  CB.compare = { scored: scored, sameTools: sameTools, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, since: since, question: question, judgedAnswers: judgedAnswers,
+  CB.compare = { scored: scored, sameTools: sameTools, sameCounting: sameCounting, sameReading: sameReading, reading: reading, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, since: since, question: question, judgedAnswers: judgedAnswers,
     place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
 })();

@@ -30,6 +30,25 @@ def points(before: float, now: float) -> float:
     return (math.floor(100 * now + 0.5) - math.floor(100 * before + 0.5)) / 100
 
 
+MOSTLY = 0.9  # up to one answer in ten that could not be read moves a rate no more than chance does
+
+
+def _reading(counted: dict) -> str | None:
+    """How the answers behind a rate were read: "full", "part" (only their saved start), or "mixed"."""
+    judged = counted.get("judged")
+    if not judged:
+        return None
+    share = (counted.get("read_in_full") or 0) / judged
+    return "full" if share >= MOSTLY else "mixed" if share else "part"
+
+
+def counted_alike(before: dict, now: dict) -> bool:
+    """True when the rates of two checks may stand on one line. The page has the same rule in compare.js (sameCounting)."""
+    a, b = before.get("by_engine") or {}, now.get("by_engine") or {}
+    pairs = [(before, now), *((a[tool], b[tool]) for tool in a.keys() & b.keys())]
+    return all(None in seen or seen[0] == seen[1] != "mixed" for seen in ((_reading(x), _reading(y)) for x, y in pairs))
+
+
 def _share(rows: list[dict], panel: dict, label: str, platform=None) -> dict[str, float]:
     return cl.prompt_props(rows, panel, label, platform, controls=False)
 
@@ -68,13 +87,16 @@ def since(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, s
     """What moved between two checks. `before` and `now` are their rows, `labels` their names, oldest first.
 
     {previous, engines (in both), engines_gone (only before), engines_new (only now), before, now, change, questions, clear
-    (the change is bigger than chance),
+    (the change is bigger than chance), saved_part_only (not every answer was read in full, so both checks are counted on the
+    part that is saved),
     by_engine: {engine: change}, mentioned, cited}. The numbers are None when the checks share nothing to compare."""
     tools = [{r["platform"] for r in rows} for rows in (before, now)]
     old, new = shared_rows(before, now)
+    by_part = cl.saved_part_only(old, new)
+    old, new = cl.same_way(old, new)
     moved = _moved(old, new, panel, labels) or {"before": None, "now": None, "change": None, "questions": 0, "clear": False}
     each = {name: _moved(old, new, panel, labels, name) for name in sorted(tools[0] & tools[1])}
     return {"previous": labels[0], "engines": sorted(each), "engines_gone": sorted(tools[0] - tools[1]),
             "engines_new": sorted(tools[1] - tools[0]), **moved,
-            "by_engine": {name: m["change"] for name, m in each.items() if m},
+            "by_engine": {name: m["change"] for name, m in each.items() if m}, "saved_part_only": by_part,
             "mentioned": _rate(old, new, panel, labels, "mentioned"), "cited": _rate(old, new, panel, labels, "cited")}

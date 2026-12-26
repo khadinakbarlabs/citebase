@@ -442,6 +442,25 @@ WORDLESS_ENGINES = ("google-aio", "google-aimode")  # without their text nothing
 SAID = ("mentioned", "recommended", "sentiment")  # kept as the check said it, when the answer itself says more
 
 
+def read_whole(row: dict, answer: str, item: dict, known: dict) -> dict | None:
+    """The row with the verdict of a check that read the whole answer, of which only the first part is saved. None when the
+    check gave no such verdict, or gave it about another name."""
+    same_name = wording.names({"name": item.get("brand_name")}).keys() & wording.names(known).keys()
+    how, picks = item.get("recommendation_check"), item.get("brand_recommended")
+    if how not in ("read_in_full", "not_named") or not isinstance(picks, bool) or not same_name:
+        return None
+    check = {**{f: row[f] for f in SAID}, "recommended": picks, "in_full": 1}
+    said = wording.verdict(check, list(wording.names(known)), answer, bool(item.get("answer_truncated")), known)
+    if not said.get("in_full") or how == "not_named" and said["mentioned"]:
+        return None  # written another way than the check looked for: the saved words decide
+    out = {**row, **{f: said[f] for f in SAID}, "in_full": 1, "said": {f: check[f] for f in SAID},
+           "review": row["review"] if row["sentiment"] == "negative" and not picks else None}
+    if said["by_words"] is not None:
+        out["by_words"] = said["by_words"]
+    quote = item.get("recommendation_quote")
+    return {**out, "quote": quote} if said["recommended"] and isinstance(quote, str) else out
+
+
 def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
     """The row after reading the answer itself. Its words decide: they can show a name or a pick the check missed, and
     friendly words about somebody else are no recommendation of the brand."""
@@ -453,6 +472,9 @@ def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
     said = wording.verdict(row, list(wording.names(known)), answer, cut, known)
     row = {**row, "competitors": wording.really_named(answer, row["competitors"]),
            "place": wording.place(answer, row["competitors"], known)}
+    whole = read_whole(row, answer, item, known)
+    if whole:
+        return whole
     if row["mentioned"] and not said["mentioned"]:
         return {**row, "mentioned": False, "recommended": False, "sentiment": "", "review": None, "said": {f: row[f] for f in SAID}}
     if row["recommended"] and not said["recommended"]:
@@ -571,7 +593,9 @@ def convert(items: list[dict], panel: list[dict], snapshot: str, brand: dict | N
             "answer_truncated": (item.get("answer_truncated") is True or len(answer) > cl.ANSWER_TEXT_LIMIT)
             if answer else None,
             "date": day.isoformat() if day else None, "metric_version": METRIC_VERSION, **stamp})
-        runs[-1].update({k: row[k] for k in ("no_answer", "links_unknown", "place") if row.get(k)})
+        runs[-1].update({k: row[k] for k in ("no_answer", "links_unknown", "place", "in_full", "quote") if row.get(k)})
+        if "by_words" in row:
+            runs[-1]["by_words"] = row["by_words"]
         if row.get("said"):
             runs[-1]["said"] = row["said"]
         if row.get("unjudged"):

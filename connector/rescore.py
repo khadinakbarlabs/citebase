@@ -18,7 +18,7 @@ from citation_loop import METRIC_VERSION, no_answer, run_version
 RULE = 3  # raise when wording.read changes, so older rounds are read the same way before a new one is compared
 MAX_CHANGES = 20
 FIELDS = ("mentioned", "recommended", "sentiment")
-STORED = (*FIELDS, "unjudged", "no_answer", "cited", "check", "place", "competitors", "metric_version")
+STORED = (*FIELDS, "unjudged", "no_answer", "cited", "check", "place", "competitors", "metric_version", "in_full", "by_words")
 
 
 def signature(brand: dict | None) -> dict:
@@ -42,6 +42,9 @@ def _again(row: dict, text: str, brand: dict, checked_as: list[str], counted: li
     was_cited = check.get("cited", row.get("cited"))
     scored = {"mentioned": int(result["mentioned"]), "recommended": int(result["recommended"]),
               "sentiment": result["sentiment"], "unjudged": int(result["unjudged"]), "cited": _cited(row, was_cited, brand, counted)}
+    if result.get("in_full"):
+        scored.update({"in_full": 1}, **({} if result["by_words"] is None else {"by_words": result["by_words"]}))
+    row = {k: v for k, v in row.items() if k not in ("in_full", "by_words")}
     if scored["cited"] != (row.get("cited") or 0):
         check = {**check, "cited": was_cited}
     # The first version counted every friendly mention as a yes. One that cannot be read again is not made comparable.

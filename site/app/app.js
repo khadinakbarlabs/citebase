@@ -612,8 +612,8 @@
   function exportProject(slug, d, which, btn) {
     var pctValue = function (v) { return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 10 : ''; };
     if (which !== 'csv') CB.projectFile.download(slug, d, btn);
-    if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)'],
-      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts].concat(x.judged === 0 ? ['', '', ''] : [pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high)], [ pctValue(x.mentioned_rate), pctValue(x.cited_rate)]); }));
+    if (which !== 'json') CB.csv(slug + '-ai-checks.csv', ['AI check', 'Saved', 'Questions asked', 'Recommended (%)', 'Recommended, low end (%)', 'Recommended, high end (%)', 'Named (%)', 'Linked (%)', 'Answers judged', 'Read in full'],
+      (d.snapshots || []).map(function (x) { return [CB.roundName(x), x.saved_on, x.prompts].concat(x.judged === 0 ? ['', '', ''] : [pctValue(x.recommendation_share), pctValue(x.rs_low), pctValue(x.rs_high)], [ pctValue(x.mentioned_rate), pctValue(x.cited_rate), measured(x.judged) ? x.judged : '', measured(x.read_in_full) ? x.read_in_full : '']); }));
   }
 
   /* ---------- project overview ---------- */
@@ -724,10 +724,11 @@
       return record[metric];
     }
     function hasRange(s) { return value(s, s) != null && rate(s.rs_low) && rate(s.rs_high) && s.rs_low <= s.rs_high; }
+    var breaks = recommendation ? snaps.map(function (x, i) { return i; }).filter(function (i) { return i && !CB.compare.sameCounting(snaps[i - 1], snaps[i], engines); }) : [];
     var series, band = null, leg;
     if (!engines || !engines.length) {
       series = [{ name: 'All AI tools', cls: 'cb', vals: snaps.map(function (x) { return value(x, x); }) }];
-      if (recommendation && snaps.every(hasRange)) band = { lo: snaps.map(function (x) { return x.rs_low; }), hi: snaps.map(function (x) { return x.rs_high; }) };
+      if (recommendation && !breaks.length && snaps.every(hasRange)) band = { lo: snaps.map(function (x) { return x.rs_low; }), hi: snaps.map(function (x) { return x.rs_high; }) };
       leg = legend([['All AI tools', 'cb']].concat(band ? [['Probably between', 'band']] : []));
     } else {
       series = engines.map(function (k) { return { name: CB.engine(k), cls: CB.ecls(k), vals: snaps.map(function (x) { return value(x, x.by_engine && x.by_engine[k]); }) }; });
@@ -741,10 +742,11 @@
     var placed = log && log.length ? CB.proof.place(log, snaps.map(function (x) { return x.saved_on; })) : [];
     var marks = CB.proof.chartMarks(placed);
     if (marks.length) leg.appendChild(h('span', {}, h('i', { class: 'mark' }), 'Change logged'));
+    if (breaks.length) leg.appendChild(h('span', { text: 'New line: answers read another way' }));
     // Scale the axis to the data (12 to 41% is drawn on 0 to 60%, not 0 to 100%).
     var tops = [].concat.apply([], series.map(function (se) { return se.vals; })).concat(band ? band.hi : []).filter(rate);
     var ceiling = [0.2, 0.4, 0.6, 0.8].filter(function (v) { return v >= Math.max.apply(null, tops.concat([0])) * 1.05; })[0] || 1;
-    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, band: band, max: ceiling, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
+    var chart = h('div', {}, leg, CB.lineChart({ labels: labels, series: series, breaks: breaks, band: band, max: ceiling, aria: mname + ' by AI check', width: compact ? 460 : 820, height: compact ? 220 : 300, marks: marks,
       endLabels: !compact && series.length > 1,
       tipTitle: function (i) { return CB.roundName(snaps[i]) + ' · ' + day(CB.days.saved(snaps[i].saved_on)); },
       tipExtra: function (i) { var x = snaps[i]; return (recommendation && !engines && hasRange(x) ? ['Probably between ' + pct(x.rs_low) + '–' + pct(x.rs_high)] : [])
@@ -755,10 +757,11 @@
     var t = tableToggle(chart, tbl);
     var sub = recommendation ? 'Average recommendation rate across buying questions.' : metric === 'mentioned_rate' ? 'Share of buying answers that name you.' : 'Share of buying answers that link your site.';
     if (recommendation && snaps.some(function (x) { return x.older_metric; })) sub += ' Earlier counting methods are excluded.';
+    if (breaks.length) sub += ' The line starts anew where the answers were read another way: in full, or only at their start. Full answers show more recommendations.';
     // One line over checks with different AI tools moves for that reason alone, so the page says it.
     var mixed = !(engines && engines.length) && snaps.some(function (x) { return (x.engines || []).slice().sort().join() !== (snaps[0].engines || []).slice().sort().join(); });
     if (mixed) sub += ' Not every check asked the same AI tools. Pick one AI tool to compare like with like.';
-    var list = series.length === 1 ? CB.proof.changeList(placed, series[0].vals, pct, recommendation && !(engines && engines.length) ? latestMove(snaps) : null) : null;
+    var list = series.length === 1 ? CB.proof.changeList(placed, series[0].vals, pct, recommendation && !(engines && engines.length) ? latestMove(snaps) : null, breaks) : null;
     return card(mname + ' over time', sub, list ? h('div', {}, t.body, list) : t.body, t.button);
   }
 
@@ -891,10 +894,11 @@
     function draw() {
       CB.clear(out);
       var A = snaps[+a.value], B = snaps[+b.value], verdict;
-      var sameMethod = !A.older_metric && !B.older_metric && A.metric_version === B.metric_version;
+      var sameMethod = !A.older_metric && !B.older_metric && A.metric_version === B.metric_version, sameCounting = CB.compare.sameCounting(A, B);
       var sameCoverage = roundCoverage(A) === roundCoverage(B);
       if (A === B) verdict = ['info', 'Pick two different AI checks.'];
       else if (!sameMethod) verdict = ['warn', 'Different counting method. Rates shown separately.'];
+      else if (!sameCounting) verdict = ['warn', 'These checks did not read the same part of the answers, in full or only the start. Their recommendation rates are not compared.'];
       else if (A.judged === 0 || B.judged === 0) verdict = ['warn', 'Citebase cannot judge the wording of ' + (A.judged === B.judged ? 'these answers' : 'the answers in ' + CB.roundName(A.judged === 0 ? A : B)) + ', so there is no score to compare.'];
       else if (!sameCoverage) verdict = ['warn', 'These checks asked different questions or AI tools, so the totals are not compared. A change shows only for an AI tool that was asked the same way in both.'];
       else if ([A.rs_low, A.rs_high, B.rs_low, B.rs_high].every(rate)) {
@@ -913,12 +917,12 @@
       function pts(v) { return Math.round(v * 100); }
       // Bigger than chance: the likely ranges of the two checks do not touch.
       function apart(x, y) { return [x.rs_low, x.rs_high, y.rs_low, y.rs_high].every(rate) && (x.rs_low > y.rs_high || y.rs_low > x.rs_high); }
-      function chg(r, x, y) { return A !== B && sameMethod && r.same && rate(x) && rate(y) ? y - x : null; }
+      function chg(r, x, y, any) { return A !== B && sameMethod && (any || (r.ra === A ? sameCounting : CB.compare.sameReading(r.ra, r.rb))) && r.same && rate(x) && rate(y) ? y - x : null; }
       out.appendChild(CB.table([{ key: 'name', label: 'AI tool' },
         { key: 'a', label: CB.roundName(A), num: true, render: function (r) { return pct(r.a); } },
         { key: 'b', label: CB.roundName(B), num: true, render: function (r) { return pct(r.b); } },
         { key: 'chg', label: 'Recommended (pts)', num: true, sortValue: function (r) { return chg(r, r.a, r.b); }, render: function (r) { var c = chg(r, r.a, r.b); return c == null ? '–' : arrow(pts(r.b) - pts(r.a), '', apart(r.ra, r.rb)); } },
-        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r, r.am, r.bm); }, render: function (r) { var c = chg(r, r.am, r.bm); return c == null ? '–' : arrow(pts(r.bm) - pts(r.am), '', false); } }], rows, { plain: true }));
+        { key: 'mchg', label: 'Mentioned (pts)', num: true, sortValue: function (r) { return chg(r, r.am, r.bm, true); }, render: function (r) { var c = chg(r, r.am, r.bm, true); return c == null ? '–' : arrow(pts(r.bm) - pts(r.am), '', false); } }], rows, { plain: true }));
     }
     a.addEventListener('change', draw); b.addEventListener('change', draw); draw();
     return card('Compare two AI checks', 'Pick any two AI checks to see what moved, overall and per AI tool.', out, h('div', { class: 'pickers' }, a, h('span', { text: 'vs' }), b));

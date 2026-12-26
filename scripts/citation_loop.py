@@ -37,7 +37,7 @@ import brand_scope
 
 PANEL_COLS = ["prompt_id", "prompt", "type", "topic"]
 RUN_COLS = ["run_id", "snapshot", "date", "prompt_id", "platform", "repeat", "mentioned", "cited",
-            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment", "unjudged", "no_answer", "links_unknown",
+            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment", "unjudged", "no_answer", "links_unknown", "in_full", "by_words",
             "engine_version", "country", "language", "device", "source", "answered_at"]
 EXP_COLS = ["exp_id", "date", "action", "mechanism", "target_prompt_ids", "url", "status", "recheck_after", "notes"]
 TYPES = ("awareness", "consideration", "brand", "control")
@@ -54,6 +54,7 @@ MIN_CONTROLS = 5
 # recommendation and brand-name questions sat inside the headline. 2: buying questions only, stricter rule. 3: the words of
 # the answer decide, not the mood the check reported; a search without an AI answer is left out.
 METRIC_VERSION = 3
+QUOTE_LIMIT = 240  # the words of an answer that recommend the brand
 DISCOVERY_TYPES = ("awareness", "consideration")
 RULE_OF_THREE = 3.0  # upper bound on a rate after 0 hits in n units (about 95%)
 MIN_ACTIONABLE = 0.10  # a change smaller than this (10 points) is not worth acting on
@@ -300,8 +301,18 @@ def clean_sentiment(value) -> str:
     return text if text in SENTIMENTS else ""
 
 
+def _as_checked(raw: dict) -> dict:
+    """A row sent straight from the AI check: a verdict it could not give is no "no", and one on the whole answer says so."""
+    if raw.get("brand_recommended", 0) is None:
+        return {"unjudged": int(to_bool(raw.get("brand_mentioned") or raw.get("mentioned") or 0)), "recommended": 0,
+                **{k: v for k, v in raw.items() if k != "brand_recommended"}}
+    if raw.get("recommendation_check") == "read_in_full":
+        return {"in_full": 1, **raw}
+    return raw
+
+
 def normalise_run(raw: dict, panel: dict[str, dict], snapshot: str, n: int) -> dict:
-    row = {ALIASES.get(k, k): v for k, v in raw.items()}
+    row = {ALIASES.get(k, k): v for k, v in _as_checked(raw).items()}
     pid = str(row.get("prompt_id", "")).strip()
     if pid not in panel:
         raise ValueError(f"unknown prompt_id {pid!r}")
@@ -325,6 +336,16 @@ def normalise_run(raw: dict, panel: dict[str, dict], snapshot: str, n: int) -> d
     out["answered_at"] = answered_at
     if not_judged(row) and not rec:
         out["unjudged"] = 1
+    if read_in_full(row):
+        out["in_full"] = 1
+        if str(row.get("by_words", "")) in ("0", "1", "True", "False"):
+            out["by_words"] = to_bool(row["by_words"])
+        said = row.get("said")
+        if isinstance(said, dict) and bool(said.get("recommended")) != bool(rec):
+            out["by_words"] = rec  # a person corrected the verdict of the check: that counts in every comparison
+        quote = row.get("quote")
+        if rec and isinstance(quote, str) and quote.strip():
+            out["quote"] = " ".join(quote.split())[:QUOTE_LIMIT]
     for flag in ("no_answer", "links_unknown"):
         if to_bool(row.get(flag) or 0):
             out[flag] = 1
@@ -423,6 +444,61 @@ def not_judged(row: dict) -> bool:
     return str(row.get("unjudged") or "").strip().lower() in TRUE
 
 
+def read_in_full(row: dict) -> bool:
+    """True when the whole answer was read for the verdict, not only the first part that is saved."""
+    return str(row.get("in_full") or "").strip().lower() in TRUE
+
+
+def by_saved_words(row: dict) -> dict:
+    """The answer as the rules read its saved part, the way every check was counted before whole answers were read."""
+    if not read_in_full(row):
+        return row
+    said = str(row.get("by_words", "")).strip().lower()
+    known = said in ("0", "1")
+    return {**{k: v for k, v in row.items() if k not in ("in_full", "by_words", "unjudged")},
+            "recommended": int(said == "1"), **({} if known else {"unjudged": 1})}
+
+
+def same_way(before: list[dict], now: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Both checks counted the same way, AI tool by AI tool. Reading whole answers finds recommendations the saved part
+    does not show, so a check read in full next to one that was not would look like growth. When both read most answers of
+    a tool in full, the few that could not be read are left out, or they would look like a loss."""
+    whole = read_whole_tools(before) & read_whole_tools(now)
+
+    def count(row: dict) -> dict:
+        if row["platform"] not in whole:
+            return by_saved_words(row)
+        if read_in_full(row) or no_answer(row) or not (row.get("check") or row.get("source_dataset_id")):
+            return row  # the last: judged by a person
+        return {**row, "recommended": 0, "unjudged": 1}
+    return tuple([count(row) for row in rows] for rows in (before, now))
+
+
+def read_whole_tools(rows: list[dict]) -> set[str]:
+    """The AI tools of which a check read more than half of the answers in full."""
+    answers = _by_tool([row for row in rows if not no_answer(row)])
+    return {tool for tool, own in answers.items() if 2 * sum(map(read_in_full, own)) > len(own)}
+
+
+def saved_part_only(before: list[dict], now: list[dict]) -> bool:
+    """True when some whole answers of these checks are counted on their saved part, to compare them fairly."""
+    whole = read_whole_tools(before) & read_whole_tools(now)
+    return any(read_in_full(row) and row["platform"] not in whole for row in [*before, *now])
+
+
+def _by_tool(rows: list[dict]) -> dict[str, list[dict]]:
+    tools: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        tools[row["platform"]].append(row)
+    return tools
+
+
+def _pair(runs: list[dict], base: str, cur: str) -> list[dict]:
+    """The rows of two checks, counted the same way."""
+    before, now = same_way(*([r for r in runs if r["snapshot"] == label and not no_answer(r)] for label in (base, cur)))
+    return [*before, *now]
+
+
 def prompt_props(runs: list[dict], panel: dict, snapshot: str, platform, controls: bool,
                  group: str | None = None) -> dict[str, float]:
     """Per-prompt recommendation rate (mean over engines x repeats) for one snapshot. Answers nobody could judge are
@@ -502,6 +578,7 @@ def snapshot_summary(runs, panel, snapshot, platform) -> dict | None:
            "reputation_high": rep_ci[2] if rep_ci else None, "reputation_prompts": len(brand),
            "metric_version": version, "older_metric": version < METRIC_VERSION,
            "judged": len(buying) - len(unjudged), "unjudged": len(unjudged),
+           "read_in_full": sum(read_in_full(r) for r in buying if not not_judged(r)),
            "headline": _headline(ci, len(buying) - len(unjudged), len(unjudged))}
     for field in ("mentioned", "cited"):
         rates = list(question_rates(runs, panel, snapshot, platform, field).values())  # one voice for each question, like the share above
@@ -544,6 +621,7 @@ def drift_note(label: str, drift: float | None, raw: str) -> str:
 
 
 def compare(runs, panel, base, cur, platform) -> dict | None:
+    runs = _pair(runs, base, cur)
     b = prompt_props(runs, panel, base, platform, False)
     c = prompt_props(runs, panel, cur, platform, False)
     shared = sorted(set(b) & set(c))
@@ -570,6 +648,7 @@ def compare(runs, panel, base, cur, platform) -> dict | None:
 def diff_in_diff(runs, panel, base, cur, targets: set[str], exclude=frozenset(), platform=None) -> dict | None:
     """Target prompts vs the other buying questions. `exclude` = prompts other changes targeted (left out of the
     comparison group unless that would leave fewer than MIN_PEERS)."""
+    runs = _pair(runs, base, cur)
     b = prompt_props(runs, panel, base, platform, False)
     c = prompt_props(runs, panel, cur, platform, False)
     both = set(b) & set(c)

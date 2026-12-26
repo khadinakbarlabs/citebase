@@ -387,6 +387,8 @@ def verdict(check: dict, checked_as: list[str], text: str, cut: bool, brand: dic
     what the check said may have been about that name, so only the wording counts. Clear wording can add a
     recommendation, never against negative wording. `unjudged`: the answer names the brand in a language Citebase
     cannot judge and the check gave no verdict of its own, so it is left out of the share instead of counted as a no."""
+    if check.get("in_full"):
+        return _in_full(check, checked_as, text, cut, brand)
     found = read(text, brand)
     out = {"mentioned": False, "recommended": False, "sentiment": "", "unread": False,
            **_decide(check, checked_as, text, cut, brand, found)}
@@ -396,19 +398,40 @@ def verdict(check: dict, checked_as: list[str], text: str, cut: bool, brand: dic
     return out
 
 
+def _in_full(check: dict, checked_as: list[str], text: str, cut: bool, brand: dict | None) -> dict:
+    """The verdict of a check that read the whole answer. It stands while it is about the same brand: the saved part cannot
+    overrule words it does not hold. `by_words` is how the answer counted before whole answers were read (friendly words and
+    the rules on the saved part), None when nobody could tell."""
+    friendly = bool(check.get("mentioned")) and check.get("sentiment") == "positive"
+    words = verdict({**check, "in_full": 0, "recommended": friendly}, checked_as, text, cut, brand)
+    if not _same_brand(checked_as, text, brand):
+        return words
+    named = words["mentioned"]
+    picks = bool(named and check.get("recommended"))
+    return {**words, "recommended": picks, "unjudged": False, "read": True, "in_full": True,
+            "sentiment": "positive" if picks else (check.get("sentiment") or "") if named else "",
+            "by_words": None if words["unjudged"] else int(words["recommended"])}
+
+
+def _same_brand(checked_as: list[str], text: str, brand: dict | None) -> bool:
+    """True while what the check said is still about this brand: no name it used was taken away, or this answer does not use it."""
+    now, not_a_name = names(brand), host_words(brand)
+    removed = [key for key in checked_as if key not in now and key not in not_a_name]
+    shared = {key: name for key, name in now.items() if key in checked_as}
+    return not removed or bool(shared) and not any(_uses(key, text) for key in removed) and any(
+        BRAND in line for line in map(_finder(shared), _plain_lines(text)))
+
+
 def _decide(check: dict, checked_as: list[str], text: str, cut: bool, brand: dict | None, found: dict) -> dict:
     now, not_a_name = names(brand), host_words(brand)
     said = {"mentioned": bool(check.get("mentioned")), "recommended": bool(check.get("recommended")),
             "sentiment": check.get("sentiment") or ""}
-    shared = {key: name for key, name in now.items() if key in checked_as}
     # A site's own name was once counted as the brand's. No check was ever asked about it, so what the check said still
     # stands, unless a whole answer uses only the site's name.
     hosts = [key for key in checked_as if key in not_a_name]
     if hosts and not cut and not found["named"] and any(_uses(key, text) for key in hosts):
         return {}
-    removed = [key for key in checked_as if key not in now and key not in not_a_name]
-    still_about_us = not removed or bool(shared) and not any(_uses(key, text) for key in removed) and any(
-        BRAND in line for line in map(_finder(shared), _plain_lines(text)))
+    still_about_us = _same_brand(checked_as, text, brand)
     if found["recommended"]:
         return {"mentioned": True, "recommended": True, "sentiment": "positive"}
     if still_about_us:
