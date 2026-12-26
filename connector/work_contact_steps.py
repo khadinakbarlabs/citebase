@@ -8,7 +8,7 @@ import work_actions
 import work_outreach as outreach
 
 FIELDS = {"contact_confirm": ("prospectId", "email", "confirm"), "outreach_undo": ("prospectId", "version"),
-          "reply_decide": ("prospectId", "stop", "expected_revision")}
+          "reply_decide": ("prospectId", "stop", "reply", "expected_revision")}
 NOT_YOURS = "Your mail service gave a receipt for this email, so it did go out. That cannot be taken back."
 
 
@@ -59,18 +59,21 @@ async def decide(store, base, row, data):
     if not isinstance(data.get("stop"), bool):
         raise ValueError("Send stop: true when they asked not to be written to again, or stop: false when they did not.")
     waiting = await outreach.held(store, row)
-    if not data["stop"] and not waiting:
-        return {"prospect": await outreach.view(store, base, row)}
     if not data["stop"]:
-        await outreach.hold(store, row["id"], None)
-        if not row.get("hold"):
+        if not waiting:
             return {"prospect": await outreach.view(store, base, row)}
+        if waiting.get("reply") and data.get("reply") is None:
+            raise ValueError("Say which reply this is about: send the `reply` value from this contact's `hold`.")
+        if waiting.get("reply") and data["reply"] != waiting["reply"]:
+            raise ValueError("Another reply came in that may ask you to stop. Read it in your own mail, open this contact again and answer then.")
     fields = {"id": row["id"], "expected_revision": data.get("expected_revision", row["revision"]),
               **({"outcome": "opted_out"} if data["stop"] else {})}
-    saved = await outreach.save_prospect(store, base, fields, system={"hold": None})
-    if data["stop"] and waiting:  # only now: they are on the do-not-contact list
-        await outreach.hold(store, row["id"], None)
-    return saved
+    await outreach.save_prospect(store, base, fields, system={"hold": None})
+    if waiting:  # only now that the answer is saved, and after a "stop" is on the do-not-contact list
+        for pid in waiting.get("people", []) if data["stop"] else []:
+            await outreach.suppress(store, pid, "opted_out")
+        await outreach.answered(store, row["id"], waiting)
+    return {"prospect": await outreach.view(store, base, await outreach.require_prospect(store, base, row["id"]))}
 
 
 async def execute(project, operation, data):

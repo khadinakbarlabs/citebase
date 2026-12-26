@@ -150,7 +150,7 @@
     // A reply that may ask to stop. Nothing goes to this person until it is answered.
     function stopQuestion() {
       const answer = (label, stop, ghost) => h('button', {type:'button', class:'btn' + (ghost ? ' ghost' : ''), text:label, onclick:e => press(e.currentTarget, async () => {
-        const result = await K.write(project, 'reply_decide', {prospectId:current.id, stop});
+        const result = await K.write(project, 'reply_decide', {prospectId:current.id, stop, ...(current.hold && current.hold.reply ? {reply:current.hold.reply} : {})});
         current = (result && result.prospect) || current;
         draw();
       })});

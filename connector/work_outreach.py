@@ -193,6 +193,9 @@ async def rows_for(store, slug, left_out=None):
     return results
 
 
+MAX_ASKED = 20
+
+
 def hold_key(pid):
     """A reply that may ask to stop holds the emails of every project, like the do-not-contact list."""
     return "hold." + pid
@@ -210,6 +213,26 @@ async def held(store, row):
 async def hold(store, pid, reply):
     """Nothing more goes to this person until somebody read their reply. `reply` None: it was read."""
     await store.private.set(hold_key(pid), reply or {"read": today_utc().isoformat()})
+
+
+async def ask(store, row, sender, reason, day, reply):
+    """A reply that may ask to stop: it holds the emails to this contact and to whoever wrote it. `reply` tells replies
+    apart, so an answer about one never clears another that nobody has read. Gives the contact's own note."""
+    noted = {"reason": reason, "date": day, "reply": reply}
+    waiting = await held(store, row) or {}
+    people = list(dict.fromkeys([row["id"], prospect_id(sender), *waiting.get("people", [])]))[:MAX_ASKED]
+    for pid in people:
+        await hold(store, pid, {**noted, "people": people})
+    return {**noted, "people": people}
+
+
+async def answered(store, pid, question):
+    """The person said what this reply meant. A newer one that came in meanwhile keeps waiting."""
+    for one in dict.fromkeys([pid, *question.get("people", [])]):
+        note = await store.private.get(hold_key(one))
+        waiting = isinstance(note, dict) and note.get("reason")
+        if (waiting and note.get("reply") == question.get("reply")) or (one == pid and not note):
+            await hold(store, one, None)
 
 
 async def suppress(store, pid, reason):

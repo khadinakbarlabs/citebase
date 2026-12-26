@@ -39,6 +39,7 @@ THOUSANDS = {".": re.compile(r"\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?"), ",": re.c
 
 
 SEP_LINE = re.compile(r'"?sep=([,;\t])"?', re.IGNORECASE)
+NUMBER_CELL = re.compile(r"[\d.,' ]*\d[\d.,' ]*%?")
 NUMBERED = re.compile(r"\s*#\s*[,;\t]")  # a heading that calls its first column #
 
 
@@ -78,7 +79,7 @@ def read_table(text: Any, what: str) -> list[dict]:
                          "broken. Export it again as plain CSV.") from None
     head, rows = _unique(table[0]), []
     for number, cells in enumerate(table[1:], 2):
-        if cells == table[0] or (cells[0].startswith("#") and len(cells) < len(head)):
+        if cells == table[0] or (cells[0].startswith("#") and len(cells) < len(head) and not any(map(NUMBER_CELL.fullmatch, cells[1:]))):
             continue
         if len(cells) == len(head) + 1 and not cells[0] and headings.plain(cells[-1]) in headings.TOTALS:
             cells = [cells[-1], *cells[1:-1]]  # Google Analytics writes the name of its total line behind the last column

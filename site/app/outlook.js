@@ -95,7 +95,7 @@
         if (!active()) return;
         show(result.replies);
         note.textContent = checkedWords(result);
-        if (result.added && changed) changed();
+        if ((result.added || result.stopped || result.to_read) && changed) changed();
       } catch (e) { if (active()) note.textContent = e.message; }
       finally { b.disabled = false; }
     }

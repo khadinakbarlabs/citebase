@@ -139,19 +139,20 @@ async function fix(o, body, send) {
     return {by_hand: true, ignored: [], left: [], action_recorded: await finish('Changed by hand, marked done on ' + today() + '.')};
   }
   await o.ready?.();
-  const next = receiptOf(item, chosen, receipt, now, o.extra);
-  await o.records.keep(item.id, next);
+  let sent = receiptOf(item, chosen, receipt, now, o.extra);
+  await o.records.keep(item.id, sent);
   const saved = await handOver(app, () => o.write(chosen)).catch(async error => {
     if (error.more?.lost) throw error;
     // What was saved before the app said no is a change like any other: named, and it can be undone.
     const words = o.reread ? await o.reread(chosen).catch(() => null) : {};
     if (!words) throw Object.assign(lost(app), {cause: error});
-    if (chosen.some(f => words[f.key] !== undefined && !same(words[f.key], f.now))) return words;
+    const landed = chosen.filter(f => words[f.key] !== undefined && !same(words[f.key], f.now));
+    if (landed.length) { sent = receiptOf(item, landed, receipt, now, o.extra); return words; }
     await after(() => o.records.keep(item.id, receipt));
     throw error;
   });
-  await after(() => o.records.keep(item.id, {...next, status: 'sent'}));
-  await o.records.logged(next, 'fix');
+  await after(() => o.records.keep(item.id, {...sent, status: 'sent'}));
+  await o.records.logged(sent, 'fix');
   const ignored = notTaken(saved, chosen);
   const left = ['title', 'description'].filter(k => item['after_' + k] && !fields.some(f => f.kind === k && (chosen.includes(f) || same(f.now, f.next))));
   return {...o.extra.shown, ...(o.next ? {next: 'Saved in ' + app + '. ' + o.next} : {}), ignored, left,
@@ -170,7 +171,15 @@ async function undo(o, body, send) {
   agreed(view, body);
   if (!view.already) {
     await o.ready?.();
-    const back = receipt.fields.map(f => ({...f, next: f.before})), ignored = notTaken(await handOver(app, () => o.write(back)), back);
+    const back = receipt.fields.filter(f => !same(page.now[f.key], f.before)).map(f => ({...f, next: f.before}));
+    const saved = await handOver(app, () => o.write(back)).catch(async error => {
+      if (error.more?.lost) throw error;
+      const words = o.reread ? await o.reread(back).catch(() => null) : {};
+      if (!words) throw Object.assign(lost(app), {cause: error});
+      if (back.some(f => words[f.key] !== undefined && !same(words[f.key], page.now[f.key]))) return words;
+      throw error;
+    });
+    const ignored = notTaken(saved, back);
     if (ignored.length) return {undone: false, ignored, action_recorded: false};
   }
   await after(() => o.records.keep(receipt.action_id, {...receipt, status: 'undone', undone_at: new Date().toISOString()}));

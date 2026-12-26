@@ -85,7 +85,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "outreach_release": {"prospectId": HEX, "version": HEX, "claimId": HEX, "notSent": True},
     "outreach_undo": {"prospectId": HEX, "version": HEX},
     "contact_confirm": {"prospectId": HEX, "email": "sam@list.example", "confirm": True},
-    "reply_decide": {"prospectId": HEX, "stop": True},
+    "reply_decide": {"prospectId": HEX, "stop": False, "reply": "9f3c60085afb46f5"},
     "outreach_settings": {"expected_revision": 0, "mode": "approval", "dailyCap": 10, "followUps": 1, "ramp": True, "confirmed": True},
     "link_check": {"prospectId": HEX},
     "dnc_save": {"entry": "@blocked.example", "reason": "They asked", "confirmed": True},

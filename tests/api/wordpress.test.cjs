@@ -458,12 +458,24 @@ test('WordPress saves the headline and then refuses the search title: what chang
  let r=await send({headline:true});
  assert.equal(r.statusCode,200,JSON.stringify(r.data));assert.deepEqual(r.data.ignored,['Search title','Search description']);assert.equal(r.data.action_recorded,false);
  assert.equal(state.page.title.raw,'Pricing for dentists');assert.equal(state.action.status,'approved','the to-do stays');
- state.lose=null;
- const undo=(await post('undo_look',{action_id:FIX_ID})).data;
- assert.equal(undo.fields.find(f=>f.key==='headline').new,'Old');
+ const undo=(await post('undo_look',{action_id:FIX_ID})).data; // WordPress still refuses the search title
+ assert.deepEqual(undo.fields.map(f=>[f.key,f.new]),[['headline','Old']]);
  r=await post('undo',{action_id:FIX_ID,seen:undo.seen,confirm:true});assert.equal(r.data.undone,true);assert.equal(state.page.title.raw,'Old');
  state.action.status='approved';state.lose='blind'; // it says no, and then nothing: nobody knows what was saved
  r=await send({headline:true});assert.equal(r.data.lost,true);
+});
+
+test('Undo that WordPress does only half says which words are still there, and can be pressed again',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ t.mock.method(console,'error',()=>{});
+ await send({headline:true});
+ const undo=async()=>post('undo',{action_id:FIX_ID,seen:(await post('undo_look',{action_id:FIX_ID})).data.seen,confirm:true});
+ state.lose='partly';
+ let r=await undo();
+ assert.equal(r.statusCode,200,JSON.stringify(r.data));assert.equal(r.data.undone,false);assert.deepEqual(r.data.ignored,['Search title','Search description']);assert.equal(state.page.title.raw,'Old');
+ r=await undo();assert.equal(r.statusCode,409);assert.match(r.data.error,/refused/);
+ state.lose=null;
+ assert.equal((await undo()).data.undone,true);assert.equal(state.meta.rank_math_title,'Old search title');
 });
 
 test('a draft whose answer got lost is looked for on the site before another one is made',async t=>{

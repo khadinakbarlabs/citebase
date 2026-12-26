@@ -35,7 +35,46 @@ const CLEAR=new RegExp('^(?:'+[
 ].join('|')+')$','iu');
 const CLEAR_SUBJECT=/^(?:(?:re|aw|sv|antw|rif)\s*:\s*)*(?:stop|unsubscribe|remove(?: me)?|abmelden|désabonner|desinscription|baja|afmelden)[.!]*$/i;
 // Somewhere in the answer, so it may mean stop, or may mean something else.
-const MAYBE=/\b(?:stop(?:p|ped)?|unsubscribe|opt(?:ing)?[- ]?out|remove (?:me|us|my|our)|take (?:me|us|my (?:name|address|e-?mail)|our (?:name|address|e-?mail)) off|(?:delete|erase) (?:me|us|my|our)|(?:go|stay) away|fuck|piss off|no,? thank|(?:did not|didn.?t|never) (?:ask|sign|subscribe|agree|consent)|not (?:write|e-?mail|contact)|(?:do not|don.?t|never|not) (?:e-?mail|contact|write|message|send)|(?:do not|don.?t|never|not) (?:ever|please|you ever) (?:e-?mail|contact|write|message|send)|(?:cease|quit|refrain|desist)|no (?:more|further) (?:e-?mail|message|contact)|(?:do not|don.?t|no longer) (?:need|want|wish)[^.?!]{0,30}(?:e-?mails?|messages|contact)|leave (?:me|us) alone|not interested|no interest|spam|unsolicited|gdpr|dsgvo|rgpd|complain(?:t|ing)?|lawyer|legal action|how did you get (?:my|our|this)|abmelden|austragen|keine weiteren|nicht mehr|keine (?:e-?)?mails?|lösch(?:en|t)|streichen sie|kein interesse|unerwünscht|désabonner|desabonner|désinscrire|ne plus|ne (?:m.|me |nous )?(?:écriv|contact|envoy|sollicit)[a-zé]*|retire[rz](?:-| )?(?:moi|nous|me|mon)?|supprime[rz]|arrêtez|pas intéressé|baja|no me (?:escrib|contact|env[ií])|no (?:nos|me) (?:vuelv|mand)|dej(?:e|en|a) de|elim[ií]n|qu[ií]t(?:e|a|en)(?:me|nos)|b[oó]rr(?:e|a|en)(?:me|nos)|no estoy interesad|no nos interesa|cancellami|disiscriv|non (?:contatt|scriv|mandat|inviat|mi scriv|mi contatt)|smett|toglie|rimuov|non interessat|descadastrar|remova|pare(?:m)? de|n[ãa]o (?:me |nos )?(?:envi|escrev|contat|contact|mand)|não tenho interesse|sem interesse|afmelden|uitschrijven|geen interesse|geen e-?mail|wypisz|nie pisz|nie jestem zainteresowan|verwijder (?:mij|ons|mijn)|niet meer)|توقف|لا ترسل|لا تراسل|لا تتواصل|إلغاء|احذف|بند کر|نہ بھیج|رابطہ نہ/iu;
+const LETTER='[\\p{L}\\p{N}_]';
+const MAYBE=new RegExp('(?<!'+LETTER+')(?:'+[
+ 'stop(?:p|ped|ping|s)?','unsubscrib[a-z]*','opt(?:ing)?[- ]?out','enough (?:e-?mails?|messages)','get lost',
+ '(?:remove|delete|erase|take off) (?:me|us|this (?:contact|address|e-?mail)|(?:my|our) (?:name|e-?mail|address|details|data|info|contact))',
+ 'take (?:me|us|(?:my|our) (?:name|e-?mail|address|details|data|info|contact)) (?:off|out)','(?:go|stay) away','fuck','piss off','no,? thank(?:s| you)(?! for)',
+ '(?:did not|didn.?t|never) (?:ask|sign(?:ed)? up|subscribed?|agreed?|consent(?:ed)?)',
+ '(?:do not|don.?t|never|not)(?: ever| please| you ever)? (?:e-?mail|contact|write|message|send|reach out|get in touch|follow up|bother (?:me|us))',
+ '(?:cease|quit|refrain|desist)','no (?:more|further) (?:e-?mails?|messages?|contact)',
+ '(?:do not|don.?t|no longer) (?:need|want|wish)[^.?!]{0,30}(?:e-?mails?|messages|contact)','leave (?:me|us) alone','not interested','no interest','spam[a-z]*','unsolicited',
+ 'gdpr','dsgvo','rgpd','complain(?:t|ing)?','lawyers?','legal action','how did you get (?:my|our|this)','abmeld[a-z]*','austrag[a-z]*',
+ '(?:bitte )?keine weiteren (?:e-?mails?|mails?|nachrichten|anfragen|zusendungen|kontakt\\w*)','bitte keine weiteren',
+ 'nicht mehr (?:zu )?(?:schreib|kontakt|anschreib|anmail|melde|erhalten|bekommen|angeschrieben)\\w*',
+ '(?:schreib|kontaktier|mail|meld)\\w*[^.?!]{0,30} (?:nicht mehr|nie wieder|nie mehr)','(?:bitte |mir |uns )keine (?:e-?)?(?:mails?|nachrichten|werbung)',
+ 'keine (?:e-?)?(?:mails?|nachrichten|werbung) (?:mehr|schicken|senden|erhalten)','unterlassen sie','lösch(?:en|t) (?:sie )?(?:bitte )?(?:mich|uns|mein|unser)\\w*',
+ '(?:meine|unsere) (?:daten|adresse|e-?mail\\S*)[^.?!]{0,20} (?:zu )?(?:lösch|entfern)','streichen sie (?:mich|uns|mein|unser)',
+ 'nehm(?:en|t) (?:sie )?(?:bitte )?(?:mich|uns|mein\\w*|unser\\w*)[^.?!]{0,20} (?:von|aus)','verteiler','lass(?:en|t)? (?:sie )?(?:mich|uns) (?:bitte )?in ruhe',
+ '(?:möchte|will|wollen|möchten|wünsche)n? [^.?!]{0,20}keine [^.?!]{0,20}(?:e-?mails?|mails?|nachrichten|werbung)','kein interesse','unerwünscht','désabonn[a-zé]*','desabonn[a-zé]*',
+ 'd[ée]sinscri[a-z]*','ne plus','ne (?:m.|me |nous )?(?:écriv|contactez|envoy|sollicit)[a-zé]*','n.(?:écri|envoy)[a-zé]* (?:plus|rien)','retire[rz](?:-| )(?:moi|nous)',
+ '(?:me|nous) (?:retirer|supprimer|enlever)','(?:retire|supprime|enleve|enlève)[rz] (?:mon|mes|notre|nos) (?:adresse|nom|e-?mail|mail|coordonn|donn|contact)[a-zé]*',
+ 'supprimez-(?:moi|nous)','enlevez-(?:moi|nous)','laissez-(?:moi|nous) tranquilles?','arr[êe]te[rz]','cessez','ne (?:souhait|veu|voul|désir)[a-zé]* (?:pas|plus) (?:être|recevoir)',
+ 'pas intéressé','baja','no me (?:escrib|contact|env[ií])[a-zéíá]*','no (?:nos|me) (?:vuelv|mand)[a-z]*','no (?:escrib|env[ií]|mand|contact)[a-zéíáó]* (?:m[áa]s|nada)',
+ 'no (?:me |nos )?(?:quiero|queremos|deseo|deseamos)[^.?!]{0,20}(?:recib|correos|e-?mails?|mensajes)[a-z]*','dej(?:e|en|a) de','d[ée]j(?:e|en|a)(?:me|nos) en paz',
+ 'elim[ií]n(?:e|en|a)(?:me|nos)','elim[ií]n[a-z]* (?:mi|mis|nuestr[oa]s?) (?:correo|e-?mail|direcci|dato|nombre|contacto)[a-zó]*','qu[ií]t(?:e|a|en)(?:me|nos)',
+ 's[áa](?:que|ca|quen)(?:me|nos)','b[oó]rr(?:e|a|en)(?:me|nos)','no estoy interesad[oa]','no (?:nos|me) interesa','cancella(?:te)?(?:mi|ci)','disiscriv[a-z]*',
+ 'non (?:contatt|scriv|mandat|inviat|mi scriv|ci scriv|mi contatt|ci contatt|mi mand|mi invi)[a-z]*',
+ 'non (?:vogl|desider)[a-z]*[^.?!]{0,20} (?:ricever|e-?mail|messaggi)[a-z]*','smett[a-z]*','basta','togli(?:e(?:te)?)?(?:mi|ci)','rimuov(?:i|ete)(?:mi|ci)',
+ 'rimuov[a-z]* (?:il mio|la mia|i miei|il nostro|la nostra|i nostri) (?:indirizz|e-?mail|mail|contatt|nom|dat)[a-z]*','lascia(?:te)?(?:mi|ci) in pace',
+ 'non (?:mi |ci )?interessa[a-z]*','descadastr[a-z]*','remova(?:m)?-(?:me|nos)',
+ '(?:remova|retire|exclua|apague)m? (?:o |a |os )?(?:meu|minha|meus|nosso|nossa|nossos) (?:e-?mail|nome|endere|contato|dado)[a-zç]*','me (?:tire|remova|retire|exclua)m?',
+ '(?:tire|retire|exclua)m?-(?:me|nos)','parem? de (?:me |nos )?(?:envi|escrev|mand|contat|contact)[a-z]*','n[ãa]o (?:me |nos )(?:envi|escrev|contat|contact|mand)[a-z]*',
+ 'n[ãa]o (?:envie|escreva|contate|contacte|mande)m?','n[ãa]o (?:me |nos )?(?:quer|desej)[a-z]*[^.?!]{0,20} (?:receb|e-?mails?|contato|mensagens)[a-z]*','não tenho interesse',
+ 'sem interesse','n[ãa]o (?:me|nos) interessa','afmeld[a-z]*','uitschrijv[a-z]*','geen interesse','geen (?:e-?)?mails?(?: meer| ontvangen| sturen)',
+ '(?:mail|schrijf|benader|contacteer)[a-z]* [^.?!]{0,20}niet meer','niet meer (?:mailen|schrijven|benaderen|contacteren|ontvangen)',
+ 'niet te (?:contacteren|mailen|benaderen)','verwijder (?:mij|me|ons|mijn)','haal (?:mij|me|ons)','laat (?:mij|me|ons) met rust','wypis[a-z]*','nie pisz[a-z]*',
+ 'nie (?:chc|życz)[a-zęąy]*','nie jestem zainteresowan[a-z]*'
+].join('|')+')(?!'+LETTER+')|(?:'+[
+ 'توقف','أوقف','لا ترسل','لا تراسل','لا تتواصل','لا تتصل','لا (?:أريد|اريد|نريد|أرغب|نرغب)','عدم (?:المراسلة|التواصل|الإرسال|الاتصال)','إلغاء الاشتراك',
+ 'احذف(?:ني|وني|نا|ونا)','احذف(?:وا)? (?:بريدي|عنواني|اسمي|بياناتي)','(?:ای ?میل|میسج|پیغام|رابطہ)[^.؟!]{0,30}بند کر','(?:ای ?میل|رابطہ|میسج|پیغام) (?:نہ|مت)',
+ '(?:نہ|مت) (?:بھیج|لکھ)','(?:مجھے|ہمیں|میرا|ہمارا|فہرست|لسٹ)[^.؟!]{0,30}نکال'
+].join('|')+')','iu');
 
 /** The new words of an answer: without our own quoted email. */
 function ownWords(text){
@@ -48,8 +87,10 @@ function core(text){
  return value.replace(/,?\s+(?:please|bitte|s.il vous pla[iî]t|por favor|per favore|alstublieft)$/iu,'').trim();
 }
 
+// A wish to stop stands in the first lines, and a very long text would take seconds to read.
+const LONGEST=2000;
 function classify(from,subject,preview=''){
- const title=String(subject||'').trim(),text=String(preview||'');
+ const title=String(subject||'').slice(0,LONGEST).trim(),text=String(preview||'').slice(0,LONGEST);
  if(ROBOT.test(from)||BOUNCE.test(title))return FOR_NOW.test(title+' '+text)?'auto_reply':'bounced';
  if(AUTO.test(title))return 'auto_reply';
  if(CLEAR_SUBJECT.test(title)||CLEAR.test(core(text)))return 'unsubscribe';

@@ -80,6 +80,9 @@ test('an unclear wish is asked, never decided',()=>{
   'Nice idea. Please stop by our stand in May.','Kein Interesse, danke','Pas intéressé','I will report this under GDPR',
   'Do not ever contact me again.','Please cease all contact.','Kindly refrain from emailing me','Take my name off','Please delete my address','Go away','No thanks','I did not sign up for this',
   'Bitte keine Mails mehr','Bitte löschen Sie meine Daten','Ne m’écrivez plus','Retirez-moi de votre liste','Por favor, no me contacten','Elimíneme de su lista','Non mi scrivete','Pare de me enviar emails',
+  'Please remove this contact','Do not reach out again','Please consider stopping these emails','Nehmen Sie uns von Ihrer Liste.','Bitte aus dem Verteiler nehmen','Lassen Sie mich in Ruhe','Schreibt mir nicht mehr',
+  'N’écrivez plus.','N’envoyez plus rien','Enlevez-moi de la liste','Je ne souhaite pas recevoir vos e-mails','Por favor no escriban más.','No envíe más correos','No quiero recibir más correos','Sáquenme de su lista',
+  'Cancellatemi dalla lista per favore','Non voglio più ricevere email','Não quero receber mais e-mails','Tire-me da lista','Haal mij van de lijst','Geen mail meer aub','لا تتصل بي','رجاء عدم المراسلة','مجھے ای میل نہ کریں','فہرست سے نکال دیں',
   'Verwijder mij','توقف عن مراسلتي من فضلك'])
   assert.equal(kind(text),'maybe_stop',text);
 });
@@ -89,7 +92,16 @@ test('a wish for fewer emails inside a longer answer is asked about',()=>{
 test('a normal answer stays a normal answer, also with our own words quoted below',()=>{
  for(const text of ['Thanks, I will add it next week.','Sure, send me the data. On Mon, 15 Dec 2026 at 10:00, Ali <ali@example.test> wrote: If you want me to stop, just tell me and I won’t write again.',
   'Looks good\n\n-----Original Message-----\nplease unsubscribe','Gerne, schicken Sie mir mehr.','Oui, avec plaisir',
-  'We retired that page last year.','Con mucho gusto, envíenme los datos.','Volentieri, mi scriva pure.','Sim, pode enviar.','Thank you, this is useful.']) assert.equal(kind(text),'other',text);
+  'We retired that page last year.','Con mucho gusto, envíenme los datos.','Volentieri, mi scriva pure.','Sim, pode enviar.','Thank you, this is useful.',
+  // The usual good answer to "one of your links is broken".
+  'That looks quite good, send it over.','We can eliminate the old link and add yours.','No, thank you for reaching out! We will add it.','Der alte Link ist nicht mehr aktuell, danke!','Ich lösche den alten Link und setze Ihren.',
+  'Je peux retirer l’ancien lien demain.','Nous allons supprimer le lien mort.','Gracias, eliminamos el enlace roto.','Certo, rimuovo il vecchio link.','Claro, vou remover o link antigo.','Dat artikel bestaat niet meer, maar deze wel.',
+  'نعم، تم إلغاء الرابط القديم وسنضيف رابطكم','پرانا لنک بند کر دیا ہے، نیا بھیج دیں']) assert.equal(kind(text),'other',text);
+});
+test('a very long answer is read in no time',()=>{
+ for(const piece of ['!','. ',',','a','stop please ','thanks ','keine ','no me quiero ']){
+  const start=Date.now();kind(piece.repeat(60000/piece.length)+'x');kind('x',piece.repeat(60000/piece.length));assert(Date.now()-start<1000,piece);
+ }
 });
 test('a dead address is not a delay, a full mailbox or an absence',()=>{
  assert.equal(kind('The address was not found','Undeliverable: Citation','postmaster@example.test'),'bounced');

@@ -30,7 +30,11 @@ class Hidden(unittest.TestCase):
             self.assertEqual(hide(f"Agreed with Jane ({number}), then rewrote it."), f"Agreed with Jane ({PHONE}), then rewrote it.", number)
         self.assertEqual(hide("Phone: 5550199"), f"Phone: {PHONE}")
         for text, shown in (("Jane,555-010-0199", f"Jane,{PHONE}"), ("Jane/(555) 010-0199", f"Jane/{PHONE}"), ("Tel: 555-010-0199x12", f"Tel: {PHONE}"),
-                            ("555-010-0199 ext. 12", PHONE), ("No. 555-010-0199", f"No. {PHONE}"), ("138 0000 5678", PHONE), ("500-123-456", PHONE)):
+                            ("555-010-0199 ext. 12", PHONE), ("No. 555-010-0199", f"No. {PHONE}"),
+                            ("call me on 22 123 456", f"call me on {PHONE}"), ("Phone Sam: 12 345 678", f"Phone Sam: {PHONE}"), ("Mobile (work) 98 765 432", f"Mobile (work) {PHONE}"),
+                            ("Sam,+15550100199", f"Sam,{PHONE}"), ("Sam,0171 5550199", f"Sam,{PHONE}"), ("Tel.0171 5550199", f"Tel.{PHONE}"),
+                            ("555-010-0199/555-010-0198", f"{PHONE}/{PHONE}"), ("555-010-0199 24/7", f"{PHONE} 24/7"),
+                            ("0171 5550199 / 0172 5550198", f"{PHONE} / {PHONE}"), ("0171/5550199", PHONE), ("138 0000 5678", PHONE), ("500-123-456", PHONE)):
             self.assertEqual(hide(text), shown)
         self.assertEqual(hide("phone no. 4500123456"), f"phone no. {PHONE}")
         self.assertEqual(hide("wa: https://wa.me/4917155512345"), f"wa: https://wa.me/{PHONE}")

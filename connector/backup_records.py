@@ -403,7 +403,7 @@ def contact(value, match, into):
          **{name: text(1500) for name in ("readerFit", "asset", "contactProvenance", "replyNote")}, "followUps": whole(0, 100),
          "closedDraftVersion": hex32, "linkCheck": shape({"date": day}, {"readable": yes_no, "link": link, "rel": many(text(100), 20), "mention": yes_no}),
          "lastReply": shape({"date": text(60)}, {"classification": text(40), "source": text(40), "observedOn": day}),
-         "hold": shape({"reason": text(40)}, {"date": text(60)}),
+         "hold": shape({"reason": text(40)}, {"date": text(60), "reply": text(40), "people": many(like(r"[0-9a-f]{64}"), work_outreach.MAX_ASKED)}),
          "outcomeHistory": many(shape({"outcome": one_of(*work_outreach.OUTCOMES), "date": day}, {"proofUrl": link}), 100)})(value)
     need(work_outreach.prospect_id(row["email"]) == match[1])
     blank = {"proofUrl": "", "lastContact": "", "readerFit": "", "asset": "", "contactProvenance": "", "replyNote": "",

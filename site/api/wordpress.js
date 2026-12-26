@@ -351,10 +351,14 @@ module.exports = async function wordpressHandler(req, res) {
         const saved = await call('POST', kind + '/' + id, null, wp.fixBody(fields));
         return Object.fromEntries(fields.map(f => [f.key, wp.fieldNow(saved, f)]));
       };
+      const reread = (kind, id) => async fields => {
+        const page = await call('GET', kind + '/' + id, {context: 'edit'});
+        return Object.fromEntries(fields.map(f => [f.key, wp.fieldNow(page, f)]));
+      };
       if (body.action === 'undo_look' || body.action === 'undo') {
         live.canUndo('WordPress', receipt);
         const page = await call('GET', receipt.type + '/' + receipt.post_id, {context: 'edit'}).catch(gone);
-        return json(200, await live.undo({...shared, write: write(receipt.type, receipt.post_id), page: !page || page.status === 'trash' ? null
+        return json(200, await live.undo({...shared, write: write(receipt.type, receipt.post_id), reread: reread(receipt.type, receipt.post_id), page: !page || page.status === 'trash' ? null
           : {live: page.status === 'publish', now: Object.fromEntries(receipt.fields.map(f => [f.key, wp.fieldNow(page, f) ?? '']))}}, body, body.action === 'undo'));
       }
 
@@ -374,7 +378,7 @@ module.exports = async function wordpressHandler(req, res) {
       const {fields, notes} = wp.fixFields(item, found);
       return json(200, await live.fix({...shared, item, fields, notes, shown: wp.shownNow(found), live: !found.status || found.status === 'publish',
         old: Object.fromEntries((receipt?.fields || []).map(f => [f.key, wp.fieldNow(found, f) ?? ''])), write: write(kind, found.id),
-        reread: async wanted => { const page = await call('GET', kind + '/' + found.id, {context: 'edit'}); return Object.fromEntries(wanted.map(f => [f.key, wp.fieldNow(page, f)])); },
+        reread: reread(kind, found.id),
         extra: {post_id: found.id, type: kind, title: item.after_title || item.title, shown: {url: typeof found.link === 'string' ? found.link : item.page_url}}}, body, body.action === 'fix'));
     }
     return json(400, {error: 'Unknown action.'});

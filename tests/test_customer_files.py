@@ -236,6 +236,9 @@ class ThroughTheTool(unittest.TestCase):
         text = head + "Top queries,Clicks,Impressions,CTR,Position\n#1 payroll software,8,100,8%,3\npayroll,1,50,2%,9\n# end of the first table\n"
         saved = self.save(gsc_csv=text)["search_demand"]
         self.assertEqual((saved["clicks"], saved["read_as"]["rows_read"], saved["read_as"]["rows_in_file"]), (9, 2, 2))
+        short = "Top queries,Clicks,Impressions\n#1 plumber,5\nplumber,2,10\n"
+        said = self.save(gsc_csv=short)["search_demand"]  # a row without a number is named, not dropped in silence
+        self.assertEqual((said["clicks"], said["read_as"]["rows_in_file"], sum(said["read_as"]["left_out"].values())), (2, 2, 1))
         numbered = "#,Top queries,Clicks,Impressions\n1,payroll,3,50\n2,payslip,4,60\n"
         self.assertEqual(self.save(gsc_csv=numbered)["search_demand"]["clicks"], 7)
 

@@ -16,16 +16,17 @@ EMAIL = (rf"(?<![\w.+'~-])[\w.+'~-]+(?:{_AT}(?:[\w-]+{_DOT})+|\s{{1,2}}at\s{{1,2
 # What may hold a run of digits and is no phone number. Each is matched before the digits are looked at.
 KEPT = (
     r"(?:https?://|www\.)\S+",
-    r"(?<![\w@.])[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}/\S*",                                             # example.com/a/123
+    r"(?<![\w@.-])[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}/\S*",                                             # example.com/a/123
     r"(?<!\d)\d{4}([-/.])\d{1,2}\1\d{1,2}(?!\d|[-/.]\d)",                                            # 2026-11-03
     r"(?<!\d)\d{1,2}[-/.]\s?\d{1,2}[-/.]\s?(?:\d{4}|\d{2})(?!\d|[-/. ]\d{2}(?!\d))",                 # 03.11.2026
     r"(?<!\d)(?:19|20)\d{2}\s?[-/–]\s?(?:(?:19|20)\d{2}|\d{2})(?!\d|[-/. ]\d)",                      # 2025-2026
     r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)",                                                  # 192.0.2.10
     r"[$£€¥₹]\s?\d{1,3}(?:[., ']\d{3})+(?:[.,]\d{1,2})?(?!\d)|[$£€¥₹]\s?\d+(?:[.,]\d+)?",              # €1.234,56
-    r"(?<!\d)\d{1,3}(?:[., ']\d{3})*(?:[.,]\d+)?\s?(?:[$£€¥₹%]|(?:EUR|USD|GBP|CHF)\b)",               # 1 234,56 €
+    r"(?<!\d)(?<!\d[., '])\d{1,3}(?:[., ']\d{3})*(?:[.,]\d+)?\s?(?:[$£€¥₹%]|(?:EUR|USD|GBP|CHF)\b)",               # 1 234,56 €
 )
 _EXTENSION = r"\s?(?:x|ext\.?)\s?\d{1,5}"
-PHONE = (rf"(?:(?<![\w.,/&=#-])(?:\+\s?)?\(?\d(?:[\s()./\-‑–]{{0,3}}\d){{6,17}}|(?<=[,/])\(?\d{{3}}\)?[-. ]\d{{3}}[-. ]\d{{4}})"  # Sam,415-555-0123
+_RUN = r"\d(?:[\s()./\-‑–]{0,3}\d){6,40}"
+PHONE = (rf"(?:(?<![\w.,/&=#-])(?:\+\s?)?\(?{_RUN}|(?<=[^\W\d][,/.;])(?:\+\s?|(?=\(?0))\(?{_RUN}|(?<=[,/])\(?\d{{3}}\)?[-. ]\d{{3}}[-. ]\d{{4}})"  # Sam,415-555-0123
          rf"(?:{_EXTENSION})?(?!\w)")
 FOUND = re.compile(rf"(?P<email>{EMAIL})|(?P<kept>{'|'.join(KEPT)})|(?P<phone>{PHONE})".replace(r"\1", "(?P=sep)")
                    .replace(r"\d{4}([-/.])", r"\d{4}(?P<sep>[-/.])"), re.IGNORECASE)
@@ -58,7 +59,7 @@ def _is_phone(raw: str, before: str) -> bool:
         return True
     if said or digits.startswith("000") or (len(digits) == 13 and digits[:3] in ("978", "979")):
         return False
-    if (thousands and (sizes[0] < 3 or raw.endswith("000"))) or re.fullmatch(r"0\.\d+", raw):
+    if (thousands and (sizes[0] == 1 or raw.endswith("000"))) or re.fullmatch(r"0\.\d+", raw):
         return False  # "Mobile traffic 1 250 000" is a count
     if SAID_PHONE.search(before):
         return True
@@ -73,6 +74,24 @@ def _is_phone(raw: str, before: str) -> bool:
     return american or sizes in ([1, 3, 3, 4], [5, 5], [3, 4, 4], [3, 2, 2, 2])
 
 
+def _numbers(raw: str, before: str) -> str:
+    """One run of digits without the phone numbers in it. Two can stand next to each other, or something else behind one."""
+    parts = re.split(r"(\s*/\s*)", raw)
+    if len(parts) > 1 and sum(len(re.findall(r"\d", part)) >= 9 for part in parts) > 1:
+        return "".join(part if n % 2 else _numbers(part, before) for n, part in enumerate(parts))
+    opened = raw[:1] if raw.startswith("(") and ")" not in raw else ""  # "(0171 5551234)": the bracket is not the number's
+    if _is_phone(raw[len(opened):], before):
+        return opened + PHONE_HIDDEN
+    first = re.match(r"\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?=[\s,;/])", raw)  # 415-555-0123 24/7
+    return PHONE_HIDDEN + _numbers_after(raw[first.end():]) if first and _is_phone(first[0], before) else raw
+
+
+def _numbers_after(rest: str) -> str:
+    """What stands behind a hidden number, which can be another one."""
+    gap = re.match(r"\W*", rest)[0]
+    return gap + (_numbers(rest[len(gap):], "") if len(rest) > len(gap) else "")
+
+
 def hide(text: str) -> str:
     """The text with every email address and phone number in it taken out."""
     def shown(found: re.Match) -> str:
@@ -80,8 +99,6 @@ def hide(text: str) -> str:
             return EMAIL_HIDDEN
         if found["kept"]:
             return IN_LINK.sub(lambda m: EMAIL_HIDDEN if m["email"] else PHONE_HIDDEN, found["kept"])
-        raw = found["phone"]
-        opened = raw[:1] if raw.startswith("(") and ")" not in raw else ""  # "(0171 5551234)": the bracket is not the number's
-        return opened + PHONE_HIDDEN if _is_phone(raw[len(opened):], text[max(0, found.start() - 40):found.start()]) else raw
+        return _numbers(found["phone"], text[max(0, found.start() - 40):found.start()])
 
     return FOUND.sub(shown, text)

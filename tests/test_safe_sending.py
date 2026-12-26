@@ -390,6 +390,10 @@ class Replies(Sending):
         return {"prospectId": pid, "from": "ali@example.org", "subject": "RE: Survey", "receivedDate": day + "T08:00:00Z", "snippet": "…",
                 "messageId": f"<r{number}@example.org>", "threadId": "AAQk=", "classification": kind}
 
+    async def no_stop(self, pid, project="alpha"):
+        """The person read the reply that the contact shows and says it did not mean stop."""
+        return await self.work("reply_decide", project, prospectId=pid, stop=False, reply=(await self.row(pid, project))["hold"]["reply"])
+
     async def answered(self, kind, project="alpha"):
         pid = await self.contact(project=project)
         await self.send(pid, await self.approved(pid, project), project)
@@ -417,7 +421,7 @@ class Replies(Sending):
         draft = await self.approved(pid, extra="again")
         with self.assertRaisesRegex(ValueError, "may ask you to stop"):
             await self.claim(pid, draft)
-        await self.work("reply_decide", prospectId=pid, stop=False)
+        await self.no_stop(pid)
         self.assertNotIn("hold", await self.row(pid))
         await self.claim(pid, draft)
 
@@ -463,10 +467,48 @@ class Replies(Sending):
         self.assertIn("may ask you to stop", (await self.work("outreach_prepare", "bravo", prospectId=pid, version=draft["version"]))["hold"])
         with self.assertRaisesRegex(ValueError, "may ask you to stop"):
             await self.claim(pid, draft, "bravo", anyway=True)
-        await self.work("reply_decide", "bravo", prospectId=pid, stop=False)
+        await self.no_stop(pid, "bravo")
         self.assertNotIn("hold", await self.row(pid))
         self.assertNotIn("hold", await self.row(pid, "bravo"))
         await self.claim(pid, draft, "bravo")
+
+    async def test_an_answer_counts_only_for_the_reply_that_was_read(self):
+        pid, _ = await self.answered("maybe_stop")
+        draft, seen = await self.approved(pid, extra="again"), await self.row(pid)
+        await self.work("outlook_replies_save", replies=[self.reply(pid, "maybe_stop", "2026-12-09", 2)])
+        for wrong, said in (({}, "which reply"), ({"reply": seen["hold"]["reply"]}, "Another reply came in"),
+                            ({"reply": (await self.row(pid))["hold"]["reply"], "expected_revision": seen["revision"]}, "")):
+            with self.assertRaisesRegex(ValueError, said):
+                await self.work("reply_decide", prospectId=pid, stop=False, **wrong)
+            with self.assertRaisesRegex(ValueError, "may ask you to stop"):
+                await self.claim(pid, draft)
+        await self.no_stop(pid)
+        await self.claim(pid, draft)
+
+    async def test_a_colleague_who_may_mean_stop_waits_too_and_is_stopped_with_the_contact(self):
+        for stop in (False, True):
+            ali, jo = [await self.contact(f"{name}@{stop}.org".lower()) for name in ("ali", "jo")]
+            await self.send(ali, await self.approved(ali))
+            await self.work("outlook_replies_save", replies=[{**self.reply(ali, "maybe_stop", number=stop), "from": f"jo@{stop}.org".lower()}])
+            self.assertIn("hold", await self.row(jo))
+            if stop:
+                await self.work("reply_decide", prospectId=ali, stop=True)
+            else:
+                await self.no_stop(ali)
+            row = await self.row(jo)
+            self.assertEqual((row["suppressed"], "hold" in row), (stop, False))
+
+    async def test_a_hold_that_comes_in_while_sending_stops_the_email(self):
+        pid = await self.contact()
+        draft, reserve = await self.approved(pid), offpage.reserve_send
+
+        async def slow(store, *args, **more):
+            done = await reserve(store, *args, **more)
+            await outreach.hold(store, pid, {"reason": "maybe_stop", "date": "2026-12-07", "reply": "a" * 16})
+            return done
+        with patch.object(offpage, "reserve_send", slow), self.assertRaisesRegex(ValueError, "may ask you to stop"):
+            await self.claim(pid, draft)
+        self.assertEqual((await self.work("outreach_status", prospectId=pid, version=draft["version"]))["status"], "unclaimed")
 
     async def test_stop_said_in_one_project_ends_the_question_everywhere(self):
         pid, _ = await self.answered("maybe_stop")
@@ -489,12 +531,13 @@ class Replies(Sending):
             await self.send(pid, await self.approved(pid))
             key = self.base() + ".outlook-replies"
             await self.private.set(key, {"replies": [{**self.reply(pid, old), "source": "outlook"}]})
+            await self.work("outlook_replies_save", replies=[])  # what opening the Outreach page does
             saved = await self.work("outlook_replies_save", replies=[self.reply(pid, now)])
             row = await self.row(pid)
             self.assertEqual((saved["added"], row["suppressed"], "hold" in row), (0, now != "maybe_stop", now == "maybe_stop"), now)
             self.assertEqual((await self.private.get(key))["replies"][0]["classification"], now)
             if now == "maybe_stop":  # read and answered: the same reply does not ask again
-                await self.work("reply_decide", prospectId=pid, stop=False)
+                await self.no_stop(pid)
                 await self.work("outlook_replies_save", replies=[self.reply(pid, now)])
                 self.assertNotIn("hold", await self.row(pid))
 
@@ -581,8 +624,8 @@ class Backup(unittest.TestCase):
         slot = {"claimId": "a" * 32, "status": "released", "claimedAt": "2026-12-07T09:00:00+00:00", "releasedBy": "person", "revision": 2}
         self.assertEqual(backup_records.read(f"prospect.{pid}.dispatch.{'b' * 32}", slot, Into)[2]["status"], "released")
         row = {"email": "ali@example.org", "recipientType": "editor", "outcome": "replied", "sourceUrl": "https://example.org/a",
-               "hold": {"reason": "maybe_stop", "date": "2026-12-08"}, "revision": 1}
-        self.assertEqual(backup_records.read(f"prospect.{pid}", row, Into)[2]["hold"]["reason"], "maybe_stop")
+               "hold": {"reason": "maybe_stop", "date": "2026-12-08", "reply": "a" * 16, "people": [pid]}, "revision": 1}
+        self.assertEqual(backup_records.read(f"prospect.{pid}", row, Into)[2]["hold"], row["hold"])
         self.assertIsNone(backup_records.read("gmail-refusal." + "a" * 32, {}, Into))
         self.assertIsNone(backup_records.read("outlook-checked", {}, Into))
 

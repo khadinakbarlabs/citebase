@@ -545,7 +545,7 @@ async def execute(project, operation, data):
             lost="This version may have gone out already. Check the sender's Sent folder.")
         # Repeat suppression and approval checks after election, before releasing the send payload.
         final = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
-        if reason := stopped(final, final['draft'] or {}, evidence, version):
+        if reason := stopped(final, final['draft'] or {}, evidence, version) or (offpage.MAYBE_STOP if final.get('hold') else None):
             await put_back(store, base, slot, claimed, 'citebase', uncount=True)  # nothing left this machine
             raise ValueError(reason)
         return {**payload, 'claimId': attempt, 'status': 'claimed'}
