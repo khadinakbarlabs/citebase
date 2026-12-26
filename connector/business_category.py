@@ -20,6 +20,8 @@ TITLE, HEADLINE, DESCRIPTION, SAYS_IT_IS, TYPE, ELSEWHERE, PARAGRAPH = 4.0, 3.0,
 PLURAL_COST = 1.5  # 'law firms' on a page mostly means the customers
 _TOKEN = re.compile(r"[^\W_][\w&'’+-]*(?:\.[a-z]{2,3}\b)?|&|[^\w\s]", re.I)
 _SAYS = re.compile(r"(?:\b(?:is|are|we're|as|call(?:ed)?)|’re)\s+(?:an?|the|one of the|your)\s+\W*$", re.I)
+_PEOPLE = {"we", "who", "you", "they", "i"}
+_CALLED = {"bakehouse": "bakery", "patisserie": "bakery", "boulangerie": "bakery"}  # names a bakery gives itself
 _WORD = re.compile(r"(?=.*[^\W\d_])[\w+'’-]+")
 
 
@@ -106,7 +108,7 @@ def _own_names(brand: str, label: str = "") -> re.Pattern | None:
 def in_text(text: str, brand: str, label: str = "") -> list[tuple[str, bool, bool]]:
     """[(phrase, whether the noun was plural, whether the sentence says 'is a ...')] for every kind of business named."""
     out, own = [], _own_names(brand, label)
-    text = sw.clean(text, 1500)
+    text = re.sub(r"\bstate[- ]of[- ]the[- ]art\b", "modern", sw.clean(text, 1500), flags=re.I)
     for part in re.split(r"[.!?]\s+|\s+[|•·]\s+|\n", own.sub(" § ", text) if own else text):
         tokens = _TOKEN.findall(part)[:120]
         for at, token in enumerate(tokens):
@@ -114,8 +116,12 @@ def in_text(text: str, brand: str, label: str = "") -> list[tuple[str, bool, boo
             if noun not in vocab.HEADS or _goes_on(tokens, at):
                 continue
             for words in _phrases(tokens, at):
-                kept = _fits(words, noun)
                 start = at - len(words)
+                if words and start and _tidy(tokens[start - 1]) in _PEOPLE:
+                    words = words[1:]  # 'We craft brand and website projects' names no 'craft brand'
+                kept = _fits(words, noun)
+                if start and not words and _tidy(tokens[start - 1]) == "plus":
+                    continue  # 'fresh bread, plus deli' is a bakery with something extra
                 if not kept and noun not in vocab.ALONE or _someone_elses(tokens, start - 1):
                     continue
                 said = _SAYS.search(" ".join(tokens[max(0, start - 6):start]) + " ")
@@ -146,6 +152,7 @@ def find(site: dict, owner: dict | None, brand: str, *, english: bool = True) ->
     shown: dict[str, str] = {}
     label = sw.site_label(site["host"])
     named = brand.split()[-1].lower() if brand else ""
+    named = _CALLED.get(named, named)
     if named in vocab.ALONE and len(brand.split()) > 1:  # 'Maple Lane Bakery' says what it is
         points[named], shown[named] = ENOUGH, named
     for text, weight in _spots(site, owner):
@@ -169,7 +176,10 @@ def find(site: dict, owner: dict | None, brand: str, *, english: bool = True) ->
 
 def kind_said(categories: list[dict], brand: str) -> str:
     """The kind of business the best phrase names, or else the last word of the name: 'Acme App', 'Acme Studio'."""
-    return categories[0]["kind"] if categories else vocab.HEADS.get(singular(brand.split()[-1]), "") if brand else ""
+    if categories or not brand:
+        return categories[0]["kind"] if categories else ""
+    last = singular(brand.split()[-1])
+    return "local" if last in vocab.TRADE_NAMES else vocab.HEADS.get(last, "")
 
 
 def _kind(phrase: str) -> str:

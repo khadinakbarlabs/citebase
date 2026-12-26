@@ -38,6 +38,22 @@ _SEVERAL = re.compile(r"^\(|\bvs\b|\bversus\b|\bcompetitors?\b|\balternatives? t
                       r"[?!©@#{}\[\]<>|=_]|https?:|www\.|javascript:|\.\s|\.$|^[\"'“”‘’«„]|:$", re.I)
 _STEP = re.compile(r"^(?:step\s*)?0?\d[.):]?\s+(?=[^\W\d_])", re.I)
 _PERSONS = re.compile(r"[\w-]+['’]s? (?:contact|details|profile|bio|biography|story|email|number|experience)\b", re.I)
+# '1,50 kg-Laib' or '500 g bag' is a size of something. '500 g coffee' names the thing as well.
+_AMOUNT = re.compile(r"\W*(?:(?:ca|approx)\.? )?\d+(?:[.,]\d+)?(?:\s*x\s*\d+(?:[.,]\d+)?)?\s*-?(?:kg|gr?|mg|ml|cl|dl|l|oz|fl oz|lbs?|cm|mm|"
+                     r"in|inch(?:es)?|stk|stück|pcs?|pieces?|pack|er|lit(?:re|er)s?)\b[\s-]*(?:laib|loaf|glas|dose|flasche|bottles?|"
+                     r"bag|pack|pouch|box|jar|tin|tüte|beutel|karton|packung|piece|stück|size)?\W*", re.I)
+_FILE = re.compile(r"\S+\.(?:c|h|cpp|py|sh|sed|awk|html?|php|txt|csv|xml|json|css|pdf|docx?|xlsx?|zip|tar|gz|tgz|exe|dmg|jpe?g|png|gif)|"
+                   r"(?:makefile|readme|license|changelog)", re.I)
+_BOOKING = re.compile(r"(?:pedir |reservar |solicitar )?citas? previas?(?: online)?|(?:online )?termin(?:e|vereinbarung|buchung)?(?: online)?"
+                      r"(?: buchen| vereinbaren)?|(?:prendre |prise de )?rendez vous(?: en ligne)?|(?:prenota|prenotazioni)(?: online)?|"
+                      r"online (?:bookings?|appointments?|reservations?|reservierung)|reserva(?:r|s)?(?: online)?")
+# Buttons and stock notes that stand right beside a product's name.
+_BUTTONS = re.compile(r"\b(?:add to (?:cart|basket|bag)|sold out|out of stock|in stock|quick (?:view|shop|buy|add)|buy now|in den warenkorb|"
+                      r"ausverkauft|nicht vorrätig|ajouter au panier|épuisé|rupture de stock|añadir al carrito|agotado|aggiungi al "
+                      r"carrello|esaurito|in winkelwagen|uitverkocht|adicionar ao carrinho|esgotado|dodaj do koszyka|lägg i "
+                      r"varukorg(?:en)?|legg i handlekurv(?:en)?|læg i kurv(?:en)?|sepete ekle)\b|カートに入れる|在庫(?:なし|切れ|あり)|"
+                      r"売り切れ|閉じる|加入购物车|加入購物車|售罄|장바구니(?:에 담기| 담기)?|품절|أضف إلى السلة|نفدت الكمية|в корзину|нет в наличии", re.I)
+_SCHOOL_YEAR = re.compile(r"(?:year|grade|class|klasse|form|reception|nursery)(?: \d{1,2})? news|(?:year|grade|class|klasse|form) \d{1,2}")
 _TIER = re.compile(r"\s+(?:features?|plans?|tier|package|edition|subscription|account|membership)$", re.I)
 
 
@@ -52,6 +68,7 @@ def calm(text: str) -> str:
 
 def tidy_name(raw) -> str:
     name = re.sub(r"[™®℠]", "", sw.clean(raw, 200)).replace("’", "'")
+    name = " ".join(_BUTTONS.sub(" ", name).split()) or name
     name = _GLUED.sub("", _COUNT.sub("", _TAIL.sub("", name))).strip(" \"'“”.")
     name = _NOTE.sub("", re.sub(r",\s*(?=\()", " ", _SIZES.sub("", name)))
     halves = name.split(" - ")
@@ -118,6 +135,9 @@ def usable(name: str, brand: str, *, words: int = 6, plan: bool = False) -> bool
     if plan and key in PLAN_WORDS:
         return True
     if key.removeprefix("the ") in sw.NOISE or sw.group_of(name) or key in sw.BADGE or is_generic(name):
+        return False
+    if _BUTTONS.search(name) or _AMOUNT.fullmatch(name) or _FILE.fullmatch(name) or _BOOKING.fullmatch(key) or (
+            _SCHOOL_YEAR.fullmatch(key)) or all(sw.fold(part) in sw.NOISE for part in name.split("/")):
         return False
     if _GIFT_CARD.search(name) or _SEVERAL.search(name) or _CLAIM.match(name) or _is_sentence(name):
         return False

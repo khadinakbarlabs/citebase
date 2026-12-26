@@ -133,7 +133,7 @@ def _the(place: str) -> str:
 
 def _where(business: dict) -> str:
     """' in Leeds' for a business people visit, ' in the United Kingdom' for one that serves a country, '' for the rest."""
-    if business["kind"] == "local" and business["places"]:
+    if business["kind"] in ("local", "school") and business["places"]:
         return f" in {_the(business['places'][0]['name'])}"
     if business["kind"] == "services" and business["country"]:
         return f" in {_the(business['country']['name'])}"
@@ -144,7 +144,7 @@ def _from_category(phrases: list[str], business: dict, where: str) -> list[tuple
     """Questions that name only the kind of business: who is best, for whom, and how to choose."""
     main = phrases[0]
     choose = (f"How do I choose the right {main}?", "awareness", main)
-    if not where and "local" in (business["kind"], vocab.HEADS.get(main.split()[-1].lower())):
+    if not where and {"local", "school"} & {business["kind"], vocab.HEADS.get(main.split()[-1].lower())}:
         return [choose]  # nobody looks for the best bakery of a whole country
     groups = [a["name"] for a in business["audiences"] if len(a["name"].split()) <= 3
               and not _stems(a["name"]) & _stems(main)][:2]
