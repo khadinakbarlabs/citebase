@@ -17,7 +17,7 @@
     if (state.needs_reconnect) return { tone: 'action', label: 'Needs action', account: where,
       detail: 'Slack stopped accepting messages for this channel (it may be archived or the app removed). Choose Reconnect Slack.' };
     return { tone: 'good', label: 'Connected', account: where,
-      sync: state.last_sent ? 'Last message ' + CB.day(String(state.last_sent).slice(0, 10)) : 'No message sent yet. Choose Send test message.',
+      sync: state.last_sent ? 'Last message ' + CB.day(state.last_sent) : 'No message sent yet. Choose Send test message.',
       detail: 'Alerts are sent when you open this project after a weekly check.' };
   }
 

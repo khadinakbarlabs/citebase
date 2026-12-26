@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load() {
   const window = {CB: {hasProjectWork: true}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'sample-work.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -242,7 +242,7 @@ test('the copied update lists what needs a yes', () => {
 });
 
 test('strip gives one block per day, oldest first, with a failed day beating a saved day', () => {
-  const now = Date.UTC(2027, 1, 14, 12);
+  const now = new Date(2027, 1, 14, 12).getTime(); // noon where the test runs
   const iso = days => new Date(now - days * DAY).toISOString();
   const runs = [
     {id: 'r1', startedAt: iso(1), status: 'SUCCEEDED', actorTitle: 'Citebase'},

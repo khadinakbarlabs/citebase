@@ -62,7 +62,8 @@
     } catch (error) { return null; }
   }
   function status(item) {
-    return h('span', {class: 'focus-state focus-state-' + item.priority}, icon(item.priority), groupFor(item.priority).state);
+    return h('span', {class: 'focus-state focus-state-' + item.priority}, icon(item.priority), // The service counts in London days: a to-do due today here is not late yet.
+      item.priority === 'overdue' && words(item.due_date) && item.due_date >= CB.days.today() ? 'Due today' : groupFor(item.priority).state);
   }
   function metadata(item) {
     const facts = [];

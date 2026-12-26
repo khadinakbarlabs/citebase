@@ -15,7 +15,7 @@ function load(...files) {
   return window.CB;
 }
 const plain = value => JSON.parse(JSON.stringify(value));
-const CB = load('compare.js', 'page-models.js'), C = CB.compare, M = CB.pageModels;
+const CB = load('days.js', 'compare.js', 'page-models.js'), C = CB.compare, M = CB.pageModels;
 const round = (name, share, tools, more) => ({snapshot: name, saved_on: '2026-12-01', prompts: 10, recommendation_share: share, engines: Object.keys(tools),
   by_engine: Object.fromEntries(Object.entries(tools).map(([k, v]) => [k, {prompts: 5, recommendation_share: v}])), ...more});
 
@@ -63,7 +63,7 @@ test('answers nobody can judge give no score, never 0%', () => {
   assert.equal(M.VERDICTS['not judged'], 'Names you, not judged');
 });
 
-const H = load('compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'first-result.js');
+const H = load('days.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'first-result.js');
 const uneven = [round('baseline', .4, {chatgpt: .8, gemini: 0}, {saved_on: '2026-12-01', prompts: 40}),
   round('b', .5, {chatgpt: .5}, {saved_on: '2026-12-20', prompts: 20, since_last: {previous: 'baseline', engines: ['chatgpt'], engines_gone: ['gemini'], engines_new: [],
     questions: 20, before: .8, now: .5, by_engine: {chatgpt: -.3}}})];

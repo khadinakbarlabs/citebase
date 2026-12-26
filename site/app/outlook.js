@@ -61,10 +61,9 @@
   }
 
   function replyRow(r) {
-    var when = (r.receivedDate || '').slice(0, 10);
     return h('article', { class: 'work-row' },
       h('div', { class: 'record-meta' }, h('span', { class: 'record-state', text: KINDS[r.classification] || 'Reply' }),
-        h('span', { text: CB.day ? CB.day(when) : when })),
+        h('span', { text: CB.day(r.receivedDate) })),
       h('h4', { text: r.from }), h('p', { text: r.subject || '(no subject)' }),
       r.snippet ? h('p', { class: 'work-preview', text: r.snippet }) : null);
   }

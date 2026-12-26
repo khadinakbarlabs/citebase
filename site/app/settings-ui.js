@@ -9,7 +9,8 @@
   function head(title, text, gist) { return h('div', { class: 'head' }, h('h2', { text: title }),
     text ? h('p', { class: 'muted' + (gist ? '' : ' sr-only'), text: gist || text, title: gist ? text : null }) : null); }
   function tile(icon) { return h('span', { class: 'c6-ic', 'aria-hidden': 'true' }, CB.icon(icon, 'ic')); }
-  function stamp(iso) { return iso ? CB.day(iso) : ''; }
+  // In the schedule's own time zone, beside "Every Monday at 09:00", which is said in that zone too.
+  function stamp(iso, zone) { return iso ? CB.day(iso, zone) : ''; }
   function fact(label, value) { return value ? h('div', {}, h('dt', { text: label }), h('dd', { text: value })) : null; }
 
   /* ---------- All settings ---------- */
@@ -31,7 +32,7 @@
 
   /* ---------- Automatic checks ---------- */
   function checkCard(c, actions) {
-    var fx = [fact('How often', c.how), fact('Next run', stamp(c.next)), fact('Last run', stamp(c.last)), c.last && c.lastStatus ? fact('Result', c.lastStatus) : null].filter(Boolean);
+    var fx = [fact('How often', c.how), fact('Next run', stamp(c.next, c.zone)), fact('Last run', stamp(c.last, c.zone)), c.last && c.lastStatus ? fact('Result', c.lastStatus) : null].filter(Boolean);
     return h('article', { class: 'c6-card', 'data-check': c.key, 'data-state': c.state, 'aria-label': c.title },
       h('div', { class: 'c6-card-top' }, tile(c.icon), h('h3', { text: c.title }), h('span', { class: 'c6-state', text: c.stateLabel })),
       h('p', { class: 'c6-what', text: c.what }), c.detail ? h('p', { class: 'c6-detail', text: c.detail }) : null,
@@ -44,7 +45,7 @@
     else if (hdr.action) button = h('button', { type: 'button', class: 'btn small' + (hdr.action === 'pause' ? ' ghost' : ''),
       text: hdr.action === 'pause' ? 'Pause all automatic checks' : 'Resume automatic checks',
       onclick: function () { (hdr.action === 'pause' ? T.pause : T.resume)(slug, entry, reload, questions); } });
-    var fx = [fact('How often', hdr.how), fact('Next run', stamp(hdr.next)), fact('Last run', stamp(hdr.last))].filter(Boolean);
+    var fx = [fact('How often', hdr.how), fact('Next run', stamp(hdr.next, hdr.zone)), fact('Last run', stamp(hdr.last, hdr.zone))].filter(Boolean);
     return h('section', { class: 'card c6-head-card', 'aria-label': 'Your schedule', 'data-state': hdr.state },
       h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'Your schedule' }), h('p', { class: 'sub', text: 'One schedule runs every check below that is on.' })),
         h('span', { class: 'c6-state', text: hdr.stateLabel })),

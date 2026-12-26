@@ -13,7 +13,7 @@
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect to copy this project into a Google Sheet you own. Citebase can only open sheets it made.' };
     return { tone: 'good', label: 'Connected',
-      sync: state.sheet ? 'Last export ' + CB.day(String(state.sheet.exported_at || '').slice(0, 10)) : 'No export yet. Choose Export to Google Sheets.',
+      sync: state.sheet ? 'Last export ' + CB.day(state.sheet.exported_at) : 'No export yet. Choose Export to Google Sheets.',
       detail: 'Each export updates the same sheet, so its link stays the same.' };
   }
   function safeSheetUrl(url) {

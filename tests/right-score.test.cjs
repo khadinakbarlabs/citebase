@@ -30,7 +30,7 @@ const round = (name, share, more) => ({snapshot: name, saved_on: '2026-12-01', p
 
 /* ---------- bars ---------- */
 test('a bar beside a percentage fills that part of its track, on every page', () => {
-  const CB = load(['compare.js', 'proof.js', 'page-models.js', 'home-data.js', 'first-result.js', 'answers-page.js']);
+  const CB = load(['days.js', 'compare.js', 'proof.js', 'page-models.js', 'home-data.js', 'first-result.js', 'answers-page.js']);
   assert.deepEqual([0, .005, .5, 1, 2].map(CB.compare.barWidth), ['0%', '1%', '50%', '100%', '100%']);
   const table = CB.answersPage.rivalsBoard(rivals), older = CB.proof.leaderboard(rivals, pct, () => null);
   for (const board of [table, older]) assert.deepEqual(cls(board, 'board-bar').map(n => n.style.width), ['57%', '50%', '0%']);
@@ -44,7 +44,7 @@ test('a bar beside a percentage fills that part of its track, on every page', ()
 /* ---------- competitors ---------- */
 async function competitors(d) {
   const body = h('div', {}), seen = [];
-  const CB = load(['compare.js', 'competitors.js'], {addBox: {guard: () => ({changed: () => false, saved() {}, discard() {}, stop() {}}), free() {}, unsure: () => false},
+  const CB = load(['days.js', 'compare.js', 'competitors.js'], {addBox: {guard: () => ({changed: () => false, saved() {}, discard() {}, stop() {}}), free() {}, unsure: () => false},
     loadingView: () => ({stop() {}}), work: async () => null, safeUrl: x => x});
   CB.competitorsUI.render(body, d, 'shop', {rivalsCard: got => { seen.push(got); return h('div', {class: 'ranking'}); }, gapCard: () => h('i', {}), aiCheck() {}});
   await settle();
@@ -65,7 +65,7 @@ test('a rival named as often as you is level, not behind', async () => {
 
 /* ---------- what a number counts ---------- */
 test('the share is said as a part of the answers, not as a number of questions', () => {
-  const CB = load(['compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'first-result.js']);
+  const CB = load(['days.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'first-result.js']);
   const d = {snapshots: [round('baseline', .31)], rivals};
   assert.match(CB.homeData.weekSentence(d), /^AI tools recommend you in 31% of their answers to buying questions\./);
   assert.match(CB.homeQueue.week(d, {}, Date.parse('2026-12-02T12:00:00Z'))[0].text, /recommended in 31% of answers to buying questions$/);
@@ -77,7 +77,7 @@ test('Home and Competitors say named beside a named share', () => {
   assert.match(read('competitors.js'), /stat\('AI names you'/);
 });
 test('the range under the big number is called likely, with one line on why, and named is never under recommended', () => {
-  const CB = load(['compare.js', 'home-data.js', 'home-queue.js', 'page-models.js', 'answers-page.js']);
+  const CB = load(['days.js', 'compare.js', 'home-data.js', 'home-queue.js', 'page-models.js', 'answers-page.js']);
   const card = (share, named) => CB.answersPage.leadCard({snapshots: [round('baseline', share, {rs_low: .16, rs_high: .44})],
     rivals: {brands: [{name: 'Acme', you: true, share: named}, {name: 'Gusto', share: .2}]}}, {}, () => {}).node;
   assert.equal(cls(card(.3, .5), 'c4-range')[0].textContent, 'Likely 16% to 44%');
@@ -88,7 +88,7 @@ test('the range under the big number is called likely, with one line on why, and
 
 /* ---------- one verdict ---------- */
 test('the first result never praises a place beside "AI tools do not recommend you yet"', () => {
-  const {firstResult} = load(['compare.js', 'home-data.js', 'first-result.js']);
+  const {firstResult} = load(['days.js', 'compare.js', 'home-data.js', 'first-result.js']);
   const line = (value, mine, theirs) => firstResult.model({snapshots: [round('baseline', value)], rivals: {brands: [{name: 'Acme', you: true, share: mine}, {name: 'Gusto', share: theirs}, {name: 'Deel', share: 0}]}}).line;
   assert.equal(line(.3, .5, .4), 'You are 1st of 3 brands. Great start.');
   assert.equal(line(.3, .5, .5), 'AI names you and Gusto most often of 3 brands.');
@@ -98,7 +98,7 @@ test('the first result never praises a place beside "AI tools do not recommend y
   assert.equal(line(0, .1, .4), 'Gusto is 1st. You are 2nd of 3 brands.');
 });
 test('two brands with one share have one place', () => {
-  const CB = load(['compare.js', 'page-models.js', 'home-data.js', 'first-result.js']);
+  const CB = load(['days.js', 'compare.js', 'page-models.js', 'home-data.js', 'first-result.js']);
   const tie = {brands: [{name: 'Acme', you: true, share: .5}, {name: 'Gusto', share: .5}, {name: 'Deel', share: .1}]};
   assert.deepEqual(plain(CB.pageModels.place(tie).rows.map(r => r.rank)), [1, 1, 3]);
   assert.equal(CB.pageModels.place(tie).text, 'You are 1st of 3. Gusto is level with you, named in 50% of answers.');
@@ -109,7 +109,7 @@ test('two brands with one share have one place', () => {
 const lost = {saved_on: '2026-12-01', positions: [[4, 14], [6, 12], [2, 2], [3, 3], [30, 9]].map(([before, now], i) => ({keyword: 'search ' + i, engine: 'google', before, now, checked_before: true}))};
 const clicks = (before, now) => ({start_date: '2026-11-03', end_date: '2026-11-30', rows: [], daily: [], totals: {clicks: now, impressions: 9}, previous: {start_date: '2026-10-06', end_date: '2026-11-02', totals: {clicks: before, impressions: 9}}});
 test('nothing that went down stands beside "All done"', () => {
-  const CB = load(['compare.js', 'search-data.js', 'home-data.js', 'home-queue.js']), {drops} = CB.homeData, ready = {snapshots: [{}], audits: [{}]};
+  const CB = load(['days.js', 'compare.js', 'search-data.js', 'home-data.js', 'home-queue.js']), {drops} = CB.homeData, ready = {snapshots: [{}], audits: [{}]};
   assert.deepEqual(plain(drops({ranks: lost}, null, null)), ['2 searches dropped off Google page one.']);
   assert.deepEqual(plain(drops({snapshots: [round('a', .34), round('b', .31)]}, null, null)), ['AI recommendations went down 3 points, to 31%.']);
   assert.deepEqual(plain(drops({audits: [{date: '2026-11-01', health_score: 90}, {date: '2026-12-01', health_score: 89}]}, null, null)), ['Site health went down 1 point, to 89.']);

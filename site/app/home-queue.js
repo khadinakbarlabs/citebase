@@ -66,7 +66,7 @@
     var actions = list(src.actions).filter(function (a) { return a && a.id && a.title; });
     function one(a, kind) {
       return { id: 'fix-' + a.id, record: a.id, group: 'fixes', kind: kind, title: a.title, where: pageOf(a.page_url), gain: '',
-        who: a.owner || '', when: String(a.updated_at || a.updated || '').slice(0, 10),
+        who: a.owner || '', when: CB.days.local(a.updated_at || a.updated),
         action: { label: kind === 'publish' ? 'Review and publish' : 'Review fix', section: 'todo', query: 'record=' + encodeURIComponent(a.id) } };
     }
     // Ready to publish: the same rule the publish buttons use (approved, with a page and new copy).
@@ -162,7 +162,7 @@
     var rows = [], owner = src.project || d;
     function add(at, text, who, tone) {
       var t = stamp(at);
-      if (t != null && text) rows.push({ at: t, day: String(at).slice(0, 10), text: text, who: who || '', tone: tone || '' });
+      if (t != null && text) rows.push({ at: t, day: CB.days.saved(at), text: text, who: who || '', tone: tone || '' });
     }
     list(src.runs).filter(function (r) { return r && r.startedAt && runBelongs(r, owner); }).forEach(function (r) {
       // Who started it shows only when the run record says so.
@@ -188,17 +188,15 @@
   // Each block carries a plain-words label for people who cannot see the colour.
   function strip(d, src, now, days) {
     days = days || QUEUE_RULES.stripDays;
-    var end = new Date(now), top = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()), seen = {};
+    var seen = {};
     weekRecords(d, src).forEach(function (r) {
       var cur = seen[r.day];
       if (r.tone === 'bad') seen[r.day] = 'bad'; else if (!cur) seen[r.day] = 'ok';
     });
-    var out = [];
-    for (var i = days - 1; i >= 0; i--) {
-      var day = new Date(top - i * DAY_MS).toISOString().slice(0, 10), state = seen[day] || 'none';
-      out.push({ day: day, state: state, label: state === 'bad' ? 'a check failed' : state === 'ok' ? 'saved' : 'nothing saved' });
-    }
-    return out;
+    return CB.days.last(days, now).map(function (day) {
+      var state = seen[day] || 'none';
+      return { day: day, state: state, label: state === 'bad' ? 'a check failed' : state === 'ok' ? 'saved' : 'nothing saved' };
+    });
   }
   // One calm sentence for the all-done state, or '' when nothing is known.
   function weekSummary(rows) {

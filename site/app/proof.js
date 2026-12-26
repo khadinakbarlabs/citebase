@@ -6,7 +6,7 @@
   var h = CB.h;
 
   function time(value) {
-    var t = Date.parse(String(value || '').slice(0, 10) + 'T00:00:00Z');
+    var t = Date.parse(CB.days.local(value).slice(0, 10) + 'T00:00:00Z');
     return Number.isFinite(t) ? t : null;
   }
   function label(value) {
@@ -42,7 +42,7 @@
     function add(date, text) {
       var t = time(date), key = String(text || '').trim().toLowerCase();
       if (t == null || !key || seen.has(key)) return;
-      var item = { date: String(date).slice(0, 10), t: t, text: String(text).trim() };
+      var item = { date: CB.days.local(date).slice(0, 10), t: t, text: String(text).trim() };
       if (out.some(function (o) { return sameChange(o, item); })) return;
       seen.add(key);
       out.push(item);

@@ -206,10 +206,10 @@
         h('span', { class: 'portfolio-score' }, h('b', { text: String(score) }), h('span', { text: '/100' }),
           Number.isInteger(p.pages_checked) ? h('small', { class: 'portfolio-pages', text: CB.pagesRead(p.pages_checked) }) : null,
           h('meter', { min: '0', max: '100', low: '60', high: '80', optimum: '100', value: String(score), 'aria-hidden': 'true' }))),
-      cell('Last site audit', p.last_site_check ? h('time', { datetime: p.last_site_check, text: day(p.last_site_check) }) :
+      cell('Last site audit', p.last_site_check ? h('time', { datetime: p.last_site_check, text: day(CB.days.saved(p.last_site_check)) }) :
         h('span', { class: 'portfolio-missing', text: score === null ? 'None saved' : 'Date unavailable' })),
       cell('AI checks', h('span', { class: 'portfolio-rounds' }, h('b', { text: String(p.rounds || 0) }),
-        p.last_round_saved ? h('small', { text: short(p.last_round_saved), title: day(p.last_round_saved) }) : null)),
+        p.last_round_saved ? h('small', { text: short(CB.days.saved(p.last_round_saved)), title: day(CB.days.saved(p.last_round_saved)) }) : null)),
       h('td', { class: 'portfolio-links' }, h('div', { role: 'group', 'aria-label': 'Open sections for ' + name },
         section('site', 'Site audit'), section('answers', 'AI answers'), section('todo', 'To-do'))));
   }
@@ -1137,7 +1137,7 @@
       CB.flows.checkSite(project, website, route);
     } });
     body.appendChild(h('header', { class: 'audit-heading' }, h('div', {}, h('h2', { text: 'Site audit' }),
-      h('p', { text: aud ? 'Last checked ' + day(aud.date) + (Number.isInteger(aud.pages_checked) ?
+      h('p', { text: aud ? 'Last checked ' + day(CB.days.saved(aud.date)) + (Number.isInteger(aud.pages_checked) ?
         ' · ' + aud.pages_checked + (aud.pages_checked === 1 ? ' page checked' : ' pages checked') : '') :
         'Check how search engines and AI assistants can read your website.' })), run));
     if (!aud) {

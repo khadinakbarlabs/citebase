@@ -265,8 +265,8 @@
   function weekCard(rows, days) {
     var latest = rows[0];
     return h('section', { class: 'card home-week', 'aria-labelledby': 'home-week-h' },
-      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-week-h', text: 'This week' }),
-        h('p', { class: 'sub', text: 'The last 14 days. A tick means something was saved. A red mark means a check failed.' })),
+      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-week-h', text: 'Last 14 days' }),
+        h('p', { class: 'sub', text: 'A tick means something was saved. A red mark means a check failed.' })),
         h('div', { class: 'tools' }, h('a', { class: 'ext', href: '#/activity', text: 'See all' }))),
       h('ul', { class: 'home-strip', 'aria-label': 'Last 14 days' }, days.map(function (day) {
         var said = CB.short(day.day) + ': ' + day.label;
@@ -275,7 +275,7 @@
       h('ul', { class: 'home-week-list' }, h('li', { class: latest.tone ? 'tone-' + latest.tone : null },
         latest.who ? h('span', { class: 'home-week-who', text: latest.who }) : null,
         h('span', { class: 'home-week-text', text: latest.text }),
-        h('time', { class: 'home-week-at', datetime: new Date(latest.at).toISOString(), text: CB.short(new Date(latest.at).toISOString().slice(0, 10)) }))));
+        h('time', { class: 'home-week-at', datetime: new Date(latest.at).toISOString(), text: CB.short(latest.day) }))));
   }
 
   /* ---------- "Ask your assistant": ready prompts to copy ---------- */
@@ -393,9 +393,9 @@
     });
   }
 
-  // The sample projects are dated in the future, so their week ends on their own latest check.
+  // The sample projects are dated in the future, so their week ends at noon of their own latest check.
   function today(d) {
-    var latest = CB.demo ? Date.parse(String(HD.latestDate(d) || '').slice(0, 10) + 'T23:59:59Z') : NaN;
+    var latest = CB.demo ? Date.parse((HD.latestDate(d) || '') + 'T12:00:00') : NaN;
     return Number.isFinite(latest) ? Math.max(Date.now(), latest) : Date.now();
   }
   // The project on Home now and a promise of its big falls, so the alerts line lower down never says "No alerts" beside one.
@@ -403,7 +403,7 @@
   function fallsOf(slug) { return onScreen && onScreen.slug === slug ? onScreen.falls : Promise.resolve([]); }
   function render(body, d, slug, ctx) {
     ctx = Object.assign({ slug: slug, run: {} }, ctx || {});
-    var scores = HD.scores(d), when = HD.latestDate(d);
+    var scores = HD.scores(d), when = CB.days.saved(HD.latestDate(d)), age = CB.days.ago(when, today(d));
     var name = (d.brand && d.brand.name) || slug, yard = HQ.yardstick(d), state = { queue: null, next: null };
     scores[0] = Object.assign({}, scores[0], { yard: yard });
     function openAsk() {
@@ -413,7 +413,7 @@
     var hasNumbers = scores.some(function (sc) { return sc.has; });
     var ask = h('button', { type: 'button', class: 'btn small ghost home-copy home-ask', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask your assistant' }));
     body.appendChild(h('header', { class: 'home-head' },
-      h('div', {}, h('p', { class: 'home-eyebrow', text: 'This week' + (when ? ' · last check ' + CB.day(when) : '') }),
+      h('div', {}, h('p', { class: 'home-eyebrow', text: age ? 'Last check ' + CB.day(when) + ', ' + age : 'This week' + (when ? ' · last check ' + CB.day(when) : '') }),
         h('h2', { class: 'home-title' + (hasNumbers ? ' sr-only' : ''), text: HD.weekSentence(d, scores) }),
         hasNumbers ? null : h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
       ask));

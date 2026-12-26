@@ -104,7 +104,7 @@
   function nextRound(snapshots, now) {
     var taken = list(snapshots).map(function (s) { return s.snapshot; });
     if (!taken.length) return 'baseline';
-    var day = now.toISOString().slice(0, 10), name = day, n = 2;
+    var day = CB.days.today(now), name = day, n = 2;
     while (taken.indexOf(name) >= 0) name = day + '-' + n++;
     return name;
   }

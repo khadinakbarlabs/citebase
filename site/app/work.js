@@ -519,7 +519,7 @@
       missing = [list.left_out ? (list.left_out === 1 ? 'One to-do' : list.left_out + ' to-dos') + ' could not be read. Nothing was deleted.' : '',
         list.not_listed ? 'The ' + list.not_listed + ' oldest finished to-dos are not in this list. The project download holds them.' : ''].filter(Boolean).join(' ');
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
-      const today = new Date().toISOString().slice(0, 10);
+      const today = CB.days.today();
       const targets = await publishTargets(project, list.actions || []);
       return (list.actions || []).map((item, order) => ({...item, _order:order,
         _tags:CB.actionTags.describe(item, byId.get(item.finding_id), today)}))

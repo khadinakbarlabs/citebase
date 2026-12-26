@@ -178,7 +178,7 @@ def check_demo_queue(page, base):
     worked = page.get_by_role("region", name="What worked")
     expect(worked).to_contain_text("AI recommendations rose 8 points by the next check")
     expect(worked).to_contain_text("does not prove the change caused it")
-    expect(page.get_by_role("heading", name="This week", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Last 14 days", exact=True)).to_be_visible()
     fits_viewport(page)
 
     # "Review all" opens the first email; it never approves anything.

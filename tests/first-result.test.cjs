@@ -11,7 +11,7 @@ function load(storage) {
   const window = {CB: {hasProjectWork: true, h: () => ({}), s: () => ({})}, addEventListener() {}, matchMedia: () => ({matches: false, addEventListener() {}})};
   const context = vm.createContext({window, document, localStorage: storage});
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/appearance.js'), 'utf8'), context, {filename: 'appearance.js'});
-  for (const file of ['demo.js', 'nav-map.js', 'compare.js', 'home-data.js', 'first-result.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'home-data.js', 'first-result.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;

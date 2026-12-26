@@ -34,7 +34,7 @@ def mount(page, report, failing=False, google=False):
     page.add_style_tag(path=str(ROOT / "site/appearance.css"))
     for css in ("app.css", "journey.css", "search.css"):
         page.add_style_tag(path=str(ROOT / "site/app" / css))
-    for script in ("core.js", "journey.js", "search-data.js", "search.js", *(("icons.js", "feedback.js", "connect-steps.js", "google.js") if google else ())):
+    for script in ("core.js", "days.js", "journey.js", "search-data.js", "search.js", *(("icons.js", "feedback.js", "connect-steps.js", "google.js") if google else ())):
         page.add_script_tag(path=str(ROOT / "site/app" / script))
     if google:
         page.evaluate(ENDED)

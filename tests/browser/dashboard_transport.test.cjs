@@ -58,6 +58,7 @@ async function tab(reply, options = {}) {
       return reply(request, requests);
     }});
   vm.runInContext(source('core.js'), context);
+  vm.runInContext(source('days.js'), context);
   const cb = window.CB;
   const signedOut = [];
   cb.onSignedOut = message => { signedOut.push(message); cb.forget(); };
