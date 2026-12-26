@@ -13,6 +13,7 @@ const gbpEnabled=()=>process.env.CITEBASE_GOOGLE_GBP_ENABLED==='1';
 const {indexReport}=require('./_lib/google-indexing');
 const sheets=require('./_lib/google-sheets');
 const {docsAction}=require('./_lib/google-docs');
+const {busy,client,plainly}=require('./_lib/google-busy');
 const signIn=require('./_lib/connect-return');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 const tokenUrl='https://oauth2.googleapis.com/token';
@@ -120,7 +121,12 @@ module.exports=async function(req,res){
   if(body.action==='disconnect'){await save({});return json(200,{disconnected:true,googlePermissionRevoked:false});}
   if(!conn?.refresh)return json(409,{error:'Connect your Google account.'});
   // Google answers 400 or 401 when the saved sign-in was removed or ran out: say so, so the page can offer "Sign in again".
-  const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh}).catch(error=>{if(error?.status===400||error?.status===401)return null;throw error;});
+  const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh}).catch(error=>{
+   if(error?.status===400||error?.status===401)return null;
+   if(service==='docs'||service==='sheets')return {unreachable:true};
+   throw error;
+  });
+  if(token?.unreachable)return json(503,{error:busy('Google')});
   if(!token)return json(409,{error:'Your Google sign-in ended. Sign in again.',expired:true});
   if(!token.access_token)throw Error('Grant expired');
   const google=(url,payload)=>request(url,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined});
@@ -167,8 +173,11 @@ module.exports=async function(req,res){
   };
   if(service==='docs'){
    if(!token.scope?.split(' ').includes(scopes.docs))return json(403,{error:'Reconnect Google Docs and allow Citebase to make its own docs.'});
-   try{return json(200,await docsAction(body,{work,google,requireActive}));}
-   catch(error){return json(409,{error:error.userMessage||'Could not finish this Google Docs step. Try again, or reconnect Google Docs.'});}
+   try{return json(200,await docsAction(body,{work,google:client(token.access_token),requireActive}));}
+   catch(problem){
+    const error=plainly(problem),{status=409,expired,gone,unsure,look,google_doc}=error;
+    return json(error.userMessage?status:409,{error:error.userMessage||error.message,expired,gone,unsure,look,google_doc});
+   }
   }
   if(service==='gmail'){
    if(body.action!=='send'||!token.scope?.split(' ').includes(scopes.gmail))return json(403,{error:'Reconnect Gmail and approve sending this saved draft.'});

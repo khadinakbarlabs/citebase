@@ -51,7 +51,7 @@ ROUTES = (
     ("GET", "content-drafts", "content_drafts_list", None), ("POST", "content-drafts", "content_draft_save", None),
     ("PATCH", "content-drafts/{item}", "content_draft_save", "id"),
     ("GET", "google-docs/source", "doc_draft_get", None), ("POST", "google-docs/links", "doc_link_save", None),
-    ("POST", "google-docs/imports", "doc_import_save", None),
+    ("POST", "google-docs/imports", "doc_import_save", None), ("POST", "google-docs/put-back", "doc_put_back", None),
 )
 
 

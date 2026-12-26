@@ -126,7 +126,7 @@ TOOL_TEXT = {
         "Project pages, briefs and actions",
         "Work on pages and to-dos for a saved project: actions_list, action_save, action_recheck, brief_get, "
         "brief_save, page_inspect, content_drafts_list, content_draft_save, doc_draft_get, doc_link_save, "
-        "doc_import_save, offers_list, offer_dismiss and offer_measure_record. Use when fixing or writing a page. "
+        "doc_import_save, doc_put_back, offers_list, offer_dismiss and offer_measure_record. Use when fixing or writing a page. "
         "Not a publisher: nothing goes live without the user's yes. Returns the project, operation and result. "
         "No Citebase fee."),
     "project_outreach": (
