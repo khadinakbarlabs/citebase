@@ -128,6 +128,19 @@ async def require_prospect(store, slug, pid):
     return row
 
 
+async def open_handoff(store, key, row, draft):
+    """The version of an earlier email nobody answered for yet, or None. Before 0.5.21 a draft could be changed while its
+    email was still unconfirmed, so the question can belong to another text than the one that stands here now."""
+    prefix = key + ".dispatch."
+    known = (row.get("closedDraftVersion"), (draft or {}).get("version"))
+    versions = sorted({name[len(prefix):].split(".v.", 1)[0] for name in await store.private.keys(prefix)} - set(known))
+    slots = await asyncio.gather(*(store.read(prefix + version) for version in versions))
+    waiting = [(slot.get("sentAt") or "", version) for version, slot in zip(versions, slots)
+               if slot and slot.get("status") == OPEN_HANDOFF]
+    last = row.get("lastContact") or ""  # an email that somebody noted later has answered the question
+    return max((pair for pair in waiting if pair[0] >= last), default=(None, None))[1]
+
+
 async def handoff_of(store, key, row, draft):
     """'unconfirmed' while nobody knows whether this version went out, 'unrecorded' when it did and that is not saved yet."""
     if not draft or row.get("closedDraftVersion") == draft.get("version"):
@@ -142,8 +155,9 @@ async def view(store, slug, row):
     key = prospect_key(slug, row["id"])
     host = row["email"].rsplit("@", 1)[1].lower().split(".")
     parents = [".".join(host[i:]) for i in range(len(host) - 1)]  # a block on example.com covers mail.example.com
-    blocked, draft, citation, *domain_blocked = await asyncio.gather(
-        store.private.get("suppressed." + row["id"]), store.read(key + ".draft"), store.private.get(key + ".citation"),
+    blocked, asked, draft, citation, *domain_blocked = await asyncio.gather(
+        store.private.get("suppressed." + row["id"]), held(store, row), store.read(key + ".draft"),
+        store.private.get(key + ".citation"),
         *(store.private.get(domain_block_key(d)) for d in parents))
     blocked = blocked or next((b for b in domain_blocked if b), None)
     if draft:
@@ -155,7 +169,9 @@ async def view(store, slug, row):
         handoff = await handoff_of(store, key, row, draft)
         draft = {**work_actions.visible(draft), "approved": usable, **({"handoff": handoff} if handoff else {})}
         draft.pop("approval", None)
-    return {**work_actions.visible(row), "suppressed": bool(blocked), "citationVerified": bool(isinstance(citation, dict) and citation.get("email") == row["email"]), "draft": draft}
+    waits = {"hold": asked} if asked and not blocked and row["outcome"] != "declined" else {}
+    return {**{k: v for k, v in work_actions.visible(row).items() if k != "hold"}, **waits, "suppressed": bool(blocked),
+            "citationVerified": bool(isinstance(citation, dict) and citation.get("email") == row["email"]), "draft": draft}
 
 
 def readable(row):
@@ -175,6 +191,25 @@ async def rows_for(store, slug, left_out=None):
             left_out.extend(key for key, row in zip(keys[start:start + 12], rows) if not readable(row))
         results.extend(await asyncio.gather(*(view(store, slug, row) for row in rows if readable(row))))
     return results
+
+
+def hold_key(pid):
+    """A reply that may ask to stop holds the emails of every project, like the do-not-contact list."""
+    return "hold." + pid
+
+
+async def held(store, row):
+    """The reply somebody has to read before anything more goes to this person, or None. The contact's own note only
+    counts while the account has none: after a backup came back in another account."""
+    note = await store.private.get(hold_key(row["id"]))
+    if isinstance(note, dict) and note:
+        return note if note.get("reason") else None
+    return row.get("hold")
+
+
+async def hold(store, pid, reply):
+    """Nothing more goes to this person until somebody read their reply. `reply` None: it was read."""
+    await store.private.set(hold_key(pid), reply or {"read": today_utc().isoformat()})
 
 
 async def suppress(store, pid, reason):

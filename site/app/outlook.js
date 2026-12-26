@@ -74,6 +74,7 @@
     var words = r.added ? [many(r.added, 'new reply', 'new replies') + ' saved.'] : r.left ? [] : [r.checked ? 'No new replies.' : 'No emails sent from Outlook yet.'];
     if (r.stopped) words.push(many(r.stopped, 'person', 'people') + ' will get no more emails.');
     if (r.to_read) words.push(many(r.to_read, 'reply', 'replies') + ' may ask you to stop. Read ' + (r.to_read === 1 ? 'it' : 'them') + ' before you write again.');
+    if (r.unreadable) words.push('Outlook could not open ' + many(r.unreadable, 'conversation', 'conversations') + '. Read those in Outlook yourself.');
     if (r.left) words.push((r.busy ? 'Outlook stopped answering. ' : '') + many(r.left, 'conversation is', 'conversations are') + ' not read yet. Check again to go on.');
     return words.join(' ');
   }

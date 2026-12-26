@@ -38,6 +38,10 @@ GROUPED = re.compile(r"(\d{1,3}(?:([ '])\d{3})(?:\2\d{3})*)(?:([.,])(\d+))?")
 THOUSANDS = {".": re.compile(r"\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?"), ",": re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?")}
 
 
+SEP_LINE = re.compile(r'"?sep=([,;\t])"?', re.IGNORECASE)
+NUMBERED = re.compile(r"\s*#\s*[,;\t]")  # a heading that calls its first column #
+
+
 def style_of(value: Any) -> dict[str, str]:
     """The answer to an earlier question, checked."""
     if value in (None, {}):
@@ -54,15 +58,19 @@ def style_of(value: Any) -> dict[str, str]:
 
 # ---------------------------------------------------------------- the table
 def read_table(text: Any, what: str) -> list[dict]:
-    """Rows of a pasted export (comma, semicolon or tab). Comment lines, blank lines and repeated heading lines are skipped."""
+    """Rows of a pasted export (comma, semicolon or tab). Blank lines, repeated heading lines and comment lines are skipped.
+    Under the heading a line with # is only a comment when it has fewer cells than the heading: people search for #1 too."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError(f"Paste the {what} as text (CSV), with a header row.")
     if len(text) > MAX_CHARS:
         raise ValueError(f"That export is too long (limit {MAX_CHARS:,} characters, this one has {len(text):,}). Export fewer rows.")
-    lines = [ln for ln in text.lstrip("\ufeff").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    lines = [ln for ln in text.lstrip("\ufeff").splitlines() if ln.strip()]
+    told = SEP_LINE.fullmatch(lines[0].strip()) if lines else None  # Excel's own first line
+    first = next((n for n, ln in enumerate(lines) if not (n == 0 and told) and (not ln.lstrip().startswith("#") or NUMBERED.match(ln))), len(lines))
+    lines = lines[first:]
     if len(lines) < 2:
         raise ValueError("The export needs a header row and at least one row of data.")
-    delimiter = max(("\t", ",", ";"), key=lambda d: lines[0].count(d))
+    delimiter = told[1] if told else max(("\t", ",", ";"), key=lambda d: lines[0].count(d))
     try:
         table = [[c.strip() for c in cells] for cells in csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)]
     except (csv.Error, OverflowError):
@@ -70,8 +78,10 @@ def read_table(text: Any, what: str) -> list[dict]:
                          "broken. Export it again as plain CSV.") from None
     head, rows = _unique(table[0]), []
     for number, cells in enumerate(table[1:], 2):
-        if cells == table[0]:
+        if cells == table[0] or (cells[0].startswith("#") and len(cells) < len(head)):
             continue
+        if len(cells) == len(head) + 1 and not cells[0] and headings.plain(cells[-1]) in headings.TOTALS:
+            cells = [cells[-1], *cells[1:-1]]  # Google Analytics writes the name of its total line behind the last column
         if any(cells[len(head):]):
             raise ValueError(f"Line {number} has more cells than the heading line, so its numbers would land in the wrong "
                              "columns. This happens when a comma is used inside numbers and also between columns. Save the "
@@ -273,6 +283,9 @@ def _iso(year: int, month: int, day: int = 1) -> str | None:
 def _date(value: Any):
     """'2026-11', or (first, second, year, separator) for a date such as 03/11/2026, or None."""
     text = re.sub(r"(?<=\d)[T ]\d{1,2}:\d{2}.*$", "", " ".join(unicodedata.normalize("NFKC", str(value if value is not None else "")).split()))
+    if span := re.fullmatch(r"(\d{4}-\d{2}-\d{2}) ?(?:-|–|to|/) ?(\d{4}-\d{2}-\d{2})", text):  # one week: its month, when that is one month
+        start, end = _date(span[1]), _date(span[2])
+        return start if start == end else None
     if m := re.fullmatch(r"(\d{4})()(\d{2})(\d{2})?", text) or re.fullmatch(r"(\d{4})([-/.])(\d{1,2})(?:\2(\d{1,2}))?", text):
         return _iso(int(m[1]), int(m[3]), int(m[4] or 1))
     if m := re.fullmatch(r"(\d{1,2})[/.-](\d{4})", text):

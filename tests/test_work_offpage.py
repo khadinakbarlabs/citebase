@@ -276,7 +276,7 @@ class SendFlowTests(unittest.IsolatedAsyncioTestCase):
         pid, args, claim = await self.claimed()
         open_one = await citation.execute("alpha", "outreach_status", args)
         self.assertTrue(open_one.pop("handedOverAt"))
-        self.assertEqual(open_one, {"status": "claimed", "claimId": claim, "recorded": False})
+        self.assertEqual(open_one, {"status": "claimed", "claimId": claim, "recorded": False, "onItsWay": True})
         await self.backend.set(storage.key("alpha", "gmail-receipt", claim), {
             "provider": "gmail", "prospectId": pid, "claimId": claim, "version": args["version"],
             "status": "provider_accepted", "messageId": "gm1", "sentAt": "2026-12-07T09:00:00.000Z"})

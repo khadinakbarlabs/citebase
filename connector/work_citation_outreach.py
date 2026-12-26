@@ -310,6 +310,12 @@ def age(current):
         return None
 
 
+def on_its_way(current):
+    """Handed over so short ago that the mail service can still be sending it."""
+    seconds = age(current)
+    return seconds is not None and seconds < JUST_SENT
+
+
 async def release(backend, store, base, project, slot, current, data):
     """The email did not go out: because the mail service refused it, or on the person's own word (then it stays counted)."""
     pid, version = data.get('prospectId'), data.get('version')
@@ -326,7 +332,7 @@ async def release(backend, store, base, project, slot, current, data):
         return {'status': 'unclaimed', 'counted': False}
     if data.get('notSent') is not True:
         raise ValueError("Look in your Sent folder first. Send notSent: true only when the email is not there.")
-    if (seconds := age(current)) is not None and seconds < JUST_SENT:
+    if on_its_way(current):
         raise ValueError("This email was handed over a moment ago and can still be on its way. Look again in two minutes.")
     await put_back(store, base, slot, current, 'person', uncount=False)
     return {'status': 'unclaimed', 'counted': True}
@@ -396,7 +402,8 @@ async def handoff_status(backend, store, base, project, current, pid, version):
         return {'status': 'sent_by_person', **known}
     if refusal := await provider_refusal(backend, project, pid, version, current['claimId']):
         return {'status': 'refused', **known, 'reason': str(refusal.get('reason') or '')[:300]}
-    return {'status': 'claimed', **known, **({'handedOverAt': current['claimedAt']} if current.get('claimedAt') else {})}
+    return {'status': 'claimed', **known, 'onItsWay': on_its_way(current),
+            **({'handedOverAt': current['claimedAt']} if current.get('claimedAt') else {})}
 
 
 def stopped(row, draft, evidence, version):
@@ -498,7 +505,13 @@ async def execute(project, operation, data):
         slot = key + '.dispatch.' + version
         current = await store.read(slot)
         if operation == 'outreach_status':
-            return await handoff_status(backend, store, base, project, current, pid, version)
+            state = await handoff_status(backend, store, base, project, current, pid, version)
+            row = await store.read(key)
+            earlier = await outreach.open_handoff(store, key, row, {'version': version}) if row and state['status'] == 'unclaimed' else None
+            if not earlier:
+                return state
+            slot = await store.read(key + '.dispatch.' + earlier)
+            return {**await handoff_status(backend, store, base, project, slot, pid, earlier), 'version': earlier}
         if operation == 'outreach_finish':
             return await finish(backend, store, base, project, slot, current, data)
         if operation == 'outreach_release':
@@ -509,6 +522,8 @@ async def execute(project, operation, data):
             raise ValueError("This email was handed to your mail before. Look in your Sent folder, then say here if it went out.")
         row = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
         draft = row.get('draft') or {}
+        if await outreach.open_handoff(store, key, row, draft):
+            raise ValueError("An earlier email to this person may have gone out. Look in your Sent folder, then say here if it did.")
         evidence = await store.private.get(key + '.citation')
         if reason := stopped(row, draft, evidence, version):
             raise ValueError(reason)

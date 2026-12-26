@@ -146,19 +146,24 @@ async def apply(store, base, reply, provider, today):
     if not row:
         return "skipped", "No saved prospect matches this reply. Use the prospectId from replies_to_check."
     row = await outreach.view(store, base, row)
-    if row["outcome"] == "new":
+    stops = reply["classification"] in SUPPRESSING  # always counts, also when nobody knew that the email went out
+    if row["outcome"] == "new" and not stops:
         return "skipped", "Citebase has no sent email for this prospect yet."
     if not same_sender(reply, row):
         return "skipped", "The sender is not this prospect or someone at the same site."
     saved = await replies_for(store, base, pid)
     if any(r["messageId"] == reply["messageId"] for r in saved):
-        return "duplicate", "Already saved."
+        if not stops or row["suppressed"]:
+            return "duplicate", "Already saved."
+        saved = [r for r in saved if r["messageId"] != reply["messageId"]]  # read again, and it does say stop
     record = {**reply, "prospectId": pid, "source": SOURCE, "provider": provider, "observedOn": today.isoformat()}
     newest = reply["receivedDate"] >= ((row.get("lastReply") or {}).get("date") or "")
     system = {"lastReply": {"date": reply["receivedDate"], "classification": reply["classification"],
                             "source": SOURCE, "observedOn": today.isoformat()}} if newest else None
-    outcome = next_outcome(row, reply["classification"]) if newest or reply["classification"] in SUPPRESSING else None
-    if reply["classification"] in SUPPRESSING and not outcome and not row["suppressed"]:
+    outcome = next_outcome(row, reply["classification"]) if newest or stops else None
+    if reply["classification"] == "unsubscribe" and reply["from"] != row["email"]:  # a colleague answered for them
+        await outreach.suppress(store, outreach.prospect_id(reply["from"]), CLASSIFICATIONS["unsubscribe"])
+    if stops and not outcome and not row["suppressed"]:
         # A contact whose link is live keeps that result. The wish to be left alone counts all the same.
         await outreach.suppress(store, pid, CLASSIFICATIONS[reply["classification"]])
     if system or outcome:

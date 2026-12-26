@@ -327,6 +327,12 @@ class TakenBack(Sending):
         draft = await self.approved(pid)
         claim = (await self.claim(pid, draft))["claimId"]
         await self.work("outreach_finish", prospectId=pid, version=draft["version"], claimId=claim, sentByMe=True)
+        back = (await self.work("outreach_undo", prospectId=pid, version=draft["version"]))["prospect"]
+        self.assertEqual((back["outcome"], back["draft"]["handoff"]), ("new", "unconfirmed"))  # it can still be on its way
+        with self.assertRaisesRegex(ValueError, "handed to your mail before"):
+            await self.claim(pid, draft)
+        await self.later(pid, draft)
+        await self.work("outreach_finish", prospectId=pid, version=draft["version"], claimId=claim, sentByMe=True)
         await self.work("outreach_undo", prospectId=pid, version=draft["version"])
         self.assertEqual((await self.row(pid))["outcome"], "new")
         await self.send(pid, draft)
@@ -446,6 +452,125 @@ class Replies(Sending):
         self.day = DAY + dt.timedelta(days=9)
         await self.work("outlook_replies_save", replies=[self.reply(pid, "unsubscribe", "2026-12-14", 2), self.reply(pid, "other", "2026-12-09", 1)])
         self.assertEqual((await self.row(pid))["outcome"], "opted_out")
+
+
+    async def test_an_unclear_reply_holds_the_emails_of_every_project(self):
+        pid, _ = await self.answered("maybe_stop")
+        await self.contact(project="bravo")
+        self.day = DAY + dt.timedelta(days=45)  # so long ago that the other project would not ask about it
+        draft = await self.approved(pid, "bravo")
+        self.assertEqual((await self.row(pid, "bravo"))["hold"]["reason"], "maybe_stop")
+        self.assertIn("may ask you to stop", (await self.work("outreach_prepare", "bravo", prospectId=pid, version=draft["version"]))["hold"])
+        with self.assertRaisesRegex(ValueError, "may ask you to stop"):
+            await self.claim(pid, draft, "bravo", anyway=True)
+        await self.work("reply_decide", "bravo", prospectId=pid, stop=False)
+        self.assertNotIn("hold", await self.row(pid))
+        self.assertNotIn("hold", await self.row(pid, "bravo"))
+        await self.claim(pid, draft, "bravo")
+
+    async def test_stop_said_in_one_project_ends_the_question_everywhere(self):
+        pid, _ = await self.answered("maybe_stop")
+        await self.contact(project="bravo")
+        await self.work("reply_decide", "bravo", prospectId=pid, stop=True)
+        for project in ("alpha", "bravo"):
+            row = await self.row(pid, project)
+            self.assertEqual((row["suppressed"], "hold" in row), (True, False), project)
+
+    async def test_a_hold_in_a_backup_counts_until_the_account_knows_better(self):
+        pid, _ = await self.answered("maybe_stop")
+        await self.private.delete(outreach.hold_key(pid))
+        self.assertEqual((await self.row(pid))["hold"]["reason"], "maybe_stop")
+        with self.assertRaisesRegex(ValueError, "may ask you to stop"):
+            await self.claim(pid, await self.approved(pid, extra="again"))
+
+    async def test_a_stop_that_an_earlier_version_overlooked_is_caught_up_once(self):
+        for old, now in (("other", "unsubscribe"), ("bounced", "bounced"), ("other", "maybe_stop")):
+            pid = await self.contact(f"{old}-{now}@{old}-{now}.org")
+            await self.send(pid, await self.approved(pid))
+            key = self.base() + ".outlook-replies"
+            await self.private.set(key, {"replies": [{**self.reply(pid, old), "source": "outlook"}]})
+            saved = await self.work("outlook_replies_save", replies=[self.reply(pid, now)])
+            row = await self.row(pid)
+            self.assertEqual((saved["added"], row["suppressed"], "hold" in row), (0, now != "maybe_stop", now == "maybe_stop"), now)
+            self.assertEqual((await self.private.get(key))["replies"][0]["classification"], now)
+            if now == "maybe_stop":  # read and answered: the same reply does not ask again
+                await self.work("reply_decide", prospectId=pid, stop=False)
+                await self.work("outlook_replies_save", replies=[self.reply(pid, now)])
+                self.assertNotIn("hold", await self.row(pid))
+
+    async def test_a_colleague_who_says_stop_is_left_alone_too(self):
+        pid = await self.contact("editor@example.org")
+        await self.send(pid, await self.approved(pid))
+        await self.work("outlook_replies_save", replies=[{**self.reply(pid, "unsubscribe"), "from": "jane@example.org"}])
+        for address in ("editor@example.org", "jane@example.org"):
+            row = (await self.work("prospect_save", "bravo", **{**PROSPECT, "email": address}))["prospect"]
+            self.assertTrue(row["suppressed"], address)
+        other = await self.contact("ann@other.org")
+        await self.send(other, await self.approved(other))
+        await self.work("outlook_replies_save", replies=[{**self.reply(other, "bounced", number=7), "from": "mailer-daemon@other.org"}])
+        self.assertIsNone(await self.private.get("suppressed." + outreach.prospect_id("mailer-daemon@other.org")))
+
+    async def test_a_noted_stop_counts_whatever_the_contact_looked_like(self):
+        noted = {"from": "ali@example.org", "receivedDate": "2026-12-07", "messageId": "a1"}
+        pid = await self.contact()  # nobody knew that an email went out
+        self.assertEqual(len((await self.work("replies_import", replies=[{**noted, "prospectId": pid, "classification": "other"}]))["skipped"]), 1)
+        await self.work("replies_import", replies=[{**noted, "prospectId": pid, "classification": "unsubscribe"}])
+        self.assertTrue((await self.row(pid))["suppressed"])
+
+    async def test_a_reply_that_is_read_again_and_does_say_stop_counts(self):
+        pid = await self.contact()
+        await self.send(pid, await self.approved(pid))
+        for kind in ("other", "unsubscribe", "unsubscribe"):
+            await self.work("replies_import", replies=[{"prospectId": pid, "from": "ali@example.org", "receivedDate": "2026-12-07",
+                                                        "messageId": "a1", "classification": kind}])
+        self.assertTrue((await self.row(pid))["suppressed"])
+
+
+class EarlierEmail(Sending):
+    async def changed_while_open(self):
+        """An earlier version let people change a draft whose email nobody was sure about."""
+        pid = await self.contact()
+        first = await self.approved(pid)
+        claim = (await self.claim(pid, first))["claimId"]
+        await self.later(pid, first)
+        store = await outreach.Records.open(self.backend, "old", {})
+        key = outreach.prospect_key(self.base(), pid) + ".draft"
+        saved = await store.read(key)
+        await store.write(key, {"expected_revision": saved["revision"]}, saved, {
+            **saved, "version": "c" * 32, "approval": {"version": "c" * 32, "expiresAt": "2099-01-01T00:00:00+00:00"}})
+        return pid, first, claim, (await self.row(pid))["draft"]
+
+    async def test_the_question_about_it_comes_first(self):
+        pid, first, claim, now = await self.changed_while_open()
+        self.assertNotEqual(first["version"], now["version"])
+        for op in ("outreach_prepare", "outreach_claim"):
+            data = self.exact(pid, now) if op == "outreach_claim" else {"prospectId": pid, "version": now["version"]}
+            with self.assertRaisesRegex(ValueError, "earlier email to this person may have gone out"):
+                await self.work(op, **data)
+        state = await self.work("outreach_status", prospectId=pid, version=now["version"])
+        self.assertEqual((state["status"], state["version"], state["claimId"], state["onItsWay"]), ("claimed", first["version"], claim, False))
+
+    async def test_no_opens_the_new_text(self):
+        pid, first, claim, now = await self.changed_while_open()
+        await self.work("outreach_release", prospectId=pid, version=first["version"], claimId=claim, notSent=True)
+        self.assertEqual((await self.claim(pid, now))["status"], "claimed")
+
+    async def test_yes_makes_the_new_text_a_follow_up(self):
+        pid, first, claim, now = await self.changed_while_open()
+        await self.work("outreach_finish", prospectId=pid, version=first["version"], claimId=claim, sentByMe=True)
+        self.assertEqual((await self.row(pid))["outcome"], "contacted")
+        with self.assertRaisesRegex(ValueError, "next follow-up is due"):
+            await self.claim(pid, now)
+
+
+class AnotherAccount(Sending):
+    async def test_emails_of_a_project_that_came_from_another_account_count_today(self):
+        for number in range(3):
+            pid = await self.contact(f"p{number}@site{number}.org")
+            await self.send(pid, await self.approved(pid))
+        for key in [k for k in self.private.data if k.startswith(send_log.LOG)]:
+            await self.private.delete(key)
+        self.assertEqual(await self.sent_today(), 3)
 
 
 class Backup(unittest.TestCase):

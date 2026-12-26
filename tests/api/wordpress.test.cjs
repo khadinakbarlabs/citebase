@@ -115,6 +115,7 @@ function fakeWordPress(t,opts={}){
     state.saved.push(body);
     if(body.title!==undefined)state.page.title={raw:body.title};
     if(body.excerpt!==undefined)state.page.excerpt={raw:body.excerpt};
+    if(body.meta&&['partly','blind'].includes(state.lose)){state.down=state.lose==='blind';return Response.json({code:'rest_cannot_update'},{status:403});}
     if(!opts.ignoresMeta)Object.assign(state.meta,body.meta);
     if(state.lose==='after')throw Object.assign(Error('socket hang up'),{code:'ECONNRESET'});
    }
@@ -448,6 +449,21 @@ test('a fix WordPress refuses or cannot answer says nothing was changed',async t
  state.lose=null;state.down=true;
  r=await post('fix_look',{action_id:FIX_ID});
  assert.equal(r.statusCode,503);assert.equal(r.data.error,'WordPress is not answering. Nothing was changed. Try again in a minute.');
+});
+
+test('WordPress saves the headline and then refuses the search title: what changed is said and can be undone',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ t.mock.method(console,'error',()=>{});
+ state.lose='partly';
+ let r=await send({headline:true});
+ assert.equal(r.statusCode,200,JSON.stringify(r.data));assert.deepEqual(r.data.ignored,['Search title','Search description']);assert.equal(r.data.action_recorded,false);
+ assert.equal(state.page.title.raw,'Pricing for dentists');assert.equal(state.action.status,'approved','the to-do stays');
+ state.lose=null;
+ const undo=(await post('undo_look',{action_id:FIX_ID})).data;
+ assert.equal(undo.fields.find(f=>f.key==='headline').new,'Old');
+ r=await post('undo',{action_id:FIX_ID,seen:undo.seen,confirm:true});assert.equal(r.data.undone,true);assert.equal(state.page.title.raw,'Old');
+ state.action.status='approved';state.lose='blind'; // it says no, and then nothing: nobody knows what was saved
+ r=await send({headline:true});assert.equal(r.data.lost,true);
 });
 
 test('a draft whose answer got lost is looked for on the site before another one is made',async t=>{

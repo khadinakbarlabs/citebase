@@ -8,10 +8,10 @@ const {readFileSync} = require('node:fs');
 const {randomBytes} = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const [, , dir, account, domain] = process.argv;
-const SIGN_IN_PAGES = ['https://console.apify.com/authorize/oauth', 'https://accounts.google.com/o/oauth2/v2/auth',
-  'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'];
-// Only the walk that connects them has more apps than Google on this website.
+// Only the walks that connect them have more apps than Google on this website.
 const apps = process.env.CITEBASE_PRACTICE_APPS ? require('./practice_apps.cjs') : null;
+const SIGN_IN_PAGES = ['https://console.apify.com/authorize/oauth', 'https://accounts.google.com/o/oauth2/v2/auth',
+  'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', ...(apps ? apps.pages : [])];
 const ROW = {keys: ['shipping labels'], clicks: 12, impressions: 340, position: 4.2};
 const forward = global.fetch;
 let base;
@@ -53,7 +53,7 @@ async function serve(req, res) {
     return res.end(JSON.stringify(apps.control(JSON.parse(Buffer.concat(chunks).toString()))));
   }
   if (url.pathname === '/allow/') {
-    const back = url.searchParams.get('redirect_uri') + '?' + new URLSearchParams({code: Buffer.from(url.searchParams.get('scope') || 'yes').toString('base64url'), state: url.searchParams.get('state')});
+    const back = apps && apps.allowed(url.searchParams, process.env.CITEBASE_SHOPIFY_CLIENT_SECRET) || url.searchParams.get('redirect_uri') + '?' + new URLSearchParams({code: Buffer.from(url.searchParams.get('scope') || 'yes').toString('base64url'), state: url.searchParams.get('state')});
     res.writeHead(200, {'Content-Type': 'text/html', 'Referrer-Policy': 'no-referrer'});
     return res.end('<a href="' + back.replaceAll('&', '&amp;') + '">Allow</a>');
   }
@@ -71,7 +71,10 @@ server.listen(0, '127.0.0.1', () => {
   Object.assign(process.env, {CITEBASE_SESSION_KEY: randomBytes(32).toString('base64'), CITEBASE_GOOGLE_TOKEN_KEY: randomBytes(32).toString('base64'),
     CITEBASE_GOOGLE_CLIENT_ID: 'practice', CITEBASE_GOOGLE_CLIENT_SECRET: 'practice', CITEBASE_GOOGLE_REDIRECT_URI: base + '/api/google/'});
   if (apps) Object.assign(process.env, {CITEBASE_MS_TOKEN_KEY: randomBytes(32).toString('base64'), CITEBASE_MS_CLIENT_ID: 'practice',
-    CITEBASE_MS_CLIENT_SECRET: 'practice', CITEBASE_MS_REDIRECT_URI: base + '/api/microsoft/'});
+    CITEBASE_MS_CLIENT_SECRET: 'practice', CITEBASE_MS_REDIRECT_URI: base + '/api/microsoft/',
+    CITEBASE_WP_TOKEN_KEY: randomBytes(32).toString('base64'), CITEBASE_SHOPIFY_TOKEN_KEY: randomBytes(32).toString('base64'), CITEBASE_SHOPIFY_CLIENT_ID: 'practice',
+    CITEBASE_SHOPIFY_CLIENT_SECRET: 'practice', CITEBASE_SHOPIFY_REDIRECT_URI: base + '/api/shopify/'});
   execFileSync(process.env.PYTHON || 'python3', ['scripts/build_site.py', '--site', base, '--out', dir], {cwd: path.resolve(__dirname, '../..'), stdio: ['ignore', 'ignore', 'inherit']});
+  if (apps) apps.connect(require(path.join(dir, 'api/_lib/wordpress-site.js')));
   process.stdout.write(base + '\n');
 });

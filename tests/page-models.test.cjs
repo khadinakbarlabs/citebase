@@ -110,6 +110,7 @@ test('what needs the person comes first and finished emails last', () => {
     {id: 'unsure', outcome: 'new', draft: {...draft(true), handoff: 'unconfirmed'}}, {id: 'ask', outcome: 'replied', hold: {reason: 'maybe_stop'}},
     {id: 'stop', outcome: 'replied', hold: {reason: 'maybe_stop'}, suppressed: true}, {id: 'yes2', outcome: 'new', draft: draft(false)}];
   assert.deepEqual(plain(M.inOrder(sites)).map(p => p.id), ['ask', 'unsure', 'yes', 'yes2', 'ok', 'none', 'sent', 'won', 'stop']);
+  assert.equal(M.stageOf({outcome: 'replied', lastReply: {classification: 'other'}, draft: {...draft(true), handoff: 'unconfirmed'}}), 'unsure', 'also after an earlier reply');
   assert.deepEqual([M.stageOf(sites[5]), M.mainAction(sites[5]).label, M.mainAction(sites[6]).label], ['unsure', 'Check this email', 'Answer this first']);
   assert.equal(M.pipeline(sites).stages.find(s => s.key === 'approved').count, 1);
   assert.equal(M.sentToday({sent_today: 3, cap_today: 5}), '3 of 5 emails sent today, all your projects together.');

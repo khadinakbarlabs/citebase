@@ -9,9 +9,10 @@ import re
 
 EMAIL_HIDDEN, PHONE_HIDDEN = "(email address hidden)", "(phone number hidden)"
 
-_AT = r"(?:@|%40|\s?[(\[{]\s?at\s?[)\]}]\s?)"
+_AT = r"(?:\s{0,2}[@＠]\s{0,2}|%40|\s?[(\[{]\s?(?:at|[@＠])\s?[)\]}]\s?)"
 _DOT = r"(?:\.|\s?[(\[{]\s?dot\s?[)\]}]\s?)"
-EMAIL = rf"[\w.+'~-]+{_AT}(?:[\w-]+{_DOT})+(?:xn--[\w-]+|[^\W\d_]{{2,}})"
+_END = r"(?:xn--[\w-]+|[^\W\d_]{2,})"
+EMAIL = (rf"(?<![\w.+'~-])[\w.+'~-]+(?:{_AT}(?:[\w-]+{_DOT})+|\s{{1,2}}at\s{{1,2}}(?:[\w-]+\s{{1,2}}dot\s{{1,2}})+){_END}")  # also "sam at acme dot com"
 # What may hold a run of digits and is no phone number. Each is matched before the digits are looked at.
 KEPT = (
     r"(?:https?://|www\.)\S+",
@@ -23,7 +24,9 @@ KEPT = (
     r"[$£€¥₹]\s?\d{1,3}(?:[., ']\d{3})+(?:[.,]\d{1,2})?(?!\d)|[$£€¥₹]\s?\d+(?:[.,]\d+)?",              # €1.234,56
     r"(?<!\d)\d{1,3}(?:[., ']\d{3})*(?:[.,]\d+)?\s?(?:[$£€¥₹%]|(?:EUR|USD|GBP|CHF)\b)",               # 1 234,56 €
 )
-PHONE = r"(?<![\w.,/&=#-])(?:\+\s?)?\(?\d(?:[\s()./\-‑–]{0,3}\d){6,17}(?![\w])"
+_EXTENSION = r"\s?(?:x|ext\.?)\s?\d{1,5}"
+PHONE = (rf"(?:(?<![\w.,/&=#-])(?:\+\s?)?\(?\d(?:[\s()./\-‑–]{{0,3}}\d){{6,17}}|(?<=[,/])\(?\d{{3}}\)?[-. ]\d{{3}}[-. ]\d{{4}})"  # Sam,415-555-0123
+         rf"(?:{_EXTENSION})?(?!\w)")
 FOUND = re.compile(rf"(?P<email>{EMAIL})|(?P<kept>{'|'.join(KEPT)})|(?P<phone>{PHONE})".replace(r"\1", "(?P=sep)")
                    .replace(r"\d{4}([-/.])", r"\d{4}(?P<sep>[-/.])"), re.IGNORECASE)
 IN_LINK = re.compile(rf"(?P<email>{EMAIL})|(?P<phone>(?:(?<=wa\.me/)|(?<=[?&]phone=)|(?<=[?&]tel=))(?:\+|%2B)?\d{{7,15}})", re.IGNORECASE)
@@ -39,6 +42,7 @@ SAID_REFERENCE = re.compile(
 
 
 def _is_phone(raw: str, before: str) -> bool:
+    raw = re.sub(rf"{_EXTENSION}$", "", raw, flags=re.IGNORECASE)
     groups = re.findall(r"\d+", raw)
     digits = "".join(groups)
     sizes = [len(g) for g in groups]
@@ -49,8 +53,13 @@ def _is_phone(raw: str, before: str) -> bool:
         return len(digits) >= 8 and not (thousands and len(digits) < 10)  # "+12 500 000 views" is a gain
     if SAID_PHONE_NUMBER.search(before):
         return True
-    if SAID_REFERENCE.search(before) or digits.startswith("000") or (len(digits) == 13 and digits[:3] in ("978", "979")):
+    said, american = SAID_REFERENCE.search(before), sizes == [3, 3, 4]
+    if said and american and re.match(r"n[or]\b", said[0], re.IGNORECASE):  # "No. 415-555-0123" says number, not order number
+        return True
+    if said or digits.startswith("000") or (len(digits) == 13 and digits[:3] in ("978", "979")):
         return False
+    if (thousands and (sizes[0] < 3 or raw.endswith("000"))) or re.fullmatch(r"0\.\d+", raw):
+        return False  # "Mobile traffic 1 250 000" is a count
     if SAID_PHONE.search(before):
         return True
     if digits.startswith("0"):
@@ -59,7 +68,9 @@ def _is_phone(raw: str, before: str) -> bool:
         return " " in raw and len(digits) == 9 and digits[0] in "6789"
     if raw.startswith("("):
         return len(digits) >= 9 and not re.match(r"\((?:19|20)\d\d\)", raw)
-    return (sizes in ([3, 3, 4], [1, 3, 3, 4], [5, 5], [3, 3, 3], [3, 2, 2, 2]))
+    if sizes == [3, 3, 3]:  # 500-123-456 is a mobile number, 100-200-300 a range
+        return digits[0] in "56789"
+    return american or sizes in ([1, 3, 3, 4], [5, 5], [3, 4, 4], [3, 2, 2, 2])
 
 
 def hide(text: str) -> str:

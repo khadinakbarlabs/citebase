@@ -17,7 +17,9 @@ class Hidden(unittest.TestCase):
                 ("https://acme.example/reply?to=jane@customer.example&x=1", f"https://acme.example/reply?to={MAIL}&x=1"),
                 ("https://acme.example/reply?to=jane%40customer.example", f"https://acme.example/reply?to={MAIL}"),
                 ("jane (at) customer.example or jane [at] customer [dot] example", f"{MAIL} or {MAIL}"),
-                ("jörg@bäckerei.example", MAIL)):
+                ("jörg@bäckerei.example", MAIL), ("jane @ customer.example, jane＠customer.example", f"{MAIL}, {MAIL}"),
+                ("jane [@] customer.example or jane(@)customer.example", f"{MAIL} or {MAIL}"),
+                ("write to jane at customer dot co dot example today", f"write to {MAIL} today")):
             self.assertEqual(hide(text), shown)
 
     def test_phone_numbers(self):
@@ -27,6 +29,9 @@ class Hidden(unittest.TestCase):
             self.assertEqual(hide(f"Rang {number} on Monday"), f"Rang {PHONE} on Monday", number)
             self.assertEqual(hide(f"Agreed with Jane ({number}), then rewrote it."), f"Agreed with Jane ({PHONE}), then rewrote it.", number)
         self.assertEqual(hide("Phone: 5550199"), f"Phone: {PHONE}")
+        for text, shown in (("Jane,555-010-0199", f"Jane,{PHONE}"), ("Jane/(555) 010-0199", f"Jane/{PHONE}"), ("Tel: 555-010-0199x12", f"Tel: {PHONE}"),
+                            ("555-010-0199 ext. 12", PHONE), ("No. 555-010-0199", f"No. {PHONE}"), ("138 0000 5678", PHONE), ("500-123-456", PHONE)):
+            self.assertEqual(hide(text), shown)
         self.assertEqual(hide("phone no. 4500123456"), f"phone no. {PHONE}")
         self.assertEqual(hide("wa: https://wa.me/4917155512345"), f"wa: https://wa.me/{PHONE}")
         self.assertEqual(hide("Called on 03.11.2026 0171 5551234"), f"Called on 03.11.2026 {PHONE}")
@@ -39,7 +44,8 @@ class Hidden(unittest.TestCase):
                      "Invoice 2026-00123", "ISBN 978-3-16-148410-0", "SKU 0012345678", "https://acme.example/p/01715551234?x=5551234567",
                      "acme.example/item/0171-5551234", "www.acme.example/2026/11/03", "Follow @acme and medium.com/@jane.doe", "youtube.com/@acme.tv",
                      "Server 192.168.10.24", "Windows 10.0.26100.1234", "4 of 5, 20/30/40", "Open 9:00-17:00, 24/7", "Property 312345678",
-                     "Scores 10 20 30 40 50", "react@18.2", "best payroll app 2026", "", "7 of 12 answers"):
+                     "Mobile traffic 1 250 000", "Phone sales 1 250 000 in 2026", "Mobile views 100 000 000", "100-200-300 employees", "0.123456789",
+                     "Meet at noon, look at page two", "Order no. 555-010-0199", "Scores 10 20 30 40 50", "react@18.2", "best payroll app 2026", "", "7 of 12 answers"):
             self.assertEqual(hide(text), text)
 
 

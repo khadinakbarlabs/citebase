@@ -7,6 +7,7 @@ The dashboard, the website's own functions and the engine are the real ones, on 
 first_day_journey.py. The mail apps are played by practice_apps.cjs. From the repo root:
 python tests/browser/careful_publisher_journey.py.
 """
+from contextlib import contextmanager
 import os
 import re
 
@@ -16,6 +17,7 @@ os.environ["CITEBASE_PRACTICE_APPS"] = "1"  # before the practice website starts
 
 from first_day_journey import (DEVICES, NAME, PIGEON, SITE, SLUG, Account, button, citebase, new_project, open_device,  # noqa: E402
                                open_page, open_project, serve, sign_in)
+import work_citation_outreach as engine_mail  # noqa: E402
 from kept_windows_journey import box, gone, window_of  # noqa: E402
 from walk_browser import open_browser  # noqa: E402
 
@@ -28,6 +30,16 @@ WORDS = {ANNA: GAP, BEN: "Your page on packing tape stops before the label itsel
          CARA: "Readers of your moving checklist ask how boxes should be marked. We drew a one-page plan for that, with sizes per room.",
          DAN: "You compared six scales for a post corner. We measured which stickers a scanner still reads after rain, and wrote it up."}
 UNKNOWN = "We don’t know if this email went out."
+
+
+@contextmanager
+def two_minutes_later():
+    """An email that was just handed over can still be on its way, so Citebase waits before it believes that it is not."""
+    before, engine_mail.JUST_SENT = engine_mail.JUST_SENT, -1
+    try:
+        yield
+    finally:
+        engine_mail.JUST_SENT = before
 
 
 class Mail:
@@ -160,7 +172,12 @@ def lost_answers(page, base, mail):
     press(window, "Yes, it was sent")
     expect(window).to_contain_text("Marked as sent.")
     press(window, "It was not sent. Undo")
-    expect(window.get_by_role("button", name=re.compile("^Send this email"))).to_be_visible()
+    expect(window).to_contain_text(UNKNOWN)  # a moment after it was handed over nobody can know that
+    press(window, "No, it did not go out")
+    expect(window).to_contain_text("Look again in two minutes.")
+    with two_minutes_later():
+        press(window, "No, it did not go out")
+        expect(window.get_by_role("button", name=re.compile("^Send this email"))).to_be_visible()
     assert mail.sent_to(BEN) == [SUBJECT]
     window = send_window(page, base, BEN)
     press(window, "Connect Outlook for this project")
@@ -170,11 +187,16 @@ def lost_answers(page, base, mail):
     ready(page, CARA)
     window = send_window(page, base, CARA)
     expect(window).to_contain_text("Outlook sends from owner@contoso.example.")
-    mail.spoil("outlook", "silent")  # it never went out, and its unsent copy is taken away again
+    mail.spoil("outlook", "silent")  # it never went out, but in the first two minutes Outlook could still be sending it
     press(window, "Send from Outlook to " + CARA)
-    expect(window).to_contain_text("Nothing was sent. Outlook")
+    expect(window).to_contain_text(UNKNOWN)
+    press(window, "Look in Outlook")
+    expect(window).to_contain_text("Look again in two minutes.")
+    assert not mail.sent_to(CARA) and mail.ask()["drafts"] == 1
+    with two_minutes_later():
+        press(window, "Look in Outlook")
+        expect(window).to_contain_text("Nothing was sent. It was still in your Drafts, unsent.")
     assert not mail.sent_to(CARA) and mail.ask()["drafts"] == 0
-    press(window, "Go back to the email")
     mail.spoil("outlook", "lost")  # it went out and only the answer got lost: Outlook's Sent Items say so
     press(window, "Send from Outlook to " + CARA)
     expect(window).to_contain_text("Sent")
@@ -251,7 +273,7 @@ def walk(browser):
         please_stop(page, base, mail)
         # A "no" is an answer of the website too. Anything else that went wrong is a fault.
         faults = [one for one in errors if not re.match(r"HTTP (409|503) \S+/api/(google|microsoft)/ ", one)
-                  and not re.match(r'HTTP 400 \S+/api/actor/ .*"operation":"(draft_save|draft_approve|outreach_claim)"', one)]
+                  and not re.match(r'HTTP 400 \S+/api/actor/ .*"operation":"(draft_save|draft_approve|outreach_claim|outreach_release)"', one)]
         assert not faults, faults
 
 

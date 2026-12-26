@@ -374,6 +374,7 @@ module.exports = async function wordpressHandler(req, res) {
       const {fields, notes} = wp.fixFields(item, found);
       return json(200, await live.fix({...shared, item, fields, notes, shown: wp.shownNow(found), live: !found.status || found.status === 'publish',
         old: Object.fromEntries((receipt?.fields || []).map(f => [f.key, wp.fieldNow(found, f) ?? ''])), write: write(kind, found.id),
+        reread: async wanted => { const page = await call('GET', kind + '/' + found.id, {context: 'edit'}); return Object.fromEntries(wanted.map(f => [f.key, wp.fieldNow(page, f)])); },
         extra: {post_id: found.id, type: kind, title: item.after_title || item.title, shown: {url: typeof found.link === 'string' ? found.link : item.page_url}}}, body, body.action === 'fix'));
     }
     return json(400, {error: 'Unknown action.'});

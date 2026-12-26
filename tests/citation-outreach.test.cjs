@@ -102,6 +102,16 @@ test('Outlook can look for itself when nobody knows', async () => {
   assert(says(body.children.at(-1),'still in your Drafts'));
 });
 
+test('an earlier text nobody was sure about is asked about first, and answered under its own number', async () => {
+  for (const [button, op] of [['Yes, it was sent','outreach_finish'],['No, it did not go out','outreach_release']]) {
+    const {body,work} = await setup(null,{status:'claimed',claimId:'c1',recorded:false,version:'old'});
+    assert(says(body,'We don’t know if your earlier email to this person went out.'));
+    assert(!nodes(body).some(n=>n.text?.startsWith('Send this email')));
+    await nodes(body).find(n=>n.text===button).onclick(); await settle();
+    assert.equal(work.find(([name])=>name===op)[1].version,'old');
+  }
+});
+
 test('"Yes, it was sent" by mistake can be taken back', async () => {
   let state = {status:'sent_by_person',claimId:'c1',recorded:true};
   const {body,work,CB} = await setup(null,state);

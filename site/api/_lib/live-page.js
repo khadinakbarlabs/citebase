@@ -121,7 +121,8 @@ function records(api, base, project, app, own) {
 const notTaken = (saved, fields) => fields.filter(f => saved[f.key] !== undefined && !same(saved[f.key], f.next)).map(f => f.label);
 
 /** The look at an approved fix and, with body.send, the change itself. o: {app, item, receipt, records, work, fields, notes, shown, live,
- *  old: raw words now of an earlier receipt's fields, extra: what the receipt also keeps, next: what the person does after it, said and noted, ready(): last check, write(fields): the raw words saved, by key}. */
+ *  old: raw words now of an earlier receipt's fields, extra: what the receipt also keeps, next: what the person does after it, said and noted, ready(): last check, write(fields): the raw words saved, by key,
+ *  reread(fields): the same, looked up again: an app can say no after it already saved a part}. */
 async function fix(o, body, send) {
   const {app, item, receipt, fields, work} = o, now = {...o.old, ...Object.fromEntries(fields.map(f => [f.key, f.now]))};
   // An earlier send without an answer did arrive when its words are on the page.
@@ -140,7 +141,15 @@ async function fix(o, body, send) {
   await o.ready?.();
   const next = receiptOf(item, chosen, receipt, now, o.extra);
   await o.records.keep(item.id, next);
-  const saved = await handOver(app, () => o.write(chosen)).catch(async error => { if (!error.more?.lost) await after(() => o.records.keep(item.id, receipt)); throw error; });
+  const saved = await handOver(app, () => o.write(chosen)).catch(async error => {
+    if (error.more?.lost) throw error;
+    // What was saved before the app said no is a change like any other: named, and it can be undone.
+    const words = o.reread ? await o.reread(chosen).catch(() => null) : {};
+    if (!words) throw Object.assign(lost(app), {cause: error});
+    if (chosen.some(f => words[f.key] !== undefined && !same(words[f.key], f.now))) return words;
+    await after(() => o.records.keep(item.id, receipt));
+    throw error;
+  });
   await after(() => o.records.keep(item.id, {...next, status: 'sent'}));
   await o.records.logged(next, 'fix');
   const ignored = notTaken(saved, chosen);

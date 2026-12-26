@@ -1,5 +1,5 @@
-/* The apps a customer connects, played on this machine for careful_publisher_journey.py. They keep what they are given and
-   can be told to misbehave: "refuse" a request, be "busy", lose the answer after doing the work ("lost"), or stay silent
+/* The apps a customer connects, played on this machine for careful_publisher_journey.py (mail) and careful_websites_journey.py
+   (practice_sites.cjs). They keep what they are given and can be told to misbehave: "refuse" a request, be "busy", lose the answer after doing the work ("lost"), or stay silent
    without doing it ("silent"). Nothing here reaches a real mailbox or website. */
 'use strict';
 const {randomBytes} = require('node:crypto');
@@ -56,11 +56,16 @@ function outlook(url, init) {
   return Response.json(shown(letter));
 }
 
+const sites = require('./practice_sites.cjs')(spoiled, process.argv[4]);
+exports.pages = sites.pages;
+exports.connect = sites.connect;
+exports.allowed = sites.allowed;
+
 /** The answer of the app behind this address, or null when no app lives there. */
 exports.answer = (url, init) => url === 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send' ? gmail(init)
-  : url.startsWith('https://graph.microsoft.com/v1.0/me') ? outlook(url, init) : null;
+  : url.startsWith('https://graph.microsoft.com/v1.0/me') ? outlook(url, init) : sites.answer(url, init);
 
-/** What the walk asks for: trouble ahead, an answer to an email, or a look at everything that was sent. */
+/** What the walk asks for: trouble ahead, an answer to an email, words changed by hand, or a look at everything so far. */
 exports.control = asked => {
   if (asked.trouble) trouble.push({step: 'send', times: 1, ...asked.trouble});
   if (asked.reply) {
@@ -69,5 +74,5 @@ exports.control = asked => {
       subject: 'Re: ' + first.subject, at: new Date(Date.now() + 1000).toISOString()};
     letters.set(reply.id, reply);
   }
-  return {mail, drafts: [...letters.values()].filter(m => m.isDraft).length, trouble: trouble.filter(one => one.times > 0)};
+  return {...sites.control(asked), mail, drafts: [...letters.values()].filter(m => m.isDraft).length, trouble: trouble.filter(one => one.times > 0)};
 };

@@ -75,6 +75,8 @@ async def record(store, base: str, reply: dict) -> str | None:
     system = {"lastReply": {"date": day, "classification": kind, "source": "outlook",
                             "observedOn": outreach.today_utc().isoformat()}} if newest else {}
     update = {"id": pid, "expected_revision": row["revision"]}
+    if kind == "unsubscribe" and reply["from"] != row["email"]:  # a colleague answered: they do not want an email either
+        await outreach.suppress(store, outreach.prospect_id(reply["from"]), STOPS[kind])
     if kind in STOPS:
         if row["outcome"] == "placement_verified":  # the link stays won, and nobody writes to them again
             await outreach.suppress(store, pid, STOPS[kind])
@@ -84,6 +86,7 @@ async def record(store, base: str, reply: dict) -> str | None:
         return "stopped"
     if kind == "maybe_stop" and row["outcome"] not in outreach.SUPPRESS:
         system["hold"] = {"reason": kind, "date": day}
+        await outreach.hold(store, pid, system["hold"])
     answered = kind != "auto_reply" and row["outcome"] == "contacted"
     if answered:
         update["outcome"] = "replied"
@@ -112,12 +115,20 @@ async def execute(project: str, operation: str, data: dict) -> dict:
     async with history.saving(backend, slug):
         before = await store.private.get(key) or {}
         saved = before.get("replies", [])
+        # A version before this one saved "stop" as any other answer, and a bounce changed nothing. Both are caught up here.
+        caught_up = "seen" in before
+        said = {r["messageId"]: r["classification"] for r in saved}
         seen = list(dict.fromkeys([*before.get("seen", []), *(mark(r["messageId"]) for r in saved)]))
         known = set(seen)
-        added, results = [], []
+        added, results, late = [], [], {}
         # Oldest first, so the newest answer of a contact is the one that counts.
         for reply in sorted(cleaned, key=lambda r: r["receivedDate"]):
             if mark(reply["messageId"]) in known:
+                before_now, kind = said.get(reply["messageId"]), reply["classification"]
+                missed = kind in (*STOPS, "maybe_stop") and before_now is not None and (before_now != kind or not caught_up)
+                if missed and await store.read(outreach.prospect_key(base, reply["prospectId"])):
+                    results.append(await record(store, base, reply))
+                    late[reply["messageId"]] = kind
                 continue
             # Only replies to this project's saved prospects are kept.
             if not await store.read(outreach.prospect_key(base, reply["prospectId"])):
@@ -126,8 +137,9 @@ async def execute(project: str, operation: str, data: dict) -> dict:
             seen.append(mark(reply["messageId"]))
             added.append(reply)
             results.append(await record(store, base, reply))
+        saved = [{**r, "classification": late.get(r["messageId"], r["classification"])} for r in saved]
         replies = sorted(saved + added, key=lambda r: r["receivedDate"], reverse=True)[:MAX_STORED]
-        if added:
+        if added or late or (saved and not caught_up):
             await store.private.set(key, {"replies": replies, "seen": seen[-MAX_SEEN:]})
     return {"replies": replies, "added": len(added), "marked_replied": results.count("replied"),
             "stopped": results.count("stopped"), "to_read": results.count("ask")}

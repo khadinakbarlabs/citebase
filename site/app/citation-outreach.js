@@ -52,55 +52,56 @@
         if (result.recorded !== false && changed) changed();
       }
       // Marks this version Sent and sets the follow-up date. It never sends anything.
-      async function record(proof) {
-        const done = await call('outreach_finish',{...selector,...proof});
+      async function record({version = draft.version, ...proof}) {
+        const done = await call('outreach_finish',{...selector,version,...proof});
         controls.replaceChildren(h('p',{text:'Marked as sent.' + (done.nextFollowUp ? ' Follow up on ' + (CB.day ? CB.day(done.nextFollowUp) : done.nextFollowUp) + ' if nobody answers.' : '')}),
-          ...(proof.sentByMe ? [takeBack()] : []));
+          ...(proof.sentByMe ? [takeBack(version)] : []));
         if (changed) changed();
       }
       // "Yes, it was sent" was a mistake: the email can be sent again.
-      function takeBack() {
+      function takeBack(version) {
         return action('It was not sent. Undo',async () => {
-          await call('outreach_undo',selector);
+          await call('outreach_undo',{...selector,version});
           if (changed) changed();
           await start();
         },true);
       }
-      // Nobody knows if this version went out. Only the person's own Sent folder, or a look in Outlook, can tell.
+      // Nobody knows if this version went out, or an earlier text of it. Only the person's own Sent folder, or a look in Outlook, can tell.
       function question(state) {
+        const version = state.version || draft.version, earlier = version !== draft.version;
         const release = async () => {
-          await call('outreach_release',{...selector,claimId:state.claimId,notSent:true});
+          await call('outreach_release',{...selector,version,claimId:state.claimId,notSent:true});
           if (changed) changed();
           await start();
         };
-        controls.replaceChildren(h('p',{text:'We don’t know if this email went out. Look in the Sent folder of your mail. Is it there?'}),
+        controls.replaceChildren(h('p',{text:'We don’t know if ' + (earlier ? 'your earlier email to this person' : 'this email') + ' went out. Look in the Sent folder of your mail. Is it there?'}),
           ...(outlookState?.connected ? [action('Look in Outlook',async () => {
             const found = await guarded(() => outlook.look(project,selector));
             if (found.status === 'outcome_unknown') { status.textContent = found.error; return; }
             if (changed) changed();
             await start(found.status === 'refused' ? found.error : '');
           })] : []),
-          action('Yes, it was sent',() => record({claimId:state.claimId,sentByMe:true})),
+          action('Yes, it was sent',() => record({version,claimId:state.claimId,sentByMe:true})),
           action('No, it did not go out',release,true),
           h('p',{text:'Until you answer, Citebase does not send this email again.'}));
       }
       // Where this version stands now. Gives true when there is nothing left to send.
       async function reconcile() {
-        const state = await call('outreach_status',selector);
+        const state = await call('outreach_status',selector), version = state.version || draft.version;
         if (state.status === 'provider_accepted') {
           // Sent earlier, but the record was cut short: finish it now.
-          if (state.recorded === false) await record({claimId:state.claimId,messageId:state.messageId});
+          if (state.recorded === false) await record({version,claimId:state.claimId,messageId:state.messageId});
           else accepted(state);
           return true;
         }
         if (state.status === 'sent_by_person') {
-          if (state.recorded === false) await record({claimId:state.claimId,sentByMe:true});
-          else controls.replaceChildren(h('p',{text:'You marked this email as sent.'}),takeBack());
+          if (state.recorded === false) await record({version,claimId:state.claimId,sentByMe:true});
+          else controls.replaceChildren(h('p',{text:'You marked this email as sent.'}),takeBack(version));
           return true;
         }
         // The mail service said no, and only the opening of the draft was cut short.
         if (state.status === 'refused') {
-          await call('outreach_release',{...selector,claimId:state.claimId});
+          await call('outreach_release',{...selector,version,claimId:state.claimId});
           if (changed) changed();
           return false;
         }

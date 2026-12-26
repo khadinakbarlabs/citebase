@@ -39,7 +39,11 @@ async def undo_sent(backend, store, base, project, row, data):
     if row["outcome"] != "contacted" or not isinstance(before, dict):
         raise ValueError("There is nothing to take back here: this contact was not marked as sent by hand.")
     if current and current.get("status") == "sent_by_person":
-        await mail.put_back(store, base, slot, current, "person", uncount=False)
+        if mail.on_its_way(current):  # too early to know that it is not in the Sent folder: the question comes back
+            await store.write(slot, {"expected_revision": current["revision"]}, current, {
+                **work_actions.visible(current), "status": outreach.OPEN_HANDOFF})
+        else:
+            await mail.put_back(store, base, slot, current, "person", uncount=False)
     history_rows = list(row.get("outcomeHistory") or [])
     if before.get("outcome") != "contacted" and history_rows and history_rows[-1].get("outcome") == "contacted":
         history_rows.pop()
@@ -54,11 +58,19 @@ async def decide(store, base, row, data):
     """The person read a reply that may ask to stop, and says what it meant."""
     if not isinstance(data.get("stop"), bool):
         raise ValueError("Send stop: true when they asked not to be written to again, or stop: false when they did not.")
-    if not row.get("hold") and not data["stop"]:
+    waiting = await outreach.held(store, row)
+    if not data["stop"] and not waiting:
         return {"prospect": await outreach.view(store, base, row)}
+    if not data["stop"]:
+        await outreach.hold(store, row["id"], None)
+        if not row.get("hold"):
+            return {"prospect": await outreach.view(store, base, row)}
     fields = {"id": row["id"], "expected_revision": data.get("expected_revision", row["revision"]),
               **({"outcome": "opted_out"} if data["stop"] else {})}
-    return await outreach.save_prospect(store, base, fields, system={"hold": None})
+    saved = await outreach.save_prospect(store, base, fields, system={"hold": None})
+    if data["stop"] and waiting:  # only now: they are on the do-not-contact list
+        await outreach.hold(store, row["id"], None)
+    return saved
 
 
 async def execute(project, operation, data):

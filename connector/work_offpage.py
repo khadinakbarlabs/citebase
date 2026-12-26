@@ -297,6 +297,7 @@ async def send_check(store, base, row, project, today=None, name_of=None):
     Returns (follow_up, state, elsewhere)."""
     today = today or outreach.today_utc()
     state = await send_state(store, base, today, send_log.KEEP_DAYS)
+    row = {**row, "hold": await outreach.held(store, row)}  # a reply to any project counts
     follow_up = follow_up_gate(row, {**DEFAULT_SETTINGS, **state["settings"]}, today)
     if follow_up == 0 and row["outcome"] == "new":
         await domain_guard(store, base, row, today)
@@ -313,7 +314,7 @@ async def reserve_send(store, base, row, project, claim, *, anyway=False, today=
         raise ValueError(told_already(elsewhere, await name_of(elsewhere["project"]) if name_of else None))
     send = {"prospectId": row["id"], "followUp": follow_up, "claimId": claim}
     # Emails of a version before the account's own log are only in their project's list of that day.
-    older = state["sent_today"] - sum(bool(s.get("claimId")) for s in state["_account"].days.get(today.isoformat(), []))
+    older = sum(not s["_shared"] for s in state["_account"].days.get(today.isoformat(), []))
 
     def room(sends):
         if len(sends) + older >= state["cap_today"]:

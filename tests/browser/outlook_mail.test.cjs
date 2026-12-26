@@ -44,9 +44,15 @@ test('a lost answer is looked up: found in Sent Items means sent',async()=>{
  const f=fixture({send:'lost',inSent:true}),r=await dispatch(draft,f);
  assert.equal(r.status,'provider_accepted');assert.equal(f.saved.length,1);assert.equal(f.refused.length,0);
 });
-test('a lost answer with the message still unsent means not sent, and it can no longer go out',async()=>{
- const f=fixture({send:503,isDraft:true}),r=await dispatch(draft,f);
- assert.equal(r.status,'refused');assert(PATHS(f).includes('DELETE /me/messages/AAMk%2Bid%2F1%3D'));
+test('a lost answer with the message still unsent proves nothing yet: Outlook can be sending it',async()=>{
+ const f=fixture({send:504,isDraft:true}),r=await dispatch(draft,f);
+ assert.equal(r.status,'outcome_unknown');assert(!PATHS(f).some(p=>p.startsWith('DELETE')));assert(!f.ops.some(o=>o[0]==='outreach_release'));
+});
+test('a fault of our own, or a new connection, is not blamed on Outlook',async()=>{
+ const at=error=>dispatch(draft,Object.assign(fixture(),{attempt:async()=>{throw error;}}));
+ let r=await at(Object.assign(Error('storage'),{status:403}));
+ assert.equal(r.status,'refused');assert.match(r.error,/^Nothing was sent\. Citebase could not save/);
+ r=await at(Object.assign(Error('changed'),{code:'GRANT_CHANGED'}));assert.match(r.error,/connected again in the meantime/);
 });
 test('a lost answer that cannot be looked up stays open, and nothing is guessed',async()=>{
  for(const lost of [{send:'lost'},{send:504,lookFails:true}]){
@@ -56,14 +62,21 @@ test('a lost answer that cannot be looked up stays open, and nothing is guessed'
  }
 });
 test('later, one press looks in Outlook and settles it',async()=>{
- const open=(options,read)=>{const f=fixture(options);return Object.assign(f,{read,
-  async work(op,data){f.ops.push([op,data]);return op==='outreach_status'?{status:'claimed',claimId:'b'.repeat(32)}:{status:'ok'};}});};
+ const open=(options,read,state={onItsWay:false})=>{const f=fixture(options);return Object.assign(f,{read,
+  async work(op,data){f.ops.push([op,data]);return op==='outreach_status'?{status:'claimed',claimId:'b'.repeat(32),...state}:{status:'ok'};}});};
  const kept={provider:'outlook',prospectId:'fixture',version:draft.version,claimId:'b'.repeat(32),id:'AAMk+id/1=',conversationId:'AAQk=conv',internetMessageId:'<sent@outlook.test>',to:draft.to};
  const ask={prospectId:'fixture',version:draft.version};
  let f=open({inSent:true},async()=>kept);
  assert.equal((await settle(ask,f)).status,'provider_accepted');assert.equal(f.ops.at(-1)[0],'outreach_finish');
  f=open({isDraft:true},async()=>kept);
  assert.equal((await settle(ask,f)).status,'refused');assert.equal(f.ops.at(-1)[0],'outreach_release');
+ assert(PATHS(f).includes('DELETE /me/messages/AAMk%2Bid%2F1%3D'),'and it can no longer go out');
+ for(const state of [{onItsWay:true},{}]){ // too early, or an engine that does not say
+  f=open({isDraft:true},async()=>kept,state);const r=await settle(ask,f);
+  assert.equal(r.status,'outcome_unknown');assert.match(r.error,/Look again in two minutes/);assert.equal(f.ops.length,1);assert(!PATHS(f).some(p=>p.startsWith('DELETE')));
+ }
+ f=open({inSent:true},async()=>kept,{version:draft.version});
+ await settle({...ask,version:'d'.repeat(32)},f);assert.equal(f.ops.at(-1)[1].version,draft.version,'the question was about an earlier text');
  for(const read of [async()=>null,async()=>({...kept,version:'c'.repeat(32)}),async()=>kept]){
   f=open({},read);
   assert.equal((await settle(ask,f)).status,'outcome_unknown');assert.equal(f.ops.length,1);

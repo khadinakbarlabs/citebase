@@ -4,7 +4,8 @@ One mailbox and one do-not-contact list serve all projects, so the daily limit d
 the limit, and one person never hears from two projects without a clear yes. The log holds no addresses. It names a
 contact by the same hash as the contact's own record.
 
-Emails handed over before this log existed are in their project's own list for that day, without a claim id. They count too.
+Emails that are only in their project's own list for that day count too: those of a version before this log existed, and
+those of a project that was put back from another account.
 """
 from __future__ import annotations
 
@@ -89,12 +90,13 @@ class Account:
                 found.setdefault(match.group(1), set()).add(stem(name))
         wanted = [(day, key) for day in sorted(found) if day >= since for key in sorted(found[day])]
         records = await together([lambda key=key: everything.read(key) for _, key in wanted])
+        sends = [(day, key.startswith(LOG), key, send) for (day, key), record in zip(wanted, records)
+                 for send in (record or {}).get("sends", [])]
+        shared = {send.get("claimId") for _, own, _, send in sends if own}
         days = {}
-        for (day, key), record in zip(wanted, records):
-            for send in (record or {}).get("sends", []):
-                own = key.startswith(LOG)
-                if own or not send.get("claimId"):  # a project's own entry with a claim id stands in the account log as well
-                    days.setdefault(day, []).append({**send, "project": send.get("project") if own else project_of(key)})
+        for day, own, key, send in sends:
+            if own or not send.get("claimId") or send["claimId"] not in shared:
+                days.setdefault(day, []).append({**send, "project": send.get("project") if own else project_of(key), "_shared": own})
         settings = await everything.read(SETTINGS) or {}
         return cls(everything, names, days, settings, min(found, default=None))
 

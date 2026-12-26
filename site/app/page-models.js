@@ -127,9 +127,9 @@
     var draft = p.draft, outcome = p.outcome || 'new';
     if (outcome === 'placement_verified' || text(p.proofUrl)) return 'won';
     if (p.suppressed || STOPPED[outcome]) return 'stopped';
-    if (humanReply(p) || REPLIED[outcome]) return 'replied';
-    // Handed to a mailbox without a clear answer: not ready to send, and not known as sent.
+    // Handed to a mailbox without a clear answer: not ready to send, and not known as sent. Also after an earlier reply.
     if (draft && draft.handoff) return 'unsure';
+    if (humanReply(p) || REPLIED[outcome]) return 'replied';
     if (SENT[outcome] || (draft && p.closedDraftVersion === draft.version)) return 'sent';
     if (draft && draft.approved) return 'approved';
     if (draft) return 'waiting';

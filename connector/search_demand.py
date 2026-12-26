@@ -71,6 +71,9 @@ def summarise_search_demand(rows: list[dict], brand_terms: tuple[str, ...] = (),
                "click_rate": table.column(headings.CLICK_RATE), "position": table.column(headings.POSITION)}
     if not columns["search"].heading and not columns["page"].heading:
         raise ValueError(NO_QUERY_OR_PAGE)
+    if not columns["clicks"].heading and not columns["impressions"].heading:
+        raise ValueError("Citebase finds no clicks and no impressions in this export. A file that compares two periods cannot be "
+                         "read: choose one period in Search Console and export again." + customer_files.NOTHING_SAVED)
     kinds = {"clicks": customer_files.COUNT, "impressions": customer_files.COUNT, "click_rate": customer_files.RATE,
              "position": customer_files.PLACE}
     numbers = customer_files.read_all({name: columns[name] for name in kinds}, kinds, told.get("decimal"))

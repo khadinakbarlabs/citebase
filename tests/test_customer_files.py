@@ -224,6 +224,34 @@ class ThroughTheTool(unittest.TestCase):
         self.assertNotIn("read_as", str(self.backend.data))
         self.assertNotIn("read_as", str(asyncio.run(history.history("acme-site"))))
 
+    def test_the_total_line_of_google_analytics_is_left_out(self):
+        text = "Session source,Sessions,Total revenue\nchatgpt.com,40,1.50\ngoogle,60,2.00\n,100,3.50,Grand total\n"
+        saved = self.save(traffic_csv=text)["ai_traffic"]
+        self.assertEqual((saved["assistants"][0]["visits"], saved["read_as"]["left_out"], saved["read_as"]["rows_read"]), (40, {"totals_line": 1}, 2))
+        with self.assertRaisesRegex(ValueError, "more cells than the heading"):
+            self.save(traffic_csv=text.replace("Grand total", "7"))
+
+    def test_a_search_that_starts_with_a_number_sign_is_read(self):
+        head = "# ----\n# Searches, 1 to 30 November\n# ----\n"
+        text = head + "Top queries,Clicks,Impressions,CTR,Position\n#1 payroll software,8,100,8%,3\npayroll,1,50,2%,9\n# end of the first table\n"
+        saved = self.save(gsc_csv=text)["search_demand"]
+        self.assertEqual((saved["clicks"], saved["read_as"]["rows_read"], saved["read_as"]["rows_in_file"]), (9, 2, 2))
+        numbered = "#,Top queries,Clicks,Impressions\n1,payroll,3,50\n2,payslip,4,60\n"
+        self.assertEqual(self.save(gsc_csv=numbered)["search_demand"]["clicks"], 7)
+
+    def test_a_comparison_of_two_periods_is_refused_with_the_way_out(self):
+        with self.assertRaisesRegex(ValueError, "choose one period"):
+            self.save(gsc_csv="Top queries,Last 3 months Clicks,Previous 3 months Clicks\npayroll,8,6\n")
+
+    def test_excels_own_first_line_is_skipped(self):
+        for first in ("sep=;", '"sep=;"', "SEP=;"):
+            self.assertEqual(self.save(gsc_csv=first + "\nTop queries;Clicks;Impressions\npayroll;8;60\n")["search_demand"]["clicks"], 8, first)
+
+    def test_a_week_counts_in_its_month(self):
+        text = "Session source,Sessions,Date\nchatgpt.com,40,2026-11-02 - 2026-11-08\nchatgpt.com,2,2026-11-30 - 2026-12-06\n"
+        saved = self.save(traffic_csv=text)["ai_traffic"]
+        self.assertEqual((saved["read_as"]["first_rows"][0]["month"], saved["read_as"]["left_out"]), ("2026-11", {"dates": 1}))
+
     def test_an_answer_without_a_file_is_refused(self):
         with self.assertRaisesRegex(ValueError, "together with that file"):
             self.save(brand={"name": "Acme"}, file_style={"decimal": "comma"})
