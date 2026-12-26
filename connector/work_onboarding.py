@@ -54,9 +54,13 @@ def _searched(question):
 
 def tidy_terms(state):
     """An older setup saved one row per question, labels and repeats included. What the person chose or typed stays."""
-    kept = [row for row in state.get("terms") or [] if row.get("source") != "panel" or state.get("terms_confirmed")
-            or is_search(row["term"])]
-    return {**state, "terms": unique(kept, "term")}
+    kept = {}
+    for row in state.get("terms") or []:
+        key = row["term"].casefold()
+        if (row.get("source") != "panel" or state.get("terms_confirmed") or is_search(row["term"])) and (
+                key not in kept or row.get("selected") and not kept[key].get("selected")):
+            kept[key] = row
+    return {**state, "terms": list(kept.values())}
 
 
 def site_pages(site):

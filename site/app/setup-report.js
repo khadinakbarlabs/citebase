@@ -41,7 +41,7 @@
     var draft = ctx.draft(), said = ctx.said, typed = S.hostOf(draft.address), forwarded = S.hostOf(S.website(draft).address) !== typed;
     var audit = draft.audit, text = !audit ? 'Citebase has not read this website. Fill in what you can below. You can run a site check any time after saving.'
       : draft.scope === 'home' ? 'Only your home page could be read this time, so this report is short.'
-      : audit.status === 'partial' && !CB.siteFindings.notes(audit).some(function (n) { return n.kind !== 'forwarded'; }) ? 'Reading stopped at the time limit after ' + S.plural(audit.pages_checked || 0, 'page', 'pages') + ', so this covers part of your site.' : '';
+      : audit.status === 'partial' ? 'Reading stopped at the time limit after ' + S.plural(audit.pages_checked || 0, 'page', 'pages') + ', so this covers part of your site.' : '';
     var says = [said, moved(draft), text].filter(Boolean).join(' ');
     return says ? h('div', { class: 'su-notice', role: said ? 'status' : null }, CB.icon('alert', 'ic'), h('p', { text: says }),
       forwarded ? card.textButton('Keep ' + S.shownHost(draft.address), ctx.keep) : null, ctx.again ? card.textButton('Read it again', ctx.again) : null) : null;

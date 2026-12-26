@@ -713,7 +713,7 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
     is_insecure = origin.startswith("https://") and _still_closed(start, why, typed, landed)
     forwarded = typed.removeprefix("www.") != landed.removeprefix("www.")
     return {"start": start, "origin": origin, "crawled": read, "signals": signals, "pages": pages,
-            "stopped_early": stopped_early, "only_below": scope, **({"forwarded_to": origin} if forwarded else {}),
+            "stopped_early": stopped_early, "only_below": scope, **({"forwarded_to": wire(chain[-1])} if forwarded else {}),
             **({"insecure_start": wire(start).split("/")[2], "bad_certificate": bool(CERTIFICATE.search(why))} if is_insecure else {}),
             "canonical_targets": canonicals,
             "sitemap_compare": {"listed": 0} if scope else sb.compare_sitemap(sitemap_urls, pages, linked, start_url, complete),

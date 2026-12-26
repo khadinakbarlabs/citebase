@@ -81,16 +81,22 @@
   function todoId(check) { return 'audit/' + String(check).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 120); }
   // Titles are compared without "Fix: " and without the numbers in them: the limits in a check's name can change.
   function same(v) { return tidy(v, 400).toLowerCase().replace(/^fix: /, '').replace(/\d+/g, '#').replace(/[.]+$/, ''); }
-  // Every title a to-do for this check can have: the check's own name, today's words and the older ones.
-  function names(check) { return [check, W.say({ check: check }).title, W.older(check)].filter(Boolean).map(same); }
+  // The steps of the plan, [start of the check's name, what to do]: scripts/build_site.py takes them from connector/fix_rules.py.
+  var STEPS = list((window.__CB || {}).siteSteps);
+  function step(check) { return (STEPS.filter(function (s) { return String(check).indexOf(s[0]) === 0; })[0] || [])[1]; }
+  // Every title a to-do for this check can have: the check's own name, today's words, the older ones and the plan's.
+  function names(check) { return [check, W.say({ check: check }).title, W.older(check), step(check)].filter(Boolean).map(same); }
+  function isOpen(t) { return t.status !== 'done' && t.status !== 'skipped'; }
   // The saved to-do of a check, an open one first. null when there is none.
   function todoFor(check, todos) {
-    var id = todoId(check), titles = names(check);
+    var id = same(todoId(check)), titles = names(check);
     var hits = list(todos).filter(function (t) {
       if (!t) return false;
-      return t.finding_id === id || (!!same(t.title) && titles.indexOf(same(t.title)) >= 0);
+      // An id of a whole problem decides alone: some checks share a title.
+      if (/^audit\//.test(t.finding_id || '')) return same(t.finding_id) === id;
+      return !!same(t.title) && titles.indexOf(same(t.title)) >= 0;
     });
-    return hits.filter(function (t) { return t.status !== 'done' && t.status !== 'skipped'; })[0] || hits[0] || null;
+    return hits.filter(isOpen)[0] || hits[0] || null;
   }
   function todo(f) {
     var url = (f.rows.filter(function (r) { return r.url; })[0] || {}).url;
@@ -103,6 +109,11 @@
   // finding: the problem as above, todo: its saved to-do or null}. Other rows stay as they are. picked: the row an address
   // asks for, which keeps its id. todos: the saved ones; those made from one page of the problem count for it too.
   function grouped(rows, audit, picked, todos) {
+    // An open to-do first. A finished one of a single page is not about the other pages of the problem.
+    function todoOf(one, check) {
+      var hits = list(todos).filter(function (t) { return t && one.ids.indexOf(t.finding_id) >= 0 && (isOpen(t) || one.ids.length === 1); }).concat(todoFor(check, todos) || []);
+      return hits.filter(isOpen)[0] || hits[0] || null;
+    }
     var known = list_(audit), problems = Object.create(null), order = [];
     list(rows).forEach(function (o) {
       if (o.channel !== 'technical') { order.push(o); return; }
@@ -116,7 +127,7 @@
     return order.map(function (x) {
       if (!x.ids) return x;
       var one = site[next++], f = known[place(one.row.title)] || of({ check: one.row.title, level: one.row.severity, detail: one.row.suggested_action, example_urls: one.urls.filter(Boolean) });
-      return Object.assign({}, one.row, { id: one.ids.indexOf(picked) >= 0 ? picked : one.ids[0], finding: f, todo: list(todos).filter(function (t) { return one.ids.indexOf(t.finding_id) >= 0; })[0] || todoFor(one.row.title, todos) });
+      return Object.assign({}, one.row, { id: one.ids.indexOf(picked) >= 0 ? picked : one.ids[0], finding: f, todo: todoOf(one, one.row.title) });
     });
   }
 

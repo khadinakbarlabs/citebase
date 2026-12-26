@@ -198,6 +198,8 @@ STEP_RULES = [
     ("Valid JSON-LD", "Repair the hidden page data that has a typing mistake", "Search engines throw away the whole "
                                                                                "block when it cannot be read.",
      "your site builder or host", "30 minutes"),
+    ("hreflang x-default", "Name a page for visitors in other languages, if you want one", "Optional: they then land on a page "
+     "you chose.", "your site builder or host", "30 minutes"),
     ("hreflang", "Correct the tags that link the language versions of your pages", "Wrong tags show visitors the "
                                                                                    "wrong language version.",
      "your site builder or host", "1 to 2 hours"),

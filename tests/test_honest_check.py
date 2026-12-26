@@ -211,7 +211,7 @@ class ReadingFairly(unittest.TestCase):
 
     def test_a_forwarded_address_is_named(self):
         result = check(healthy(), "https://old-shop.test/", others={"https://old-shop.test/": moved(f"https://{HOST}/")})
-        self.assertEqual([{"kind": "forwarded", "text": f"This address forwards to {HOST}. That website was checked.", "to": f"https://{HOST}"}],
+        self.assertEqual([{"kind": "forwarded", "text": f"This address forwards to {HOST}. That website was checked.", "to": f"https://{HOST}/"}],
                          result["notes"])
 
     def test_the_other_name_with_www_is_no_forward(self):

@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 import fix_rules
+from site_titles import TITLES
 
 PREFIX = "audit/"
 MAX_SLUG = 120
@@ -40,10 +41,13 @@ def _plain(text: object) -> str:
 
 
 def covers(todo: dict, check: str) -> bool:
-    """Whether this to-do is about the whole problem: by its id, or by a title it was saved under."""
-    if todo.get("finding_id") == finding_id(check):
-        return True
-    return bool(_plain(todo.get("title"))) and _plain(todo.get("title")) in {_plain(check), _plain(title(check))}
+    """Whether this to-do is about the whole problem: by its id, or by a title it was saved under. An id of this kind decides
+    alone: some checks share a title. The limits in a check's name can change, so numbers are not compared."""
+    saved = str(todo.get("finding_id") or "")
+    if saved.startswith(PREFIX):
+        return _plain(saved) == _plain(finding_id(check))
+    names = next((row[1:] for row in TITLES if check.startswith(row[0])), ())
+    return bool(_plain(todo.get("title"))) and _plain(todo.get("title")) in {_plain(n) for n in (check, title(check), *names) if n}
 
 
 def is_open(todo: dict) -> bool:

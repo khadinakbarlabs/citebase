@@ -336,7 +336,9 @@ def clean_audit(audit: Any) -> dict:
                              "level": _text(p.get("level"), 10), "area": _text(p.get("area"), 30),
                              "example_urls": _page_urls(p.get("example_urls"), sv.MAX_URLS),
                              "money": p.get("money") is True, "critical": p.get("critical") is True,
-                             "pages": _whole(p.get("pages")), "found": _found(p.get("found")),
+                             # None is the whole site. A check from before 0.5.20 never said, so nothing is written for it.
+                             **({"pages": p["pages"]} if "pages" in p and (p["pages"] is None or _whole(p["pages"]) is not None) else {}),
+                             "found": _found(p.get("found")),
                              **({"names": names} if (names := [n for n in _rows(p.get("names")) if n in TRUST_NAMES]) else {}),
                              **({"how_to_fix": _text(p["how_to_fix"])} if p.get("how_to_fix") else {})})
     pages = audit.get("pages_checked")

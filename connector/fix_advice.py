@@ -150,6 +150,8 @@ ADVICE = {
                                 "then pick the right page.",
     "Valid JSON-LD": "Ask your developer to repair the hidden business data on these pages. One typing mistake makes search "
                      "engines skip all of it.",
+    "hreflang x-default": "Add a page for visitors whose language you do not have, in your translation plugin. This is optional. They "
+                          "then land on a page you chose.",
     "hreflang": "Correct the language tags on the pages listed here, in your translation plugin. Visitors then land on the "
                 "version in their own language.",
     "nofollow on links to your own pages": "Remove \"nofollow\" from links to your own pages. It tells search engines not to "

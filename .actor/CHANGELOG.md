@@ -11,6 +11,7 @@
 - The robots file is read the way Google reads it: the longest rule wins, `*` and `$` count, and each robot follows its own group. Every way to hide a page is seen, also `none`, a tag for Googlebot only and several headers.
 - Saved addresses keep only the parts that tell two pages apart, such as `page` or `id`. Everything else after the question mark is dropped, because it can be a key.
 - The facts about the business are fewer and right: opening hours, menu words and help pages are no longer listed as services, similar languages are told apart, and a school, charity or public body is named as one.
+- Suggested keywords are real searches. Labels that only sort questions, such as "price", and repeats are left out. What you typed or confirmed stays.
 - Dashboard: a problem has one title, one advice and one place in the order, before and after you save the check. It opens to show the pages and what was seen there. What hides or kills a site comes first and says "Fix now".
 - Dashboard: notes under the score say what was not read. A site that could not be read shows why and one next step, and no number.
 - Dashboard: one to-do for each problem, also when it was saved under an older title. A finished one can be opened again.

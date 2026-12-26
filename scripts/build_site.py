@@ -19,7 +19,8 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import glossary_page
+import glossary_page  # it adds connector/ to the import path
+import fix_rules
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "site"
@@ -166,6 +167,7 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     config = {"api": api, "oauth": {"authorize": AUTHORIZE, "token": TOKEN, "clientId": public_id,
                                     "redirectUri": redirect, "scope": "full_api_access", "session": not local_static}}
     config["dataTools"] = data_tools()
+    config["siteSteps"] = [[rule[0], rule[1]] for rule in fix_rules.STEP_RULES]  # titles the plan gives its to-dos
     if history_only:
         config["projectWork"] = False
     (out / "app").mkdir(parents=True, exist_ok=True)
