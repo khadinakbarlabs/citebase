@@ -154,3 +154,24 @@ test('a to-do has one state: the next steps say the same one as its own row', as
   assert.doesNotMatch(read('focus.js'), /Needs review/);
   assert.match(read('work.js'), /\['done','Done'\]/);
 });
+
+test('a move that can be chance is no growth, on any page', () => {
+  const CB = load(['days.js', 'compare.js', 'home-data.js']), C = CB.compare, H = CB.homeData;
+  const two = (now, extra) => [{snapshot: 'a', saved_on: '2026-12-01', prompts: 20, engines: ['chatgpt'], recommendation_share: .4},
+    {snapshot: 'b', saved_on: '2026-12-20', prompts: 20, engines: ['chatgpt'], recommendation_share: now,
+      since_last: {previous: 'a', engines: ['chatgpt'], engines_gone: [], engines_new: [], before: .4, now: now, questions: 20, by_engine: {}, ...extra}}];
+  assert.equal(H.scores({snapshots: two(.42, {clear: false})})[0].word, 'No clear change');
+  assert.equal(H.scores({snapshots: two(.7, {clear: true})})[0].word, 'Growing');
+  assert.equal(H.scores({snapshots: two(.1, {clear: true})})[0].word, 'Dropping');
+  assert.deepEqual([.42, .7].map(v => H.scores({snapshots: two(v, {clear: v > .5})})[0].clear), [false, true]);
+  assert.deepEqual(plain(H.bigFalls({snapshots: two(.1, {clear: false})}, null)), [], 'no alarm for a move that can be chance');
+  assert.equal(C.since(two(.7, {clear: true, questions: 12})).text, 'The change is counted on the 12 questions both checks asked.');
+});
+
+test('the page says for how many questions Google showed an AI answer', () => {
+  const CB = load(['days.js', 'compare.js']), said = g => CB.compare.silentText({no_ai_answer: g});
+  assert.equal(said({searches: 9, without: 2}), 'Google showed an AI answer for 7 of 9 questions.');
+  assert.equal(said({searches: 3, without: 3}), 'Google showed no AI answer for any of your 3 questions.');
+  assert.equal(said({searches: 1, without: 1}), 'Google showed no AI answer for your question.');
+  assert.equal(said(null), '');
+});

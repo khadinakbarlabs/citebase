@@ -339,11 +339,11 @@ def _places(text: str, wanted: list[str]) -> dict[str, int]:
     return found
 
 
-def really_named(text: str, reported: list[str], brand: dict | None, cut: bool) -> list[str]:
+def really_named(text: str, reported: list[str]) -> list[str]:
     """The rivals the check reported without the ones it only found inside another word. A name that is not in the saved
-    text at all may stand after the place where the text was cut."""
+    text at all stays: it may be written another way, or stand after the place where the text was cut."""
     found, plain = _places(text, reported), " ".join(_plain_lines(text))
-    return [n for n in reported if n in found or cut and not re.search(re.escape(n), plain, re.I)]
+    return [n for n in reported if n in found or not re.search(re.escape(n), plain, re.I)]
 
 
 def place(text: str, rivals: list[str], brand: dict | None) -> int | None:

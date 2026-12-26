@@ -16,10 +16,10 @@
     var loading = row && !row.loaded;
     return h('span', { class: 'fv-dash' }, h('span', { 'aria-hidden': 'true', text: '–' }), h('span', { class: 'sr-only', text: why || (loading ? 'Not loaded yet' : 'Not saved yet') }));
   }
-  function change(n) {
+  function change(n, clear) {
     if (n == null) return null;
     if (!n) return h('span', { class: 'flat', text: 'No change' });
-    return h('span', { class: 'delta ' + (n > 0 ? 'up' : 'down'), text: (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + ' pts' });
+    return h('span', { class: !clear ? 'flat' : 'delta ' + (n > 0 ? 'up' : 'down'), text: (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + ' pts' });
   }
 
   /* ---------- reading the projects (shared by the table, the inbox and the sidebar count) ---------- */
@@ -142,7 +142,7 @@
         h('th', { scope: 'row' }, h('span', { class: 'fv-name' }, CB.journey.badge(r.name, 'sm'),
           h('span', {}, h('a', { href: url, class: 'fv-open', text: r.name }), h('span', { class: 'portfolio-domain', text: r.site })))),
         td('AI recommends you', r.ai ? h('b', { class: 'num', text: r.ai.value + '%' }) : r.aiNone ? h('span', { class: 'muted', title: 'The answers are in a language Citebase cannot judge yet', text: r.aiNone }) : dash(r)),
-        td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
+        td('Since last check', r.ai && r.ai.change != null ? change(r.ai.change, r.ai.clear) : dash(r, r.loaded ? 'Nothing to compare yet' : null)),
         td('Place among rivals', r.place ? h('span', { class: 'num', text: r.place.text }) : dash(r)),
         td('Site health', r.health == null ? dash(r, 'No site check saved') : h('span', {}, h('b', { class: 'num', text: String(r.health) }), h('span', { class: 'muted', text: '/100' }),
           r.pages == null ? null : h('small', { class: 'portfolio-pages', text: CB.pagesRead(r.pages) }))),

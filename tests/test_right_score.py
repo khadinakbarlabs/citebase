@@ -13,6 +13,7 @@ import citation_loop as cl  # noqa: E402
 import history  # noqa: E402
 import importer  # noqa: E402
 import insights  # noqa: E402
+import like_for_like  # noqa: E402
 import rescore  # noqa: E402
 import runner  # noqa: E402
 import storage  # noqa: E402
@@ -132,6 +133,24 @@ class SavedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((snaps["b"]["recommendation_share"], snaps["b"]["older_metric"]), (1, True))  # its words were never saved
         self.assertEqual((snaps["c"]["judged"], snaps["c"]["unjudged"], snaps["c"]["older_metric"]), (0, 1, False))
         self.assertEqual((await history.load_project("otter"))["no_answer"]["c"], {"searches": 2, "without": 1})
+
+
+class ChangeTests(unittest.TestCase):
+    PANEL = {f"p{n}": {"prompt_id": f"p{n}", "prompt": f"q {n}", "type": "consideration"} for n in range(30)}
+
+    def since(self, was, now):
+        rows = [[{"snapshot": label, "prompt_id": f"p{n}", "platform": "chatgpt", "repeat": 1, "mentioned": 1, "cited": 0,
+                  "recommended": int(n < wins)} for n in range(30)] for label, wins in (("a", was), ("b", now))]
+        return like_for_like.since(*rows, self.PANEL, ("a", "b"))
+
+    def test_one_question_more_is_no_clear_change_and_ten_are(self):
+        self.assertFalse(self.since(10, 11)["clear"])
+        self.assertTrue(self.since(10, 20)["clear"])
+        self.assertTrue(self.since(20, 10)["clear"])
+
+    def test_every_page_gets_the_same_change(self):
+        moved = self.since(10, 20)
+        self.assertEqual((moved["change"], moved["by_engine"]["chatgpt"]), (0.34, 0.34))  # 33% to 67%, as they are shown
 
 
 class LinkTests(unittest.TestCase):

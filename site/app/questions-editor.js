@@ -205,7 +205,7 @@
           h('div', { class: 'qe-row-act', role: 'group', 'aria-label': 'Remove this question?' }, h('span', { class: 'qe-ask', text: 'Remove?' }),
             h('button', { type: 'button', class: 'btn tiny qe-yes', text: 'Remove', 'aria-label': 'Yes, remove: ' + text,
               onclick: function () { save([{ remove: [q.prompt_id] }], focusOn('.qe-remove', index)); } }), keep),
-          h('small', { class: 'qe-hint', text: 'Its past answers leave your reports.' }));
+          h('small', { class: 'qe-hint', text: 'The next check leaves it out. Older results stay as they were.' }));
       }
       return h('li', { class: 'qe-row' }, h('span', { class: 'qe-text', text: text }),
         h('div', { class: 'qe-row-act' },

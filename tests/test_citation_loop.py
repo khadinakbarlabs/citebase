@@ -137,7 +137,7 @@ class BrandAndVersionCliTests(LoopCase):
         self.build_panel()
         self.runs({"p001", "p002"}, "base")
         out = self.cli("report", self.dir).stdout
-        self.assertIn("of buying questions", out)
+        self.assertIn("of its answers to buying questions", out)
 
     def test_experiment_dated_after_the_latest_round_is_not_scored_in_the_cli_report(self):
         self.build_panel()

@@ -889,7 +889,7 @@
       var sameCoverage = roundCoverage(A) === roundCoverage(B);
       if (A === B) verdict = ['info', 'Pick two different AI checks.'];
       else if (!sameMethod) verdict = ['warn', 'Different counting method. Rates shown separately.'];
-      else if (A.judged === 0 || B.judged === 0) verdict = ['warn', 'Citebase cannot judge the language of ' + (A.judged === B.judged ? 'these answers' : 'the answers in ' + CB.roundName(A.judged === 0 ? A : B)) + ' yet, so there is no score to compare.'];
+      else if (A.judged === 0 || B.judged === 0) verdict = ['warn', 'Citebase cannot judge the wording of ' + (A.judged === B.judged ? 'these answers' : 'the answers in ' + CB.roundName(A.judged === 0 ? A : B)) + ', so there is no score to compare.'];
       else if (!sameCoverage) verdict = ['warn', 'These checks asked different questions or AI tools, so the totals are not compared. A change shows only for an AI tool that was asked the same way in both.'];
       else if ([A.rs_low, A.rs_high, B.rs_low, B.rs_high].every(rate)) {
         verdict = ['info', 'The recommendation range was ' + pct(A.rs_low) + '–' + pct(A.rs_high) + ' in ' + CB.roundName(A) +
@@ -998,7 +998,7 @@
     var cols = [{ key: 'question', label: 'Question', sortValue: function (q) { return q.question.toLowerCase(); }, render: function (q) {
         return h('div', { class: 'qtext' }, h('span', { text: q.question }), q.topic ? h('span', { class: 'tag', text: q.topic }) : null); } },
       { key: 'rate', label: 'Recommended', num: true, sortValue: share, render: function (q) {
-        if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'These answers are in a language Citebase cannot judge yet', text: 'Not judged' });
+        if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'Citebase cannot judge the wording of these answers', text: 'Not judged' });
         var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(share(q) * 100) + '%';
         return h('div', { class: 'meter', title: q.recommended + ' of ' + judged(q) + ' answers' + (q.unjudged ? ', ' + q.unjudged + ' not judged' : '') }, h('span', { class: 'track' }, bar), h('b', { text: q.recommended + '/' + judged(q) })); } }]
       .concat(engines.map(function (k) { return { key: k, label: CB.engine(k).replace('Google AI ', 'AI '), num: true,

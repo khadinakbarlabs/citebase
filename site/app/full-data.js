@@ -36,7 +36,7 @@
   }
   function ai(d) {
     var HD = CB.homeData, sc = HD && d ? HD.scores(d)[0] : null;
-    return sc && sc.has ? { value: sc.value, change: finite(sc.change) ? sc.change : null } : null;
+    return sc && sc.has ? { value: sc.value, change: finite(sc.change) ? sc.change : null, clear: !!sc.clear } : null;
   }
   // Why a saved AI check has no number, in two words ('' when it has one or there is no check).
   function aiNone(d) { var sc = CB.homeData && d ? CB.homeData.scores(d)[0] : null; return (sc && sc.none) || ''; }
@@ -93,7 +93,7 @@
   var FILTERS = {
     all: function () { return true; },
     needs: function (r) { return r.waiting > 0; },
-    drop: function (r) { return !!r.ai && finite(r.ai.change) && r.ai.change < 0; }
+    drop: function (r) { return !!r.ai && r.ai.clear && r.ai.change < 0; }
   };
   function filter(rows, kind) { return rows.filter(FILTERS[kind] || FILTERS.all); }
   function summary(rows) {

@@ -5,8 +5,6 @@
   var CB = window.CB = window.CB || {};
 
   var HOME_RULES = {
-    // AI recommends you: change in percentage points since the last comparable AI check.
-    aiGrowingPts: 2, aiDroppingPts: -2,
     // Site health out of 100.
     siteGood: 80, siteFair: 60,
     // Google first page.
@@ -43,10 +41,10 @@
     if (blank) return Object.assign(base, { has: false, none: 'Not judged', help: help, empty: C.unjudgedText(blank) });
     if (!cur) return Object.assign(base, { has: false, help: help, empty: 'Shows up after your first AI check: how often AI tools recommend you.' });
     var moved = C.since(d.snapshots), change = moved ? moved.change : null;
-    var word = !moved ? ['First check', 'none'] : change == null ? ['New check', 'none'] : change >= HOME_RULES.aiGrowingPts ? ['Growing', 'good']
-      : change <= HOME_RULES.aiDroppingPts ? ['Dropping', 'bad'] : ['Steady', 'warn'];
-    return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), word: word[0], tone: word[1], change: change,
-      from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur)].filter(Boolean).join(' '),
+    var word = !moved ? ['First check', 'none'] : change == null ? ['New check', 'none'] : !moved.clear ? ['No clear change', 'warn']
+      : change > 0 ? ['Growing', 'good'] : ['Dropping', 'bad'];
+    return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), word: word[0], tone: word[1], change: change, clear: !!(moved && moved.clear),
+      from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur)].filter(Boolean).join(' '),
       changeText: !moved ? 'First AI check, nothing to compare yet' : change == null ? 'Not compared with the last check'
         : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
       // The line joins only checks that asked the same AI tools as the newest one, or it would move for that reason alone.
@@ -110,7 +108,7 @@
     var ai = list[0], google = list[1], site = list[2], parts = [];
     if (ai.has) parts.push('AI tools recommend you in ' + ai.value + '% of their answers to buying questions' +
       (ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') : '') + '.');
-    else if (ai.none) parts.push('Your last AI check has no score, because Citebase cannot judge the language of its answers yet.');
+    else if (ai.none) parts.push('Your last AI check has no score, because Citebase cannot judge the wording of its answers.');
     if (site.has) parts.push('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100' + (site.pages ? ', from ' + site.pages : '') + ').');
     if (google.has) {
       var now = ' (' + google.value + ' of ' + google.total + ' now)';
@@ -124,7 +122,7 @@
   /* ---------- a big fall: first on Home, and never "All done" beside it (thresholds in HOME_RULES) ---------- */
   function aiFall(d) {
     var ai = aiScore(d), drop = finite(ai.change) ? -ai.change : 0;
-    if (!ai.has || drop < HOME_RULES.aiFallPts) return null;
+    if (!ai.has || !ai.clear || drop < HOME_RULES.aiFallPts) return null;
     var round = last(CB.compare.scored(d.snapshots)), asked = round.since_last && finite(round.since_last.questions) ? round.since_last.questions : round.prompts;
     if (finite(asked) && Math.round(drop / 100 * asked) < HOME_RULES.aiFallQuestions) return null;
     return { key: 'ai', title: 'AI recommendations fell from ' + ai.from + '% to ' + ai.to + '%',

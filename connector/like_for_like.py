@@ -6,6 +6,7 @@ Pure functions over saved rows: no network, no storage.
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 
@@ -23,6 +24,11 @@ def shared_rows(before: list[dict], now: list[dict]) -> tuple[list[dict], list[d
     return tuple([r for r in rows if (r["prompt_id"], r["platform"]) in pairs] for rows in (before, now))
 
 
+def points(before: float, now: float) -> float:
+    """The change between two shares as a page shows them: 33% to 67% is 34 points, on every page."""
+    return (math.floor(100 * now + 0.5) - math.floor(100 * before + 0.5)) / 100
+
+
 def _share(rows: list[dict], panel: dict, label: str, platform=None) -> dict[str, float]:
     return cl.prompt_props(rows, panel, label, platform, controls=False)
 
@@ -34,25 +40,29 @@ def _moved(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, 
     if not both:
         return None
     was, is_now = _mean([b[p] for p in both]), _mean([n[p] for p in both])
-    return {"before": round(was, 4), "now": round(is_now, 4), "change": round(is_now - was, 4), "questions": len(both)}
+    out = {"before": round(was, 4), "now": round(is_now, 4), "change": points(was, is_now), "questions": len(both)}
+    if platform is None:
+        _, low, high = cl.boot_ci([n[p] - b[p] for p in both], lo=-1.0, hi=1.0)
+        out["clear"] = low > 0 or high < 0  # more than chance alone moves this many questions
+    return out
 
 
 def _rate(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, str], field: str) -> dict | None:
-    counts = [cl.pooled(rows, panel, label, None, field) for rows, label in zip((before, now), labels)]
-    if not all(total for _k, total in counts):
+    was, is_now = (cl.mean_rate(rows, panel, label, None, field) for rows, label in zip((before, now), labels))
+    if was is None or is_now is None:
         return None
-    was, is_now = (k / total for k, total in counts)
     return {"before": round(was, 4), "now": round(is_now, 4)}
 
 
 def since(before: list[dict], now: list[dict], panel: dict, labels: tuple[str, str]) -> dict:
     """What moved between two checks. `before` and `now` are their rows, `labels` their names, oldest first.
 
-    {previous, engines (in both), engines_gone (only before), engines_new (only now), before, now, change, questions,
+    {previous, engines (in both), engines_gone (only before), engines_new (only now), before, now, change, questions, clear
+    (the change is bigger than chance),
     by_engine: {engine: change}, mentioned, cited}. The numbers are None when the checks share nothing to compare."""
     tools = [{r["platform"] for r in rows} for rows in (before, now)]
     old, new = shared_rows(before, now)
-    moved = _moved(old, new, panel, labels) or {"before": None, "now": None, "change": None, "questions": 0}
+    moved = _moved(old, new, panel, labels) or {"before": None, "now": None, "change": None, "questions": 0, "clear": False}
     each = {name: _moved(old, new, panel, labels, name) for name in sorted(tools[0] & tools[1])}
     return {"previous": labels[0], "engines": sorted(each), "engines_gone": sorted(tools[0] - tools[1]),
             "engines_new": sorted(tools[1] - tools[0]), **moved,

@@ -92,7 +92,7 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     keep.click()
     expect(rows).to_have_count(3)
     editor.get_by_role("button", name="Remove question: " + added, exact=True).click()
-    expect(editor.get_by_text("Its past answers leave your reports.", exact=True)).to_be_visible()
+    expect(editor.get_by_text("The next check leaves it out. Older results stay as they were.", exact=True)).to_be_visible()
     editor.get_by_role("button", name="Yes, remove: " + added, exact=True).click()
     expect(status).to_have_text("Saved")
     expect(count).to_have_text("2 of 50")
@@ -175,8 +175,8 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     assert history["brand"] == {"name": "Bakery and Co", "domain": "bakery.example", "site": "https://bakery.example/",
                                 "competitors": ["Rival Bakes"], "aliases": ["The Bakery", "Bakery Co"]}, history["brand"]
     assert history["settings"] == {"country": "ie", "language": "ga", "device": "mobile"}, history["settings"]
-    # The first check still shows the one question that was not reworded; the project opens as before.
-    assert history["panel_prompts"] == 5 and [(r["snapshot"], r["prompts"]) for r in history["snapshots"]] == [("baseline", 1)]
+    # The first check keeps the number it had with both questions it asked; the project opens as before.
+    assert history["panel_prompts"] == 5 and [(r["snapshot"], r["prompts"]) for r in history["snapshots"]] == [("baseline", 2)], history["snapshots"]
     page.set_viewport_size(PHONE)
     fits_viewport(page)
     page.set_viewport_size(WIDE)

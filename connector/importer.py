@@ -451,7 +451,7 @@ def read_answer(row: dict, answer: str, item: dict, brand) -> dict:
     known = brand if isinstance(brand, dict) and brand else {"name": item.get("brand_name")}
     cut = bool(item.get("answer_truncated"))
     said = wording.verdict(row, list(wording.names(known)), answer, cut, known)
-    row = {**row, "competitors": wording.really_named(answer, row["competitors"], known, cut),
+    row = {**row, "competitors": wording.really_named(answer, row["competitors"]),
            "place": wording.place(answer, row["competitors"], known)}
     if row["mentioned"] and not said["mentioned"]:
         return {**row, "mentioned": False, "recommended": False, "sentiment": "", "review": None, "said": {f: row[f] for f in SAID}}

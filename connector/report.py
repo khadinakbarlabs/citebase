@@ -249,8 +249,9 @@ async def make_prospect_report(data: dict) -> dict:
     name = (data["meta"].get("brand") or {}).get("name")
     if not name:
         raise ValueError("Save the brand's public name before creating a prospect audit.")
-    buying = {q["prompt_id"] for q in data["panel"] if q["type"] in hist.cl.DISCOVERY_TYPES}
-    rows = [r for r in data["runs"] if r["snapshot"] == current["snapshot"] and r["prompt_id"] in buying]
+    runs, questions = hist.asked(data)
+    buying = {q["prompt_id"] for q in questions if q["type"] in hist.cl.DISCOVERY_TYPES}
+    rows = [r for r in runs if r["snapshot"] == current["snapshot"] and r["prompt_id"] in buying]
     first, last = hist.cl.round_dates(rows, current["snapshot"])
     dates = f"{first} to {last}" if first and last and first != last else str(first or last or current["saved_on"])
     page = render_prospect(name, current, dates, len(rows))

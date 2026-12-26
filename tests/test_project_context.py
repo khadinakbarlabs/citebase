@@ -240,17 +240,19 @@ class EditedQuestionsWithSavedAnswersTests(unittest.IsolatedAsyncioTestCase):
         state = await self.edit(edit=[{"prompt_id": "q1", "prompt": "Which shop delivers bread on Sundays?"}],
                                 add=["Who bakes gluten free bread?"])
         loaded = await history.load_project("shop")
-        # The old answers stay stored; the views read only the questions tracked now.
+        # The check keeps the number it had with the questions it asked; the list shows only the questions tracked now.
         self.assertEqual(len(await self.backend.get(storage.key("shop", "runs", "baseline"))), 4)
         self.assertEqual(loaded["runs"], [])
         seen = await history.history("shop")
-        self.assertEqual((seen["panel_prompts"], seen["snapshots"], seen["questions"]), (2, [], []))
+        self.assertEqual((seen["panel_prompts"], seen["questions"]), (2, []))
+        self.assertEqual([(s["snapshot"], s["prompts"], s["recommendation_share"]) for s in seen["snapshots"]], [("baseline", 2, 1.0)])
         await work_focus.evidence(self.backend, "shop", await history._require_project("shop"))
         # The next AI check asks the current list and its answers are saved and shown.
         await history.save_results("shop", [{"snapshot": "2026-12", "prompt_id": q["prompt_id"], "platform": "chatgpt",
                                              "recommended": False} for q in state["questions"]])
         seen = await history.history("shop")
-        self.assertEqual([(s["snapshot"], s["prompts"]) for s in seen["snapshots"]], [("2026-12", 2)])
+        self.assertEqual([(s["snapshot"], s["prompts"]) for s in seen["snapshots"]], [("baseline", 2), ("2026-12", 2)])
+        self.assertIsNone(seen["snapshots"][-1]["since_last"]["change"])  # no question in common: nothing to compare
         self.assertEqual([q["question"] for q in seen["questions"]],
                          ["Which shop delivers bread on Sundays?", "Who bakes gluten free bread?"])
         await work_focus.evidence(self.backend, "shop", await history._require_project("shop"))
@@ -258,12 +260,28 @@ class EditedQuestionsWithSavedAnswersTests(unittest.IsolatedAsyncioTestCase):
     async def test_one_removed_question_leaves_the_other_answers_in_the_saved_check(self):
         await self.edit(remove=["q2"])
         seen = await history.history("shop")
-        self.assertEqual([(s["snapshot"], s["prompts"], s["recommendation_share"]) for s in seen["snapshots"]], [("baseline", 1, 1.0)])
+        self.assertEqual([(s["snapshot"], s["prompts"], s["recommendation_share"]) for s in seen["snapshots"]], [("baseline", 2, 1.0)])
         self.assertEqual([q["prompt_id"] for q in seen["questions"]], ["q1"])
 
+    async def test_removing_the_questions_you_lose_does_not_lift_an_old_result(self):
+        panel = [{"prompt_id": f"q{n}", "prompt": f"Which bakery is good for case {n}?", "type": "consideration"} for n in range(1, 5)]
+        runs = [{"snapshot": "dec", "prompt_id": q["prompt_id"], "platform": "chatgpt", "recommended": n < 2}
+                for n, q in enumerate(panel)]
+        await history.save_results("bakery", runs, panel=panel, brand={"name": "Bakery"})
+        state = await onboarding.execute("bakery", "onboarding_get", {})
+        await onboarding.execute("bakery", "questions_update", {"revision": state["revision"], "remove": ["q3", "q4"]})
+        seen = await history.history("bakery")
+        self.assertEqual(seen["snapshots"][-1]["recommendation_share"], 0.5)
+        self.assertEqual((await history.measure_project("bakery"))["summary"]["all"]["recommendation_share"], 0.5)
+        self.assertEqual([q["prompt_id"] for q in seen["questions"]], ["q1", "q2"])
+        # The next check asks two questions; the change is counted on those two.
+        await history.save_results("bakery", [{**r, "snapshot": "jan"} for r in runs[:2]])
+        since = (await history.history("bakery"))["snapshots"][-1]["since_last"]
+        self.assertEqual((since["before"], since["now"], since["change"], since["questions"], since["clear"]), (1, 1, 0, 2, False))
+
     async def test_new_answers_join_a_check_that_only_holds_retired_questions(self):
-        # Every question was reworded, so the first check reads as empty and the dashboard names the next one
-        # "baseline" again. Those answers must be saved, not refused after the paid check has run.
+        # Every question was reworded, and an assistant names the next check "baseline" again. Those answers must be
+        # saved, not refused after the paid check has run.
         state = await self.edit(edit=[{"prompt_id": "q1", "prompt": "Which shop delivers bread on Sundays?"},
                                       {"prompt_id": "q2", "prompt": "Where can I buy rye bread nearby?"}])
         fresh = [{"snapshot": "baseline", "prompt_id": q["prompt_id"], "platform": "chatgpt", "recommended": False}
@@ -271,7 +289,7 @@ class EditedQuestionsWithSavedAnswersTests(unittest.IsolatedAsyncioTestCase):
         saved = await history.save_results("shop", fresh)
         self.assertEqual(saved["snapshots_saved"], {"baseline": 6})
         seen = await history.history("shop")
-        self.assertEqual([(s["snapshot"], s["prompts"]) for s in seen["snapshots"]], [("baseline", 2)])
+        self.assertEqual([(s["snapshot"], s["prompts"]) for s in seen["snapshots"]], [("baseline", 4)])
         # A check that still holds live answers is protected as before.
         with self.assertRaises(ValueError):
             await history.save_results("shop", fresh)

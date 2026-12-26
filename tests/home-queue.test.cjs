@@ -167,8 +167,12 @@ const round = (date, share, engines) => ({saved_on: date, prompts: 10, recommend
 test('What worked needs a dated change between the last two AI checks and never claims the cause', () => {
   const base = {snapshots: [round('2027-01-01', .2), round('2027-02-01', .24)]};
   const one = Q.worked({...base, experiments: [{date: '2027-01-10', action: 'Published 3 fixes'}]}, null);
-  assert.equal(one.label, 'What worked');
-  assert.equal(one.text, 'After “Published 3 fixes”, AI recommendations rose 4 points by the next check (20% → 24%).');
+  assert.equal(one.label, 'What changed', 'four points can be chance');
+  assert.equal(one.tone, 'flat');
+  assert.equal(one.text, 'After “Published 3 fixes”, AI recommendations rose 4 points by the next check (20% → 24%). A move this small can be chance.');
+  const clear = Q.worked({snapshots: [round('2027-01-01', .2), round('2027-02-01', .5)], experiments: [{date: '2027-01-10', action: 'Published 3 fixes'}]}, null);
+  assert.deepEqual([clear.label, clear.tone], ['What worked', 'up']);
+  assert.doesNotMatch(clear.text, /chance/);
   assert.equal(one.caution, Q.CAUTION);
   assert.match(one.caution, /does not prove/);
   assert.doesNotMatch(one.text, /because|thanks to|caused/i);

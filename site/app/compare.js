@@ -6,6 +6,8 @@
   var CB = window.CB = window.CB || {};
 
   function list(v) { return Array.isArray(v) ? v : []; }
+  var CLEAR_PTS = 15; // two checks of the same business can differ by 10 to 14 points by chance (references/measurement.md)
+
   function finite(v) { return typeof v === 'number' && Number.isFinite(v); }
   function rate(v) { return finite(v) && v >= 0 && v <= 1; }
   function toPct(v) { return Math.round(v * 100); }
@@ -18,7 +20,7 @@
   /* ---------- which checks have a score ---------- */
   // A check counted with today's rules. It may still have no score: see isJudged.
   function isCurrent(round) { return !!round && round.prompts !== 0 && !round.older_metric && (!isJudged(round) || rate(round.recommendation_share)); }
-  // false when every answer was in a language Citebase cannot judge. Then there is no score, not a score of 0%.
+  // false when no answer could be judged: a language Citebase cannot read, or answers saved without their words. Then there is no score, not a score of 0%.
   function isJudged(round) { return round.judged !== 0; }
   function scored(snapshots) { return list(snapshots).filter(function (r) { return isCurrent(r) && isJudged(r); }); }
   // The newest check, when it has answers but no score.
@@ -28,12 +30,24 @@
   }
   function unjudgedText(round) {
     if (!round || !finite(round.unjudged) || !round.unjudged) return '';
-    if (!isJudged(round)) return 'These answers are in a language Citebase cannot judge yet, so there is no score. You can still see who they name.';
-    return round.unjudged === 1 ? '1 answer is in a language Citebase cannot judge yet. It is left out of the score.'
-      : round.unjudged + ' answers are in a language Citebase cannot judge yet. They are left out of the score.';
+    if (!isJudged(round)) return 'Citebase cannot judge the wording of these answers, so there is no score. You can still see who they name.';
+    return round.unjudged === 1 ? 'Citebase cannot judge the wording of 1 answer. It is left out of the score.'
+      : 'Citebase cannot judge the wording of ' + round.unjudged + ' answers. They are left out of the score.';
+  }
+  // Searches for which Google showed no AI answer. They say nothing about you, so they are not in the score.
+  function silentText(round) {
+    var g = round && round.no_ai_answer;
+    if (!g || !finite(g.without) || !g.without) return '';
+    return g.without >= g.searches ? 'Google showed no AI answer for ' + (g.searches === 1 ? 'your question' : 'any of your ' + g.searches + ' questions') + '.'
+      : 'Google showed an AI answer for ' + (g.searches - g.without) + ' of ' + g.searches + ' questions.';
   }
 
   /* ---------- the change since the check before ---------- */
+  // The check before asked other questions too: say on how many the change is counted.
+  function shared(s, before, now) {
+    if (!finite(s.questions) || !s.questions || (s.questions === before.prompts && s.questions === now.prompts)) return '';
+    return 'The change is counted on the ' + (s.questions === 1 ? 'one question' : s.questions + ' questions') + ' both checks asked.';
+  }
   function sentence(s) {
     var gone = list(s.engines_gone), added = list(s.engines_new), both = list(s.engines);
     if (!gone.length && !added.length) return '';
@@ -65,7 +79,9 @@
     var has = rate(s.before) && rate(s.now), by = {};
     Object.keys(s.by_engine || {}).forEach(function (k) { if (finite(s.by_engine[k])) by[k] = toPct(s.by_engine[k]); });
     return { from: has ? toPct(s.before) : null, to: has ? toPct(s.now) : null, change: has ? toPct(s.now) - toPct(s.before) : null,
-      byTool: by, text: sentence(s), before: before, now: now };
+      byTool: by, text: [sentence(s), has ? shared(s, before, now) : ''].filter(Boolean).join(' '), before: before, now: now,
+      // Bigger than chance alone moves this many questions. An older service does not say, then only a large move counts.
+      clear: !has ? false : typeof s.clear === 'boolean' ? s.clear : Math.abs(toPct(s.now) - toPct(s.before)) >= CLEAR_PTS };
   }
   // One question: how often it recommended you before and now, on the AI tools both checks asked. null without a check before.
   function question(q) {
@@ -109,6 +125,6 @@
     return name;
   }
 
-  CB.compare = { scored: scored, sameTools: sameTools, unjudged: unjudged, unjudgedText: unjudgedText, since: since, question: question, judgedAnswers: judgedAnswers,
+  CB.compare = { scored: scored, sameTools: sameTools, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, since: since, question: question, judgedAnswers: judgedAnswers,
     place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
 })();

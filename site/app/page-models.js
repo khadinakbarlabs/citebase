@@ -53,9 +53,9 @@
     if (!last) return null;
     var moved = blank ? null : C.since(snapshots), base = { saved_on: last.saved_on || '', snapshot: last.snapshot || '' };
     if (blank) return Object.assign(base, { value: null, pct: null, change: null, low: null, high: null, note: C.unjudgedText(last) });
-    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null,
+    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null, clear: !!(moved && moved.clear),
       low: rate(last.rs_low) ? last.rs_low : null, high: rate(last.rs_high) ? last.rs_high : null,
-      note: [moved && moved.text, C.unjudgedText(last)].filter(Boolean).join(' ') });
+      note: [moved && moved.text, C.unjudgedText(last), C.silentText(last)].filter(Boolean).join(' ') });
   }
   function toolBars(snapshots) {
     var rounds = CB.compare.scored(snapshots), last = rounds[rounds.length - 1];

@@ -49,7 +49,7 @@ def fell(result):
     before.update(recommendation_share=1.0, saved_on="2026-12-01")
     now.update(recommendation_share=0.06, saved_on="2026-12-22")
     before["by_engine"]["chatgpt"]["recommendation_share"], now["by_engine"]["chatgpt"]["recommendation_share"] = 1.0, 0.06
-    now["since_last"] = {**now["since_last"], "before": 1.0, "now": 0.06}  # the service's own comparison of the two checks
+    now["since_last"] = {**now["since_last"], "before": 1.0, "now": 0.06, "clear": True}  # the service's own comparison of the two checks
     result["audits"] = [{"date": "2026-12-01", "health_score": 97, "pages_checked": 20}, {"date": "2026-12-22", "health_score": 8, "pages_checked": 20}]
     result["ranks"] = {"saved_on": "2026-12-22", "positions": [
         {"keyword": f"inbox tool {i}", "engine": "google", "before": i, "now": 40 + i, "checked_before": True, "moved_up_by": -40} for i in range(1, 6)]}

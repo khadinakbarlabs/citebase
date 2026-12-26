@@ -438,12 +438,28 @@ def prompt_props(runs: list[dict], panel: dict, snapshot: str, platform, control
     return {pid: sum(v) / len(v) for pid, v in acc.items()}
 
 
-def pooled(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> tuple[int, int]:
+def counted(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> list[dict]:
+    """The buying answers of one check that say something about `field`."""
     rows = [r for r in runs if r["snapshot"] == snapshot and on_platform(r, platform)
             and prompt_group(panel[r["prompt_id"]]["type"]) == "discovery"]
     if field == "cited":  # links the check could not look at are unknown, not missing
         rows = [r for r in rows if not to_bool(r.get("links_unknown") or 0)]
+    return rows
+
+
+def pooled(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> tuple[int, int]:
+    rows = counted(runs, panel, snapshot, platform, field)
     return sum(int(r[field]) for r in rows), len(rows)
+
+
+def mean_rate(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> float | None:
+    """How often buying answers name (or link) the brand, counted per question like the recommendation share, so the two
+    can stand side by side. None without an answer that says so either way."""
+    each: dict[str, list[int]] = defaultdict(list)
+    for row in counted(runs, panel, snapshot, platform, field):
+        each[row["prompt_id"]].append(int(row[field]))
+    rates = [sum(v) / len(v) for v in each.values()]
+    return sum(rates) / len(rates) if rates else None
 
 
 def run_version(row: dict) -> int:
@@ -464,7 +480,7 @@ def _headline(ci: tuple, judged: int, unjudged: int) -> str:
                 f"{'its' if unjudged == 1 else 'their'} wording.") if unjudged else ""
     if not judged:
         return f"No answer could be judged. {left_out}"
-    return (f"AI recommends you in {pct(ci[0])} of buying questions "
+    return (f"AI recommends you in {pct(ci[0])} of its answers to buying questions "
             f"(likely range {pct(ci[1])} to {pct(ci[2])}). {left_out}").strip()
 
 
@@ -491,7 +507,8 @@ def snapshot_summary(runs, panel, snapshot, platform) -> dict | None:
            "headline": _headline(ci, len(buying) - len(unjudged), len(unjudged))}
     for field in ("mentioned", "cited"):
         k, n = pooled(runs, panel, snapshot, platform, field)
-        out[f"{field}_rate"], out[f"{field}_low"], out[f"{field}_high"] = wilson(k, n) if n else (None, None, None)
+        _, out[f"{field}_low"], out[f"{field}_high"] = wilson(k, n) if n else (None, None, None)
+        out[f"{field}_rate"] = mean_rate(runs, panel, snapshot, platform, field)
     reps = defaultdict(int)
     for r in runs:
         if r["snapshot"] == snapshot and on_platform(r, platform):

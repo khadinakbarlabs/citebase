@@ -55,10 +55,10 @@ test('answers nobody can judge give no score, never 0%', () => {
   const rounds = [round('baseline', .4, {chatgpt: .4}), round('b', 0, {chatgpt: 0}, {judged: 0, unjudged: 10})];
   const top = M.lead(rounds);
   assert.deepEqual([top.value, top.pct, top.change], [null, null, null]);
-  assert.match(top.note, /language Citebase cannot judge yet, so there is no score/);
+  assert.match(top.note, /cannot judge the wording of these answers, so there is no score/);
   assert.deepEqual(plain(M.toolBars(rounds)), []);
   const some = round('c', .5, {chatgpt: .5}, {judged: 7, unjudged: 3});
-  assert.match(M.lead([some]).note, /^3 answers are in a language Citebase cannot judge yet\. They are left out of the score\.$/);
+  assert.match(M.lead([some]).note, /^Citebase cannot judge the wording of 3 answers\. They are left out of the score\.$/);
   assert.equal(C.judgedAnswers({answers: 5, unjudged: 2}), 3);
   assert.equal(M.VERDICTS['not judged'], 'Names you, not judged');
 });
@@ -83,7 +83,7 @@ test('Home says a check has no score when nobody could judge its answers', () =>
   const d = {snapshots: [round('baseline', 0, {chatgpt: 0}, {judged: 0, unjudged: 10})], brand: {name: 'Acme'}};
   const ai = H.homeData.scores(d)[0];
   assert.deepEqual([ai.has, ai.none], [false, 'Not judged']);
-  assert.match(H.homeData.weekSentence(d), /^Your last AI check has no score, because Citebase cannot judge the language of its answers yet\./);
+  assert.match(H.homeData.weekSentence(d), /^Your last AI check has no score, because Citebase cannot judge the wording of its answers\./);
   assert.equal(H.firstResult.model(d), null, 'no first result panel with 0%');
   assert.equal(H.homeQueue.week(d, {}, Date.parse('2026-12-02T12:00:00Z'))[0].text, 'AI check saved, without a score');
 });

@@ -219,7 +219,7 @@ def action_item(action, today, finding):
                 or "Open the action, complete the task and record its outcome.")
     ident = action["id"]
     item = {"id": ident, "record_id": ident, "kind": "action", "section": "todo", "title": title,
-            "priority": priority, "reason": reason, "next_step": step}
+            "priority": priority, "status": status, "reason": reason, "next_step": step}
     url = source_url(action.get("page_url")) or source_url(action.get("evidence_url")) or finding.get("evidence_url")
     if url:
         item["evidence_url"] = url

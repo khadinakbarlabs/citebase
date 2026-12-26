@@ -9,9 +9,10 @@
   var FILTERS = [['all', 'All'], ['yes', 'Names you'], ['no', 'Leaves you out']];
 
   // quiet: the unit and the "since" words stay for screen readers and a hover tip, not on screen.
-  function change(n, unit, after, quiet) {
+  // clear: the move is bigger than chance. Only then it is green or red.
+  function change(n, unit, after, quiet, clear) {
     if (n == null) return null;
-    var tone = !n ? 'flat' : n > 0 ? 'up' : 'down';
+    var tone = !n || !clear ? 'flat' : n > 0 ? 'up' : 'down';
     if (quiet) return h('span', { class: 'c4-chg', title: !n ? 'No change' : Math.abs(n) + (unit || '') + (after ? ' ' + after : '') },
       h('span', { class: tone === 'flat' ? 'flat' : 'delta ' + tone }, !n ? '–' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n),
         h('span', { class: 'sr-only', text: (n > 0 ? ' up' : n < 0 ? ' down' : ' no change') + (unit || '') + (after ? ' ' + after : '') })));
@@ -49,7 +50,7 @@
         h('div', { class: 'c4-lead-score' },
           h('p', { class: 'c4-k', title: (top.snapshot === 'baseline' ? 'Starting point' : 'Latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') },
             'Recommended by AI', h('span', { class: 'sr-only', text: ' · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') })),
-          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }), change(top.change, ' pts', 'since the check before')),
+          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }), change(top.change, ' pts', 'since the check before', false, top.clear)),
           top.low != null && top.high != null ? [h('p', { class: 'c4-range', text: 'Likely ' + CB.pct(top.low) + ' to ' + CB.pct(top.high) }),
             h('p', { class: 'c4-why', text: 'AI tools answer a little differently each time, so one check gives a range.' })] : null,
           // Named counts answers and recommended counts questions: when the two do not fit on one card, only the score is shown.
