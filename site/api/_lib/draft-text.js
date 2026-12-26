@@ -223,7 +223,7 @@ function spansSource(spans, escape, order = BOLD_FIRST) {
 }
 const AS_IS = text => text;
 const ESCAPED = text => text.replace(/[\\`*_[\]]|!(?=\[|$)/g, '\\$&');
-const EVERY_LINE = source => source.replace(/\|/g, '\\|').split('\n').map(line => line.replace(/^(\s*)([-•#]|\\\*(?=\s))/, (all, indent, c) => indent + (c.length > 1 ? c : '\\' + c)).replace(/^(\s*\d+)([.)])/, '$1\\$2')).join('\n');
+const EVERY_LINE = source => source.replace(/\|/g, '\\|').split('\n').map(line => line.replace(/^(\s*)([-•#]|\\\*(?=\s))/, (all, indent, c) => indent + (c.length > 1 ? c : '\\' + c)).replace(/^(\s*\d+)([.)])/, (all, number, dot) => number + '\\' + dot)).join('\n');
 // The shortest spelling that reads back as exactly these words. Words with a literal * or | in them get a backslash only when needed.
 function spelled(spans, fits) {
   const tries = [() => spansSource(spans, AS_IS), () => spansSource(spans, ESCAPED), () => EVERY_LINE(spansSource(spans, ESCAPED)),
@@ -237,7 +237,7 @@ const oneLine = spans => spans.map(span => span.picture ? span : {...span, text:
 function tableSource(block) {
   const rows = headed(block.rows).map(row => row.map(cell => {
     const key = spansKey(cell);
-    return spelled(cell, source => spansKey(cellSpans(source)) === key).replace(/(^|[^\\])((?:\\\\)*)\|/g, '$1$2\\|').replace(/[^\S\n]*\n[^\S\n]*/g, '<br>').trim();
+    return spelled(cell, source => spansKey(cellSpans(source)) === key).replace(/(^|[^\\])((?:\\\\)*)\|/g, (all, start, slashes) => start + slashes + '\\|').replace(/[^\S\n]*\n[^\S\n]*/g, '<br>').trim();
   }));
   const line = cells => '| ' + cells.join(' | ') + ' |';
   return [line(rows[0]), line(rows[0].map(() => '---')), ...rows.slice(1).map(line)].join('\n');

@@ -87,8 +87,9 @@ async function exportDraft(body, {work, google, requireActive}) {
   }
   const same = here && here.read.text === wanted && (here.read.title || '') === titleLine(draft.title);
   if (same && !here.read.waiting && link.doc_format === FORMAT) {
-    const kept = here.read.left.length ? {} : stampOf(here.doc, here.print);
-    return {exported: true, same: true, new_doc: false, left: [], ...await remember({work, which, draft, id: link.doc_id, extra: here.read.left.length ? {doc_format: FORMAT} : kept, link})};
+    const extra = here.read.left.length ? {doc_format: FORMAT} : stampOf(here.doc, here.print);
+    const {url, google_doc} = await remember({work, which, draft, id: link.doc_id, extra, link});
+    return {exported: true, same: true, new_doc: false, left: [], url, google_doc};
   }
   const empty = here && !here.read.text && !here.read.left.length, overwrites = here && !empty && here.changed !== false && !(same && !here.read.left.length);
   if ((overwrites || left.length) && !seenBy(body.seen, draft, here ? here.print : null)) return question('export', {draft, here, both: !!overwrites, left, draftChanged, seen: body.seen});
@@ -101,7 +102,10 @@ async function exportDraft(body, {work, google, requireActive}) {
   // Read once more: what stands there now is what a later change is compared with.
   const after = await open(google, id).catch(() => null), read = after && fromDoc(after, {before: draft.body, plain});
   const extra = read && read.text === wanted ? stampOf(after, printOf(after)) : {doc_format: FORMAT};
-  return {exported: true, new_doc: !here, replaces_lost: lost, left: leftAfter(after, wrote.tables, refused), ...await remember({work, which, draft, id, extra: {...extra, ...replaced}, link})};
+  const {noted, ...saved} = await remember({work, which, draft, id, extra: {...extra, ...replaced}, link});
+  const notKept = noted ? [] : [replaced && 'The earlier text of your Google Doc could not be kept in Citebase. Google Docs still has it: File, Version history.',
+    !here && 'Citebase could not save the link to this doc. Keep the link yourself: the next copy may make a new doc.'].filter(Boolean);
+  return {exported: true, new_doc: !here, replaces_lost: lost, left: [...leftAfter(after, wrote.tables, refused), ...notKept], ...saved};
 }
 // Notes in the project which doc belongs to the draft and what it looked like. When that note gets lost, the next press
 // finds the doc as it is and notes it again, so the copy itself is not called a failure.
@@ -109,7 +113,7 @@ async function remember({work, which, draft, id, extra, link}) {
   const url = 'https://docs.google.com/document/d/' + id + '/edit';
   try {
     const saved = await twice(() => work('doc_link_save', {...which, doc_id: id, exported_revision: draft.revision, ...extra}));
-    return {url: saved.google_doc.url, google_doc: saved.google_doc};
+    return {noted: true, url: saved.google_doc.url, google_doc: saved.google_doc};
   } catch (error) {
     if (!passing(error)) throw error;
     return {url, google_doc: {...(link || {}), doc_id: id, url}};

@@ -225,7 +225,7 @@ function fromDoc(doc, {before = '', plain = false, format = FORMAT} = {}) {
   return {title: title ? titleLine(title) : null, text, left: plain ? leftOfEmail(notes) : leftOfDoc(notes), tooLong: text.length > MAX_TEXT, waiting: taken.waiting};
 }
 function draftText(blocks, before, old, taken) {
-  if (old) return sourceOf(blocks, before, {literal: true}).replace(/^(\|.*\|)\n\n(?=\|.*\|$)/gm, '$1\n');
+  if (old) return sourceOf(blocks, before, {literal: true}).replace(/^(\|.*\|)\n\n(?=\|.*\|$)/gm, (all, row) => row + '\n');
   const tables = new Map(blocksOf(before).filter(block => block.type === 'table').map(block => [rawTable(block).replace(/\u000b/g, '\n'), block]));
   return sourceOf(blocks.map(block => {
     const table = block.type === 'para' && tables.get(plainWords(block.spans).trim());

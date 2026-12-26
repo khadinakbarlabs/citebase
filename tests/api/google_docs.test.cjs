@@ -114,6 +114,30 @@ test('Update asks first when the doc was changed, and replaces only the text tha
  assert.equal(s.state.earlier,'Good evening there.','the text that lost can be put back');
 });
 
+test('when the replaced doc text could not be kept in Citebase, the person hears where it still is',async()=>{
+ const s=await opened();only(s).type('Hello','Good day');edit(s,'A new text.');
+ const ask=await press(s,'export');s.state.fail=[['doc_link_save','down'],['doc_link_save','down']];
+ const done=await press(s,'export',{seen:ask.seen});
+ assert.equal(done.exported,true);
+ assert.match(done.left.join(' '),/could not be kept in Citebase\. Google Docs still has it: File, Version history/);
+ assert.equal(s.state.earlier,undefined);
+});
+
+test('a new doc whose link could not be saved is not called linked',async()=>{
+ const s=setup();s.state.fail=Array.from({length:4},()=>['doc_link_save','down']);
+ const done=await press(s,'export');
+ assert.equal(done.new_doc,true);
+ assert.match(done.left.join(' '),/could not save the link to this doc/);
+});
+
+test('in the question before an update, keeping the doc brings its text into Citebase at once',async()=>{
+ const s=await opened();only(s).type('Hello','Good day');edit(s,'A new text.');
+ const ask=await press(s,'export');
+ const done=await press(s,'import',{seen:ask.seen,keep:'google_doc'});
+ assert.deepEqual([done.imported,s.state.draft.body,s.state.earlier],[true,'Good day there.','A new text.']);
+ assert.equal(s.account.writes().length,0);
+});
+
 test('an edit in the second between reading and writing is not run over',async()=>{
  const s=await opened();edit(s,'A new text.');
  const doc=only(s),write=doc.batchUpdate.bind(doc);let first=true;
