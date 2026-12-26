@@ -68,6 +68,18 @@ def check_demo_setup(page, base):
         name.fill("Maple Lane")
         name.press("Enter")
         expect(dialog.get_by_role("heading", name="Maple Lane", exact=True)).to_be_visible()
+        # Words in the report are not lost by one Esc or by the browser's Back: practice asks like a real setup.
+        ask = page.get_by_role("dialog", name="Leave this setup?")
+        for leave in (lambda: page.keyboard.press("Escape"), page.go_back):
+            dialog.get_by_label("Add a question").fill("Who bakes rye bread?")
+            dialog.get_by_role("heading", name="Maple Lane", exact=True).click()
+            leave()
+            expect(ask).to_contain_text("This is practice, so nothing is saved.")
+            expect(ask.get_by_role("button", name="Keep it for later")).to_have_count(0)
+            ask.get_by_role("button", name="Stay here").click()
+            expect(ask).to_have_count(0)
+            expect(dialog.get_by_label("Add a question")).to_have_value("Who bakes rye bread?")
+        dialog.get_by_label("Add a question").fill("")
         # Two ways to finish, both at the bottom of the screen.
         both, only = dialog.get_by_role("button", name="Save and set up the AI check"), dialog.get_by_role("button", name="Save project")
         for button in (both, only):
@@ -79,7 +91,7 @@ def check_demo_setup(page, base):
         expect(dialog).to_contain_text("Nothing was saved.")
         assert not page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('cb.setup.'))")
         # Practice ends with a first result, filled with the sample project's numbers and labelled as practice.
-        result = dialog.get_by_role("region", name=re.compile("^AI tools recommend you in 31% of buying questions"))
+        result = dialog.get_by_role("region", name=re.compile("^AI tools recommend you in 31% of their answers to buying questions"))
         expect(result).to_contain_text("Practice \u00b7 sample numbers")
         expect(result).to_contain_text("Gusto is 1st. You are 2nd of")
         expect(result.get_by_role("list", name="You and your rivals").get_by_role("listitem")).to_have_count(4)
@@ -178,7 +190,7 @@ def check_demo_queue(page, base):
     worked = page.get_by_role("region", name="What worked")
     expect(worked).to_contain_text("AI recommendations rose 8 points by the next check")
     expect(worked).to_contain_text("does not prove the change caused it")
-    expect(page.get_by_role("heading", name="This week", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Last 14 days", exact=True)).to_be_visible()
     fits_viewport(page)
 
     # "Review all" opens the first email; it never approves anything.

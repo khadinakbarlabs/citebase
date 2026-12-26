@@ -26,7 +26,7 @@
     googleFallSearches: 3, googleFallShare: 0.3,
     // Google clicks against the same number of days before: under 10% is normal (drop_diagnosis.py). Count 3 in 10 or more,
     // and at least 30 clicks, because a site with 10 clicks can lose half of them in any quiet week.
-    clicksFallShare: 0.3, clicksFallMin: 30
+    clicksFallShare: 0.3, clicksFallMin: 30, clicksNormalShare: 0.1
   };
   var REPLIED = ['replied', 'declined', 'paid_offer', 'placement_verified'];
 
@@ -51,7 +51,7 @@
         : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
       // The line joins only checks that asked the same AI tools as the newest one, or it would move for that reason alone.
       trend: rounds.filter(function (s) { return C.sameTools(s, cur); }).map(function (s) { return s.recommendation_share; }), max: 1, date: cur.saved_on,
-      help: 'Out of ' + (finite(cur.prompts) ? cur.prompts + ' ' : 'the ') + 'buying questions you track, how often AI tools recommended you.' });
+      help: 'How often AI tools recommend you in their answers to the ' + (finite(cur.prompts) ? cur.prompts + ' ' : '') + 'buying questions you track.' });
   }
   function googleRows(ranks) {
     var rows = (ranks && ranks.positions) || [];
@@ -108,7 +108,7 @@
   function weekSentence(d, list) {
     list = list || scores(d);
     var ai = list[0], google = list[1], site = list[2], parts = [];
-    if (ai.has) parts.push('AI tools recommend you in ' + ai.value + '% of buying questions' +
+    if (ai.has) parts.push('AI tools recommend you in ' + ai.value + '% of their answers to buying questions' +
       (ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') : '') + '.');
     else if (ai.none) parts.push('Your last AI check has no score, because Citebase cannot judge the language of its answers yet.');
     if (site.has) parts.push('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100' + (site.pages ? ', from ' + site.pages : '') + ').');
@@ -156,6 +156,20 @@
   }
   // Each fall: {key, title, text, date, dated (the words before the date, "Checked" when missing), action}.
   function bigFalls(d, gsc) { return [aiFall(d), clicksFall(gsc), siteFall(d), googleFall(d)].filter(Boolean); }
+
+  // Everything that went down since the last check, big or small, one sentence each. "All done" never stands beside one.
+  function drops(d, gsc, alerts) {
+    var ai = aiScore(d), google = googleScore(d), site = siteScore(d), out = [], told = [];
+    if (google.lost) { told.push(FALL_ALERTS.google); out.push(plural(google.lost, 'search', 'searches') + ' dropped off Google page one.'); }
+    if (ai.change < 0) { told.push(FALL_ALERTS.ai); out.push('AI recommendations went down ' + plural(-ai.change, 'point', 'points') + ', to ' + ai.to + '%.'); }
+    if (site.change < 0) out.push('Site health went down ' + plural(-site.change, 'point', 'points') + ', to ' + site.value + '.');
+    var m = gsc && CB.searchData ? CB.searchData.prepare(gsc) : null, was = m && m.previous && m.previous.totals ? m.previous.totals.clicks : null;
+    var less = was && finite(m.totals.clicks) ? (was - m.totals.clicks) / was : 0;
+    if (less >= HOME_RULES.clicksNormalShare) out.push('Google clicks went down ' + Math.round(less * 100) + '%.');
+    return out.concat(((alerts && alerts.alerts) || []).filter(function (a) {
+      return a && a.title && a.severity !== 'good' && !told.some(function (kind) { return kind.test(String(a.kind || '')); });
+    }).map(function (a) { return a.title; }));
+  }
 
   /* ---------- "Do this next": one ranked list from every next-step source ---------- */
   function item(o) { return o; }
@@ -287,6 +301,6 @@
     return lines.join('\n');
   }
 
-  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, latestDate: latestDate, bigFalls: bigFalls, nextSteps: nextSteps,
+  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, latestDate: latestDate, bigFalls: bigFalls, drops: drops, nextSteps: nextSteps,
     rivals: rivals, pipeline: pipeline, copyText: copyText, siteProblems: siteProblems };
 })();

@@ -43,7 +43,7 @@
       tile('Click rate', isNum(ctrOf(t)) ? (ctrOf(t) * 100).toFixed(1) + '%' : '–', p && delta(ctrOf(t), ctrOf(p), 'rate', period), null, show && dl.map(dayCtr), k('ctr'), state),
       tile('Average position', place(t.position), p && delta(t.position, p.position, 'position', period), '1 is the top result',
         show && dl.map(function (d) { return isNum(d.position) ? -d.position : null; }), show && dl.some(function (d) { return isNum(d.position); }) ? 'position' : null, state));
-    return p ? '▲▼ vs ' + period : null;
+    return p ? '▲▼ vs ' + period : r.comparedFrom ? 'Google has too few days of your site to compare yet. Your first full comparison comes on ' + CB.day(r.comparedFrom) + '.' : null;
   }
   var METRICS = {
     clicks: { name: 'Clicks', get: function (d) { return d.clicks; }, fmt: function (v) { return v == null ? '–' : num(v); } },
@@ -391,6 +391,6 @@
       devices: split([['MOBILE', 0.58], ['DESKTOP', 0.38], ['TABLET', 0.04]]).map(function (c) {
         return { device: c.key, clicks: c.clicks, impressions: c.impressions, position: c.position }; }),
       previous: { start_date: iso(start - 28 * DAY), end_date: iso(start - DAY), daily: series(start - 28 * DAY, 0.86), rows: before, pages: pagesBefore } };
-    return CB.searchHistory ? CB.searchHistory.withSample(out) : out;
+    return CB.searchHistory ? CB.searchHistory.withSample(out, (D.nameShare(D.prepare(out, brand)) || {}).share) : out;
   };
 })();

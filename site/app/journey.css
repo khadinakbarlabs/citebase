@@ -229,20 +229,25 @@ body .pc-tools .project-tool-list{left:auto;right:0;top:calc(100% + 4px);min-wid
 .cx-step-text{display:grid}
 .cx-step-dot{width:24px;height:24px}
 @media (max-width:760px){.cx-steps{grid-template-columns:none}}
-.cx-grid{display:grid;grid-template-columns:1fr;gap:0;margin:.2rem 0 1rem;--you:0}
-.cx-tile,.cx-you-head{display:grid;grid-template-columns:38px minmax(0,1.1fr) minmax(0,1.6fr) 6.2rem auto;align-items:center;column-gap:.7rem;padding:.5rem .2rem;min-height:56px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;transform:none}
+/* The rows take their columns from the list (subgrid), so the "You" marker above stands on the same line as the marks below it. */
+.cx-grid{--cx-cols:minmax(0,1.1fr) minmax(0,1.6fr) 6.2rem auto;--cx-pad:16px;display:grid;grid-template-columns:calc(38px + var(--cx-pad)) var(--cx-cols);column-gap:.7rem;margin:.2rem 0 1rem;--you:0}
+.cx-tile,.cx-you-head{display:grid;grid-column:1 / -1;grid-template-columns:38px var(--cx-cols);align-items:center;column-gap:.7rem;padding:.5rem .2rem;min-height:56px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;transform:none}
 .cx-tile:hover{border-color:var(--line);transform:none;background:var(--card-2)}
 .cx-tile.is-paused{border-style:solid}
-.cx-you-head{min-height:28px;padding:0 .2rem;border-bottom:0}
+.cx-grid > .cx-tile{padding-inline:var(--cx-pad)}
+.cx-you-head{min-height:28px;padding:0 var(--cx-pad);border-bottom:0}
 .cx-you-head .cx-lane{grid-column:3;display:grid;grid-template-columns:minmax(0,1fr) 3.2rem;gap:.5rem}
+@supports (grid-template-columns:subgrid){.cx-tile,.cx-you-head{grid-template-columns:subgrid}}
+.cx-head-k{grid-column:2;font-size:var(--fs-xs);color:var(--muted)}
 .cx-you-track{background:none!important;height:14px!important}
 .cx-you-lab{position:absolute;bottom:0;left:calc(var(--you) * 100%);transform:translateX(-50%);font:600 var(--fs-xs)/1.4 var(--sans);color:var(--brand);white-space:nowrap}
 .cx-tile .cx-lane,.cx-tile .cx-lane-none{grid-column:3;display:grid;grid-template-columns:minmax(0,1fr) 3.2rem;align-items:center;gap:.5rem;position:relative}
 .cx-lane .cx-bar-track{position:relative;overflow:visible}
 .cx-lane .cx-bar-track::after{content:"";position:absolute;top:-10px;bottom:-10px;left:calc(var(--you) * 100%);width:2px;background:var(--brand)}
+.cx-you-head .cx-bar-track::after{top:0}
 .cx-lane-v{text-align:right;font-variant-numeric:tabular-nums;font-size:var(--fs-sm)}
 .cx-lead{display:inline-flex;align-items:center;gap:.3rem;padding:.12rem .55rem;border-radius:var(--r-pill);font:600 var(--fs-xs)/1.5 var(--sans);white-space:nowrap;margin-left:.6rem}
-.cx-lead.is-bad{background:var(--bad-soft);color:var(--bad)}.cx-lead.is-good{background:var(--good-soft);color:var(--good)}
+.cx-lead.is-bad{background:var(--bad-soft);color:var(--bad)}.cx-lead.is-good{background:var(--good-soft);color:var(--good)}.cx-lead.is-level{background:var(--card-2);color:var(--ink-2)}
 .cx-tile .cx-switch{margin-left:.6rem}
 /* Competitor rows: pause, rename and remove in place (competitors.js). The confirm and edit rows reuse the question editor's look. */
 .cx-tile .cx-act{grid-column:-2;grid-row:1;display:flex;align-items:center;gap:.15rem;margin-left:.6rem}
@@ -261,7 +266,9 @@ body .pc-tools .project-tool-list{left:auto;right:0;top:calc(100% + 4px);min-wid
 .cx-status.qe-note{margin-top:.6rem}
 .cx-tile .cx-bar-fill{border-radius:var(--r-md)}
 @media (max-width:640px){
-  .cx-tile,.cx-you-head{grid-template-columns:38px minmax(0,1fr) auto;row-gap:.35rem}
+  .cx-grid{--cx-cols:minmax(0,1fr) auto;--cx-pad:12px}
+  .cx-tile,.cx-you-head{row-gap:.35rem}
+  .cx-head-k{grid-column:2 / 4}
   .cx-tile .cx-lane,.cx-tile .cx-lane-none,.cx-you-head .cx-lane{grid-column:2 / 4}
   .cx-tile .cx-lead{grid-row:3;grid-column:2;justify-self:start;margin-left:0}
   .cx-tile .cx-act{grid-column:3;grid-row:1}

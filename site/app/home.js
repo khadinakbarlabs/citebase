@@ -1,12 +1,12 @@
 /* Project Home: the week in one sentence, a big fall when there is one, the "Needs your yes" queue, three scores, a quiet
-   "Suggested next" list, "What worked", "This week" and rivals. "All done" needs every read to work and no big fall. Setup and first-week steps live in one card (setup-card.js): in the sidebar
+   "Suggested next" list, "What worked", "This week" and rivals. "All done" needs every read to work and no number that went down. Setup and first-week steps live in one card (setup-card.js): in the sidebar
    on wide screens and here, after the queue, on phones. Numbers come from CB.homeData (home-data.js); the queue and story blocks from CB.homeQueue
    (home-queue.js). Every queue button is a link to the screen that does the real work: nothing is approved, sent or
    published from this file. ctx from app.js: {go(section, query), run: {checkSite, aiCheck}, more(host), badges(counts)}. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, s = CB.s, HD = CB.homeData, HQ = CB.homeQueue;
-  var uid = 0;
+  var uid = 0, DROPS_SHOWN = 3;
 
   function link(slug, section, query, text, cls) {
     return h('a', { class: cls || 'ext', href: CB.nav.href(slug, section, query), text: text });
@@ -156,13 +156,18 @@
     return h('div', { class: 'read-failed', role: 'alert' }, h('p', { text: HQ.unreadText(v.missed) }), btn);
   }
   // Nothing waiting: a calm card that says so, with what happened this week when the records say.
-  // The tick shows only when every read worked and no big fall leads the page.
+  // The tick shows only when every read worked and nothing went down.
   function doneCard(card, v) {
     var setup = CB.setupCard ? CB.setupCard.state(v.d, CB.hasProjectWork) : null, kind = HQ.emptyState(v.d, setup, v);
     if (kind === 'unread') { card.append(h('div', { class: 'card-top' }, h('h2', { id: 'home-queue-h', text: 'Could not check everything' })), unreadNote(v, true)); return; }
     if (kind === 'fell') {
       card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Needs your yes' }),
         h('p', { class: 'hq-where', text: 'Nothing is waiting for your yes.' }))));
+      return;
+    }
+    if (kind === 'dropped') {
+      card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Nothing needs your yes' }),
+        h('p', { class: 'hq-where', text: v.drops.slice(0, DROPS_SHOWN).join(' ') }))));
       return;
     }
     if (kind === 'setup') {
@@ -178,7 +183,7 @@
         : 'Nothing needs your yes right now.' + (said ? ' ' + said : '') }),
       h('button', { type: 'button', class: 'btn small ghost', onclick: v.openAsk }, CB.icon('spark'), h('span', { text: 'Ask what\u2019s next' })));
   }
-  // v: {q, d, slug, rows, run, openAsk, missed, falls, retry}
+  // v: {q, d, slug, rows, run, openAsk, missed, falls, drops, retry}
   function fillQueue(card, v) {
     var q = v.q;
     CB.clear(card); card.setAttribute('aria-busy', 'false'); card.classList.remove('is-done', 'is-setup');
@@ -260,8 +265,8 @@
   function weekCard(rows, days) {
     var latest = rows[0];
     return h('section', { class: 'card home-week', 'aria-labelledby': 'home-week-h' },
-      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-week-h', text: 'This week' }),
-        h('p', { class: 'sub', text: 'The last 14 days. A tick means something was saved. A red mark means a check failed.' })),
+      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-week-h', text: 'Last 14 days' }),
+        h('p', { class: 'sub', text: 'A tick means something was saved. A red mark means a check failed.' })),
         h('div', { class: 'tools' }, h('a', { class: 'ext', href: '#/activity', text: 'See all' }))),
       h('ul', { class: 'home-strip', 'aria-label': 'Last 14 days' }, days.map(function (day) {
         var said = CB.short(day.day) + ': ' + day.label;
@@ -270,7 +275,7 @@
       h('ul', { class: 'home-week-list' }, h('li', { class: latest.tone ? 'tone-' + latest.tone : null },
         latest.who ? h('span', { class: 'home-week-who', text: latest.who }) : null,
         h('span', { class: 'home-week-text', text: latest.text }),
-        h('time', { class: 'home-week-at', datetime: new Date(latest.at).toISOString(), text: CB.short(new Date(latest.at).toISOString().slice(0, 10)) }))));
+        h('time', { class: 'home-week-at', datetime: new Date(latest.at).toISOString(), text: CB.short(latest.day) }))));
   }
 
   /* ---------- "Ask your assistant": ready prompts to copy ---------- */
@@ -291,7 +296,7 @@
   function rivalsCard(d, slug) {
     var rv = HD.rivals(d);
     var card = h('section', { class: 'card home-rivals', 'aria-labelledby': 'home-rivals-h' },
-      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-rivals-h', text: 'You vs rivals in AI answers' }),
+      h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-rivals-h', text: 'How often AI names you and your rivals' }),
         h('p', { class: 'sub', text: rv ? 'Share of answers that name each brand' + (rv.round ? ' · ' + CB.short(rv.round) : '') + '.' : '' }))));
     if (!rv) {
       card.appendChild(h('p', { class: 'muted', text: 'Your rivals show here after your first AI check names them.' }));
@@ -300,7 +305,7 @@
     var bars = h('ul', { class: 'home-bars' });
     rv.rows.forEach(function (r) {
       var fill = h('span', { class: 'home-bar-fill' });
-      fill.style.width = Math.max(2, Math.round(r.share * 100)) + '%';
+      fill.style.width = CB.compare.barWidth(r.share);
       bars.appendChild(h('li', { class: 'home-bar' + (r.you ? ' me' : '') },
         h('span', { class: 'home-bar-name' }, r.name, r.you ? h('span', { class: 'sr-only', text: ' (you)' }) : null),
         h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
@@ -388,17 +393,17 @@
     });
   }
 
-  // The sample projects are dated in the future, so their week ends on their own latest check.
+  // The sample projects are dated in the future, so their week ends at noon of their own latest check.
   function today(d) {
-    var latest = CB.demo ? Date.parse(String(HD.latestDate(d) || '').slice(0, 10) + 'T23:59:59Z') : NaN;
+    var latest = CB.demo ? Date.parse((HD.latestDate(d) || '') + 'T12:00:00') : NaN;
     return Number.isFinite(latest) ? Math.max(Date.now(), latest) : Date.now();
   }
-  // The project on Home now and a promise of its big falls, so the alerts line lower down never says "No alerts" beside one.
+  // The project on Home now and a promise of what went down, so the alerts line lower down never says "No alerts" beside one.
   var onScreen = null;
   function fallsOf(slug) { return onScreen && onScreen.slug === slug ? onScreen.falls : Promise.resolve([]); }
   function render(body, d, slug, ctx) {
     ctx = Object.assign({ slug: slug, run: {} }, ctx || {});
-    var scores = HD.scores(d), when = HD.latestDate(d);
+    var scores = HD.scores(d), when = CB.days.saved(HD.latestDate(d)), age = CB.days.ago(when, today(d));
     var name = (d.brand && d.brand.name) || slug, yard = HQ.yardstick(d), state = { queue: null, next: null };
     scores[0] = Object.assign({}, scores[0], { yard: yard });
     function openAsk() {
@@ -408,7 +413,7 @@
     var hasNumbers = scores.some(function (sc) { return sc.has; });
     var ask = h('button', { type: 'button', class: 'btn small ghost home-copy home-ask', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask your assistant' }));
     body.appendChild(h('header', { class: 'home-head' },
-      h('div', {}, h('p', { class: 'home-eyebrow', text: 'This week' + (when ? ' · last check ' + CB.day(when) : '') }),
+      h('div', {}, h('p', { class: 'home-eyebrow', text: age ? 'Last check ' + CB.day(when) + ', ' + age : 'This week' + (when ? ' · last check ' + CB.day(when) : '') }),
         h('h2', { class: 'home-title' + (hasNumbers ? ' sr-only' : ''), text: HD.weekSentence(d, scores) }),
         hasNumbers ? null : h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
       ask));
@@ -430,12 +435,12 @@
     showFalls(HD.bigFalls(d, null));
     // again: "Try again" was pressed. Its button is gone after the redraw, so the keyboard stays in this card.
     function show(src, again) {
-      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc);
+      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc), drops = HD.drops(d, src.gsc, src.alerts);
       state.queue = HQ.queue(d, src);
       state.next = HD.nextSteps(d, Object.assign({}, src, { falls: falls, queued: true, queuedRecords: state.queue.records }));
       ctx.next = state.next;
       showFalls(falls);
-      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls,
+      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls, drops: drops,
         retry: function () { read(true).then(drawMore); } });
       if (again && (document.activeElement === document.body || queueEl.contains(document.activeElement))) { queueEl.tabIndex = -1; queueEl.focus({ preventScroll: true }); }
       next.fill(state.next);
@@ -445,7 +450,7 @@
       if (ctx.badges) ctx.badges(state.queue.counts);
       var card = ctx.week ? ctx.week(src) : null;
       if (card) firstWeek.appendChild(card);
-      return falls;
+      return falls.concat(drops);
     }
     function read(again) {
       var falls = load(slug, d).then(function (src) { return queueEl.isConnected ? show(src, again) : []; });

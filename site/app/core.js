@@ -74,14 +74,11 @@
     CB.keepFocus = { remember: remember };
   })();
 
-  /* ---------- formatting ---------- */
+  /* ---------- formatting (days and dates: days.js) ---------- */
   CB.pct = function (x) { return x == null || isNaN(x) ? '–' : Math.round(x * 100) + '%'; };
   CB.num = function (x) { return x == null || isNaN(x) ? '–' : Math.round(Number(x)).toLocaleString('en-US'); };
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // Always beside a site score: 100 from one page is not 100 from thirty.
   CB.pagesRead = function (n) { return n + (n === 1 ? ' page read' : ' pages read'); };
-  CB.day = function (d) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : (d || '–'); };
-  CB.short = function (d) { var m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(d || ''); return m ? MONTHS[+m[2] - 1] + (m[3] ? ' ' + (+m[3]) : " '" + m[1].slice(2)) : (d || ''); };
   CB.host = function (u) { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return u || ''; } };
   CB.safeUrl = function (u) { try { var x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
   // Engines keep one colour each everywhere (colour follows the engine, never its rank).
@@ -99,14 +96,14 @@
     if (name === 'baseline') return 'Starting point';
     var again = /^(\d{4}-\d{2}-\d{2})-(\d{1,2})$/.exec(name);
     if (again) return CB.short(again[1]) + ' (' + again[2] + ')';
-    if (/^scheduled-/.test(name)) return CB.short(x.saved_on) ? CB.short(x.saved_on) + ' (automatic)' : 'Automatic check';
-    return /^\d{4}-\d{2}(-\d{2})?$/.test(name) ? (CB.short(x.saved_on) || CB.short(name)) : name;
+    if (/^scheduled-/.test(name)) return x.saved_on ? CB.short(CB.days.saved(x.saved_on)) + ' (automatic)' : 'Automatic check';
+    return /^\d{4}-\d{2}(-\d{2})?$/.test(name) ? CB.short(CB.days.saved(x.saved_on || name)) : name;
   };
   // The same name where only the check's id is at hand: its saved date is looked up in the project's checks.
   CB.roundCalled = function (snapshots, name) {
     return CB.roundName((snapshots || []).filter(function (s) { return s.snapshot === name; })[0] || { snapshot: name });
   };
-  CB.roundLabel = function (x) { return x.snapshot === 'baseline' ? 'Starting point' : CB.short(x.saved_on) || x.snapshot; };
+  CB.roundLabel = function (x) { return x.snapshot === 'baseline' ? 'Starting point' : CB.short(CB.days.saved(x.saved_on)) || x.snapshot; };
 
 
   /* ---------- tooltip and toast ---------- */

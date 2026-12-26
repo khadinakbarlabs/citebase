@@ -36,6 +36,7 @@
 .c4-score-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
 .c4-big { font: 600 56px/1 var(--display); letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
 .c4-range, .c4-yard { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.c4-why { margin: 4px 0 0; max-width: 32ch; font-size: var(--fs-xs); color: var(--muted); }
 .c4-yard { color: var(--ink-2); }
 .c4-big.is-words { font-size: 32px; letter-spacing: -.01em; }
 .c4-mode { margin-top: 8px; }

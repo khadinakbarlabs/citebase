@@ -33,7 +33,7 @@
     var name = (d.brand && d.brand.name) || slug, last = CB.pageModels.lead(d.snapshots);
     return h('section', { class: 'card c4-hero c4-report-strip', 'aria-label': 'Latest results' },
       h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'Latest results' }),
-        h('p', { class: 'sub', text: name + (last && last.saved_on ? ' · last AI check ' + CB.day(last.saved_on) : '') }))),
+        h('p', { class: 'sub', text: name + (last && last.saved_on ? ' · last AI check ' + CB.day(CB.days.saved(last.saved_on)) : '') }))),
       h('dl', { class: 'c4-stats' }, stats.map(function (s) {
         return h('div', { class: 'c4-stat', 'data-stat': s.key }, h('dt', { text: s.label }), h('dd', {}, h('b', { text: s.value }),
           quiet(h('small', {}, change(s.change, s.unit)), s.note)));

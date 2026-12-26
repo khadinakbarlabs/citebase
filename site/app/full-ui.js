@@ -284,7 +284,7 @@
     var select = h('select', { class: 'fv-cmp-sel', id: 'fv-cmp-' + slug, 'data-compare': slug }, h('option', { value: '', text: 'No one' }),
       names.map(function (n) { return h('option', { value: n, selected: comparePick[slug] === n, text: n }); }));
     function bar(side, mine) {
-      var fill = h('span', { class: 'home-bar-fill' }); fill.style.width = Math.max(2, side.pct) + '%';
+      var fill = h('span', { class: 'home-bar-fill' }); fill.style.width = CB.compare.barWidth(side.share);
       return h('li', { class: 'home-bar' + (mine ? ' me' : '') },
         h('span', { class: 'home-bar-name', text: side.name }), h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
         h('span', { class: 'home-bar-val', text: side.pct + '%' }));

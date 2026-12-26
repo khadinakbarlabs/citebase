@@ -14,7 +14,7 @@
       .sort(function (a, b) { return b[1].at - a[1].at; }).slice(0, MAX_FORMS));
   }
   function write() { return !!box && (Object.keys(forms).length ? box.write(JSON.stringify(forms)) : (box.clear(), true)); }
-  // Opened once per sign-in. Until the account's name is known, words are only kept in memory.
+  // Opened once per sign-in. Until the account's name is known, words are only kept in memory. In the sample they always are.
   function open() {
     if (CB.demo) return Promise.resolve();
     var now = CB.sessionId();
@@ -39,7 +39,6 @@
   function kept(key) { return (forms[key] && forms[key].fields) || null; }
   // tries: what was sent to be saved while its answer has not come yet (see trying below).
   function keep(key, fields, tries) {
-    if (CB.demo) return false;
     tries = tries && tries.length ? tries : null;
     if ((!fields || !Object.keys(fields).length) && !tries) { drop(key); return true; }
     forms = fresh(Object.assign({}, forms, { [key]: Object.assign({ at: Date.now(), fields: fields || {} }, tries && { tries: tries }) }), Date.now());
@@ -139,10 +138,8 @@
     function stop() { done = true; waiting.delete(bring); root.removeEventListener('input', remember); root.removeEventListener('change', remember); }
     mark();
     root.addEventListener('input', remember); root.addEventListener('change', remember);
-    if (!CB.demo) {
-      if (!box || session !== CB.sessionId()) waiting.add(bring);
-      bring(); open();
-    }
+    if (!CB.demo && (!box || session !== CB.sessionId())) waiting.add(bring);
+    bring(); open();
     return {
       changed: function () { return !done && differs().length > 0; },
       saved: function () {

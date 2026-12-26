@@ -70,7 +70,7 @@
       var isIn = isSummary ? !!(digest && digest.enabled) : included(k.key, entry);
       var st = isSummary ? (isIn ? { key: 'on', label: 'On' } : { key: 'off', label: 'Off' }) : stateOf(entry, isIn);
       var card = { key: k.key, title: k.title, icon: k.icon, what: k.what, state: st.key, stateLabel: st.label, included: isIn,
-        detail: isIn && !isSummary ? detail(k.key, entry) : '', how: '', next: '', last: '' };
+        detail: isIn && !isSummary ? detail(k.key, entry) : '', how: '', next: '', last: '', zone: (entry && entry.timezone) || '' };
       if (isIn && !isSummary) {
         // The rival snapshot runs on the first check of each month, not on every schedule day. Its next and last
         // dates are not known separately, so it shows only its own timing instead of the whole schedule's.
@@ -93,7 +93,7 @@
     // A schedule confirmed since then has not run yet, so an older problem is not its own.
     var trouble = /^(blocked|failed|partial)$/.test(last.status) && last.plan_id === entry.plan_id && !!last.reason;
     return { state: st.key, stateLabel: st.label, how: when(entry), next: st.key === 'on' ? entry.planned_next_check || entry.next_run || '' : '',
-      last: last.scheduled_at || '', problem: trouble ? last.reason : '', confirmAgain: trouble && last.fix === 'confirm',
+      last: last.scheduled_at || '', zone: entry.timezone || '', problem: trouble ? last.reason : '', confirmAgain: trouble && last.fix === 'confirm',
       action: entry.enabled ? 'pause' : (entry.check_status === 'ended' ? null : 'resume') };
   }
 

@@ -85,9 +85,17 @@
     var at = brands.findIndex(function (b) { return b.you; });
     if (at < 0 || brands.length < 2) return null;
     var full = rv.place && finite(rv.place.rank) ? rv.place : null;
-    return { rank: full ? full.rank : at + 1, of: full && finite(full.of) ? full.of : brands.length, brands: brands,
+    var rank = full ? full.rank : at + 1, mine = toPct(brands[at].share);
+    // level: a brand whose share reads the same as yours. It has your place too, never the one below.
+    function rankOf(b, i) {
+      var own = finite(b.rank) ? b.rank : i + 1;
+      return b.you || (toPct(b.share) === mine && own > rank) ? rank : own;
+    }
+    return { rank: rank, level: brands.find(function (b) { return !b.you && toPct(b.share) === mine; }) || null, rankOf: rankOf, of: full && finite(full.of) ? full.of : brands.length, brands: brands,
       before: full && finite(full.before) ? full.before : null, now: full && finite(full.now) ? full.now : null, told: !!full };
   }
+  // The length of a bar beside a percentage. Every track runs from 0 to 100, so one number has one length on every page.
+  function barWidth(share) { return toPct(Math.max(0, Math.min(1, share || 0))) + '%'; }
   // The move of one brand's share in points, on what both checks have. null without a check before.
   function shareMove(b) { return rate(b.before) ? toPct(finite(b.now) ? b.now : b.share) - toPct(b.before) : null; }
 
@@ -96,11 +104,11 @@
   function nextRound(snapshots, now) {
     var taken = list(snapshots).map(function (s) { return s.snapshot; });
     if (!taken.length) return 'baseline';
-    var day = now.toISOString().slice(0, 10), name = day, n = 2;
+    var day = CB.days.today(now), name = day, n = 2;
     while (taken.indexOf(name) >= 0) name = day + '-' + n++;
     return name;
   }
 
   CB.compare = { scored: scored, sameTools: sameTools, unjudged: unjudged, unjudgedText: unjudgedText, since: since, question: question, judgedAnswers: judgedAnswers,
-    place: place, shareMove: shareMove, nextRound: nextRound };
+    place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
 })();

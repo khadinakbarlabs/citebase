@@ -86,6 +86,7 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [world.clock.now])); } static now() { return world.clock.now; } },
     sessionStorage: {getItem: k => values.get(k) ?? null, setItem(k, v) { if (storageFails) throw new Error('blocked'); values.set(k, String(v)); }, removeItem: k => values.delete(k)}});
   vm.runInContext(source('usage.js'), context);
+  vm.runInContext(source('days.js'), context);
   vm.runInContext(source('compare.js'), context);
   vm.runInContext(source('check-job.js'), context);
   vm.runInContext(source('flows.js'), context);

@@ -66,7 +66,7 @@
     var actions = list(src.actions).filter(function (a) { return a && a.id && a.title; });
     function one(a, kind) {
       return { id: 'fix-' + a.id, record: a.id, group: 'fixes', kind: kind, title: a.title, where: pageOf(a.page_url), gain: '',
-        who: a.owner || '', when: String(a.updated_at || a.updated || '').slice(0, 10),
+        who: a.owner || '', when: CB.days.local(a.updated_at || a.updated),
         action: { label: kind === 'publish' ? 'Review and publish' : 'Review fix', section: 'todo', query: 'record=' + encodeURIComponent(a.id) } };
     }
     // Ready to publish: the same rule the publish buttons use (approved, with a page and new copy).
@@ -162,7 +162,7 @@
     var rows = [], owner = src.project || d;
     function add(at, text, who, tone) {
       var t = stamp(at);
-      if (t != null && text) rows.push({ at: t, day: String(at).slice(0, 10), text: text, who: who || '', tone: tone || '' });
+      if (t != null && text) rows.push({ at: t, day: CB.days.saved(at), text: text, who: who || '', tone: tone || '' });
     }
     list(src.runs).filter(function (r) { return r && r.startedAt && runBelongs(r, owner); }).forEach(function (r) {
       // Who started it shows only when the run record says so.
@@ -172,7 +172,7 @@
     // Newest first, so of two checks saved on one day the later one stays on top.
     list(d.snapshots).slice().reverse().forEach(function (s) {
       if (s && s.judged === 0) add(s.saved_on, 'AI check saved, without a score');
-      else if (s && rate(s.recommendation_share)) add(s.saved_on, 'AI check saved: recommended in ' + Math.round(s.recommendation_share * 100) + '% of buying questions');
+      else if (s && rate(s.recommendation_share)) add(s.saved_on, 'AI check saved: recommended in ' + Math.round(s.recommendation_share * 100) + '% of answers to buying questions');
     });
     list(d.audits).forEach(function (a) { if (a && finite(a.health_score)) add(a.date, 'Site check saved: ' + a.health_score + ' of 100'); });
     if (CB.proof) CB.proof.changes(d, src.actions).forEach(function (c) { add(c.date, 'Change logged: ' + c.text); });
@@ -188,17 +188,15 @@
   // Each block carries a plain-words label for people who cannot see the colour.
   function strip(d, src, now, days) {
     days = days || QUEUE_RULES.stripDays;
-    var end = new Date(now), top = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()), seen = {};
+    var seen = {};
     weekRecords(d, src).forEach(function (r) {
       var cur = seen[r.day];
       if (r.tone === 'bad') seen[r.day] = 'bad'; else if (!cur) seen[r.day] = 'ok';
     });
-    var out = [];
-    for (var i = days - 1; i >= 0; i--) {
-      var day = new Date(top - i * DAY_MS).toISOString().slice(0, 10), state = seen[day] || 'none';
-      out.push({ day: day, state: state, label: state === 'bad' ? 'a check failed' : state === 'ok' ? 'saved' : 'nothing saved' });
-    }
-    return out;
+    return CB.days.last(days, now).map(function (day) {
+      var state = seen[day] || 'none';
+      return { day: day, state: state, label: state === 'bad' ? 'a check failed' : state === 'ok' ? 'saved' : 'nothing saved' };
+    });
   }
   // One calm sentence for the all-done state, or '' when nothing is known.
   function weekSummary(rows) {
@@ -234,11 +232,13 @@
 
   /* What the queue card says when nothing waits for a yes. setup: the 5 setup steps from CB.setupCard.state().
      'setup' wins: a project that cannot run an AI check yet must never read "All done".
-     trouble: {missed, falls}. 'unread': a read failed, so nobody knows that nothing waits. 'fell': a big fall leads the page. */
+     trouble: {missed, falls, drops}. 'unread': a read failed, so nobody knows that nothing waits. 'fell': a big fall leads the page.
+     'dropped': something went down a little. That is said, and never called "All done". */
   function emptyState(d, setup, trouble) {
     if (setup && !setup.complete && setup.next) return 'setup';
     if (trouble && list(trouble.missed).length) return 'unread';
     if (trouble && list(trouble.falls).length) return 'fell';
+    if (trouble && list(trouble.drops).length) return 'dropped';
     var has = function (list) { return Array.isArray(list) && list.length > 0; };
     return !has((d || {}).snapshots) && !has((d || {}).audits) ? 'fresh' : 'done';
   }

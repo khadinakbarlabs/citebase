@@ -13,7 +13,7 @@ function load(files, CB) {
   for (const file of files) vm.runInContext(fs.readFileSync(path.join(APP, file), 'utf8'), context, {filename: file});
   return window;
 }
-const win = load(['demo.js', 'nav-map.js', 'compare.js', 'search-data.js', 'home-data.js', 'home-queue.js']);
+const win = load(['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'search-data.js', 'home-data.js', 'home-queue.js']);
 const H = win.CB.homeData, Q = win.CB.homeQueue, R = H.RULES;
 const sample = name => win.CB_DEMO.call('get_history', {project: name});
 
@@ -113,7 +113,7 @@ const ANSWERS = {outreach_queue: {to_approve: [], to_send: []}, prospects_list: 
   project_focus: {items: []}, alerts_list: {alerts: []}, schedule_list: {schedules: []}};
 function home(answers, more) {
   const all = {...ANSWERS, ...answers};
-  return load(['nav-map.js', 'compare.js', 'search-data.js', 'home-data.js', 'home-queue.js', 'home.js'], {...more, h() {}, s() {},
+  return load(['nav-map.js', 'days.js', 'compare.js', 'search-data.js', 'home-data.js', 'home-queue.js', 'home.js'], {...more, h() {}, s() {},
     history: async () => ({projects: []}), work: async (slug, op) => { if (all[op] instanceof Error) throw all[op]; return all[op]; }}).CB.homeUI;
 }
 const down = Error('Service unavailable (502).');

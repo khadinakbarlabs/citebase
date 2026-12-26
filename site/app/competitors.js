@@ -119,8 +119,8 @@
         return;
       }
       head.replaceChildren(trackedStat,
-        stat('You in AI answers', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check', '', !you),
-        stat('Top rival in AI', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && top.share > you.share ? 'bad' : '', !top),
+        stat('AI names you', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check', '', !you),
+        stat('Rival AI names most', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && top.share > you.share ? 'bad' : '', !top),
         stat('Sites citing rivals, not you', gap == null ? '–' : String(gap), gap ? 'Your outreach list' : 'Needs an AI check', '', !gap));
     }
 
@@ -187,16 +187,18 @@
     }
     function redraw(focus) { after = focus || null; tell(''); drawList(); }
 
-    // One thin bar for the rival. Your share is the marker line every row shares (--you on the list); the chip says who leads.
-    function lane(name, theirs, yours, scale) {
-      var fill = h('i', { class: 'cx-bar-fill ' + (theirs > yours ? 'is-ahead' : 'is-them') });
-      fill.style.setProperty('--cx-w', String(Math.max(0.02, Math.min(1, theirs / scale))));
-      var ahead = theirs > yours, said = ahead ? 'AI names them more often' : 'AI names you as often or more';
+    // One thin bar for the rival, from 0 to 100. Your share is the marker line every row shares (--you on the list); the
+    // chip says who leads. Two shares that read the same on screen are level.
+    function lane(name, theirs, yours) {
+      var ahead = CB.pct(theirs) !== CB.pct(yours) && theirs > yours, level = CB.pct(theirs) === CB.pct(yours);
+      var fill = h('i', { class: 'cx-bar-fill ' + (ahead ? 'is-ahead' : 'is-them') });
+      fill.style.setProperty('--cx-w', String(Math.min(1, theirs)));
+      var said = ahead ? 'AI names them more often' : level ? 'AI names you just as often' : 'AI names you more often';
       return [h('span', { class: 'cx-lane', role: 'img', 'aria-label': 'AI names ' + name + ' in ' + CB.pct(theirs) + ' of buying answers and you in ' + CB.pct(yours) },
           h('span', { class: 'cx-bar-track' }, fill), h('b', { class: 'cx-lane-v', text: CB.pct(theirs) })),
-        h('span', { class: 'cx-lead ' + (ahead ? 'is-bad' : 'is-good'), title: said },
-          h('span', { 'aria-hidden': 'true', class: 'cx-lead-i', text: ahead ? '▲' : '✓' }),
-          h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : 'You lead' }), h('span', { class: 'sr-only', text: said }))];
+        h('span', { class: 'cx-lead ' + (ahead ? 'is-bad' : level ? 'is-level' : 'is-good'), title: said },
+          h('span', { 'aria-hidden': 'true', class: 'cx-lead-i', text: ahead ? '▲' : level ? '=' : '✓' }),
+          h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : level ? 'Level' : 'You lead' }), h('span', { class: 'sr-only', text: said }))];
     }
     function editKey(name) { return slug + '/rivals/edit/' + name; }
     function editTile(row) {
@@ -231,7 +233,7 @@
             onclick: function () { save({ remove: [row.name] }, row.name + ' removed', focusRow(next || '', '.cx-remove-btn')); } }), keep,
           h('small', { class: 'qe-hint', text: 'Past results stay saved.' })));
     }
-    function tile(row, scale, next, full) {
+    function tile(row, next, full) {
       if (open && same(open.id, row.name)) {
         if (open.mode !== 'edit') return removeTile(row, next);
         // The same row on every draw: a failed save, or a save elsewhere in this card, leaves its words alone.
@@ -252,7 +254,7 @@
         est && est.estimated_organic_traffic != null ? CB.num(est.estimated_organic_traffic) + ' est. monthly visits' : null].filter(Boolean).join(' · ');
       return h('li', { class: 'cx-tile' + (row.selected ? '' : ' is-paused'), title: facts, 'data-rival': row.name },
         J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name }), site),
-        ai && you ? lane(row.name, ai.share, you.share, scale) : h('span', { class: 'cx-lane-none' }, h('span', { class: ai ? null : 'sr-only', text: ai ? 'In ' + CB.pct(ai.share) : 'Not compared yet' })),
+        ai && you ? lane(row.name, ai.share, you.share) : h('span', { class: 'cx-lane-none' }, h('span', { class: ai ? null : 'sr-only', text: ai ? 'In ' + CB.pct(ai.share) : 'Not compared yet' })),
         h('div', { class: 'cx-act' },
           h('label', { class: 'cx-switch', title: row.selected ? 'Tracked in AI checks' : full ? 'The list is full' : 'Paused' }, toggle, h('i', { class: 'cx-track', 'aria-hidden': 'true' })),
           iconButton('edit', 'cx-edit-btn', 'Edit competitor: ' + row.name, function () { openRow(row, 'edit'); }),
@@ -300,16 +302,14 @@
       rescue();
       var rows = rowsFrom(state, d), tracked = trackedNames(rows).length, full = tracked >= MAX;
       drawHero(rows);
-      var peers = Object.keys(share).map(function (k) { return share[k].share; }).concat(you ? [you.share] : []);
-      var scale = Math.max.apply(null, peers.concat([0.1])) * 1.15;
       var sorted = rows.slice().sort(function (a, b) { return (b.selected ? 1 : 0) - (a.selected ? 1 : 0); });
       // The "You" marker belongs to the bars: it shows only when a listed rival has a bar to compare with.
       var compared = !!you && rows.some(function (r) { return !!share[String(r.name).toLowerCase()]; });
-      var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, compared ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
-        sorted.map(function (r, i) { return tile(r, scale, (sorted[i + 1] || sorted[i - 1] || {}).name, full); })) :
+      var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, compared ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-head-k', text: 'Named in AI answers' }), h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
+        sorted.map(function (r, i) { return tile(r, (sorted[i + 1] || sorted[i - 1] || {}).name, full); })) :
         h('div', { class: 'cx-empty' }, J().icon('target', 'es-icon'), h('div', {}, h('b', { text: 'No competitors yet' }),
           h('p', { text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks how often AI names them, and how often it names you.' })));
-      if (you && grid.classList && grid.classList.contains('cx-grid')) grid.style.setProperty('--you', String(Math.min(1, you.share / scale)));
+      if (you && grid.classList && grid.classList.contains('cx-grid')) grid.style.setProperty('--you', String(Math.min(1, you.share)));
       listCard.replaceChildren(
         h('div', { class: 'card-top' }, h('div', {}, h('h3', { id: 'cx-list-title', text: 'Your competitors' }),
           h('p', { class: 'sub', text: 'Looked for in every AI check.' })),
@@ -322,7 +322,7 @@
     }
 
     function drawAI() {
-      if (rv && rv.brands && rv.brands.length > 1) aiBlock.appendChild(tools.rivalsCard(rv));
+      if (rv && rv.brands && rv.brands.length > 1) aiBlock.appendChild(tools.rivalsCard(d));
       else aiBlock.appendChild(J().emptyState({ icon: 'spark', title: 'See which rivals AI names',
         text: 'After an AI check, this shows how often each competitor is named next to you, and where AI cites them but not you.',
         actions: [{ label: 'Run AI check', icon: 'spark', run: tools.aiCheck }],

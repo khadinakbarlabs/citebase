@@ -22,7 +22,7 @@
     var rest = n % 100, one = n % 10;
     return n + (rest >= 11 && rest <= 13 ? 'th' : one === 1 ? 'st' : one === 2 ? 'nd' : one === 3 ? 'rd' : 'th');
   }
-  function stamp(v) { return /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : null; }
+  function stamp(v) { return /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? CB.days.local(v).slice(0, 10) : null; }
 
   /* ---------- one table row ---------- */
   function brandsOf(d) {

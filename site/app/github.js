@@ -151,7 +151,7 @@
       if (!state.repo && CB.connectSteps.arrived('github', project)) chooseRepo(project, load);
       (state.pulls || []).forEach(function (p) {
         pulls.appendChild(h('li', {}, h('a', { class: 'ext', href: CB.safeUrl(p.url), target: '_blank', rel: 'noopener noreferrer', text: '#' + p.number }),
-          ' ' + (PR_WORDS[p.status] || p.status) + ' · ' + CB.day(String(p.opened_at || '').slice(0, 10))));
+          ' ' + (PR_WORDS[p.status] || p.status) + ' · ' + CB.day(p.opened_at)));
       });
       if ((state.pulls || []).some(function (p) { return p.status === 'open'; })) {
         call(project, 'pulls').then(function (r) {

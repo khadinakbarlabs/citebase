@@ -8,7 +8,7 @@ const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
 function load() {
-  const CB = {...PLAIN_WORDS, day: d => 'day:' + d};
+  const CB = {...PLAIN_WORDS, day: d => 'day:' + d.slice(0, 10)};
   runInNewContext(readFileSync(join(__dirname, '../../site/app/slack.js'), 'utf8'), {window: {CB}, location: {hash: ''}, setTimeout});
   return CB.slackUI.status;
 }

@@ -18,6 +18,13 @@
   function due(slug, d, seen) {
     return !!slug && list(d && d.snapshots).length === 1 && list(seen).indexOf(slug) < 0;
   }
+  // One verdict: a place is praised only when AI also recommends the business, and a shared place names both.
+  function verdict(value, spot) {
+    if (!spot || !spot.brands[0].share) return 'This is your starting point. Every later check is compared with it.';
+    if (spot.rank > 1) return spot.brands[0].name + ' is 1st. You are ' + ordinal(spot.rank) + ' of ' + spot.of + ' brands.';
+    if (!value) return 'They do name you, ' + (spot.level ? 'as often as ' + spot.level.name : 'more often than any rival') + '.';
+    return spot.level ? 'AI names you and ' + spot.level.name + ' most often of ' + spot.of + ' brands.' : 'You are 1st of ' + spot.of + ' brands. Great start.';
+  }
   // What the panel says, or null when the one saved check has no usable number.
   function model(d) {
     var ai = CB.homeData.scores(d || {})[0], looked = String((d && d.brand && d.brand.name) || '').trim();
@@ -27,13 +34,10 @@
     var shown = brands.slice(0, ROWS);
     if (ranked && mine >= ROWS) shown[ROWS - 1] = brands[mine];
     var rows = ranked ? shown.map(function (b) {
-      return { place: b.you ? spot.rank : b.rank || brands.indexOf(b) + 1, name: b.name, share: Math.round(b.share * 100), you: !!b.you };
+      return { place: spot.rankOf(b, brands.indexOf(b)), name: b.name, share: Math.round(b.share * 100), you: !!b.you };
     }) : [];
-    var line = !ranked ? 'This is your starting point. Every later check is compared with it.'
-      : spot.rank === 1 ? 'You are 1st of ' + spot.of + ' brands. Great start.'
-      : brands[0].name + ' is 1st. You are ' + ordinal(spot.rank) + ' of ' + spot.of + ' brands.';
-    return { value: ai.value, place: ranked ? spot.rank : null, total: ranked ? spot.of : 0, rows: rows, line: line,
-      headline: ai.value > 0 ? ['AI tools recommend you in ', ai.value + '%', ' of buying questions.']
+    return { value: ai.value, place: ranked ? spot.rank : null, total: ranked ? spot.of : 0, rows: rows, line: verdict(ai.value, spot),
+      headline: ai.value > 0 ? ['AI tools recommend you in ', ai.value + '%', ' of their answers to buying questions.']
         : ['AI tools do not recommend you yet.', '', ''],
       note: ai.value > 0 ? '' : 'That is common on a first check. ' + (looked ? 'Citebase looked for “' + looked + '”. If people write it another way, correct it in Settings and these answers are counted again.'
         : 'Your to-do list shows what to fix first.') };
@@ -68,16 +72,16 @@
   }
   function ring(value) {
     var h = CB.h, s = CB.s, r = 52, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, value));
-    return h('div', { class: 'fr-ring', role: 'img', 'aria-label': 'AI tools recommend you in ' + value + '% of buying questions' },
+    return h('div', { class: 'fr-ring', role: 'img', 'aria-label': 'AI tools recommend you in ' + value + '% of their answers to buying questions' },
       s('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, s('circle', { class: 'fr-ring-track', cx: 60, cy: 60, r: r }),
         s('circle', { class: 'fr-ring-value', cx: 60, cy: 60, r: r, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 60 60)' })),
       h('span', { class: 'fr-ring-text' }, h('strong', { text: value + '%' }), h('small', { text: 'recommended' })));
   }
   function rank(m, name) {
-    var h = CB.h, top = Math.max.apply(null, m.rows.map(function (r) { return r.share; }).concat([1]));
+    var h = CB.h;
     return h('ol', { class: 'fr-rank', 'aria-label': 'You and your rivals' }, m.rows.map(function (r) {
       var fill = h('span', { class: 'fr-bar-fill' });
-      fill.style.width = Math.max(2, Math.round(r.share / top * 100)) + '%';
+      fill.style.width = CB.compare.barWidth(r.share / 100);
       return h('li', { class: r.you ? 'is-you' : null }, h('span', { class: 'fr-place', text: String(r.place) }),
         h('span', { class: 'fr-name' }, CB.journey && CB.journey.badge ? CB.journey.badge(r.you ? name || r.name : r.name, 'hq') : null,
           h('span', { text: r.name + (r.you ? ' (you)' : '') })),

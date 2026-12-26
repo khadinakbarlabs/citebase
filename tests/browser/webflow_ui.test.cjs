@@ -7,7 +7,7 @@ const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
-const CB = {...PLAIN_WORDS, day: d => d};
+const CB = {...PLAIN_WORDS, day: d => d.slice(0, 10)};
 runInNewContext(readFileSync(join(__dirname, '../../site/app/webflow.js'), 'utf8'), {window: {CB}});
 const status = CB.webflowUI.status;
 

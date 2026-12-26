@@ -15,6 +15,12 @@
       : says(r.recommended_after, 'recommend') + ' (was ' + r.recommended_before + ') and ' + says(r.named_after, 'name') + ' (was ' + r.named_before + ').') +
       (r.unread ? ' ' + r.unread + (r.unread === 1 ? ' was saved only in part and keeps its old result.' : ' were saved only in part and keep their old results.') : '');
   }
+  // Answers counted again under newer rules: the person's score moved without a new check, so this says which way.
+  function recountText(r) {
+    var way = r.recommended_after - r.recommended_before, named = r.named_after - r.named_before;
+    return 'Citebase now counts answers more exactly' + (way ? ', and your score went ' + (way > 0 ? 'up' : 'down') + '. ' : '. ') +
+      (!way && named ? 'AI names you in ' + (named > 0 ? 'more' : 'fewer') + ' answers than before. ' : '') + rescoreText(r);
+  }
   function previewText(r) {
     if (!r || !r.answers) return 'There are no saved answers to try these names on yet.';
     return 'With these names, ' + r.recommended_after + ' of ' + plural(r.answers, 'saved answer', 'saved answers') + ' recommend' + (r.recommended_after === 1 ? 's' : '') + ' you (now ' + r.recommended_before +
@@ -43,5 +49,5 @@
     return box;
   }
 
-  CB.brandDetails = { suggestion: suggestion, rescoreText: rescoreText, previewText: previewText, scheduleWarning: scheduleWarning };
+  CB.brandDetails = { suggestion: suggestion, rescoreText: rescoreText, recountText: recountText, previewText: previewText, scheduleWarning: scheduleWarning };
 })();
