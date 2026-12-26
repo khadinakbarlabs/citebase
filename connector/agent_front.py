@@ -31,7 +31,7 @@ STAGES: dict[str, tuple[str, ...]] = {
                         "doc_import_save", "offers_list", "offer_dismiss", "offer_measure_record"),
     "project_outreach": ("sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save",
                          "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim",
-                         "outreach_finish", "outreach_status", "prospects_list", "prospect_save", "draft_save",
+                         "outreach_finish", "outreach_status", "outreach_release", "outreach_undo", "contact_confirm", "reply_decide", "prospects_list", "prospect_save", "draft_save",
                          "draft_approve", "replies_to_check", "replies_import", "outlook_replies_save",
                          "people_plan", "people_list", "people_message"),
 }

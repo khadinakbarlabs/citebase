@@ -102,17 +102,17 @@ class LimitTests(unittest.TestCase):
     def test_buckets(self):
         base = {"suppressed": False, "outcome": "new", "draft": None, "closedDraftVersion": None}
         draft = {"version": "v1", "approved": False}
-        self.assertEqual(offpage.bucket(base, False, DAY), "to_write")
-        self.assertEqual(offpage.bucket({**base, "draft": draft}, False, DAY), "to_approve")
-        self.assertEqual(offpage.bucket({**base, "draft": {**draft, "approved": True}}, False, DAY), "to_send")
-        self.assertEqual(offpage.bucket({**base, "draft": {**draft, "approved": True}}, True, DAY), "waiting_mail_app")
+        self.assertEqual(offpage.bucket(base, DAY), "to_write")
+        self.assertEqual(offpage.bucket({**base, "draft": draft}, DAY), "to_approve")
+        self.assertEqual(offpage.bucket({**base, "draft": {**draft, "approved": True}}, DAY), "to_send")
+        self.assertEqual(offpage.bucket({**base, "draft": {**draft, "handoff": "unconfirmed"}}, DAY), "waiting_mail_app")
         sent = {**base, "outcome": "contacted", "draft": draft, "closedDraftVersion": "v1"}
-        self.assertEqual(offpage.bucket({**sent, "nextFollowUp": "2026-12-08"}, False, DAY), "waiting_reply")
-        self.assertEqual(offpage.bucket({**sent, "nextFollowUp": "2026-12-07"}, False, DAY), "follow_up_due")
-        self.assertEqual(offpage.bucket({**base, "outcome": "replied"}, False, DAY), "to_reply")
-        self.assertEqual(offpage.bucket({**base, "outcome": "paid_offer"}, False, DAY), "paid_offers")
-        self.assertIsNone(offpage.bucket({**base, "suppressed": True}, False, DAY))
-        self.assertIsNone(offpage.bucket({**base, "outcome": "placement_verified"}, False, DAY))
+        self.assertEqual(offpage.bucket({**sent, "nextFollowUp": "2026-12-08"}, DAY), "waiting_reply")
+        self.assertEqual(offpage.bucket({**sent, "nextFollowUp": "2026-12-07"}, DAY), "follow_up_due")
+        self.assertEqual(offpage.bucket({**base, "outcome": "replied"}, DAY), "to_reply")
+        self.assertEqual(offpage.bucket({**base, "outcome": "paid_offer"}, DAY), "paid_offers")
+        self.assertIsNone(offpage.bucket({**base, "suppressed": True}, DAY))
+        self.assertIsNone(offpage.bucket({**base, "outcome": "placement_verified"}, DAY))
 
 
 def fake_site(pages):
@@ -274,8 +274,9 @@ class SendFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_status_says_whether_a_sent_email_was_recorded(self):
         pid, args, claim = await self.claimed()
-        self.assertEqual(await citation.execute("alpha", "outreach_status", args),
-                         {"status": "claimed", "claimId": claim, "recorded": False})
+        open_one = await citation.execute("alpha", "outreach_status", args)
+        self.assertTrue(open_one.pop("handedOverAt"))
+        self.assertEqual(open_one, {"status": "claimed", "claimId": claim, "recorded": False})
         await self.backend.set(storage.key("alpha", "gmail-receipt", claim), {
             "provider": "gmail", "prospectId": pid, "claimId": claim, "version": args["version"],
             "status": "provider_accepted", "messageId": "gm1", "sentAt": "2026-12-07T09:00:00.000Z"})
@@ -366,7 +367,8 @@ class SendFlowTests(unittest.IsolatedAsyncioTestCase):
         row = await self.row(first)
         with self.assertRaisesRegex(ValueError, "back to new"):
             await self.work("prospect_save", {"id": first, "outcome": "new", "expected_revision": row["revision"]})
-        await self.work("prospect_save", {"id": first, "lastContact": "2026-01-01", "expected_revision": row["revision"]})
+        with self.assertRaisesRegex(ValueError, "cannot be earlier"):
+            await self.work("prospect_save", {"id": first, "lastContact": "2026-01-01", "expected_revision": row["revision"]})
         self.assertEqual((await self.row(first))["lastContact"], "2026-12-07")  # callers cannot backdate a send
 
     async def test_finish_retry_completes_an_interrupted_record(self):
@@ -439,8 +441,9 @@ class SendFlowTests(unittest.IsolatedAsyncioTestCase):
         pid = await self.ready()
         await self.send(pid, await self.approve(pid))
         row = await self.row(pid)
-        saved = (await self.work("prospect_save", {"id": pid, "followUps": 0, "nextFollowUp": "2026-12-07",
-                                                   "asset": "New data", "expected_revision": row["revision"]}))["prospect"]
+        with self.assertRaisesRegex(ValueError, "Citebase keeps 'nextFollowUp' itself"):
+            await self.work("prospect_save", {"id": pid, "nextFollowUp": "2026-12-07", "expected_revision": row["revision"]})
+        saved = (await self.work("prospect_save", {**row, "asset": "New data", "expected_revision": row["revision"]}))["prospect"]
         self.assertEqual((saved["followUps"], saved["nextFollowUp"], saved["asset"]), (0, "2026-12-11", "New data"))
 
     async def test_link_check_marks_won_and_records_mentions(self):

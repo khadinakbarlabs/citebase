@@ -403,6 +403,7 @@ def contact(value, match, into):
          **{name: text(1500) for name in ("readerFit", "asset", "contactProvenance", "replyNote")}, "followUps": whole(0, 100),
          "closedDraftVersion": hex32, "linkCheck": shape({"date": day}, {"readable": yes_no, "link": link, "rel": many(text(100), 20), "mention": yes_no}),
          "lastReply": shape({"date": text(60)}, {"classification": text(40), "source": text(40), "observedOn": day}),
+         "hold": shape({"reason": text(40)}, {"date": text(60)}),
          "outcomeHistory": many(shape({"outcome": one_of(*work_outreach.OUTCOMES), "date": day}, {"proofUrl": link}), 100)})(value)
     need(work_outreach.prospect_id(row["email"]) == match[1])
     blank = {"proofUrl": "", "lastContact": "", "readerFit": "", "asset": "", "contactProvenance": "", "replyNote": "",
@@ -419,8 +420,8 @@ def email_draft(value, match, into):
 
 
 MESSAGE = r"[A-Za-z0-9_-]{1,160}"
-SENT = shape({"claimId": hex32, "status": one_of("claimed", "provider_accepted", "sent_by_person")},
-             {"messageId": like(MESSAGE), "followUp": whole(0, 100), "sentAt": text(40),
+SENT = shape({"claimId": hex32, "status": one_of("claimed", "provider_accepted", "sent_by_person", "released")},
+             {"messageId": like(MESSAGE), "followUp": whole(0, 100), "sentAt": text(40), "claimedAt": text(40), "releasedBy": text(20),
               "outcomeBefore": many(maybe(text(40)), 2)})
 RECEIPT = shape({"provider": one_of("gmail", "outlook"), "prospectId": hex64, "version": hex32, "claimId": hex32,
                  "messageId": like(MESSAGE), "status": one_of("provider_accepted")},
@@ -443,7 +444,7 @@ REPLY = {"from": address, "subject": text(400), "receivedDate": text(60), "snipp
          "classification": one_of(*work_replies.CLASSIFICATIONS)}
 REPLIES = shape({"items": many(shape(REPLY, {"prospectId": hex64, "threadId": text(520), "source": text(40), "provider": text(20),
                                              "observedOn": day}), work_replies.MAX_PER_PROSPECT)})
-OUTLOOK = shape({"replies": many(shape({**REPLY, "prospectId": hex64, "threadId": text(520)}, {"source": text(40)}), work_outlook_replies.MAX_STORED)})
+OUTLOOK = shape({"replies": many(shape({**REPLY, "classification": one_of(*work_outlook_replies.CLASSIFICATIONS), "prospectId": hex64, "threadId": text(520)}, {"source": text(40)}), work_outlook_replies.MAX_STORED)})
 
 
 def send_rules(value, match, into):
@@ -452,7 +453,7 @@ def send_rules(value, match, into):
     return checked(lambda sent: work_offpage.settings_from(sent, work_offpage.DEFAULT_SETTINGS))(saved)
 
 
-SENT_DAY = shape({"sends": many(shape({"prospectId": hex64, "followUp": whole(0, 100), "domain": text(300)}), 100)})
+SENT_DAY = shape({"sends": many(shape({"prospectId": hex64, "followUp": whole(0, 100), "domain": text(300)}, {"claimId": hex32}), 100)})
 ISSUE = shape({"week": day, "periodStart": day, "periodEnd": day, "createdOn": day, "status": one_of("muted", "delivered"), "version": hex64,
                "preview": shape({name: text() for name in ("whatChanged", "needsDecision", "nextCheck")})})
 
@@ -546,7 +547,7 @@ PERSON_NAME = re.compile(rf"prospect\.{PERSON}")
 # Known, and left behind on purpose. work_restore.py and the page say so in words.
 LEFT_BEHIND = re.compile(
     r"schedule(?:-[a-z-]+)?(?:\..+)?|scheduled-runs\..+|rival-attempt\..+|check-job|slack-(?:state|outbox)(?:\..+)?|github-prs?(?:\..+)?|"
-    r"(?:wordpress|webflow|shopify)\..+|sheets-export|report(?:-stopped)?\..+|setup\.panel\..+|issue-winner\..+|business\.done|"
+    r"(?:wordpress|webflow|shopify)\..+|sheets-export|(?:gmail|outlook)-refusal\..+|outlook-(?:attempt\..+|checked)|report(?:-stopped)?\..+|setup\.panel\..+|issue-winner\..+|business\.done|"
     rf"prospect\.{PERSON}\.approval|restoring.*|work\.[a-f0-9]{{32}}\..+")
 
 

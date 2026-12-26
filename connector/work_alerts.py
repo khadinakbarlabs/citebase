@@ -198,7 +198,8 @@ def task_prompt(project, weekday, time):
         "Never agree to pay for a link.",
         "3. Approved messages: for each item in to_send only, call outreach_claim, send that exact approved message "
         "once from my mail app, then call outreach_finish with the claim and the mail app's message id. "
-        "If you cannot reach my mail app, stop and list what is ready to send.",
+        "If you cannot reach my mail app, stop and list what is ready to send. If a send ended without a clear answer, "
+        "do not send it again: ask me whether it is in my Sent folder.",
         "4. New pitches and follow-ups: for each item in to_write or follow_up_due, read the page, write one short, "
         "different email under the pitch rules and save it with draft_save. Follow the queue's next step: in approval "
         "mode leave every draft for my approval and send nothing that is not approved; in autopilot, draft_approve "

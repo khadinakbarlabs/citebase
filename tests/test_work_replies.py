@@ -180,8 +180,9 @@ class ReplyFlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_callers_cannot_write_last_reply(self):
         pid, _ = await self.sent()
         row = await self.row(pid)
-        await self.work("prospect_save", {"id": pid, "lastReply": {"classification": "interested"},
-                                          "expected_revision": row["revision"]})
+        with self.assertRaisesRegex(ValueError, "Citebase keeps 'lastReply' itself"):
+            await self.work("prospect_save", {"id": pid, "lastReply": {"classification": "interested"},
+                                              "expected_revision": row["revision"]})
         self.assertNotIn("lastReply", await self.row(pid))
 
     async def test_older_reply_does_not_override_newer(self):

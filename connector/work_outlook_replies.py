@@ -3,11 +3,14 @@
 Only the dashboard's Microsoft endpoint finds these (by the sent message's conversation); this module
 checks and stores them so the Outreach page can show them. Mail text is untrusted data: each field is
 short plain text, never instructions. A real reply to a contacted prospect marks it ``replied`` so
-automatic follow-ups stop. Auto replies and bounces are stored but change nothing.
+automatic follow-ups stop. A clear "stop" and an address that does not exist put the contact on the account's
+do-not-contact list. A reply that may mean stop holds every further email until the person has read it.
+Automatic replies change nothing.
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 
 import history
@@ -16,12 +19,14 @@ import work_actions
 import work_outreach as outreach
 
 # Same words as the assistant-read replies import: "other" is a human reply Citebase does not sort further.
-CLASSIFICATIONS = ("other", "auto_reply", "bounced")
+CLASSIFICATIONS = ("other", "auto_reply", "bounced", "unsubscribe", "maybe_stop")
+STOPS = {"unsubscribe": "opted_out", "bounced": "hard_bounce"}
 # Same row shape as the assistant-read replies import, with a fixed source.
 FIELDS = ("prospectId", "from", "subject", "receivedDate", "snippet", "messageId", "threadId", "classification")
 THREAD_ID = re.compile(r"[A-Za-z0-9+/=_-]{1,512}")
 MAX_INCOMING = 250
 MAX_STORED = 500
+MAX_SEEN = 5000  # short marks of replies that were dealt with, also of those no longer stored
 MESSAGE_ID = re.compile(r"<[^<>\s]{1,500}>")
 CONTROL = re.compile(r"[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]+")
 
@@ -57,12 +62,34 @@ def clean_reply(item: object) -> dict:
             "classification": item["classification"], "source": "outlook"}
 
 
-async def mark_replied(store, base: str, pid: str) -> bool:
+def mark(message_id: str) -> str:
+    return hashlib.sha256(message_id.encode()).hexdigest()[:16]
+
+
+async def record(store, base: str, reply: dict) -> str | None:
+    """What this reply changes for its contact: "stopped", "ask", "replied" or None."""
+    pid, kind = reply["prospectId"], reply["classification"]
     row = await store.read(outreach.prospect_key(base, pid))
-    if not row or row.get("outcome") != "contacted":
-        return False
-    await outreach.save_prospect(store, base, {"id": pid, "outcome": "replied", "expected_revision": row["revision"]})
-    return True
+    day = reply["receivedDate"][:10]
+    newest = day >= ((row.get("lastReply") or {}).get("date") or "")[:10]
+    system = {"lastReply": {"date": day, "classification": kind, "source": "outlook",
+                            "observedOn": outreach.today_utc().isoformat()}} if newest else {}
+    update = {"id": pid, "expected_revision": row["revision"]}
+    if kind in STOPS:
+        if row["outcome"] == "placement_verified":  # the link stays won, and nobody writes to them again
+            await outreach.suppress(store, pid, STOPS[kind])
+        elif row["outcome"] not in outreach.SUPPRESS:
+            update["outcome"] = STOPS[kind]
+        await outreach.save_prospect(store, base, update, system=system)
+        return "stopped"
+    if kind == "maybe_stop" and row["outcome"] not in outreach.SUPPRESS:
+        system["hold"] = {"reason": kind, "date": day}
+    answered = kind != "auto_reply" and row["outcome"] == "contacted"
+    if answered:
+        update["outcome"] = "replied"
+    if system or answered:
+        await outreach.save_prospect(store, base, update, system=system)
+    return "ask" if "hold" in system else "replied" if answered else None
 
 
 async def execute(project: str, operation: str, data: dict) -> dict:
@@ -72,7 +99,8 @@ async def execute(project: str, operation: str, data: dict) -> dict:
     backend = await storage.get_backend()
     if await backend.get(storage.key(slug, "meta")) is None:
         raise ValueError("Choose an existing project.")
-    if not isinstance(data, dict) or set(data) - {"replies"} or not isinstance(data.get("replies", []), list):
+    work_actions.valid_keys(data, ("replies",))
+    if not isinstance(data.get("replies", []), list):
         raise ValueError("Send replies as a list. An empty list returns the saved replies.")
     incoming = data.get("replies", [])
     if len(incoming) > MAX_INCOMING:
@@ -82,20 +110,24 @@ async def execute(project: str, operation: str, data: dict) -> dict:
     key = base + ".outlook-replies"
     store = await outreach.Records.open(backend, operation, data)
     async with history.saving(backend, slug):
-        saved = (await store.private.get(key) or {}).get("replies", [])
-        known = {r["messageId"] for r in saved}
-        added, marked = [], 0
-        for reply in cleaned:
-            if reply["messageId"] in known:
+        before = await store.private.get(key) or {}
+        saved = before.get("replies", [])
+        seen = list(dict.fromkeys([*before.get("seen", []), *(mark(r["messageId"]) for r in saved)]))
+        known = set(seen)
+        added, results = [], []
+        # Oldest first, so the newest answer of a contact is the one that counts.
+        for reply in sorted(cleaned, key=lambda r: r["receivedDate"]):
+            if mark(reply["messageId"]) in known:
                 continue
             # Only replies to this project's saved prospects are kept.
             if not await store.read(outreach.prospect_key(base, reply["prospectId"])):
                 continue
-            known.add(reply["messageId"])
+            known.add(mark(reply["messageId"]))
+            seen.append(mark(reply["messageId"]))
             added.append(reply)
-            if reply["classification"] == "other" and await mark_replied(store, base, reply["prospectId"]):
-                marked += 1
+            results.append(await record(store, base, reply))
         replies = sorted(saved + added, key=lambda r: r["receivedDate"], reverse=True)[:MAX_STORED]
         if added:
-            await store.private.set(key, {"replies": replies})
-    return {"replies": replies, "added": len(added), "marked_replied": marked}
+            await store.private.set(key, {"replies": replies, "seen": seen[-MAX_SEEN:]})
+    return {"replies": replies, "added": len(added), "marked_replied": results.count("replied"),
+            "stopped": results.count("stopped"), "to_read": results.count("ask")}

@@ -55,6 +55,10 @@ def prefix(be, slug):
     return storage.key(slug, "work", tag(str(getattr(be, "project_store_id", None) or "local")))
 
 
+class Overtaken(ValueError):
+    """Somebody else saved this record a moment earlier. Nothing of this save was kept."""
+
+
 class RevisionStore:
     """Stage private immutable versions, then elect a winner by atomic queue insertion.
 
@@ -232,7 +236,7 @@ class RevisionStore:
                 rev, previous = await self.after_lost(key, rev + 1)
             if previous is not None:
                 if previous.get("_mutation") != self.mutation:
-                    raise ValueError("Another edit won this revision. Reload the project and review the latest version.")
+                    raise Overtaken("Another edit won this revision. Reload the project and review the latest version.")
                 return previous
 
     async def replay(self, key, data):

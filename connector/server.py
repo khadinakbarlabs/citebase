@@ -133,9 +133,10 @@ TOOL_TEXT = {
         "Project links, mentions and outreach",
         "Off-page work for a saved project: sources_list, outreach_queue (each session), outreach_settings, "
         "link_check, dnc_save, citation_contact, citation_prospect_save, prospects_list, prospect_save, draft_save, "
-        "draft_approve, outreach_prepare, outreach_claim, outreach_finish, outreach_status, replies_to_check, "
-        "replies_import, outlook_replies_save. Use for links and mentions. Not a sender: the user's mail app sends "
-        "after a yes. Returns the project, operation and result. No Citebase fee."),
+        "draft_approve, contact_confirm, outreach_prepare, claim, finish, status, release (it did not go out) and "
+        "undo, replies_to_check, replies_import, reply_decide, outlook_replies_save. Use for links. "
+        "Not a sender: the user's mail app sends after a yes. Returns the project, operation and result. "
+        "No Citebase fee."),
     "get_playbook": (
         "Read guidelines",
         "Read Citebase's step-by-step guidelines for getting a brand recommended by AI assistants: workflows (start, "

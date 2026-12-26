@@ -158,6 +158,9 @@ async def apply(store, base, reply, provider, today):
     system = {"lastReply": {"date": reply["receivedDate"], "classification": reply["classification"],
                             "source": SOURCE, "observedOn": today.isoformat()}} if newest else None
     outcome = next_outcome(row, reply["classification"]) if newest or reply["classification"] in SUPPRESSING else None
+    if reply["classification"] in SUPPRESSING and not outcome and not row["suppressed"]:
+        # A contact whose link is live keeps that result. The wish to be left alone counts all the same.
+        await outreach.suppress(store, pid, CLASSIFICATIONS[reply["classification"]])
     if system or outcome:
         # Prospect first: a retry after a lost write finds no saved reply and applies it again, harmlessly.
         update = {"id": pid, "expected_revision": row["revision"], **({"outcome": outcome} if outcome else {})}

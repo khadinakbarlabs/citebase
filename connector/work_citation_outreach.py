@@ -10,6 +10,7 @@ from urllib.robotparser import RobotFileParser
 
 import fact_checks
 import history
+import send_log
 import storage
 import tools
 import work_actions
@@ -265,6 +266,8 @@ def inspect_article(url):
 
 
 PROVIDERS = ("gmail", "outlook")
+PROVIDER_NAMES = {"gmail": "Gmail", "outlook": "Outlook"}
+JUST_SENT = 120  # seconds in which an email that was handed over can still be on its way
 MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
 
 
@@ -279,6 +282,54 @@ async def provider_receipt(backend, project, pid, version, claim):
                 and isinstance(receipt.get('messageId'), str) and MESSAGE_ID.fullmatch(receipt['messageId'])):
             return receipt
     return None
+
+
+async def provider_refusal(backend, project, pid, version, claim):
+    """The same endpoints write this one when the mail service said no, so the email certainly did not go out."""
+    for provider in PROVIDERS:
+        refusal = await backend.get(storage.key(project, provider + '-refusal', claim))
+        expected = {'provider': provider, 'prospectId': pid, 'claimId': claim, 'version': version, 'status': 'refused'}
+        if isinstance(refusal, dict) and all(refusal.get(k) == v for k, v in expected.items()):
+            return refusal
+    return None
+
+
+async def put_back(store, base, slot, current, by, *, uncount):
+    """This version did not go out: it can be sent again. `uncount` when that is certain, so it does not use up the day."""
+    if uncount:
+        await send_log.take_back(store, base, current['claimId'], current.get('sentAt') or outreach.today_utc().isoformat())
+    await store.write(slot, {'expected_revision': current['revision']}, current,
+                      {**work_actions.visible(current), 'status': 'released', 'releasedBy': by})
+
+
+def age(current):
+    """Seconds since the handoff, or None for one from before the time was kept."""
+    try:
+        return (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(current['claimedAt'])).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+async def release(backend, store, base, project, slot, current, data):
+    """The email did not go out: because the mail service refused it, or on the person's own word (then it stays counted)."""
+    pid, version = data.get('prospectId'), data.get('version')
+    if not current or current['claimId'] != data.get('claimId'):
+        raise ValueError("This email is not waiting for an answer. Open it again to see where it stands.")
+    if current.get('status') == 'released':
+        return {'status': 'unclaimed'}
+    if current.get('messageId') or await provider_receipt(backend, project, pid, version, current['claimId']):
+        raise ValueError("This email did go out: your mail service gave a receipt for it.")
+    if current.get('status') != outreach.OPEN_HANDOFF:
+        raise ValueError("You already said this email went out. Take that back first.")
+    if await provider_refusal(backend, project, pid, version, current['claimId']):
+        await put_back(store, base, slot, current, 'provider', uncount=True)
+        return {'status': 'unclaimed', 'counted': False}
+    if data.get('notSent') is not True:
+        raise ValueError("Look in your Sent folder first. Send notSent: true only when the email is not there.")
+    if (seconds := age(current)) is not None and seconds < JUST_SENT:
+        raise ValueError("This email was handed over a moment ago and can still be on its way. Look again in two minutes.")
+    await put_back(store, base, slot, current, 'person', uncount=False)
+    return {'status': 'unclaimed', 'counted': True}
 
 
 def sent_day(receipt, today):
@@ -306,6 +357,8 @@ async def finish(backend, store, base, project, slot, current, data):
     if (not current or current['claimId'] != data.get('claimId')
             or not (by_person or (isinstance(message, str) and MESSAGE_ID.fullmatch(message)))):
         raise ValueError("A verified provider receipt and matching claim are required.")
+    if by_person and current.get('status') == 'released':
+        raise ValueError("You said this email did not go out, so it can be sent again. Open it to send it.")
     status = 'sent_by_person' if by_person and not current.get('messageId') else 'provider_accepted'
     if by_person:
         message = current.get('messageId')
@@ -323,14 +376,15 @@ async def finish(backend, store, base, project, slot, current, data):
         draft = await store.read(outreach.prospect_key(base, pid) + '.draft') or {}
         if not newer or draft.get('version') == version:  # an old version of a contact written to again is left alone
             await offpage.record_sent(store, base, pid, version, current.get('followUp', 0), day,
-                                      close_only=newer or answered_since(row, current, day))
+                                      close_only=newer or answered_since(row, current, day), by_person=not message)
         row = await outreach.require_prospect(store, base, pid)
     return {'status': status, **({'messageId': message} if message else {}),
             'followUps': row.get('followUps') or 0, 'nextFollowUp': row.get('nextFollowUp')}
 
 
 async def handoff_status(backend, store, base, project, current, pid, version):
-    if not current:
+    if not current or (current.get('status') == 'released'
+                       and not await provider_receipt(backend, project, pid, version, current['claimId'])):
         return {'status': 'unclaimed'}
     row = await store.read(outreach.prospect_key(base, pid)) or {}
     known = {'claimId': current['claimId'], 'recorded': row.get('closedDraftVersion') == version}
@@ -338,7 +392,59 @@ async def handoff_status(backend, store, base, project, current, pid, version):
     message = receipt['messageId'] if receipt else current.get('messageId')
     if message:
         return {'status': 'provider_accepted', 'messageId': message, **known}
-    return {'status': 'sent_by_person' if current.get('status') == 'sent_by_person' else 'claimed', **known}
+    if current.get('status') == 'sent_by_person':
+        return {'status': 'sent_by_person', **known}
+    if refusal := await provider_refusal(backend, project, pid, version, current['claimId']):
+        return {'status': 'refused', **known, 'reason': str(refusal.get('reason') or '')[:300]}
+    return {'status': 'claimed', **known, **({'handedOverAt': current['claimedAt']} if current.get('claimedAt') else {})}
+
+
+def stopped(row, draft, evidence, version):
+    """Why this draft cannot be sent now, in words the person can act on, or None."""
+    if row['suppressed']:
+        return "This person is on your do-not-contact list. Citebase does not write to them again."
+    if row['outcome'] == 'declined':
+        return "This person said no. Citebase does not write to them again."
+    if not draft:
+        return "There is no draft for this person yet. Write one first."
+    if draft.get('version') != version:
+        return "This draft was changed after you opened it. Open it again and read the new text."
+    if row.get('closedDraftVersion') == version:
+        return "This email already went out. Write a new draft to follow up."
+    if not evidence or evidence.get('email') != row['email']:
+        return "Confirm that this address is right before the first email. Then it can be sent."
+    if not draft.get('approved'):
+        return "Your yes for this draft is missing, or it is more than two days old. Read the draft and approve it again."
+    return None
+
+
+async def name_of(backend, slug):
+    """The name the person gave a project, for a sentence they read."""
+    meta = await backend.get(storage.key(slug, 'meta'))
+    brand = meta.get('brand') if isinstance(meta, dict) else None
+    return (isinstance(meta, dict) and meta.get('label')) or (isinstance(brand, dict) and brand.get('name')) or slug
+
+
+async def prepare(backend, store, base, project, row, payload, evidence):
+    """The exact email, and what the person should know before they press Send: the limit, and other mail to this person."""
+    raw = await outreach.require_prospect(store, base, row['id'])
+    try:
+        _, state, elsewhere = await offpage.send_check(store, base, raw, project)
+        hold = None
+    except ValueError as reason:
+        state, elsewhere, hold = await offpage.send_state(store, base), None, str(reason)
+    if elsewhere:
+        elsewhere = {**elsewhere, 'name': await name_of(backend, elsewhere['project'])}
+    return {**payload, 'source': evidence, 'hold': hold, 'emailedElsewhere': elsewhere,
+            'limits': {k: state[k] for k in ('cap_today', 'sent_today', 'left_today')}}
+
+
+FIELDS = {'citation_contact': ('url', 'term'), 'citation_prospect_save': ('url', 'term', 'email', 'asset'),
+          'outreach_status': ('prospectId', 'version'), 'outreach_prepare': ('prospectId', 'version'),
+          'outreach_claim': ('prospectId', 'version', 'to', 'subject', 'body', 'confirm', 'anyway'),
+          # The email itself may come along: callers often send the same object to claim and to finish.
+          'outreach_finish': ('prospectId', 'version', 'claimId', 'messageId', 'sentByMe', 'to', 'subject', 'body', 'confirm'),
+          'outreach_release': ('prospectId', 'version', 'claimId', 'notSent')}
 
 
 async def execute(project, operation, data):
@@ -346,6 +452,7 @@ async def execute(project, operation, data):
     base = work_actions.prefix(backend, project)
     if not await backend.get(storage.key(project, 'meta')):
         raise ValueError("Choose an existing project.")
+    work_actions.valid_keys(data, FIELDS.get(operation, ()))
     attempt = uuid.uuid4().hex
     store = await outreach.Records.open(backend, operation, {**data, '_attempt': attempt})
     if operation in ('citation_contact', 'citation_prospect_save'):
@@ -394,31 +501,36 @@ async def execute(project, operation, data):
             return await handoff_status(backend, store, base, project, current, pid, version)
         if operation == 'outreach_finish':
             return await finish(backend, store, base, project, slot, current, data)
+        if operation == 'outreach_release':
+            return await release(backend, store, base, project, slot, current, data)
         if operation not in ('outreach_prepare', 'outreach_claim'):
             raise ValueError("Unknown citation outreach operation.")
-        if current:
+        if current and current.get('status') != 'released':
             raise ValueError("This version already has a mail handoff. Check the sender's Sent folder.")
         row = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
         draft = row.get('draft') or {}
         evidence = await store.private.get(key + '.citation')
-        if not evidence or evidence['email'] != row['email'] or draft.get('version') != version or not draft.get('approved'):
-            raise ValueError("Review and approve the current draft for a verified citation contact.")
+        if reason := stopped(row, draft, evidence, version):
+            raise ValueError(reason)
         check = ((await store.read(base + ".plays") or {}).get('checks') or {}).get(row['email'])
         if check and check.get('status') == 'invalid':
             raise ValueError("The email check marked this address invalid. Find another contact.")
         payload = {k: draft[k] for k in ('to', 'subject', 'body', 'version')}
         if operation == 'outreach_prepare':
-            return {**payload, 'source': evidence}
+            return await prepare(backend, store, base, project, row, payload, evidence)
         if data.get('confirm') is not True or any(data.get(k) != v for k, v in payload.items()):
             raise ValueError("Confirm the exact recipient, subject, body and version.")
-        # Daily limit, first-week ramp, same-site guard and follow-up timing; counts this send.
-        follow_up = await offpage.reserve_send(store, base, await outreach.require_prospect(store, base, pid))
-        await store.write(slot, {}, None, {'claimId': attempt, 'status': 'claimed', 'followUp': follow_up,
-                                           'sentAt': outreach.today_utc().isoformat(),
-                                           'outcomeBefore': [row['outcome'], row.get('outcomeDate')]},
-                          lost="This version may have gone out already. Check the sender's Sent folder.")
+        # Daily limit, first-week ramp, same-site guard, other projects and follow-up timing; counts this send.
+        follow_up = await offpage.reserve_send(store, base, await outreach.require_prospect(store, base, pid), project, attempt,
+                                               anyway=data.get('anyway') is True, name_of=lambda slug: name_of(backend, slug))
+        claimed = await store.write(slot, {'expected_revision': (current or {}).get('revision', 0)}, current, {
+            'claimId': attempt, 'status': outreach.OPEN_HANDOFF, 'followUp': follow_up,
+            'sentAt': outreach.today_utc().isoformat(), 'claimedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
+            'outcomeBefore': [row['outcome'], row.get('outcomeDate')]},
+            lost="This version may have gone out already. Check the sender's Sent folder.")
         # Repeat suppression and approval checks after election, before releasing the send payload.
         final = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
-        if not final['draft'] or not final['draft']['approved'] or final['draft']['version'] != version:
-            raise ValueError("The recipient or draft changed. This handoff is closed.")
+        if reason := stopped(final, final['draft'] or {}, evidence, version):
+            await put_back(store, base, slot, claimed, 'citebase', uncount=True)  # nothing left this machine
+            raise ValueError(reason)
         return {**payload, 'claimId': attempt, 'status': 'claimed'}
