@@ -11,10 +11,12 @@ OPERATIONS = {"share_get", "share_stop"}
 
 
 async def share_get(be, slug, data):
-    work_actions.valid_keys(data, ("preview",))
+    work_actions.valid_keys(data, ("preview", "prospect"))
     out = {"project": slug, **await sharing.links(be, slug), "default": list(sharing.DEFAULT)}
     if data.get("preview") is not True:
         return out
+    if data.get("prospect") is True:
+        return {**out, "html": await report.prospect_page(await history.load_project(slug))}
     ready = await report.prepare(slug)
     return {**out, "html": report.draw(ready, tuple(sharing.PARTS)),
             "parts": [{"key": key, "label": label, "saved": bool(ready["parts"].get(key))}

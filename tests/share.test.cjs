@@ -57,3 +57,30 @@ test('a page that fails, or never moves on, stops the download', async () => {
   await assert.rejects(F.readAll('shop', async () => { if (n++) throw Error('offline'); return {records: {}, next: 'p2'}; }), /offline/);
   await assert.rejects(F.readAll('shop', async () => ({records: {}, next: 'same'})), /could not be read to the end/);
 });
+
+// The prospect window with stand-ins for the page: what it asks for, and what it says when there is no preview.
+const {El, h, clear, standInWindow, settle} = require('./browser/_dom.cjs');
+Object.defineProperty(El.prototype, 'lastChild', {get() { return this.children.at(-1) || null; }});
+function prospectWindow(work) {
+  const windows = [];
+  const CB = {h, clear, hasProjectWork: true, work, day: d => d, safeUrl: u => u,
+    flows: {dialog: (title, body, buttons) => { const win = standInWindow(title, body, buttons); buttons.forEach(b => win.foot.appendChild(h('button', {text: b.label}))); windows.push(win); return win; }}};
+  runInNewContext(readFileSync(join(__dirname, '../site/app/share.js'), 'utf8'),
+    {window: {CB}, document: {dispatchEvent() {}, createTextNode: t => t}, CustomEvent: class {}, Set});
+  CB.share.prospect('shop', 'Shop Co');
+  return {win: windows[0]};
+}
+test('a prospect page cannot be made before the window could show it', async () => {
+  const asked = [];
+  const {win} = prospectWindow(async (...sent) => { asked.push(sent); throw new Error('Save a round with buying-question answers before creating a prospect audit.'); });
+  await settle();
+  assert.deepEqual(plain(asked), [['shop', 'share_get', {preview: true, prospect: true}]]);
+  assert.match(win.body.textContent, /Save a round with buying-question answers/);
+  assert.equal(win.foot.lastChild.disabled, true);
+});
+test('an engine that does not know the preview yet still makes the page, and the window says what is on it', async () => {
+  const {win} = prospectWindow(async () => { throw new Error('Use only the supported fields for this project operation.'); });
+  await settle();
+  assert.match(win.body.textContent, /cannot be shown before you make it\. It holds your brand name and your latest AI results as totals\./);
+  assert.equal(win.foot.lastChild.disabled, false);
+});

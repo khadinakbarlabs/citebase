@@ -128,6 +128,79 @@ class WhatThePageShows(Case):
         self.assertEqual(body(kept), body(page))
 
 
+MAIL, PHONE = "jane.doe@customer.example", "+49 171 5551234"
+KEPT = "€1.234,56 2026-11-03 12.5% https://acme.example/p/0171555123"
+
+
+class ContactsStayPrivate(Case):
+    """An email address and a phone number typed into every field a page can show. None of them may reach a public page."""
+
+    async def fill(self):
+        typed = f"{MAIL}, {PHONE} {KEPT}"
+        panel = [{**q, "prompt": f"{q['prompt']} {typed}", "topic": typed} for q in PANEL]
+        rows = [{**r, "competitors": f"Rival {MAIL}", "cited_domains": "list.example", "recommended": r["platform"] == "x", "cited_urls": [f"https://list.example/?to={MAIL}"]}
+                for r in answers(f"round {MAIL}")]
+        await hist.save_results("contacts", rows, panel, brand={"name": f"Acme {typed}", "domain": "mailotter.com"}, experiments=[{"action": typed}])
+        await hist.save_audit("contacts", {**AUDIT, "problems": [{**AUDIT["problems"][0], "check": f"Check {typed}", "detail": f"Seen {typed}"}]})
+        await runner.run_tool("save_results", {"project": "contacts", "ranks": [{"keyword": typed, "engine": "google", "position": 4}]})
+        await self.be.set(storage.key("contacts", "signal", "traffic", "2026-12-01"),
+                          {"rows_read": 9, "ai_visits": 41, "all_visits": 4915550123, "date": "2026-12-01", "by_month": []})
+        await self.be.set(storage.key("contacts", "signal", "bots", "2026-12-01"),
+                          {"bots": [{"bot": typed, "owner": typed, "kind": "answer", "requests": 5550100199, "blocked": 0}], "findings": [typed], "date": "2026-12-01"})
+
+    def clean(self, page, name):
+        for told in (MAIL, "customer.example", "jane.doe", PHONE, "5551234"):
+            self.assertNotIn(told, page, name)
+
+    async def test_no_part_of_a_page_shows_an_email_address_or_a_phone_number(self):
+        await self.fill()
+        ready = await report.prepare("contacts")
+        self.assertEqual([key for key in sharing.PARTS if not ready["parts"].get(key)], [], "every part has something in it")
+        for key, part in ready["parts"].items():
+            self.clean(part, key)
+        for key in ("questions", "changes", "site", "positions", "visits"):
+            for kept in ("€1.234,56", "2026-11-03", "12.5%", "https://acme.example/p/", "(email address hidden)", "(phone number hidden)"):
+                self.assertIn(kept, ready["parts"][key], key)
+        self.assertIn("4915550123", ready["parts"]["visits"])  # a count is a count, however long
+
+    async def test_the_public_page_the_preview_and_the_prospect_page(self):
+        await self.fill()
+        self.asCaller()
+        made = await self.make(list(sharing.PARTS), slug="contacts")
+        seen = (await self.work("share_get", {"preview": True}, slug="contacts"))["html"]
+        page = self.be.data[made["stored_key"]]
+        prospect = await self.make(slug="contacts", prospect=True)
+        for name, text in (("page", page), ("preview", seen), ("prospect", await (await self.be.prospect_store()).get(prospect["stored_key"]))):
+            self.clean(text, name)
+            self.assertIn("Acme", text)
+
+    async def test_a_live_page_is_cleaned_by_the_next_check(self):
+        await self.fill()
+        self.asCaller()
+        made = await self.make(["changes"], slug="contacts")
+        self.be.data[made["stored_key"]] = self.be.data[made["stored_key"]].replace("(email address hidden)", MAIL)
+        await report.refresh("contacts")
+        self.clean(self.be.data[made["stored_key"]], "refreshed")
+
+
+class ProspectPreview(Case):
+    async def test_the_window_can_show_the_exact_prospect_page_before_it_is_public(self):
+        self.asCaller()
+        before = dict(self.be.data)
+        seen = await self.work("share_get", {"preview": True, "prospect": True})
+        self.assertEqual(self.be.data, before, "a preview saves nothing")
+        self.assertNotIn("parts", seen)
+        made = await self.make(prospect=True)
+        page = await (await self.be.prospect_store()).get(made["stored_key"])
+        self.assertEqual(sharing.SHARE_ID.sub("", page), seen["html"])
+
+    async def test_without_a_round_the_preview_says_what_is_missing(self):
+        await hist.save_results("empty", [], PANEL, brand={"name": "Empty"})
+        self.asCaller()
+        with self.assertRaisesRegex(ValueError, "Save a round"):
+            await self.work("share_get", {"preview": True, "prospect": True}, slug="empty")
+
+
 class StopSharing(Case):
     async def asyncSetUp(self):
         await super().asyncSetUp()
