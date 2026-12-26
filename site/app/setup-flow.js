@@ -36,10 +36,11 @@
     return { el: h('div', { class: 'su-foot-in' }, err, tally, h('div', { class: 'su-foot-go' }, only, both)), err: err, count: count,
       say: function (text) { tally.textContent = text; tally.classList.add('is-saying'); }, lock: function (on) { both.disabled = only.disabled = on; } };
   }
-  function askToLeave(kept, go) {
-    var actions = [{ label: 'Stay here', ghost: true }, { label: 'Discard it', ghost: true, onclick: function (shut) { shut(); CB.setupDraft.drop(); go(); } }];
-    if (kept) actions.push({ label: 'Keep it for later', onclick: function (shut) { shut(); go(); } });
-    var ask = F.dialog('Leave this setup?', h('p', { text: kept ? 'Your report and changes can stay in this browser for ' + S.KEEP_DAYS + ' days. You find them on your Projects page.'
+  // practice: the sample keeps no setup, so the question is the same and the answer "Keep it for later" is not there.
+  function askToLeave(kept, practice, go) {
+    var actions = [{ label: 'Stay here', ghost: true }, { label: 'Discard it', ghost: true, onclick: function (shut) { shut(); if (!practice) CB.setupDraft.drop(); go(); } }];
+    if (kept && !practice) actions.push({ label: 'Keep it for later', onclick: function (shut) { shut(); go(); } });
+    var ask = F.dialog('Leave this setup?', h('p', { text: practice ? 'This is practice, so nothing is saved. Leaving throws away the report and what you typed.' : kept ? 'Your report and changes can stay in this browser for ' + S.KEEP_DAYS + ' days. You find them on your Projects page.'
       : 'This browser cannot keep your report. Leaving throws it away.' }), actions);
     ask.el.classList.add('su-leave');
     var stay = ask.foot.firstChild; if (stay) stay.focus();
@@ -131,7 +132,7 @@
     /* ---------- 3. the report ---------- */
     // said: what the person should know about the last read. In the report itself, as this window covers every toast.
     function open(next, said) {
-      keep(next); if (!practice) guard.hold();
+      keep(next); guard.hold();
       report = CB.setupReport.mount({ said: said || '', draft: function () { return draft; }, scroller: function () { return scroll; }, change: function (n) { keep(n); CB.clear(bar.err); bar.count(); },
         again: practice || (draft.scope === 'site' && draft.audit.status === 'ok') ? null : readOnceMore(function () { return draft; }) });
       bar = saveBar(function () { return draft; }, save);
@@ -153,7 +154,7 @@
     async function save(withCheck) {
       CB.clear(bar.err);
       if (!complete(withCheck)) return;
-      if (practice) { var end = V.practised(function (project) { d.close(); location.hash = CB.nav.href(project, 'home'); }); show('practised', end.el); end.focus(); return; }
+      if (practice) { var end = V.practised(function (project) { guard.release(false); d.close(); location.replace(CB.nav.href(project, 'home')); }); show('practised', end.el); end.focus(); return; }
       var before = stage, out;
       stage = 'saving'; lock(true);
       try { out = await CB.setupSave.run(draft, { say: bar.say, tried: tried, keep: function (next) { tried = next.project; return keep(next); } }); }
@@ -193,9 +194,9 @@
       if (stage === 'saving') return;
       if (stage === 'wait') { stopReading(draft.address); return; }
       if (stage === 'unread') { start(S.hostOf(draft.address)); return; }
-      if (practice || OPEN.indexOf(stage) < 0) { d.close(); return; }
+      if (OPEN.indexOf(stage) < 0) { d.close(); return; }
       if (document.querySelector('.su-leave')) return;
-      askToLeave(kept, function () { changed = true; d.close(); });
+      askToLeave(kept, practice, function () { changed = !practice; d.close(); });
     }
 
     if (V.unfinished(resume)) open(resume); else start(resume ? S.hostOf(resume.address) : '');

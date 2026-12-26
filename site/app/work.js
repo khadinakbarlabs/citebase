@@ -269,7 +269,8 @@
     });
     return box;
   };
-  const states = [['open','Open'], ['in_progress','In progress'], ['approved','Approved'], ['done','Change recorded'], ['skipped','Dismissed']];
+  const states = [['open','Open'], ['in_progress','In progress'], ['approved','Approved'], ['done','Done'], ['skipped','Dismissed']];
+  UI.actionState = status => (states.find(([key]) => key === status) || ['', words(status)])[1];
   function actionEditor(project, action, refresh, windowTitle) {
     // A new to-do is saved once under its origin, however often it is sent.
     const mark = action.id ? {} : {finding_id: action.finding_id || 'manual/' + crypto.randomUUID()};
@@ -416,7 +417,7 @@
     }
     if (item.status === 'done' && item.page_url && CB.indexNow && !CB.demo) buttons.appendChild(CB.indexNow.tellButton(project, [item.page_url]));
     if (extra.length) buttons.appendChild(moreMenu(extra));
-    const status = (states.find(([key]) => key === item.status) || ['',words(item.status)])[1];
+    const status = UI.actionState(item.status);
     const linkedFinding = /^[0-9a-f]{24}$/.test(item.finding_id) || (CB.demo && (item.finding_id || '').startsWith('sample/'));
     const finding = linkedFinding ?
       h('a',{class:'ext',href:recordRoute(project,'evidence',item.finding_id),text:'Open original finding'}) : null;

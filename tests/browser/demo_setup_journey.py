@@ -68,6 +68,18 @@ def check_demo_setup(page, base):
         name.fill("Maple Lane")
         name.press("Enter")
         expect(dialog.get_by_role("heading", name="Maple Lane", exact=True)).to_be_visible()
+        # Words in the report are not lost by one Esc or by the browser's Back: practice asks like a real setup.
+        ask = page.get_by_role("dialog", name="Leave this setup?")
+        for leave in (lambda: page.keyboard.press("Escape"), page.go_back):
+            dialog.get_by_label("Add a question").fill("Who bakes rye bread?")
+            dialog.get_by_role("heading", name="Maple Lane", exact=True).click()
+            leave()
+            expect(ask).to_contain_text("This is practice, so nothing is saved.")
+            expect(ask.get_by_role("button", name="Keep it for later")).to_have_count(0)
+            ask.get_by_role("button", name="Stay here").click()
+            expect(ask).to_have_count(0)
+            expect(dialog.get_by_label("Add a question")).to_have_value("Who bakes rye bread?")
+        dialog.get_by_label("Add a question").fill("")
         # Two ways to finish, both at the bottom of the screen.
         both, only = dialog.get_by_role("button", name="Save and set up the AI check"), dialog.get_by_role("button", name="Save project")
         for button in (both, only):

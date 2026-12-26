@@ -121,3 +121,36 @@ test('nothing that went down stands beside "All done"', () => {
   assert.equal(CB.homeQueue.emptyState(ready, {complete: true}, {missed: [], falls: [], drops: ['x']}), 'dropped');
   assert.equal(CB.homeQueue.emptyState(ready, {complete: true}, {missed: [], falls: [], drops: []}), 'done');
 });
+
+/* ---------- counted again ---------- */
+test('answers that were counted again say whether the score went up or down', () => {
+  const {brandDetails: B} = load(['brand-details.js']);
+  const text = (before, after, named = [3, 3]) => B.recountText({answers: 9, recommended_before: before, recommended_after: after, named_before: named[0], named_after: named[1]});
+  assert.match(text(2, 5), /^Citebase now counts answers more exactly, and your score went up\. Read 9 saved answers again\./);
+  assert.match(text(5, 2), /your score went down\./);
+  assert.match(text(2, 2, [3, 6]), /AI names you in more answers than before\./);
+  assert.match(text(2, 2, [6, 3]), /AI names you in fewer answers than before\./);
+  for (const file of ['app.js', 'brand-details.js']) assert.doesNotMatch(read(file), /strictly/);
+});
+
+/* ---------- 200 questions ---------- */
+test('a table with fewer questions than the tracked list says so', () => {
+  const {questionsEditor: Q} = load(['questions-editor.js']);
+  assert.equal(Q.shownText(80, 200), 'This table shows 80 of your 200 questions.');
+  assert.equal(Q.shownText(12, 12), '');
+  assert.equal(Q.shownText(12, null), '');
+  assert.deepEqual([Q.countText(12), Q.countText(50), Q.countText(200)], ['12 of 50', '50 of 50', '200 questions'], 'never "200 of 50"');
+});
+
+/* ---------- to-dos ---------- */
+test('a to-do has one state: the next steps say the same one as its own row', async () => {
+  const body = h('div', {}), item = (id, more) => ({kind: 'action', record_id: id, title: 'Fix ' + id, reason: 'Why', next_step: 'Do it', priority: 'review', ...more});
+  const items = [item('a', {status: 'approved'}), item('b')];
+  const CB = load(['days.js', 'focus.js'], {clear: el => el.replaceChildren(), workUI: {actionState: s => ({approved: 'Approved'})[s]},
+    work: async () => ({items, total: 2, matched_total: 2, counts: {review: 2, overdue: 0, open: 0, opportunity: 0}, as_of: null})});
+  await CB.focusUI.mount(body, {}, 'shop'); await settle();
+  const states = all(body).filter(n => String(n.attrs.class || '').startsWith('focus-state'));
+  assert.deepEqual(states.map(n => n.textContent), ['Approved', 'Page change']);
+  assert.doesNotMatch(read('focus.js'), /Needs review/);
+  assert.match(read('work.js'), /\['done','Done'\]/);
+});

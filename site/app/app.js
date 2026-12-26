@@ -390,7 +390,7 @@
     var moved = false;
     CB.tool('save_results', { project: shell.slug, brand: { name: name } }).then(function (r) {
       var c = r.rescored; moved = !!c && (c.recommended_before !== c.recommended_after || c.named_before !== c.named_after);
-      if (moved) recounts.set(id, { title: 'Your numbers were counted again', text: 'Citebase now counts answers more strictly. ' + CB.brandDetails.rescoreText(c) + ' Nothing was asked again.' });
+      if (moved) recounts.set(id, { title: 'Your numbers were counted again', text: CB.brandDetails.recountText(c) + ' Nothing was asked again.' });
     }, function () {
       recounts.set(id, { title: 'Your numbers still use the older counting', text: 'Citebase could not count your saved answers again. It tries once more the next time you open the dashboard.' });
     }).then(function () {
@@ -941,6 +941,7 @@
     // The saved list, with add, reword and remove, sits on this page, also for a project with no questions yet.
     // The Questions tile counts the tracked list, the same number as the editor's "N of 50".
     var onTracked = null, onCount = null, trackedCount = null;
+    var shownNote = h('p', { class: 'note q-shown', role: 'status', hidden: true });
     function counted(state) { trackedCount = CB.questionsEditor.savedCount(state); if (onCount) onCount(); }
     var manage = CB.hasProjectWork && CB.questionsEditor
       ? CB.questionsEditor.mount(slug, { cls: 'card', ideas: qs.length || d.panel_prompts ? null : suggestionsFrom(d), onLoad: counted, onState: function (state) { counted(state); if (onTracked) onTracked(state.questions || []); } }) : null;
@@ -985,6 +986,8 @@
       CB.clear(statsBox);
       [stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || qs.length : trackedCount)), wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
         stat('Lost', String(lostN), lostN ? 'bad' : null)].forEach(function (tile) { statsBox.appendChild(tile); });
+      shownNote.textContent = CB.questionsEditor.shownText(qs.length, trackedCount == null ? !CB.demo && d.panel_prompts : trackedCount);
+      shownNote.hidden = !shownNote.textContent;
     }
     drawStats(); onCount = drawStats;
     body.appendChild(statsBox);
@@ -1047,7 +1050,7 @@
       byAi.setAttribute('aria-pressed', String(on)); tableBox.classList.toggle('q-byai-off', !on);
     });
     body.appendChild(card('Every test question', 'Latest AI check. Hover a cell for details, click a column to sort. Darker squares: more answers recommended you. Questions you never win are the best ideas for new pages.',
-      h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, topics.length > 1 ? topicSel : null, search, engines.length ? byAi : null)), tableBox), exportBtn));
+      h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, topics.length > 1 ? topicSel : null, search, engines.length ? byAi : null)), shownNote, tableBox), exportBtn));
   }
 
   function suggestionsFrom(d) {

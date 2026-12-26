@@ -101,6 +101,21 @@ test('words are a day old at most, and the sample keeps none', async () => {
   assert.equal(u.kept.size, 0);
 });
 
+test('the sample keeps the words for the visit, in memory only', async () => {
+  const t = tab(), CB = t.open('ann', {demo: true}); let root = form(), guard = CB.typed.guard(root, 'shop/todo/new');
+  type(root, 'Action', 'Call the printer'); guard.stop();
+  root = form(); guard = CB.typed.guard(root, 'shop/todo/new'); await settle();
+  assert.equal(field(root, 'Action').value, 'Call the printer');
+  assert.ok(root.textContent.includes('Your unsaved text is back.') && guard.changed());
+  assert.equal(CB.typed.any(), false, 'the sign-in page promises nothing');
+  assert.equal(t.kept.size, 0, 'nothing is written to the browser');
+  guard.discard(); guard.stop();
+  root = form(); CB.typed.guard(root, 'shop/todo/new');
+  assert.equal(field(root, 'Action').value, '');
+  root = form(); t.open('ann', {demo: true}).typed.guard(root, 'shop/todo/new'); await settle();
+  assert.equal(field(root, 'Action').value, '', 'a new visit starts empty');
+});
+
 test('what is being sent is noted until its end is known, also over a reload', async () => {
   const t = tab(); let CB = t.open('ann'), root = form();
   let guard = CB.typed.guard(root, 'k'); await settle(); type(root, 'Action', 'First');

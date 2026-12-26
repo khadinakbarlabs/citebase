@@ -6,7 +6,7 @@
   // Site checks are saved under the name of the test; show what is wrong instead.
   const plainTitle = title => CB.siteCheckName ? CB.siteCheckName(title) : title;
   const groups = [
-    {key: 'review', label: 'Needs review', state: 'Needs review'},
+    {key: 'review', label: 'Page changes', state: 'Page change'},
     {key: 'overdue', label: 'Overdue', state: 'Overdue to-do'},
     {key: 'open', label: 'Open to-dos', state: 'Open to-do'},
     {key: 'opportunity', label: 'Findings', state: 'Finding'}
@@ -61,9 +61,11 @@
         'aria-label': 'View source on ' + url.hostname + ' (opens in a new tab)'}, 'Source on ' + url.hostname, icon('external'));
     } catch (error) { return null; }
   }
+  // A to-do whose own state is known shows that one, the same as on its row in the list below.
   function status(item) {
     return h('span', {class: 'focus-state focus-state-' + item.priority}, icon(item.priority), // The service counts in London days: a to-do due today here is not late yet.
-      item.priority === 'overdue' && words(item.due_date) && item.due_date >= CB.days.today() ? 'Due today' : groupFor(item.priority).state);
+      item.priority === 'overdue' && words(item.due_date) && item.due_date >= CB.days.today() ? 'Due today' :
+        item.priority !== 'overdue' && words(item.status) ? CB.workUI.actionState(item.status) : groupFor(item.priority).state);
   }
   function metadata(item) {
     const facts = [];
@@ -147,7 +149,7 @@
       });
       picker.hidden = result.total === 0 && filter === 'all';
       if (!result.matched) {
-        const empty = {all: 'No next steps yet', review: 'No to-dos need review', overdue: 'No overdue to-dos',
+        const empty = {all: 'No next steps yet', review: 'No page changes to check', overdue: 'No overdue to-dos',
           open: 'No open to-dos in this group', opportunity: 'No opportunities in your findings yet'};
         const message = filter === 'all' ? 'Add a to-do or review the evidence from your project checks.' :
           'Choose another priority to see the rest of your queue.';
@@ -259,7 +261,7 @@
         (priority === 'overdue' ? 'This to-do was still open after its due date.' :
           priority === 'review' ? 'The requested page change still needs verification.' : 'No reason saved yet. Open the to-do and add why it matters.');
       items.push({id: action.id, record_id: action.id, kind: 'action', section: 'todo', title: action.title,
-        priority, reason, next_step: priority === 'review' ? 'Open the to-do and check the saved page against the requested change.' :
+        priority, status: action.status, reason, next_step: priority === 'review' ? 'Open the to-do and check the saved page against the requested change.' :
           action.acceptance_condition || (finding && finding.suggested_action) || 'Open the to-do to record the next change or update its progress.',
         owner: action.owner, due_date: action.due_date, evidence_url: action.page_url || action.evidence_url || (finding && finding.evidence_url),
         observed_on: (action.recheck && action.recheck.checked_at) || (finding && finding.observed_on)});
