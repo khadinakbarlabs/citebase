@@ -17,6 +17,14 @@ import storage
 import work_actions
 
 
+PAGES_PER_PROBLEM = 3  # findings one site problem can make
+
+
+def counted_way(audit):
+    """How the score of a site check was counted. Checks from before that was written down are version 1."""
+    return audit.get("score_version") or 1
+
+
 def _id(*parts):
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()[:24]
 
@@ -191,7 +199,8 @@ def _changes(data, query):
                 changes.append({"title": f"Recommendations {status}", "detail": f"{statuses[status]} question/engine comparisons.",
                                 "source": "AI answers", "observed_on": end.isoformat()})
     audits = data["audits"]
-    if len(audits) >= 2 and (not since or (_date(audits[-1]["date"]) or date.min) >= since):
+    # Checks counted in two ways look for other things, so what one has and the other lacks did not come or go.
+    if len(audits) >= 2 and counted_way(audits[-2]) == counted_way(audits[-1]) and (not since or (_date(audits[-1]["date"]) or date.min) >= since):
         diff = history.compare_audits(audits[-2], audits[-1])
         for kind in ("new", "fixed"):
             for check in diff.get(kind, []):
@@ -205,6 +214,11 @@ def _changes(data, query):
                          "stale": (date.today() - end).days > 14 if end else None,
                          "unobserved_prompt_ids": [q["prompt_id"] for q in data["panel"]
                                                    if not any((q["prompt_id"], e) in after for e in engines)]}}
+
+
+def site_finding_id(slug, check, page):
+    """The id of a site problem on one page. To-dos are saved under it, so what goes into it must not change."""
+    return _id(slug, "technical", check, page, None)
 
 
 def _opportunities(data, demand, filters):
@@ -227,7 +241,8 @@ def _opportunities(data, demand, filters):
         extent = (f"{pages_checked} page{'s' if pages_checked != 1 else ''} checked"
                   if isinstance(pages_checked, int) else "Page count unavailable")
         for p in audit.get("problems", []):
-            pages = sorted({_url(u) for u in (p.get("example_urls") or [])} - {""})
+            # A check names up to 15 pages of a problem. The first ones stand for it here: Site fixes shows them all.
+            pages = sorted(list(dict.fromkeys(u for u in map(_url, p.get("example_urls") or []) if u))[:PAGES_PER_PROBLEM])
             for page in pages or [None]:
                 add("technical", p.get("check") or "Site finding", "Site audit", audit["date"],
                     f"{extent} · {audit.get('status') or 'unknown coverage'}",

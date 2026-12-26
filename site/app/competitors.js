@@ -314,7 +314,7 @@
         h('div', { class: 'card-top' }, h('div', {}, h('h3', { id: 'cx-list-title', text: 'Your competitors' }),
           h('p', { class: 'sub', text: 'Looked for in every AI check.' })),
           h('div', { class: 'tools' }, h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': tracked + ' of ' + MAX + ' competitors tracked', text: tracked + ' of ' + MAX }),
-            h('a', { class: 'btn ghost small', href: CB.nav ? CB.nav.href(slug, 'setup') : '#/p/' + encodeURIComponent(slug) + '/settings', text: 'Get suggestions' }))),
+            h('a', { class: 'btn ghost small', href: CB.nav ? CB.nav.href(slug, 'setup') + '?step=competitors&show=1' : '#/p/' + encodeURIComponent(slug) + '/settings', text: 'Get suggestions' }))),
         grid, form.box, status);
       form.draw(full);
       var next = after; after = null;

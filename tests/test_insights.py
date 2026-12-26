@@ -142,6 +142,15 @@ class Ranks(unittest.TestCase):
         self.assertFalse(moves["d"]["checked_before"])
         self.assertEqual(insights.rank_changes([]), [])
 
+    def test_the_counts_are_googles_when_bing_was_checked_too(self):
+        rows = insights.clean_ranks([{"keyword": k, "engine": e, "position": p} for k, e, p in (
+            ("a", "google", 2), ("b", "google", None), ("a", "bing", 1), ("b", "bing", 4))])
+        got = insights.summarise_ranks(rows)
+        self.assertEqual([got[k] for k in ("keywords", "top_3", "top_10", "not_found")], [2, 1, 1, 1])
+        self.assertEqual(got["rows"], rows)
+        only_bing = insights.summarise_ranks([r for r in rows if r["engine"] == "bing"])
+        self.assertEqual((only_bing["keywords"], only_bing["top_10"]), (2, 2))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -41,3 +41,43 @@ test('every check the service can explain has plain words here', () => {
   // First match counts, so a short name must never stand in front of a longer one it would swallow.
   for (const name of names) assert.equal(W.known(name)[0], name);
 });
+
+test('the three checks that can hide a whole site have words, and say they are fine when they pass', () => {
+  for (const check of ['Site hidden from search engines', 'Site names another website as the original', 'Most pages do not open']) {
+    assert.notEqual(W.say({check}).title, check);
+    assert.notEqual(W.passed(check), check);
+  }
+});
+
+test('the missing pages are named', () => {
+  const say = names => W.say({check: 'About, contact, privacy and terms pages', names}).title;
+  assert.equal(say(['privacy']), 'Your site has no privacy page');
+  assert.equal(say(['privacy', 'contact']), 'Your site has no contact or privacy page');
+  assert.equal(say(['about', 'contact', 'privacy', 'terms']), 'Your site has no about, contact, privacy or terms page');
+  assert.equal(say(undefined), 'An about, contact, privacy or terms page is missing');
+  assert.equal(say(['<b>shop</b>']), 'An about, contact, privacy or terms page is missing', 'only the four names of the contract');
+});
+
+test('the number of pages comes from the check itself; nothing means the whole site', () => {
+  const urls = ['https://a.example/1', 'https://a.example/2', 'https://a.example/3'];
+  assert.equal(W.say({check: 'Title length 30-60 chars', detail: '9 outside range', pages: 4, example_urls: urls}).pages, 4);
+  assert.equal(W.say({check: 'XML sitemap reachable', detail: '12 pages', pages: null, example_urls: urls}).pages, 0);
+});
+
+test('prices are only blamed on a pricing page when there is one', () => {
+  assert.equal(/pricing page/.test(W.say({check: 'Prices shown as text', example_urls: []}).title), false);
+  assert.equal(W.say({check: 'Prices shown as text', example_urls: ['https://a.example/pricing']}).title, 'Your pricing page shows no price as text');
+});
+
+test('a missing default language page is optional, never wrong', () => {
+  const title = W.say({check: 'hreflang x-default'}).title;
+  assert.match(title, /optional/);
+  assert.equal(/wrong/.test(title), false);
+  assert.match(W.say({check: 'hreflang return links'}).title, /language versions/);
+});
+
+test('every check that passed is said in plain words too', () => {
+  for (const [name] of W.all) assert.equal(/H1|JSON|robots\.txt|hreflang|noindex|canonical|E-E-A-T|byte|schema/i.test(W.passed(name)), false, name);
+  assert.equal(W.passed('Opening hours'), 'Opening hours');
+  assert.equal(W.passed('Product structured data has its required fields'), 'Business details for search engines are complete');
+});

@@ -20,34 +20,36 @@
   function health(draft) {
     var audit = draft.audit, p = S.problems(audit), scores = S.scores(audit);
     if (!audit || !S.isScore(audit.health_score)) return null;
-    var facts = [CB.pagesRead(audit.pages_checked || 0), p.fail ? p.fail + ' to fix first' : 'Nothing urgent to fix', p.warn ? p.warn + ' to fix soon' : null].filter(Boolean);
+    var first = p.fail - p.critical, facts = [CB.pagesRead(audit.pages_checked || 0), p.critical ? p.critical + ' to fix now' : null, first > 0 ? first + ' to fix first' : p.critical ? null : 'Nothing urgent to fix', p.warn ? p.warn + ' to fix soon' : null].filter(Boolean);
     return h('div', { class: 'su-health' },
       h('div', { class: 'su-score' }, h('p', { class: 'su-k', text: 'Site health' }),
         h('p', { class: 'su-big is-' + S.tone(audit.health_score) }, h('b', { text: String(audit.health_score) }), '/100'),
         h('ul', {}, facts.map(function (f) { return h('li', { text: f }); }))),
-      scores.length ? h('dl', { class: 'su-bars', 'aria-label': 'Scores by area' }, scores.map(scoreBar)) : null);
+      scores.length ? h('dl', { class: 'su-bars', 'aria-label': 'Scores by area' }, scores.map(scoreBar)) : null,
+      // Where a forwarded address went is said at the top already.
+      CB.siteReport.notes(CB.siteFindings.notes(audit).filter(function (n) { return n.kind !== 'forwarded' || !moved(draft); })));
   }
   // Said when the typed address leads to another website, so the person sees which one the project is about.
   function moved(draft) {
-    var typed = S.hostOf(draft.address), site = S.website(draft), now = S.hostOf(site.address);
+    var typed = S.hostOf(draft.address), site = S.website(draft), now = S.hostOf(site.address), shown = S.shownHost(draft.address), to = S.shownHost(site.address);
     if (!site.led || site.led === typed) return '';
-    if (now === typed) return typed + ' opens a page on ' + site.led + ', so the facts below come from there. Your project stays with ' + typed + '.';
-    return typed + ' forwards to ' + now + ', so your project uses ' + now + '.' + (S.view(draft).other_names.indexOf(typed) >= 0 ? ' Both count as yours.' : '');
+    if (now === typed) return shown + ' opens a page on ' + CB.hostName.shown(site.led) + ', so the facts below come from there. Your project stays with ' + shown + '.';
+    return shown + ' forwards to ' + to + ', so your project uses ' + to + '.' + (S.view(draft).other_names.indexOf(typed) >= 0 ? ' Both count as yours.' : '');
   }
   // Why the report covers less than the whole site, when it does, and where a forwarded address went.
   function notice(ctx) {
     var draft = ctx.draft(), said = ctx.said, typed = S.hostOf(draft.address), forwarded = S.hostOf(S.website(draft).address) !== typed;
     var audit = draft.audit, text = !audit ? 'Citebase has not read this website. Fill in what you can below. You can run a site check any time after saving.'
       : draft.scope === 'home' ? 'Only your home page could be read this time, so this report is short.'
-      : audit.status === 'partial' ? 'Reading stopped at the time limit after ' + S.plural(audit.pages_checked || 0, 'page', 'pages') + ', so this covers part of your site.' : '';
+      : audit.status === 'partial' && !CB.siteFindings.notes(audit).some(function (n) { return n.kind !== 'forwarded'; }) ? 'Reading stopped at the time limit after ' + S.plural(audit.pages_checked || 0, 'page', 'pages') + ', so this covers part of your site.' : '';
     var says = [said, moved(draft), text].filter(Boolean).join(' ');
     return says ? h('div', { class: 'su-notice', role: said ? 'status' : null }, CB.icon('alert', 'ic'), h('p', { text: says }),
-      forwarded ? card.textButton('Keep ' + typed, ctx.keep) : null, ctx.again ? card.textButton('Read it again', ctx.again) : null) : null;
+      forwarded ? card.textButton('Keep ' + S.shownHost(draft.address), ctx.keep) : null, ctx.again ? card.textButton('Read it again', ctx.again) : null) : null;
   }
   function header(ctx) {
     var root = h('header', { class: 'su-head' });
     function draw() {
-      var draft = ctx.draft(), b = S.view(draft), site = S.website(draft).address, host = S.hostOf(site), aiNote = S.aiNote(draft);
+      var draft = ctx.draft(), b = S.view(draft), site = S.website(draft).address, host = S.shownHost(site), aiNote = S.aiNote(draft);
       root.replaceChildren.apply(root, [h('div', { class: 'su-id' }, CB.journey.badge(b.name || host, 'lg'), h('div', {}, h('h2', { tabindex: '-1', text: b.name || host }),
         h('a', { class: 'su-host', href: site, target: '_blank', rel: 'noopener noreferrer', text: host }))),
         b.summary ? h('p', { class: 'su-summary', text: b.summary }) : null, notice(ctx),
@@ -58,10 +60,12 @@
   }
 
   /* ---------- fix first ---------- */
+  // The title and the advice stand open; the pages, with what was found on each, are one press away.
   function problemRow(p) {
-    return h('li', { class: 'su-problem ' + (p.first ? 'is-first' : 'is-soon') }, h('h4', {}, p.title, h('span', { class: 'su-when', text: p.first ? 'Fix first' : 'Fix soon' })),
+    var shown = CB.siteReport.pages(p), where = p.where || (shown ? 'See the pages' : '');
+    return h('li', { class: 'su-problem ' + (p.critical ? 'is-critical' : p.first ? 'is-first' : 'is-soon') }, h('h4', {}, p.title, h('span', { class: 'su-when', text: p.when })),
       p.detail ? h('p', { text: p.detail }) : null, p.fix ? h('p', { class: 'su-fix' }, h('b', { text: 'How to fix it: ' }), p.fix) : null,
-      p.url || p.pages ? h('p', { class: 'su-where' }, p.pages ? S.plural(p.pages, 'page', 'pages') : null, p.url ? card.outLink(p.url, 'Example page', 'Open an example page: ' + p.title) : null) : null);
+      shown ? h('details', { class: 'su-pages' }, h('summary', {}, where, h('span', { class: 'sr-only', text: ' with this problem: ' + p.title })), shown) : where ? h('p', { class: 'su-where', text: where }) : null);
   }
   function fixes(ctx) {
     var found = S.problems(ctx.draft().audit), all = false, list = h('ol', { class: 'su-problems' }), more = h('div', {});
@@ -104,7 +108,7 @@
   function rivals(ctx) {
     function source(r) {
       var own = S.hostOf(r.url) === S.hostOf(S.website(ctx.draft()).address);
-      return card.outLink(r.url, own ? 'from your site' : S.hostOf(r.url), own ? 'See where your site names ' + r.name : 'Open ' + r.name);
+      return card.outLink(r.url, own ? 'from your site' : S.shownHost(r.url), own ? 'See where your site names ' + r.name : 'Open ' + r.name);
     }
     var list = h('ul', { class: 'su-picks' }), none = h('p', { class: 'bz-none' }), full = h('p', { class: 'bz-hint', role: 'status' }), root = h('div', {});
     function change(next) { ctx.change(next); full.textContent = S.rivalLimit(next); }

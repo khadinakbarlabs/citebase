@@ -7,7 +7,10 @@
   // Site checks are saved under the name of the test; show what is wrong instead.
   const plainTitle = title => CB.siteCheckName ? CB.siteCheckName(title) : title;
 
-  function itemCard(slug, area, item, done, shortTitle) {
+  // A site problem has one to-do, whichever page of the dashboard it was added on and whatever it was called then.
+  const tracked = (item, saved) => saved.some(a => a.finding_id === item.id) || (!!item.check && !!CB.siteFindings.todoFor(item.check, saved));
+
+  function itemCard(slug, area, item, saved, shortTitle) {
     const title = plainTitle(item.title);
     const card = h('article', {class:'plan-item plan-' + item.priority},
       h('span', {class:'plan-priority', text:PRIORITY[item.priority] || item.priority}),
@@ -26,9 +29,9 @@
     } else if (item.next_step === 'citation_contact' && CB.citationOutreach && link && !link.startsWith('#/')) {
       actions.append(h('button', {type:'button', class:'btn small', text:'Find the author and draft a pitch',
         onclick:() => CB.citationOutreach.open(slug, {url:link, term:title})}));
-    } else if (!done) {
+    } else if (!saved) {
       // The saved to-dos could not be read, so this card cannot say whether the item is tracked already.
-    } else if (done.has(item.id)) {
+    } else if (tracked(item, saved)) {
       actions.append(h('span', {class:'plan-tracked', text:'✓ Tracked in To-do'}));
     } else {
       const track = h('button', {type:'button', class:'btn small', text:'Track as a to-do', onclick:async () => {
@@ -38,7 +41,7 @@
           if (link && !link.startsWith('#/')) payload.evidence_url = link;
           if (area !== 'off_page' && item.pages && item.pages[0]) payload.page_url = item.pages[0];
           await CB.work(slug, 'action_save', payload);
-          done.add(item.id);
+          saved.push({title, finding_id:item.id, status:'open'});
           track.replaceWith(h('span', {class:'plan-tracked', text:'✓ Tracked in To-do'}));
         } catch (e) { track.disabled = false; track.textContent = e.message || 'Could not save. Try again.'; }
       }});
@@ -81,8 +84,8 @@
     container.append(box);
     // A failed to-do read is not an empty list: the plan still shows, with a line that says so and a retry.
     Promise.all([CB.work(slug, 'seo_plan'), CB.demo ? Promise.resolve({actions:[]}) : CB.work(slug, 'actions_list').catch(() => null)])
-      .then(([plan, saved]) => {
-        const done = saved ? new Set((saved.actions || []).map(a => a.finding_id).filter(Boolean)) : null;
+      .then(([plan, read]) => {
+        const saved = read ? [...(read.actions || [])] : null;
         const unread = saved ? '' : h('div', {class:'plan-unread read-failed', role:'alert'}, h('p', {class:'small-note', text:'Couldn’t load your saved to-dos.'}),
           h('button', {type:'button', class:'btn small ghost', text:'Try again', onclick:() => { box.replaceWith(render(container, slug)); }}));
         const tabs = h('div', {class:'plan-tabs', role:'tablist', 'aria-label':'Plan area'});
@@ -92,7 +95,7 @@
           // Many "Answer: <question>" items are one job repeated, so they fold into a single card that lists the questions.
           const asked = section.items.filter(item => ANSWER.test(item.title));
           const grouped = asked.length >= MIN_GROUP;
-          const cards = section.items.filter(item => !grouped || !ANSWER.test(item.title)).map(item => itemCard(slug, section.area, item, done));
+          const cards = section.items.filter(item => !grouped || !ANSWER.test(item.title)).map(item => itemCard(slug, section.area, item, saved));
           if (grouped) {
             const first = section.items.findIndex(item => ANSWER.test(item.title));
             const before = section.items.slice(0, first).filter(item => !ANSWER.test(item.title)).length;
@@ -100,7 +103,7 @@
               h('span', {class:'plan-priority', text:PRIORITY.medium}),
               h('h4', {text:asked.length + ' buyer questions where AI never recommends you'}),
               h('details', {class:'plan-more'}, h('summary', {text:'See the questions'}),
-                asked.map(item => itemCard(slug, section.area, item, done, item.title.replace(ANSWER, ''))))));
+                asked.map(item => itemCard(slug, section.area, item, saved, item.title.replace(ANSWER, ''))))));
           }
           const list = cards.length ? cards :
             [h('p', {class:'plan-empty', text:section.missing_evidence || 'Nothing to fix here in the saved results.'})];
@@ -159,7 +162,6 @@
     const site = '#/p/' + encodeURIComponent(d.project) + '/';
     const item = (area, title, why, how, priority, extra) => ({id:'sample/plan/' + area + '/' + title, title, why, how, priority,
       source:extra.source, observed_on:extra.on, pages:[], evidence_url:extra.url, next_step:extra.next});
-    const findings = [...((d.site_changes || {}).new || []), ...((d.site_changes || {}).still_open || [])];
     const onPage = (d.questions || []).filter(q => CB.compare.judgedAnswers(q) && !q.recommended).map(q =>
       item('on_page', 'Answer: ' + q.question, 'No assistant recommended you in ' + q.answers + ' sample answers.',
         'Point one page at this question with prices, limits and sources an assistant can cite.', 'medium',
@@ -168,8 +170,10 @@
       item('off_page', 'Get included on ' + s.site, 'AI answers cited this site ' + s.answers_for_rivals_without_you + ' times for competitors but not for you.',
         'Open the cited article, confirm it fits, find the editor, then review a short pitch.', s.answers_for_rivals_without_you >= 3 ? 'high' : 'medium',
         {source:'Sample cited domains', on:round.saved_on, url:site + 'answers', next:'citation_contact'}));
-    const technical = findings.map(title => item('technical', title, 'The latest sample site audit lists this issue.',
-      'Fix it on the affected page, then run the site audit again.', 'medium', {source:'Sample site audit', on:audit.date, url:site + 'site', next:'action_save'}));
+    const problems = CB.siteFindings.list(d.latest_audit).map(f => ({...item('technical', f.title, f.where ? 'Found on: ' + f.where.toLowerCase() + '.' : 'The latest sample site audit lists this.',
+      f.fix, f.first ? 'high' : 'medium', {source:'Sample site audit', on:audit.date, url:site + 'site', next:'action_save'}), id:CB.siteFindings.todoId(f.check), check:f.check, area:f.area}));
+    const technical = problems.filter(p => p.area === 'technical');
+    onPage.unshift(...problems.filter(p => p.area !== 'technical'));
     const section = (area, label, items) => ({area, label, items, total:items.length, guidelines:guidelines[area], missing_evidence:''});
     return {note:'Fictional sample plan. Signed in, it is built from your own saved results.',
       sections:[section('on_page', 'On your pages', onPage), section('off_page', 'On other sites', offPage), section('technical', 'Technical fixes', technical)],

@@ -13,7 +13,7 @@ test('a forwarded address that was saved on another computer is asked about befo
  const window={CB:{h:node,clear:el=>{el.kids=[];return el;},icon:()=>null,waitNote:()=>node('p'),journey:{badge:()=>node('span')},day:String,
   flows:{projectWebsite:text=>new URL(/^https?:/.test(text)?text:'https://'+text)},aiReading:{box:()=>({el:node('div'),choice:()=>null,lock(){},untick(){}})}}};
  const box=vm.createContext({window,URL,Set,Object,Array,String,JSON,Math,Date,navigator:{onLine:true},console});
- for(const f of ['business-model.js','question-drafts.js','audit-words.js','setup-report-model.js','setup-screens.js'])vm.runInContext(fs.readFileSync(path.join(root,'site/app',f),'utf8'),box);
+ for(const f of ['business-model.js','question-drafts.js','audit-words.js','site-findings.js','host-name.js','setup-report-model.js','setup-screens.js'])vm.runInContext(fs.readFileSync(path.join(root,'site/app',f),'utf8'),box);
  const S=window.CB.setupModel,audit={site:'https://oat.agency',status:'ok',pages_checked:3,key_pages:['https://oat.agency/'],business:{name:'Oat'}};
  const kept=S.withRead(S.start('https://oldoat.example/'),S.reading(null,audit));  // read here, not saved here
  window.CB.setupDraft={read:async()=>kept,drop(){}};

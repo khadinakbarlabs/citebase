@@ -40,7 +40,7 @@ test('Google Sheets gets both numbers of a question counted the same way', () =>
 });
 
 test('the first check that reads whole answers says how its change is counted', () => {
-  const CB = load(['days.js', 'compare.js', 'home-data.js']);
+  const CB = load(['days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js']);
   const now = round('dec', .45, 60, {since_last: {previous: 'nov', engines: ['chatgpt'], engines_gone: [], engines_new: [], questions: 20, before: .22, now: .23, change: .01, clear: false, by_engine: {chatgpt: .01}, saved_part_only: true}});
   const moved = CB.compare.since([round('nov', .22, 0), now]);
   assert.deepEqual([moved.change, moved.clear], [1, false]);

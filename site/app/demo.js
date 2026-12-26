@@ -47,10 +47,10 @@
     project: 'acme-payroll', brand: { name: 'Acme Payroll', site: 'https://acmepayroll.example', domain: 'acmepayroll.example' }, panel_prompts: 26,
     snapshots: [round('baseline', '2026-11-14', .12, .27, .09, [.15, .09, .11, .08]), round('2026-12', '2026-12-14', .15, .32, .12, [.2, .1, .15, .1]),
       round('2027-01', '2027-01-14', .23, .41, .18, [.3, .14, .27, .16]), round('2027-02', '2027-02-14', .31, .5, .23, [.39, .2, .38, .22])],
-    audits: [{ date: '2026-11-13', health_score: 71, pages_checked: 6, subscores: { 'ai-search': 62, 'on-page': 80, technical: 70 } },
-      { date: '2026-12-12', health_score: 79, pages_checked: 8, subscores: { 'ai-search': 76, 'on-page': 84, technical: 77 } },
-      { date: '2027-02-10', health_score: 88, pages_checked: 8, subscores: { 'ai-search': 90, 'on-page': 91, technical: 82 } }],
-    site_changes: { since: '2026-12-12', fixed: ['Missing meta descriptions', 'AI bots blocked in robots.txt', 'No FAQ schema'], 'new': ['Slow main image'], still_open: ['Thin pricing page'] },
+    audits: [{ date: '2026-11-13', health_score: 71, score_version: 2, pages_checked: 6, subscores: { 'ai-search': 62, 'on-page': 80, technical: 70 } },
+      { date: '2026-12-12', health_score: 79, score_version: 2, pages_checked: 8, subscores: { 'ai-search': 76, 'on-page': 84, technical: 77 } },
+      { date: '2027-02-10', health_score: 88, score_version: 2, pages_checked: 8, subscores: { 'ai-search': 90, 'on-page': 91, technical: 82 } }],
+    site_changes: { since: '2026-12-12', fixed: ['Meta description present', 'Search + AI crawler access (robots.txt)', 'JSON-LD structured data'], 'new': ['Images under 300 KB'], still_open: ['Unique title tags', 'Image alt text', 'About, contact, privacy and terms pages'] },
     experiments: [{ date: '2026-12-20', action: 'Published "Payroll for 10-person teams" guide', mechanism: 'Answers a buying question directly' },
       { date: '2027-01-08', action: 'Got listed on a comparison page', mechanism: 'Site cited for rivals in 6 answers' },
       { date: '2027-01-22', action: 'Published 3 site fixes from the last site check', mechanism: 'Clearer titles and FAQ markup on the pricing pages' }],
@@ -59,12 +59,12 @@
       { step: 'Pitch capterra.com for the payroll comparison', status: 'open', updated: '2027-02-14',
         finding_id: 'sample/publisher/capterra.com', evidence: 'Seven saved answers cited Capterra and named a competitor without naming Acme.' },
       { step: 'Fix the slow image on the home page', status: 'open', updated: '2027-02-10',
-        finding_id: 'sample/site/Slow main image', evidence: 'The latest saved site audit flagged the main image as slow.',
+        finding_id: 'audit/images-under-300-kb', evidence: 'The latest saved site audit flagged the main image as slow.',
         acceptance_condition: 'Check the file size and display size of the home page image, then record the change.' },
       { step: 'Write a page for "payroll with hr and time off"', status: 'open', updated: '2027-02-14',
         finding_id: 'sample/search/payroll with hr and time off', evidence: 'The saved search export recorded 2,100 impressions and 12 clicks for this query.' },
       // Two page fixes with new copy: one approved and ready to publish, one waiting for approval (Home "Needs your yes").
-      { step: 'Give the pricing and plans pages their own titles', status: 'approved', updated: '2027-02-12',
+      { step: 'Give the pricing and plans pages their own titles', status: 'approved', updated: '2027-02-12', finding_id: 'audit/unique-title-tags',
         page_url: 'https://acmepayroll.example/pricing', before_title: 'Plans and pricing | Acme Payroll', after_title: 'Payroll pricing for small teams | Acme Payroll',
         evidence: 'The latest saved site audit found that the pricing and plans pages use the same title.' },
       { step: 'Rewrite the home page search description', status: 'open', updated: '2027-02-13',
@@ -141,9 +141,9 @@
     sample_search: false,   // this sample has no Search Console connected: its Google page shows the empty state
     snapshots: [cafeRound('baseline', '2026-12-02', .05, .15, .05, .07, .02), cafeRound('2027-01', '2027-01-02', .09, .22, .07, .12, .05),
       cafeRound('2027-02', '2027-02-02', .14, .31, .1, .18, .09)],
-    audits: [{ date: '2026-12-01', health_score: 64, pages_checked: 5, subscores: { 'ai-search': 58, 'on-page': 71, technical: 62 } },
-      { date: '2027-02-01', health_score: 74, pages_checked: 6, subscores: { 'ai-search': 72, 'on-page': 78, technical: 70 } }],
-    site_changes: { since: '2026-12-01', fixed: ['AI bots blocked in robots.txt', 'Menu shown only as an image'], 'new': [], still_open: ['Opening hours missing from business markup'] },
+    audits: [{ date: '2026-12-01', health_score: 64, score_version: 2, pages_checked: 5, subscores: { 'ai-search': 58, 'on-page': 71, technical: 62 } },
+      { date: '2027-02-01', health_score: 74, score_version: 2, pages_checked: 6, subscores: { 'ai-search': 72, 'on-page': 78, technical: 70 } }],
+    site_changes: { since: '2026-12-01', fixed: ['Search + AI crawler access (robots.txt)', 'Content present in server HTML'], 'new': [], still_open: ['Unique title tags', 'JSON-LD structured data'] },
     experiments: [{ date: '2026-12-10', action: 'Unblocked GPTBot in robots.txt', mechanism: 'Lets ChatGPT read the menu and hours' },
       { date: '2027-01-12', action: 'Published the menu and opening hours as text', mechanism: 'AI answers can quote prices and times' }],
     settings: { country: 'gb', language: 'en', frequency: 'monthly' },
@@ -205,23 +205,31 @@
       { domain: 'acmepayroll.example', points: [{ month: '2026-12', traffic: 3500 }, { month: '2027-01', traffic: 3900 }, { month: '2027-02', traffic: 4200 }] },
       { domain: 'teamfinance.example', points: [{ month: '2026-12', traffic: 17900 }, { month: '2027-01', traffic: 18200 }, { month: '2027-02', traffic: 18500 }] },
       { domain: 'payrollhub.example', points: [{ month: '2026-12', traffic: 6800 }, { month: '2027-01', traffic: 6400 }, { month: '2027-02', traffic: 6100 }] }] };
+  // The latest website checks in full, as the service sends them: worst first, with the pages and what was seen there.
+  function pagesOf(site, paths) { return paths.map(function (p) { return site + p; }); }
+  function seen(site, rows) { return rows.map(function (r) { return { url: site + r[0], text: r[1] }; }); }
+  function problem(level, area, check, pages, fix, more) { return Object.assign({ level: level, area: area, check: check, detail: '', critical: false, money: false, pages: pages, how_to_fix: fix, example_urls: [], found: [] }, more); }
+  var ACME = acme.brand.site, CAFE = cafe.brand.site, TITLES = 'Give each page listed here its own title that names what only that page offers. People and search engines can then tell them apart.';
   acme.latest_audit = Object.assign({}, acme.audits[acme.audits.length - 1], {
-    status: 'ok', pages_checked: 8, counts: {fail: 1, warn: 1, pass: 3},
+    status: 'ok', counts: { fail: 1, warn: 3, pass: 8 }, notes: [],
     problems: [
-      {check: 'Page titles', area: 'on-page', level: 'fail', detail: 'The pricing and plans pages use the same title.',
-        example_urls: ['https://acmepayroll.example/pricing', 'https://acmepayroll.example/plans']},
-      {check: 'Image size', area: 'technical', level: 'warn', detail: 'The home page downloads a large image before the pricing link appears.',
-        example_urls: ['https://acmepayroll.example/']}
-    ], passed: ['HTTPS', 'Canonical links', 'Sitemap']
+      problem('fail', 'on-page', 'Unique title tags', 2, TITLES, { money: true, example_urls: pagesOf(ACME, ['/pricing', '/plans']),
+        found: seen(ACME, [['/pricing', 'Plans and pricing | Acme Payroll'], ['/plans', 'Plans and pricing | Acme Payroll']]) }),
+      problem('warn', 'technical', 'Images under 300 KB', 1, 'Save the pictures listed here in a smaller size, or turn on image compression in your website builder. Your pages will open faster.',
+        { example_urls: pagesOf(ACME, ['/']), found: seen(ACME, [['/', 'team-photo.jpg, 1.8 MB']]) }),
+      problem('warn', 'on-page', 'Image alt text', 5, 'Describe each picture in a few plain words in its alt text field. It helps blind visitors, and image search can understand it.',
+        { example_urls: pagesOf(ACME, ['/', '/pricing', '/time-off', '/about', '/blog/payroll-guide']), found: seen(ACME, [['/time-off', 'calendar-view.png'], ['/about', 'office.jpg']]) }),
+      problem('warn', 'technical', 'About, contact, privacy and terms pages', null, 'Add the missing page and link it at the bottom of your site. It shows buyers that a real business stands behind it.', { names: ['terms'] })
+    ], passed: ['HTTP redirects to HTTPS', 'XML sitemap reachable', 'robots.txt reachable', 'Search + AI crawler access (robots.txt)', 'Mobile viewport meta', 'Canonical tag present', 'Meta description present', 'JSON-LD structured data']
   });
   cafe.latest_audit = Object.assign({}, cafe.audits[cafe.audits.length - 1], {
-    status: 'ok', pages_checked: 6, counts: {fail: 0, warn: 2, pass: 4},
+    status: 'ok', counts: { fail: 0, warn: 2, pass: 5 }, notes: [{ kind: 'few_pages', text: 'Your site has only a few pages, so one problem moves this score a lot.' }],
     problems: [
-      {check: 'Business details', area: 'technical', level: 'warn', detail: 'The contact page is missing opening hours in its business markup.',
-        example_urls: ['https://northwindcafe.example/contact']},
-      {check: 'Page titles', area: 'on-page', level: 'warn', detail: 'The brunch and breakfast pages share one title.',
-        example_urls: ['https://northwindcafe.example/brunch', 'https://northwindcafe.example/breakfast']}
-    ], passed: ['HTTPS', 'Mobile viewport', 'Readable menu', 'AI bots allowed']
+      problem('warn', 'on-page', 'Unique title tags', 2, TITLES, { example_urls: pagesOf(CAFE, ['/brunch', '/breakfast']),
+        found: seen(CAFE, [['/brunch', 'Menu | Northwind Café'], ['/breakfast', 'Menu | Northwind Café']]) }),
+      problem('warn', 'technical', 'JSON-LD structured data', 1, 'Fill in the business details in your website builder or SEO plugin for the home page. Search engines use them to show your name and logo.',
+        { example_urls: pagesOf(CAFE, ['/']) })
+    ], passed: ['HTTP redirects to HTTPS', 'Mobile viewport meta', 'Content present in server HTML', 'Search + AI crawler access (robots.txt)', 'Title tag present']
   });
   // Runs of the sample account that belong to Acme (Home "This week"). Keys match the sample run list below.
   acme.attributed_runs = { s4: 'sample', s5: 'sample' };

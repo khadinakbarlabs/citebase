@@ -389,7 +389,10 @@ def somebody_else_was_faster(page, base, _relay):
     expect(finding).to_be_visible()
     record = finding.get_attribute("data-record-id")
     finding = page.locator(f"article[data-record-id='{record}']")  # the list grows while it loads
-    work(page, "action_save", title="Written by Ann", owner="Ann", finding_id=record)
+    work(page, "action_save", title="Written by Ann", owner="Ann", finding_id=page.evaluate("""async record => {
+        const found = await CB.work(location.hash.split('/')[2], 'opportunities_list');
+        return CB.siteFindings.todoId(found.opportunities.find(o => o.id === record).title);
+    }""", record))
     button(finding, "Add to my to-dos").click()
     window = window_of(page, "New to-do")
     window.get_by_label("Action", exact=True).fill("Written by me")

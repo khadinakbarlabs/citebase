@@ -77,8 +77,8 @@
     });
     return group;
   }
-  function insightList(model) {
-    var list = D.insights(model);
+  function insightList(model, days) {
+    var list = D.insights(model, days);
     if (!list.length) return null;
     var c = card('What changed', 'Worked out from your Search Console numbers. Tap a row, or hover it, for the full sentence.', 'sr-insights');
     c.append(h('ul', { class: 'sr-says' }, list.map(function (i) {
@@ -252,7 +252,8 @@
     box.addEventListener('toggle', function () { if (box.open && box.children.length === 1) box.append(CB.googleUI.panel(slug, { only: 'gsc' })); });
     return box;
   }
-  function overviewCard(model) {
+  // onperiod: called with the days picked, so "What changed" speaks of the same days.
+  function overviewCard(model, onperiod) {
     var periods = D.ranges(model), current = periods.length ? periods[periods.length - 1] : 0;
     var state = { metric: 'clicks', onmetric: function () { redraw(); } };
     var kpiSlot = h('div', { class: 'sr-kpis' }), noteSlot = h('p', { class: 'sr-vsnote' }), trendSlot = h('div', { class: 'sr-trend' });
@@ -266,7 +267,7 @@
     }
     var overview = card('Search performance', model.daily.length ? null : 'Totals of the searches Google listed for this period.', 'sr-overview');
     if (periods.length > 1) overview.querySelector('.card-top').append(h('div', { class: 'tools' },
-      seg(periods.map(function (n) { return [n, 'Last ' + n + ' days']; }), current, function (n) { current = n; redraw(); }, 'Date range')));
+      seg(periods.map(function (n) { return [n, 'Last ' + n + ' days']; }), current, function (n) { current = n; redraw(); onperiod(n); }, 'Date range')));
     overview.append(kpiSlot, noteSlot);
     if (model.daily.length) overview.append(h('div', { class: 'sr-trend-head' }, head), trendSlot);
     redraw();
@@ -283,7 +284,10 @@
     if (synced && !model.daily.length) body.append(h('p', { class: 'sr-resync' }, h('b', { text: 'More is ready. ' }),
       'Sync again to add trend, pages, countries and devices.'));
     var long = CB.searchHistory || {};
-    [insightList(model), overviewCard(model), long.historyCard ? long.historyCard(report) : null,
+    var says = h('div', {});
+    function say(days) { says.replaceChildren.apply(says, [insightList(model, days)].filter(Boolean)); }
+    say();
+    [says, overviewCard(model, say), long.historyCard ? long.historyCard(report) : null,
       model.rows.length ? h('div', { class: 'grid2 even' }, positionCard(model), brandCard(model)) : null,
       long.hiddenCard ? long.hiddenCard(report) : null, pagesCard(model), placesCard(model), winsCard(model), model.rows.length ? queriesCard(model, slug) : null, connection(slug)]
       .forEach(function (node) { if (node) body.append(node); });

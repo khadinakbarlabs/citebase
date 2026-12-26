@@ -111,10 +111,15 @@ a.su-host:hover { color: var(--brand); text-decoration: underline; text-underlin
 .su-problem { display: grid; gap: 4px; justify-items: start; padding: 16px 0; border-bottom: 1px solid var(--line); outline: none; }
 .su-problem h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; width: 100%; margin: 0; font: 600 var(--fs-body)/1.5 var(--sans); overflow-wrap: anywhere; }
 .su-when { flex: none; font-size: var(--fs-xs); font-weight: 500; }
-.is-first .su-when { color: var(--bad); } .is-soon .su-when { color: var(--warn); }
+.su-problem.is-critical { padding: 16px; background: var(--bad-soft); }
+:is(.is-first, .is-critical) .su-when { color: var(--bad); } .is-soon .su-when { color: var(--warn); }
 .su-problem p { max-width: 64ch; margin: 0; color: var(--ink-2); font-size: var(--fs-md); line-height: 1.5; overflow-wrap: anywhere; }
 .su-fix b { color: var(--ink); font-weight: 500; }
-.su-problem .su-where { display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: var(--fs-xs); }
+.su-problem .su-where { color: var(--muted); font-size: var(--fs-md); }
+.su-pages { width: 100%; }
+body .su-pages > summary { width: fit-content; padding: 8px 0; color: var(--ink-2); font-size: var(--fs-md); line-height: 24px; cursor: pointer; }
+body .su-pages > summary:hover { color: var(--ink); }
+.su-health .sf-notes { grid-column: 1 / -1; }
 
 .su-picks { margin: 0; padding: 0; list-style: none; }
 #su-rivals .su-picks { border-top: 1px solid var(--line); }

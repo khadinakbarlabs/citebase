@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load(projectWork) {
   const window = {CB: {hasProjectWork: projectWork}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'home-data.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -107,7 +107,7 @@ test('Do this next merges every source into one ranked list of three', () => {
   assert.deepEqual(plain(next.top.map(x => x.id)), ['approve', 'alert-0', 'focus-r1']);
   assert.ok(next.total > 3);
   for (const item of next.top) {
-    assert.ok(item.title && item.help && item.time && item.action.label);
+    assert.ok(item.title && item.help && item.action.label);
   }
   assert.equal(next.top[0].action.section, 'outreach');
 });
@@ -149,6 +149,6 @@ test('the update for an assistant is plain text built from the same numbers', ()
   const H = full.CB.homeData, d = sample('northwind-cafe'), scores = H.scores(d);
   const text = H.copyText('Northwind Café', d, scores, H.nextSteps(d, {projectWork: false}));
   assert.match(text, /^Citebase update for Northwind Café/);
-  assert.match(text, /- Site health: \d+\/100/);
+  assert.match(text, /- Site health: \d+ out of 100/);
   assert.match(text, /Suggested next:\n1\. /);
 });

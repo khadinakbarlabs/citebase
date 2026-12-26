@@ -269,7 +269,7 @@
     });
     return box;
   };
-  const states = [['open','Open'], ['in_progress','In progress'], ['approved','Approved'], ['done','Done'], ['skipped','Dismissed']];
+  const states = [['open','Not started'], ['in_progress','In progress'], ['approved','Approved'], ['done','Done'], ['skipped','Dismissed']];
   UI.actionState = status => (states.find(([key]) => key === status) || ['', words(status)])[1];
   function actionEditor(project, action, refresh, windowTitle) {
     // A new to-do is saved once under its origin, however often it is sent.
@@ -974,57 +974,32 @@
     if (url.startsWith(prefix) && /^\w+$/.test(url.slice(prefix.length))) return sectionLink(project,url.slice(prefix.length),label || 'Review evidence');
     return source(url,label);
   }
-  // Site checks are saved under the name of the test ("XML sitemap reachable"), which reads like good news
-  // beside a problem. These say what is wrong instead. An unknown name is shown as saved.
-  const SITE_CHECK_NAMES = [
-    [/^robots\.txt reachable/,'Robots file can’t be found'],[/^Search \+ AI crawler access/,'Search or AI robots are blocked'],
-    [/^HTTP redirects to HTTPS/,'Site doesn’t force the secure address'],[/^www \/ non-www/,'Both www and non-www addresses open'],
-    [/^XML sitemap reachable/,'Sitemap can’t be found'],[/^Soft 404/,'Missing pages don’t say they are missing'],
-    [/^Broken internal pages/,'Some of your pages are broken'],[/^Unreachable pages/,'Some pages can’t be reached'],
-    [/^Broken outbound links/,'Links to other sites are broken'],[/^Redirect chains/,'Links hop through several redirects'],
-    [/^Server response under/,'Pages respond slowly'],[/^HTML under/,'Pages are too heavy'],[/^Images under/,'Images are too heavy'],
-    [/^noindex pages/,'Some pages are hidden from search'],[/^Canonical tag present/,'Preferred page address is missing'],
-    [/^Canonical points to another URL/,'Page points search engines to another address'],[/^Canonical targets work/,'Preferred page address redirects'],
-    [/^Mobile viewport/,'Page isn’t set up for phones'],[/^<html lang>/,'Page language isn’t declared'],
-    [/^Title tag present/,'Page title is missing'],[/^Title length/,'Page title is too short or too long'],[/^Unique title tags/,'Pages share the same title'],
-    [/^Meta description present/,'Search description is missing'],[/^Meta description \d/,'Search description is too short or too long'],
-    [/^Unique meta descriptions/,'Pages share the same search description'],[/^Exactly one H1/,'Page needs one main heading'],
-    [/^Near-empty pages/,'Some pages have almost no text'],[/^Image alt text/,'Images have no description'],
-    [/^Open Graph/,'No preview when the page is shared'],[/^Click depth/,'Some pages are buried too deep'],
-    [/^Pricing or comparison pages/,'No pricing or comparison page found'],[/^Money pages linked/,'Few links point to your buyer pages'],
-    [/^Snippets allowed/,'Search previews are blocked'],[/^JSON-LD structured data/,'No machine-readable business details'],
-    [/^Valid JSON-LD/,'Machine-readable details have errors'],[/^Entity schema/,'Search engines can’t tell who runs the site'],
-    [/^Published \/ updated date/,'Long articles show no date'],[/^Author byline/,'Long articles show no author'],
-    [/^About, contact, privacy/,'About, contact, privacy or terms page isn’t linked']];
-  const siteCheckName = CB.siteCheckName = title => { const hit = SITE_CHECK_NAMES.find(([test]) => test.test(String(title || ''))); return hit ? hit[1] : title; };
-  // The saved detail is what the check saw, sometimes as shorthand ("1 pages", "a -> b (404, 0 urls)").
-  function siteCheckDetail(detail) {
-    const text = String(detail || '').trim();
-    const sitemap = /^https?:\/\/\S+ -> https?:\/\/\S+ \((\d{3}), 0 urls\)$/.exec(text);
-    if (sitemap) return 'The sitemap address returned error '+sitemap[1]+', so no pages are listed.';
-    const range = /^(\d+) outside range$/.exec(text);
-    if (range) return range[1]+(range[1] === '1' ? ' page is' : ' pages are')+' outside the range.';
-    const plain = text.replace(/^(\d+) pages?\b/,(all,n) => 'On '+n+(n === '1' ? ' page' : ' pages'));
-    return /[.!?]$/.test(plain) ? plain : plain+'.';
+  // One problem of the site check, with the same title, advice and pages as on Site fixes.
+  function siteProblemRow(project,o) {
+    const f = o.finding;
+    const more = h('details',{class:'work-details find-more'},
+      h('summary',{},h('span',{class:'sr-only',text:'Details: '}),h('span',{class:'record-state',text:'Site audit'}),
+        o.observed_on ? h('span',{text:CB.day(o.observed_on)}) : null, f.where ? h('span',{text:f.where}) : null,
+        h('span',{class:'find-signal',text:f.when})),
+      f.fix ? h('p',{class:'record-next'},h('strong',{text:'How to fix it: '}),f.fix) : null, f.detail ? note(f.detail) : null, CB.siteReport.pages(f));
+    const item = row(heading(f.title), actions(o.todo ? h('a',{class:'ext',href:recordRoute(project,'todo',o.todo.id),text:'In your to-dos'})
+      : button('Add to my to-dos', () => actionEditor(project,CB.siteFindings.todo(f),
+        result => { location.hash=recordRoute(project,'todo',result.action.id); })), sectionLink(project,'site','Site fixes')), more);
+    item.classList.add('find-row'); item.dataset.channel = 'technical';
+    return item;
   }
-  // A saved site finding carries the audit's own run status ("1 page checked · ok"). It is not a verdict on the finding.
-  const SITE_COVERAGE = /^(.*\bchecked|Page count unavailable) · [\w ]+$/;
   function opportunityRow(project,o) {
-    const channel = {answers:'AI answers',technical:'Site audit',search:'Google search',off_page:'Cited publishers'}[o.channel] || words(o.channel);
-    const audit = o.channel === 'technical' ? SITE_COVERAGE.exec(o.coverage || '') : null;
-    const title = o.channel === 'technical' ? siteCheckName(o.title) : o.title;
-    const signal = audit ? (o.severity === 'fail' ? 'Needs fixing' : 'Worth a look') : o.coverage;
-    const next = o.suggested_action ? h('p',{class:'record-next'},h('strong',{text:audit ? 'Found. ' : 'Next step. '}),
-      audit ? siteCheckDetail(o.suggested_action) : o.suggested_action) : null;
+    if (o.finding) return siteProblemRow(project,o);
+    const channel = {answers:'AI answers',search:'Google search',off_page:'Cited publishers'}[o.channel] || words(o.channel);
+    const next = o.suggested_action ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}), o.suggested_action) : null;
     // One tight row: the title, then one quiet line (kind, date, what was seen) that opens the rest.
     const more = h('details',{class:'work-details find-more'},
       h('summary',{},h('span',{class:'sr-only',text:'Details: '}),h('span',{class:'record-state',text:channel}),
-        o.observed_on ? h('span',{text:CB.day(o.observed_on)}) : null, audit ? h('span',{text:audit[1]}) : null,
-        signal ? h('span',{class:'find-signal',text:signal}) : null),
-      next, details([['Finding',o.question ? o.title : null],['Check',title !== o.title ? o.title : null],['Page',source(o.page)],
+        o.observed_on ? h('span',{text:CB.day(o.observed_on)}) : null, o.coverage ? h('span',{class:'find-signal',text:o.coverage}) : null),
+      next, details([['Finding',o.question ? o.title : null],['Page',source(o.page)],
         ['Saved source',o.source],['Manual alternative',o.manual_alternative]]));
-    const item = row(heading(o.question || title),
-      actions(button('Add to my to-dos', () => actionEditor(project,{title:o.question || title, page_url:o.page || '',
+    const item = row(heading(o.question || o.title),
+      actions(button('Add to my to-dos', () => actionEditor(project,{title:o.question || o.title, page_url:o.page || '',
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),
@@ -1050,12 +1025,16 @@
     opportunities.appendChild(h('div',{class:'find-tools'},h('details',{class:'todo-more find-filters'},h('summary',{text:'Filters'}),filterForm),reset));
     // The kind chips count the whole list (all kinds, same other filters), so picking one never hides the others.
     const reload = reader(opportunities,async()=>{
-      const result = await get(project,'opportunities_list', query);
-      if (!query.channel) return {...result, everyKind: result.opportunities || []};
+      // The saved check knows the advice and the order of its problems. Without it the findings still show.
+      const [result, saved, kept] = await Promise.all([get(project,'opportunities_list', query), CB.history(project).catch(() => null),
+        get(project,'actions_list').catch(() => null)]);
+      const once = rows => CB.siteFindings.grouped(rows, saved && saved.latest_audit, selectedRecord(project,'evidence'), kept && kept.actions);
+      result.opportunities = once(result.opportunities);
+      if (!query.channel) return {...result, everyKind: result.opportunities};
       const {channel, ...others} = query;
       const all = await get(project,'opportunities_list', others).catch(() => null);
       // Without the whole list the chips would count every other kind as 0, so they are left out.
-      return {...result, everyKind: all ? all.opportunities || [] : null};
+      return {...result, everyKind: all ? once(all.opportunities) : null};
     },(el,result) => {
       const filtered = Object.keys(query).length > 0;
       reset.hidden = !filtered;

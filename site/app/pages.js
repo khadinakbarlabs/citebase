@@ -184,9 +184,9 @@
           h('span', { class: 'sched-state' }, h('span', { class: 'sched-dot', 'aria-hidden': 'true' }), g.state),
           h('span', { class: 'sched-chip', title: g.rule + (g.zone ? ' · ' + g.zone : '') }, CB.icon('calendar', 'ic'), g.rule),
           nextText ? h('span', { class: 'sched-chip', title: 'Next check: ' + next.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: g.zone || undefined }) }, CB.icon('arrow', 'ic'), nextText) : null,
-          g.total ? h('span', { class: 'sched-left', role: 'img', 'aria-label': g.text, title: g.text },
+          g.text ? h('span', { class: 'sched-left' },
             h('span', { class: 'sched-pips', 'aria-hidden': 'true' }, Array.from({ length: Math.min(g.total, 12) }, function (_, i) { return h('span', { class: 'sched-pip' + (i < g.left ? ' on' : '') }); })),
-            h('b', { 'aria-hidden': 'true', text: g.left + '/' + g.total })) : null));
+            h('span', { text: g.text })) : null));
       }, function () { if (ticket === shown && glance.isConnected) more.open = true; });
     }
     picker.addEventListener('change', draw);
