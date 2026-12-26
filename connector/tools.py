@@ -19,6 +19,7 @@ import urllib.parse
 from collections import Counter
 from types import SimpleNamespace
 
+import correct_shapes
 import fix_rules
 import scheduled_import
 from fact_checks import safe_evidence_urls
@@ -1139,6 +1140,7 @@ def dispatch(tool: str, arguments: dict | None) -> dict:
         return DISPATCH[tool](args)
     except ArithmeticError as err:
         raise ValueError(NOT_FINITE_MESSAGE) from err
-    except (TypeError, AttributeError, KeyError) as err:
-        raise ValueError(f"The inputs for '{tool}' are the wrong shape ({type(err).__name__}). "
-                         f"It takes: {', '.join(sorted(ALLOWED_ARGS[tool]))}.") from err
+    except (*correct_shapes.FAULTS, ValueError) as err:
+        if not correct_shapes.is_fault(err):
+            raise
+        raise ValueError(correct_shapes.explain(tool, args, err)) from err

@@ -15,6 +15,7 @@ from contextlib import nullcontext
 from typing import Any
 
 import agent_front
+import correct_shapes
 import fact_checks
 import history as hist
 import importer
@@ -65,7 +66,7 @@ def flag(args: dict, name: str) -> bool:
     """True/false switches must be real booleans: the string "false" must never count as true."""
     value = args.get(name, False)
     if not isinstance(value, bool):
-        raise ValueError(f"'{name}' must be true or false (a real boolean), not {value!r}.")
+        raise ValueError(f"'{name}' must be true or false, but it is {correct_shapes.was(value)}. Example: {{\"{name}\": true}}")
     return value
 
 
@@ -963,6 +964,7 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
         return await asyncio.to_thread(tools.dispatch, tool, args)
     except ArithmeticError as err:
         raise ValueError(tools.NOT_FINITE_MESSAGE) from err
-    except (TypeError, AttributeError, KeyError) as err:
-        raise ValueError(f"The inputs for '{tool}' are the wrong shape ({type(err).__name__}). "
-                         f"It takes: {', '.join(sorted(ALLOWED_ARGS[tool]))}.") from err
+    except (*correct_shapes.FAULTS, ValueError) as err:
+        if not correct_shapes.is_fault(err):
+            raise
+        raise ValueError(correct_shapes.explain(tool, args, err)) from err
