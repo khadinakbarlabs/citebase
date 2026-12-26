@@ -104,6 +104,7 @@ def _site(audit: dict) -> dict:
     origin, typed = audit["origin"], _host(audit.get("start") or "")
     host = _host(origin)
     pages = [_page(p, host) for p in audit.get("pages") or [] if _whole(p, host)]
+    pages = [p for p in pages if p["depth"] == 0 or not sw.is_legal_page(p["path"], p["title"])] or pages
     if not pages:
         return {"host": host, "typed": typed, "site": origin, "scoped": False, "home": None, "pages": []}
     first = min(pages, key=lambda p: p["depth"])
@@ -113,11 +114,20 @@ def _site(audit: dict) -> dict:
         return {"host": host, "typed": typed, "site": origin + scope, "scoped": True, "home": pages[0], "pages": pages}
     home = first if _LOCALE.match(first["path"] or "/") else next((p for p in pages if _LOCALE.match(p["path"] or "/")), first)
     return {"host": host, "typed": typed, "site": origin, "scoped": False, "home": home,
+            "copies": [p for p in pages if p is not home and _is_copy(p, home)],
             "pages": [home, *(p for p in pages if p is not home and not _is_copy(p, home))]}
+
+
+def _language_folder(path: str) -> str:
+    match = re.match(r"/([a-z]{2})(?:[-_][a-z]{2})?(?:/|$)", path, re.I)
+    return match[1].lower() if match and match[1].lower() in business_country.LANGUAGES else ""
 
 
 def _is_copy(page: dict, home: dict) -> bool:
     """Whether a page is the site in another language than its home page: '/de/funktionen' next to '/features'."""
+    own, other = _language_folder(home["path"]), _language_folder(page["path"])
+    if own and other and own != other:
+        return True  # '/en/pricing' next to '/ar/', whatever the language marks say
     return translated(page["url"], home["lang"]) and page["lang"][:2].lower() != home["lang"][:2].lower()
 
 
@@ -283,7 +293,9 @@ def _is_summary(line: str) -> bool:
     if len(line) < 20 or len(words) < 4 and line.isascii() or not re.search(r"[^\W\d_]{2}", line):
         return False
     repeats = len(set(words)) <= len(words) / 2
-    return not (repeats or _shouted(line) or _NOT_A_SUMMARY.search(line) or sw.INSTRUCTION.search(line))
+    parts = [part.split() for part in line.split(",")]  # 'drone, scooter, helmet, ...' is a list of search words
+    listed = len(parts) >= 8 and sum(map(len, parts)) <= 2.5 * len(parts)
+    return not (listed or repeats or _shouted(line) or _NOT_A_SUMMARY.search(line) or sw.INSTRUCTION.search(line))
 
 
 def summary_of(site: dict, owner: dict | None, name: str) -> tuple[str, str]:
@@ -366,13 +378,16 @@ def build(audit: dict) -> dict:
     language = _part(None, business_country.language, pages)
     english = (language or {}).get("code") in (None, "en")
     categories = _part([], business_category.find, site, owner, name, english=english)
-    kind = _part("", business_kind.kind_of, site, owner, business_category.kind_said(categories, name))
+    kind = _part("", business_kind.kind_of, site, owner, business_category.kind_said(categories, name), name)
     owners = {sw.fold(_short(o["name"])) for p in pages for o in p["facts"]["schema"]["owners"]}
     offers, towns = _part(([], []), business_offers.find, pages, name, kind, _addresses(pages), scoped=scoped)
     audiences = _part([], business_places.audiences, pages, setup.AUDIENCE, english=english)
     groups = {sw.fold(a["name"]) for a in audiences}  # 'Architecture' in a list of customers is not a feature as well
     offers = [offer for offer in offers if sw.fold(_short(offer["name"])) not in owners
               and (offer["price"] or sw.fold(offer["name"]) not in groups)]
+    if kind in ("services", "local"):  # 'Web design agency' in the page data is the firm, not one of its products
+        itself = {sw.fold(c["phrase"]) for c in categories}
+        offers = [offer for offer in offers if sw.fold(offer["name"]) not in itself]
     kind = kind or business_kind.kind_from(offers)
     country = _part(None, business_country.country, pages, host, owner, scoped=scoped)
     others = _part([], other_names, name, site, owner)
@@ -388,5 +403,7 @@ def build(audit: dict) -> dict:
     words, names = business_offers.words_of(pages), business_search.own_names(name, others, "" if scoped else host)
     phrases = _part([], business_search.topics, facts["offers"], kind, categories, names, words, english=english)
     asked = _part([], business_search.questions, phrases, facts, categories, names, words)
+    if kind in ("charity", "public"):  # nobody asks which charity or office to buy from
+        phrases, asked = [], []
     facts = _no_orders({**facts, "topics": phrases, "questions": asked, "ai": None})
     return {**facts, "missing": [key for key in FACTS if not facts[key]], "pages": _proof_pages(site, facts)}

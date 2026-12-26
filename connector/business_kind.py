@@ -1,4 +1,7 @@
-"""What kind of business a website belongs to: software, a shop, a local business, services, a publisher, or not clear."""
+"""What kind of business a website belongs to: software, a shop, a local business, services, a publisher, or not clear.
+
+Schools, charities and public bodies are recognised first, see business_institution.py.
+"""
 from __future__ import annotations
 
 import re
@@ -6,10 +9,12 @@ import urllib.parse
 from collections import Counter
 
 import tools  # noqa: F401  (puts the shared scripts folder on the import path)
+import business_institution
 import business_offers
 import site_words as sw
 
-KINDS = ("software", "shop", "local", "services", "publisher")
+_SELLERS = ("software", "shop", "local", "services", "publisher")
+KINDS = (*_SELLERS, *business_institution.KINDS)
 ENOUGH = 3  # points a kind needs before it is said
 CODE_HOSTS = ("github.com", "gitlab.com", "bitbucket.org", "apify.com", "huggingface.co")
 _BLOG_SHELF = re.compile(r"/(?:category|categories|topics?)/")
@@ -20,6 +25,8 @@ _TECHNICAL = re.compile(r"integrations?|api|api docs|api reference|api documenta
                         r"entwickler|integrationen|schnittstellen|integraciones|desarrolladores|developpeurs")
 _TOOL = re.compile(r"\b(?:software|logiciels?|programa de|app|api|builder|generator|tracker)\b", re.I)
 _HOURS = re.compile(r"opening hours|opening times|öffnungszeiten|horaires", re.I)
+_STORES = re.compile(r"\b(?:unsere(?:n|r)? filialen|our (?:stores|branches|shops|bakeries|restaurants)|nos (?:boutiques|magasins)|"
+                     r"nuestras tiendas|i nostri negozi|onze winkels)\b", re.I)
 _WORDS = {
     "software": r"software|saas|platform|app|api|crm|plugin|sdk|open[- ]source|dashboard|automation|cloud|no[- ]code|"
                 r"logiciels?|plattform|plateforme|plataforma|piattaforma",
@@ -42,7 +49,8 @@ def _signs(site: dict, owner: dict | None) -> dict:
     facts = [p["facts"] for p in pages]
     offers = [o for f in facts for o in f["schema"]["offers"]]
     links = {link["url"]: business_offers.link_kind(link) for f in facts for link in (*f["menu"], *f["cards"])}
-    plan_prices = [b["price"] for p in pages if p["role"] == "plan" for b in p["facts"]["blocks"]]
+    every = [*pages, *site.get("copies", [])]  # a price page tells what is sold in any language
+    plan_prices = [b["price"] for p in every if p["role"] == "plan" for b in p["facts"]["blocks"]]
     return {
         "said": " ".join((home["title"], *home["h1"], home["description"], (owner or {}).get("description", ""),
                           *home["facts"]["paragraphs"][:2])),
@@ -54,9 +62,11 @@ def _signs(site: dict, owner: dict | None) -> dict:
         "goods": any(o["price"] and o["type"] == "product" and not o["software"] for o in offers)
         or len({o["name"] for o in offers if o["type"] == "product" and not o["software"]}) >= 4,
         "aisles": sum(bool(re.search(r"/(?:collections|products)/", p["path"])) for p in pages) >= 3,
+        "priced": any(x["price"] for f in facts for x in (*f["cards"], *f["menu"], *f["rows"], *f["schema"]["offers"])),
         "monthly": any(" / month" in price or " / year" in price for price in plan_prices),
-        "trial": any(f["trial"] for f in facts),
+        "trial": any(p["facts"]["trial"] for p in every),
         "cart": any(f["cart"] for f in facts),
+        "stores": any(_STORES.search(f["text"]) for f in facts),
         "visit": bool((owner or {}).get("local")),
         "branches": Counter(links.values())["place"] >= 3 and any("LocalBusiness" in f["schema"]["types"] for f in facts),
         "address": any(f["calls"] for f in facts) and any(f["postcodes"] for f in facts),
@@ -69,32 +79,43 @@ def _signs(site: dict, owner: dict | None) -> dict:
     }
 
 
-def kind_of(site: dict, owner: dict | None, named: str = "") -> str:
-    """The clearest of five kinds, or '' when the signs are weak or two kinds are equally likely. `named` is the kind the
-    site gives itself in words, see business_category.py."""
+def _shop_points(s: dict, says_shop: bool) -> float:
+    """Shelves alone make no shop: a school sorts its news in 'Categories' too. Something has to be for sale."""
+    count, types = s["count"], s["types"]
+    if not (s["cart"] or s["priced"] or says_shop or "OnlineStore" in types):
+        return 0
+    return (3 * s["cart"] + 2 * s["goods"] + 2 * s["aisles"] + 2 * (count["product"] + count["category"] >= 3)
+            + (s["shelves"] >= 5) + 2 * (s["cart"] and count["product"] + count["category"] >= 20)
+            + 3 * ("OnlineStore" in types))
+
+
+def kind_of(site: dict, owner: dict | None, named: str = "", name: str = "") -> str:
+    """The clearest kind, or '' when the signs are weak or two kinds are equally likely. `named` is the kind the site gives
+    itself in words, see business_category.py."""
+    institution = business_institution.kind_of(site, name)
+    if institution:
+        return institution
     s = _signs(site, owner)
     count, types = s["count"], s["types"]
     said = {kind: 2 * bool(re.search(r"\b(?:" + rule + r")\b", s["said"], re.I)) for kind, rule in _WORDS.items()}
     points = {
-        "software": 3 * s["app"] + 2 * s["trial"] + 2 * s["monthly"] + min(count["feature"], 3) + 2 * s["code"]
+        "software": 3 * s["app"] + 2 * s["trial"] + 2 * s["monthly"] + min(count["feature"], 2) + 2 * s["code"]
         + 1.5 * (s["sign_in"] and not s["cart"]) + 1.5 * (s["technical"] and not s["cart"])
         + 1.5 * (s["tools"] >= 2) + (count["solution"] >= 3 and not s["cart"]),
-        "shop": (3 * s["cart"] + 2 * s["goods"] + 2 * s["aisles"] + 2 * (count["product"] + count["category"] >= 3)
-                 + (s["shelves"] >= 5)
-                 + 2 * (s["cart"] and count["product"] + count["category"] >= 20)
-                 + 3 * ("OnlineStore" in types)),
-        "local": 3 * (s["visit"] or s["branches"]) + 2 * s["address"] + s["hours"],
+        "shop": _shop_points(s, bool(said["shop"])),
+        # an agency has an address as well, but nobody walks in
+        "local": 0 if named == "services" else 3 * (s["visit"] or s["branches"]) + 2 * (s["address"] or s["stores"]) + s["hours"],
         "services": 2.5 * (count["service"] >= 2) + 1.5 * bool(types & {"Service", "ProfessionalService"}),
         "publisher": (3 * bool(types & {"NewsMediaOrganization", "NewsArticle"}) + 2 * s["articles"]
                       - 2 * (s["cart"] or s["trial"])),
     }
-    score = {kind: said[kind] + points[kind] + 1.5 * (kind == named) for kind in KINDS}
-    first, second = sorted(KINDS, key=lambda kind: -score[kind])[:2]
+    score = {kind: said[kind] + points[kind] + 1.5 * (kind == named) for kind in _SELLERS}
+    first, second = sorted(_SELLERS, key=lambda kind: -score[kind])[:2]
     if score[first] < ENOUGH:
         return ""
     if score[first] > score[second]:
         return first
-    return "local" if s["visit"] and score["local"] == score[first] else ""
+    return "local" if s["visit"] and named != "services" and score["local"] == score[first] else ""
 
 
 def kind_from(offers: list[dict]) -> str:

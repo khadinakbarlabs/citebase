@@ -122,6 +122,9 @@ home|homepage|main page|index|start|startseite|accueil|inicio|home page|strona g
 |foundation|global|enterprise plan|compare plans|plan comparison|frequently asked questions|haufige fragen|questions frequentes|preguntas frecuentes|domande frequenti|veelgestelde vragen|aktuelles|neuigkeiten|karriere|stellenangebote|jobs karriere|presse
 |partner|referenzen|unser team|ratgeber|hilfe|recrutement|carrieres|actualites|aide|equipe|empleo|noticias|ayuda|equipo|lavora con noi|notizie|aiuto|squadra|vacatures|nieuws|hulp|carreiras|ajuda|kariera|aktualnosci|pomoc|zespol|karriar|kariyer|haberler
 |yardim|новости|вакансии|блог|ブログ|ニュース|採用情報|新闻|联系|博客|블로그|뉴스|المدونة|step 1|step 2|step 3|step one|step two|step three|discover|define|design|develop|deliver|launch|plan|book|enjoy|relax|repeat|yes|no|free|save|important|note
+|e boutique|eshop|e shop|online shop|onlineshop|online store|webshop|web shop|boutique en ligne|tienda online|tienda en linea|negozio online|loja online|sklep online|nettbutikk|webbutik
+|page precedente|page suivante|previous page|next page|vorherige seite|nachste seite|pagina anterior|pagina siguiente|pagina precedente|pagina successiva
+|donations|donation listing|donation list|ways to donate|ways to give
 |terms of sale|store policies|policies|policy|media kit|press kit|brand assets|brand guidelines|best|top|most|new releases|new release|new products|latest arrivals|lista completa|todas las funcionalidades|toutes les fonctionnalites|alle funktionen|see all features|all tools|pour lui|pour elle|pour les enfants|for him|for her|for kids
 |christmas|xmas|noel|weihnachten|navidad|natale|kerst|black friday|cyber monday|gifts|gift|gifting|gift guide|gift guides|gift ideas|geschenke|geschenkideen|cadeaux|idees cadeaux|regalos|regali|e carte cadeau|carte cadeau|cartes cadeaux|bon cadeau
 |tarjeta regalo|geschenkgutschein|cadeaubon|value sets|bundles|bundle and save|stores stockists|stockists|retailers|haendler|handler|veranstaltungen|evenements|eventos|eventi|evenementen|retouren|rucksendung|reklamation|garantie|kontaktformular
@@ -183,7 +186,7 @@ BADGE = {"new", "beta", "hot", "sale", "soon", "coming soon", "popular", "most p
          "early access", "ai", "pro", "neu", "nouveau", "nuevo", "nuovo", "nieuw", "novo", "nowosc"}
 ARTICLE_PATH = re.compile(r"/(?:blogs?|(?:our-)?people|staff|(?:our-)?experts|examples?|demos?|samples?|templates?|sandbox|playground|"
                           r"integrations?|installed|changelog|change-log|releases?|whats-new|news|"
-                          r"articles?|posts?|stories|magazine|journal|insights|resources|guides?|"
+                          r"latest[\w-]*|articles?|posts?|stories|magazine|journal|insights|resources|guides?|"
                           r"learn|press|events?|webinars?|podcasts?|videos?|tags?|author|category/news|careers?|jobs?|"
                           r"help|support|docs|"
                           r"documentation|faqs?|legal|policies|login|signin|signup|register|account|cart|checkout|"
@@ -276,11 +279,36 @@ def folder_kind(path: str) -> tuple[str, int]:
     parts = [p for p in path.split("/") if p]
     for at in range(len(parts) - 1, -1, -1):
         kind = group_of(re.sub(r"\.(?:html?|php|aspx?)$", "", parts[at], flags=re.I))
-        if kind == "audience" and any(fold(part) in ABOUT for part in parts[:at]):
-            return "", 0  # '/about-us/our-teams/...' are the firm's own people
+        if kind == "audience" and (any(fold(part) in ABOUT for part in parts[:at]) or fold(parts[at]) == "teams" and at > 1):
+            return "", 0  # '/about-us/our-teams/...' are the firm's own people, '/sport/football/teams/...' are clubs
         if kind and not (parts[at] == "c" and at and len(parts[at - 1]) > 2):  # '/our-people/c/...' is a letter, not a shelf
             return kind, len(parts) - at - 1
     return "", 0
+
+
+# Pages of legal text, after fold(). They name other firms (the host, Google, an authority), so no fact is read from them. An
+# imprint stays: it holds the owner's own address. 'Cookies' alone can be what a bakery sells.
+_LEGAL_PAGE = re.compile(
+    r"(?:\w{1,6} )?(?:(?:our |web ?site |web ?seiten )?(?:privacy|cookies?|data protection|gdpr|refund|returns?|shipping|"
+    r"acceptable use|accessibility|modern slavery|legal)(?: and \w+)? (?:policy|policies|notice|statement|settings|preferences|terms|"
+    r"information|act)|privacy|gdpr|legal|tos|dpa|disclaimer|terms|terms (?:of|and|conditions|use)\b[\w ]*|agb|"
+    r"allgemeine geschaftsbedingungen|datenschutz|datenschutz(?:erklarung|hinweise?|bestimmungen|information\w*)|"
+    r"cookie richtlinien?|widerruf|widerrufs\w+|(?:politique de )?confidentialite|politique (?:de|des) cookies|cg[uv]|"
+    r"conditions generales[\w ]*|mentions legales|aviso legal|privacidad|politica (?:de |di )?(?:privacidad|privacidade|privacy|"
+    r"cookies?)|informativa (?:sulla )?privacy|note legali|termos(?: de uso)?|terminos y condiciones|algemene voorwaarden|"
+    r"privacy ?beleid|privacy ?verklaring|personvern\w*|integritetspolicy|kopvillkor|regulamin|polityka prywatnosci|"
+    r"gizlilik politikasi|kvkk)(?: \d+)?")
+
+
+def is_legal_page(path: str, title: str = "") -> bool:
+    """Whether a page holds privacy, cookie or sales terms: by its address, or by the first part of its title."""
+    parts = [p for p in path.split("/") if p]
+    kind, below = folder_kind(path)
+    if not parts or kind in SELLING and below:
+        return False  # '/services/gdpr' is work a law firm does
+    last = fold(re.sub(r"\.(?:html?|php|aspx?)$", "", parts[-1], flags=re.I))
+    heading = fold(re.split(r"\s*[|–—•]\s*|\s+-\s+", title)[0])
+    return bool(len(parts) > 1 and fold(parts[-2]) == "policies" or _LEGAL_PAGE.fullmatch(last) or _LEGAL_PAGE.fullmatch(heading))
 
 
 def page_role(path: str) -> str:

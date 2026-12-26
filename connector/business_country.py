@@ -95,26 +95,49 @@ _COMMON = {"en": "the and of to for with your is are our you from that this we",
            "de": "der die das und für mit ist wir ihre sie von auf ein eine nicht zu aus unsere unserer den im",
            "fr": "le la les des et pour avec est nous vous votre dans une un sur du au nos qui",
            "es": "el los las y para con es de una un en tu su por nuestros que del",
+           "ca": "els les i per amb és de una un en la que del nostres als aquest més",
            "it": "il gli di e per con è la una un che nel della dei i nostri sono",
            "pt": "o os as e para com é uma um em seu sua não do da dos nossos que",
-           "nl": "de het een en van voor met is wij uw onze op in zijn dat je", "sv": "och att det för med är vi på "
-                                                                                      "en ett av din som till",
-           "da": "og at det for med er vi på en et af din som til den",
-           "no": "og å det for med er vi på en et av din som til", "pl": "i w z na do się jest dla nasze oraz że",
+           "nl": "de het een en van voor met is wij uw onze op in zijn dat je",
+           "sv": "och att det för med är vi på en ett av din som till från inte eller kan om efter nu",
+           "da": "og at det for med er vi på en et af din som til den fra ikke eller kan om efter nu hvad mig dig meget",
+           "no": "og å det for med er vi på en et av din som til den fra ikke eller kan om etter nå hva meg deg mye",
+           "is": "og að er við fyrir með til sem ekki eða frá um þú",
+           "pl": "i w z na do się jest dla nasze oraz że",
            "tr": "ve bir için ile bu en çok daha", "fi": "ja on ei että se ovat sekä",
            "ro": "și de la cu pentru este în",
            "cs": "a v na se je pro s to jsou že jako od ale který nebo naše jsme vám",
-           "id": "dan yang untuk dengan di dari ini kami",
+           "sk": "a v na sa je pre s to sú že ako od ale ktorý alebo naše sme vám",
+           "hr": "i u na je za se su od s koji ili naše smo vam kao",
+           "hu": "és a az hogy nem egy van vagy meg mint",
+           "id": "dan yang untuk dengan di dari ini kami bisa karena adalah gratis perusahaan",
+           "ms": "dan yang untuk dengan di dari ini kami boleh kerana ialah percuma syarikat",
            "vi": "và của cho các là với được"}
 COMMON = {code: set(words.split()) for code, words in _COMMON.items()}
 # Short words that are also English, or pieces of it ("men's" leaves an "s"). They never prove another language.
 _SHARED = set("a i s t d o e to on in me no so do per pro men die den des con la le en el is it de un an at am be as by or us "
               "of for from with you your our all are not my he she we this that the and new top set over is was".split())
-_SCRIPTS = (("ja", re.compile(r"[\u3040-\u30ff]")), ("ko", re.compile(r"[\uac00-\ud7af]")),
-            ("zh", re.compile(r"[\u4e00-\u9fff]")), ("ar", re.compile(r"[\u0600-\u06ff]")),
-            ("he", re.compile(r"[\u0590-\u05ff]")),
-            ("ru", re.compile(r"[\u0400-\u04ff]")), ("el", re.compile(r"[\u0370-\u03ff]")),
-            ("hi", re.compile(r"[\u0900-\u097f]")), ("th", re.compile(r"[\u0e00-\u0e7f]")))
+_SAME_TAG = {"nb": "no", "nn": "no", "iw": "he", "in": "id"}
+# Languages whose words look alike. Some have no name in LANGUAGES: a site marked with one of those gets no answer.
+_RELATED = ({"no", "da", "sv", "is", "fo"}, {"es", "ca", "pt", "gl", "it"}, {"cs", "sk", "pl", "hr", "sl", "sr", "bs"},
+            {"id", "ms", "jv", "su"}, {"nl", "de", "af", "lb", "fy"}, {"tr", "az"}, {"fi", "et"}, {"ro", "mo"})
+_SCRIPTS = {"han": re.compile(r"[\u4e00-\u9fff]"), "hangul": re.compile(r"[\uac00-\ud7af]"),
+            "arabic": re.compile(r"[\u0600-\u06ff]"), "hebrew": re.compile(r"[\u0590-\u05ff]"),
+            "cyrillic": re.compile(r"[\u0400-\u04ff]"), "greek": re.compile(r"[\u0370-\u03ff]"),
+            "devanagari": re.compile(r"[\u0900-\u097f]"), "bengali": re.compile(r"[\u0980-\u09ff]"),
+            "thai": re.compile(r"[\u0e00-\u0e7f]")}
+# Who writes in an alphabet, the most common language first.
+_WRITTEN_IN = {"han": "zh", "kana": "ja", "hangul": "ko", "arabic": "ar ur fa ps sd ug ku ckb", "hebrew": "he yi",
+               "cyrillic": "ru uk bg sr mk be kk ky mn tg", "greek": "el", "devanagari": "hi mr ne sa", "bengali": "bn as",
+               "thai": "th"}
+# Letters only one language of an alphabet uses. The rarer languages stand first: Urdu has the letters of Persian as well.
+_ONLY_IN = {"ps": "ټډړښځڅ", "sd": "ڄڃٻڀڌ", "ckb": "ڕڵێۆ", "ur": "ٹڈڑںےہھ", "fa": "پچژگ",
+            "kk": "әғқңұһ", "be": "ў", "mk": "ѓќѕ", "sr": "ђћџљњј", "uk": "іїєґ", "bg": "ъ", "mr": "ळ"}
+_SHARES_LETTERS = {"ur": ("fa",), "ps": ("fa",), "sd": ("fa", "ur"), "ug": ("fa", "ckb", "ur"), "ku": ("fa", "ckb"), "ckb": ("fa",),
+                   "mk": ("sr",), "be": ("uk",), "kk": ("uk",), "ky": ("kk",), "mn": ("kk",), "tg": ("kk",), "ne": ("mr",)}
+MOSTLY_SIGNS = 0.3  # one Chinese or Korean sign says as much as a few letters
+OWN_LETTERS = 0.01  # of all letters: more than a name or a quotation in another language
+CLEARLY_MORE = 1.5
 
 
 def country_code(value: str) -> str:
@@ -235,32 +258,69 @@ def _written_clues(pages: list[dict], vote) -> None:
 
 # ---------------------------------------------------------------- language
 def language(pages: list[dict]) -> dict | None:
-    """The language the words are in. A tag that disagrees with clear wording is a leftover of the site builder."""
+    """The language the pages are marked with, unless their letters or words clearly show another one: the mark is then a
+    leftover of the site builder. Without a mark only a clear answer counts."""
     tags = Counter(page["lang"].strip().lower().replace("_", "-").split("-")[0] for page in pages
                    if page["lang"].strip())
-    tag = {"nb": "no", "nn": "no", "iw": "he"}.get(tags.most_common(1)[0][0], tags.most_common(1)[0][0]) if tags else ""
+    tag = _SAME_TAG.get(tags.most_common(1)[0][0], tags.most_common(1)[0][0]) if tags else ""
     text = " ".join(page["title"] + " " + page["description"] + " " + page["facts"]["text"] for page in pages[:8])
-    spoken, sure = _spoken(text, tag)
-    if spoken and spoken != tag and (sure or tag not in LANGUAGES):
-        return {"code": spoken, "name": LANGUAGES[spoken], "why": f"Most words on the pages are {LANGUAGES[spoken]}."}
-    if tag in LANGUAGES:
-        return {"code": tag, "name": LANGUAGES[tag], "why": f"The pages are marked as {LANGUAGES[tag]}."}
-    return None
+    alphabet = _alphabet(text)
+    if alphabet:
+        spoken = _by_letters(alphabet, text, tag)
+    else:
+        spoken, sure = _by_words(text, tag)
+        spoken = spoken if sure or not tag else tag
+    if spoken not in LANGUAGES:
+        return None
+    seen = "The pages are marked as" if spoken == tag else "Most words on the pages are"
+    return {"code": spoken, "name": LANGUAGES[spoken], "why": f"{seen} {LANGUAGES[spoken]}."}
 
 
-def _spoken(text: str, tag: str) -> tuple[str, bool]:
-    """(language of the words, whether they are clear enough to overrule the tag)."""
+def _alphabet(text: str) -> str:
+    """The alphabet most of the text is written in, or '' for Latin letters."""
     letters = len(re.findall(r"[^\W\d_]", text)) or 1
-    for code, script in _SCRIPTS:
-        if len(script.findall(text)) / letters > (0.05 if code == "ja" else 0.3):
-            if code == "ru" and re.search(r"[іїєґ]", text):
-                return "uk", True
-            return code, True
-    words = re.findall(r"[^\W\d_]+", text.lower())
-    hits = {code: sum(w in common for w in words) for code, common in COMMON.items()}
-    best, second = sorted(hits, key=hits.get, reverse=True)[:2]
-    own = {w for w in words if w in COMMON[best] and (best == "en" or w not in _SHARED)}
-    clear = hits[best] >= 8 and hits[best] >= 1.6 * max(1, hits[second]) and len(own) >= 4
+    kana = len(re.findall(r"[\u3040-\u30ff]", text)) / letters
+    for name, script in _SCRIPTS.items():
+        share = len(script.findall(text)) / letters
+        if name == "han" and kana > 0.05 and share + kana > MOSTLY_SIGNS:
+            return "kana"
+        if share > (MOSTLY_SIGNS if name in ("han", "hangul") else 0.5):
+            return name
+    return ""
+
+
+def _by_letters(alphabet: str, text: str, tag: str) -> str:
+    """Several languages share an alphabet. The mark decides between them, unless the text is full of letters its language
+    does not have. Without a mark, letters that only one of them uses decide."""
+    speakers = _WRITTEN_IN[alphabet].split()
+    total = len(_SCRIPTS[alphabet].findall(text)) if alphabet in _SCRIPTS else 1
+
+    def many(code: str) -> bool:
+        return len(re.findall(f"[{_ONLY_IN[code]}]", text)) >= OWN_LETTERS * total
+    named = next((code for code in _ONLY_IN if code in speakers and many(code)), speakers[0])
+    if tag not in speakers:
+        return named
+    foreign = named != tag and named != speakers[0] and named not in _SHARES_LETTERS.get(tag, ())
+    return named if foreign else tag
+
+
+def _by_words(text: str, tag: str) -> tuple[str, bool]:
+    """(language of the words, whether they are clear enough to overrule the mark). '' when two languages are about as likely."""
+    words = Counter(re.findall(r"[^\W\d_]+", text.lower()))
+    hits = {code: sum(words[w] for w in common) for code, common in COMMON.items()}
+    best = max(hits, key=hits.get)
+
+    def own(code: str, other: str) -> int:
+        """How often words of one language stand on the pages that the other does not have."""
+        return sum(words[w] for w in COMMON[code] - COMMON[other] if code == "en" or w not in _SHARED)
+    rivals = [code for code in COMMON if code != best]
+    telling = {w for w in COMMON[best] if words[w] and (best == "en" or w not in _SHARED)}
+    clear = hits[best] >= 4 and len(telling) >= 2 and all(own(best, code) >= CLEARLY_MORE * max(1, own(code, best))
+                                                          for code in rivals)
+    if not clear:
+        return "", False
+    sure = hits[best] >= 8 and len(telling) >= 4
     if best == "en" and tag in hits and tag != "en":  # English buttons and notices are common on sites in other languages
-        clear = clear and hits["en"] >= 4 * max(1, hits[tag])
-    return (best, clear) if hits[best] >= 4 and len(own) >= 2 else ("", False)
+        sure = sure and hits["en"] >= 4 * max(1, hits[tag])
+    related = any(best in family and tag in family for family in _RELATED)
+    return best, sure and not (related and tag not in COMMON)  # no word list for the mark's language: believe the mark

@@ -6,11 +6,13 @@ import re
 from urllib.parse import unquote, urlsplit
 
 import history
+import business_vocab
 import insights
 import saved_records
 import storage
 import tools
 import turns
+import site_words as sw
 import wording
 import work_actions as work
 
@@ -29,8 +31,32 @@ def initial(meta, panel):
             "stage": "competitors" if site else "website",
             "competitors": [candidate("name", x, "project", "Saved project competitor.")
                             for x in brand.get("competitors", [])],
-            "terms": [candidate("term", q.get("topic") or q["prompt"], "panel", "Saved tracking question.")
-                      for q in panel], "questions": panel}
+            "terms": unique([candidate("term", term, "panel", "Saved tracking question.")
+                             for term in map(_searched, panel) if term], "term"), "questions": panel}
+
+
+def is_search(term):
+    """Whether people type these words to find something to buy. 'price', 'features' and 'small teams' only sort questions."""
+    words = sw.fold(term).split()
+    return bool(is_topic(term) and words) and not (
+        " ".join(words) in sw.NOISE or sw.group_of(term) or all(w in business_vocab.GENERIC for w in words)
+        or _ONLY_BUYERS.fullmatch(" ".join(words)))
+
+
+def _searched(question):
+    """The search a saved question is about: its topic, or else the thing it asks the best of. '' when it names none."""
+    topic = question.get("topic") or ""
+    if is_search(topic):
+        return topic
+    asked = _ASKS_BEST.search(question.get("prompt") or "")
+    return asked[1] if asked and is_search(asked[1]) else ""
+
+
+def tidy_terms(state):
+    """An older setup saved one row per question, labels and repeats included. What the person chose or typed stays."""
+    kept = [row for row in state.get("terms") or [] if row.get("source") != "panel" or state.get("terms_confirmed")
+            or is_search(row["term"])]
+    return {**state, "terms": unique(kept, "term")}
 
 
 def site_pages(site):
@@ -224,6 +250,10 @@ AUDIENCE_NOUNS = (r"businesses|companies|teams|startups|agencies|founders|freela
                   r"brands|creators|sellers|shops|stores|enterprises|nonprofits|organi[sz]ations|professionals|"
                   r"accountants|lawyers|recruiters|employers|employees|contractors|manufacturers|hotels|gyms")
 AUDIENCE = re.compile(r"\bfor ((?:[a-z][\w&-]* ){0,3}(?:" + AUDIENCE_NOUNS + r"))\b", re.I)
+_ONLY_BUYERS = re.compile(r"(?:(?:small|smaller|medium|mid|sized?|large|larger|big|growing|remote|busy|new|local|independent|solo|"
+                          r"enterprise) )*(?:" + AUDIENCE_NOUNS + r")")
+# 'What are the best booking tools for salons?' is about booking tools. 'The best way to ...' names nothing to buy.
+_ASKS_BEST = re.compile(r"\bbest (?!ways?\b|alternatives?\b|time\b|place\b)([^?]+?)(?: (?:for|in|near|to|with|that|if|when|under) [^?]*)?\?", re.I)
 COUNTRY_TLDS = {"uk": "United Kingdom", "us": "United States", "ca": "Canada", "au": "Australia", "de": "Germany",
                 "fr": "France", "es": "Spain", "it": "Italy", "nl": "Netherlands", "ie": "Ireland", "in": "India",
                 "nz": "New Zealand", "ae": "United Arab Emirates", "sg": "Singapore", "pk": "Pakistan", "br": "Brazil"}
@@ -595,7 +625,7 @@ async def _execute(project, operation, data):
         store = await work.RevisionStore.open(be, private, mutation)
         saved = await store.get(key)
         if saved:
-            state = outside_choices(work.visible(saved), meta)
+            state = tidy_terms(outside_choices(work.visible(saved), meta))
         if panel:
             state["questions"] = panel
         if reading:
