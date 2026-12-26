@@ -210,7 +210,7 @@ class OtherActorsEndToEndTests(Base):
         measured = tool("measure_recommendation_share", project="acme-site")
         aio = measured["summary"]["google-aio"]
         self.assertAlmostEqual(aio["cited_rate"], 3 / 20, places=2)
-        self.assertEqual(aio["recommendation_share"], 0.0)
+        self.assertIsNone(aio["recommendation_share"])  # saved without their text: not judged, never a "no"
         self.assertFalse([w for w in measured["warnings"] if "repeats" in w], measured["warnings"])
         self.assertEqual(measured["context"]["baseline"]["google-aio"]["country"], ["US"])
         history = run(hist.history("acme-site"))

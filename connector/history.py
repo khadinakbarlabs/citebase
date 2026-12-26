@@ -733,7 +733,7 @@ async def save_audit(project: str, audit: dict, *, create: bool = True, asked: s
             "warnings": new_project_warnings(slug, created, others)}
 
 
-MAX_QUESTION_VIEW = 80
+MAX_QUESTION_VIEW = 200  # as many as a project can hold
 SIGNAL_KINDS = ("bots", "traffic", "ranks", "search", "backlinks", "rival_snapshot")
 MAX_SIGNALS = 24  # per kind: two years of monthly pastes
 KEEP_SIGNALS = {"ranks": 104, "rival_snapshot": 36}  # two years of weekly positions, three years of monthly snapshots
@@ -941,6 +941,8 @@ async def load_project(project: str) -> dict[str, Any]:
     exps, broken = saved_records.changes(exps)
     bad += broken
     run_rows: list[dict] = []
+    silent: list[dict] = []
+    no_answer: dict[str, dict] = {}  # searches for which Google showed no AI answer: said on the page, never counted
     answered: dict[str, str] = {}
     # Answers to a question that was since removed or reworded stay stored, but every view and comparison reads
     # only the questions the project tracks now. Without this, one removed question would break the whole project.
@@ -948,14 +950,18 @@ async def load_project(project: str) -> dict[str, Any]:
     for label, rows in zip(labels, fetched[:len(labels)]):
         rows, broken = saved_records.answers(rows, label)
         bad += broken
-        run_rows += [r for r in rows if r["prompt_id"] in tracked]
+        asked = [r for r in rows if r["prompt_id"] in tracked]
+        run_rows += [r for r in asked if not cl.no_answer(r)]
+        if none := [r for r in asked if cl.no_answer(r)]:
+            silent += none
+            no_answer[label] = {"searches": sum(r["platform"] == "google-aio" for r in asked), "without": len(none)}
         answered[label] = max((str(r.get("date") or "") for r in rows), default="")
     # A round that `meta` lost track of (a save that stopped half way) is dated by its own answers. Falling back to
     # the project's creation date would sort the newest round first and make an old one look current.
     snapshots = {label: (meta.get("snapshots") or {}).get(label) or answered[label] or today() for label in labels}
     audits = [saved_records.audit(a, k) for k, a in zip(audit_keys, fetched[len(labels):]) if a is not None]
     bad += [name for _, names in audits for name in names]
-    return {"slug": slug, "meta": {**meta, "snapshots": snapshots}, "panel": panel, "runs": run_rows,
+    return {"slug": slug, "meta": {**meta, "snapshots": snapshots}, "panel": panel, "runs": run_rows, "no_answer": no_answer, "silent": silent,
             "experiments": exps, "audits": [a for a, _ in audits if a], "unreadable": saved_records.noted(bad)}
 
 
@@ -979,15 +985,17 @@ def snapshot_trend(data: dict) -> list[dict]:
             earlier = last.get(s["metric_version"])
             if s["judged"] or not earlier:
                 last[s["metric_version"]] = label  # a round without a share is nothing to compare the next one with
+            silent = (data.get("no_answer") or {}).get(label)
             context = cl.compact_context(cl.round_context(rows, label))
             recorded = any(len(entry) > 1 for entry in context.values())
             out.append({"snapshot": label, "saved_on": saved_on, "prompts": s["prompts"],
-                        "engines": sorted(context), "context": context if recorded else {},
+                        "engines": sorted({*context, *(["google-aio"] if silent else [])}), "context": context if recorded else {},
                         "recommendation_share": s["recommendation_share"], "rs_low": s["rs_low"], "rs_high": s["rs_high"],
                         "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
                         "reputation_share": s["reputation_share"], "reputation_prompts": s["reputation_prompts"],
                         "metric_version": s["metric_version"], "older_metric": s["older_metric"],
                         "judged": s["judged"], "unjudged": s["unjudged"],
+                        "no_ai_answer": silent,
                         "since_last": like_for_like.since(rounds[earlier], rows, panel, (earlier, label)) if earlier else None,
                         "by_engine": _by_engine(rows, panel, label, sorted(context))})
     return out

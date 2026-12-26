@@ -1,6 +1,6 @@
 """Where an answer came from is kept on the run row: model, country, language, device, retrieval path, time.
 
-The counting rule does not change (metric_version stays 2); old rows simply read as unknown ('').
+Old rows simply read as unknown ('').
 """
 import asyncio
 import csv
@@ -70,11 +70,11 @@ class RowShapeTests(unittest.TestCase):
         given = cl.normalise_run(row(date="2026-11-09", answered_at="2026-11-07T10:00:00Z"), PANEL_ROWS, "baseline", 1)
         self.assertEqual(given["date"], "2026-11-09")  # an explicit date wins
 
-    def test_counting_is_unchanged(self):
-        self.assertEqual(cl.METRIC_VERSION, 2)
+    def test_new_rows_carry_the_current_way_of_counting(self):
+        self.assertEqual(cl.METRIC_VERSION, 3)
         self.assertEqual(importer.METRIC_VERSION, cl.METRIC_VERSION)
         out = cl.normalise_run(row(country="us"), PANEL_ROWS, "baseline", 1)
-        self.assertEqual(out["metric_version"], 2)
+        self.assertEqual(out["metric_version"], 3)
 
     def test_tools_normalise_runs_passes_the_fields_through(self):
         rows = tools.normalise_runs([dict(row(country="de", device="mobile"), snapshot="baseline")], PANEL_ROWS)

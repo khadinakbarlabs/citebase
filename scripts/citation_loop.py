@@ -37,7 +37,7 @@ import brand_scope
 
 PANEL_COLS = ["prompt_id", "prompt", "type", "topic"]
 RUN_COLS = ["run_id", "snapshot", "date", "prompt_id", "platform", "repeat", "mentioned", "cited",
-            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment", "unjudged",
+            "recommended", "position", "competitors", "cited_domains", "metric_version", "sentiment", "unjudged", "no_answer", "links_unknown",
             "engine_version", "country", "language", "device", "source", "answered_at"]
 EXP_COLS = ["exp_id", "date", "action", "mechanism", "target_prompt_ids", "url", "status", "recheck_after", "notes"]
 TYPES = ("awareness", "consideration", "brand", "control")
@@ -51,8 +51,9 @@ MIN_PROMPTS = 20
 MIN_REPEATS = 3
 MIN_CONTROLS = 5
 # metric_version 1 (rounds saved before this field existed): any non-negative mention counted as a
-# recommendation and brand-name questions sat inside the headline. 2: buying questions only, stricter rule.
-METRIC_VERSION = 2
+# recommendation and brand-name questions sat inside the headline. 2: buying questions only, stricter rule. 3: the words of
+# the answer decide, not the mood the check reported; a search without an AI answer is left out.
+METRIC_VERSION = 3
 DISCOVERY_TYPES = ("awareness", "consideration")
 RULE_OF_THREE = 3.0  # upper bound on a rate after 0 hits in n units (about 95%)
 MIN_ACTIONABLE = 0.10  # a change smaller than this (10 points) is not worth acting on
@@ -322,8 +323,15 @@ def normalise_run(raw: dict, panel: dict[str, dict], snapshot: str, n: int) -> d
            "metric_version": version, "sentiment": clean_sentiment(row.get("sentiment"))}
     out.update({field: clean_prov(field, row.get(field)) for field in PROVENANCE})
     out["answered_at"] = answered_at
-    if not_judged(row) and out["mentioned"] and not rec:
+    if not_judged(row) and not rec:
         out["unjudged"] = 1
+    for flag in ("no_answer", "links_unknown"):
+        if to_bool(row.get(flag) or 0):
+            out[flag] = 1
+    try:
+        out.update({"place": int(row["place"])} if int(row.get("place") or 0) > 0 else {})
+    except (TypeError, ValueError):
+        pass  # not a place: left out, never guessed
     text = row.get("answer_text")
     if isinstance(text, str) and text.strip():
         text = text.strip()
@@ -399,8 +407,19 @@ def on_platform(row: dict, platform) -> bool:
     return row["platform"] in platform if isinstance(platform, (set, frozenset, list, tuple)) else row["platform"] == platform
 
 
+def no_answer(row: dict) -> bool:
+    """True when Google showed no AI answer for the search. It says nothing about the brand, so nothing counts it.
+    Older imported rows have no mark; they are known by holding no text, no source and no name."""
+    if str(row.get("no_answer") or "").strip().lower() in TRUE:
+        return True
+    imported = any(row.get(k) for k in ("source_dataset_id", "source", "answered_at"))  # a person's own "no" stays a no
+    return row.get("platform") == "google-aio" and imported and not any(
+        row.get(k) for k in ("mentioned", "cited", "recommended", "answer_text", "answer_ref", "cited_domains", "cited_urls",
+                             "competitors", "unjudged"))
+
+
 def not_judged(row: dict) -> bool:
-    """True for an answer that names the brand in a language whose wording could not be read. It is not a "no"."""
+    """True for an answer nobody could judge: a language Citebase cannot read, or saved without its words. It is not a "no"."""
     return str(row.get("unjudged") or "").strip().lower() in TRUE
 
 
@@ -422,6 +441,8 @@ def prompt_props(runs: list[dict], panel: dict, snapshot: str, platform, control
 def pooled(runs: list[dict], panel: dict, snapshot: str, platform, field: str) -> tuple[int, int]:
     rows = [r for r in runs if r["snapshot"] == snapshot and on_platform(r, platform)
             and prompt_group(panel[r["prompt_id"]]["type"]) == "discovery"]
+    if field == "cited":  # links the check could not look at are unknown, not missing
+        rows = [r for r in rows if not to_bool(r.get("links_unknown") or 0)]
     return sum(int(r[field]) for r in rows), len(rows)
 
 
@@ -439,8 +460,8 @@ def snapshot_version(runs: list[dict], snapshot: str) -> int:
 
 
 def _headline(ci: tuple, judged: int, unjudged: int) -> str:
-    left_out = (f"{unjudged} answer{' names' if unjudged == 1 else 's name'} you in a language Citebase cannot judge "
-                "yet, so " + ("it is" if unjudged == 1 else "they are") + " left out.") if unjudged else ""
+    left_out = (f"{unjudged} answer{' is' if unjudged == 1 else 's are'} left out, because Citebase cannot judge "
+                f"{'its' if unjudged == 1 else 'their'} wording.") if unjudged else ""
     if not judged:
         return f"No answer could be judged. {left_out}"
     return (f"AI recommends you in {pct(ci[0])} of buying questions "
@@ -470,7 +491,7 @@ def snapshot_summary(runs, panel, snapshot, platform) -> dict | None:
            "headline": _headline(ci, len(buying) - len(unjudged), len(unjudged))}
     for field in ("mentioned", "cited"):
         k, n = pooled(runs, panel, snapshot, platform, field)
-        out[f"{field}_rate"], out[f"{field}_low"], out[f"{field}_high"] = wilson(k, n)
+        out[f"{field}_rate"], out[f"{field}_low"], out[f"{field}_high"] = wilson(k, n) if n else (None, None, None)
     reps = defaultdict(int)
     for r in runs:
         if r["snapshot"] == snapshot and on_platform(r, platform):

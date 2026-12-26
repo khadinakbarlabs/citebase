@@ -12,11 +12,13 @@ import saved_records
 import storage as stg
 import wording  # puts scripts/ on the path
 import brand_scope
+import insights
+from citation_loop import METRIC_VERSION, no_answer, run_version
 
-RULE = 2  # raise when wording.read changes, so older rounds are read the same way before a new one is compared
+RULE = 3  # raise when wording.read changes, so older rounds are read the same way before a new one is compared
 MAX_CHANGES = 20
 FIELDS = ("mentioned", "recommended", "sentiment")
-STORED = (*FIELDS, "unjudged", "cited", "check")
+STORED = (*FIELDS, "unjudged", "cited", "check", "place", "competitors", "metric_version")
 
 
 def signature(brand: dict | None) -> dict:
@@ -42,6 +44,9 @@ def _again(row: dict, text: str, brand: dict, checked_as: list[str], counted: li
               "sentiment": result["sentiment"], "unjudged": int(result["unjudged"]), "cited": _cited(row, was_cited, brand, counted)}
     if scored["cited"] != (row.get("cited") or 0):
         check = {**check, "cited": was_cited}
+    row = {**row, "metric_version": METRIC_VERSION, "place": wording.place(text, insights.named_rivals(row.get("competitors")), brand)}
+    if row["place"] is None:
+        row = {k: v for k, v in row.items() if k != "place"}
     if "check" not in row and set(checked_as) == set(wording.names(brand)) and all(
             (row.get(f) or 0) == (scored[f] or 0) for f in scored):
         return row, result["unread"]  # same names, same score: nothing to store
@@ -62,8 +67,22 @@ def _cited(row: dict, was_cited, brand: dict, counted=()) -> int:
     return int(bool(was_cited) or bool(others) and (own or any(h == o or h.endswith("." + o) for h in hosts for o in others)))
 
 
+def _unread(row: dict) -> dict:
+    """A row whose words are not saved. One a person judged, or a search without an AI answer, counts as it always did. A
+    Google answer cannot be judged. Any other keeps its old score and its old version, so no page compares it with a new one."""
+    if run_version(row) >= 2 and (not _by_citebase(row) or no_answer(row)):
+        return {**row, "metric_version": METRIC_VERSION}
+    if row.get("platform") in ("google-aio", "google-aimode") and not row.get("recommended"):
+        return {**row, "metric_version": METRIC_VERSION, "unjudged": 1}
+    return row
+
+
 def _tidy(row: dict) -> dict:
     return row if row.get("unjudged") else {k: v for k, v in row.items() if k != "unjudged"}
+
+
+def _id(row: dict) -> tuple:
+    return row.get("answer_ref") or "", row.get("prompt_id"), row.get("platform"), row.get("repeat")
 
 
 async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
@@ -81,7 +100,7 @@ async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
         for row in rows or []:
             text = texts.get(row.get("answer_ref")) if _by_citebase(row) else None
             if not text:
-                after.append(row)
+                after.append(_unread(row))
                 continue
             new, missing = _again(row, text, brand, checked_as, counted)
             unread += missing
@@ -107,10 +126,10 @@ async def apply(be, slug: str, meta: dict, brand: dict) -> dict | None:
     for label, rows in planned["rounds"].items():
         # Read again right before writing: a scheduled check may have added answers to this round meanwhile.
         key = stg.key(slug, "runs", label)
-        scored = {row["answer_ref"]: {f: row.get(f) for f in STORED} for row in rows if row.get("check")}
+        scored = {_id(row): {f: row[f] for f in STORED if f in row} for row in rows}
         raw = await be.get(key)
         current, _ = saved_records.answers(raw, label)
-        await be.set(key, [*(_tidy({**row, **scored.get(row.get("answer_ref"), {})}) for row in current),
+        await be.set(key, [*(_tidy({**row, **scored.get(_id(row), {})}) for row in current),
                            *saved_records.unread(raw, label)])
     return totals(planned) if planned["pairs"] else None
 

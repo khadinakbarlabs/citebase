@@ -29,23 +29,39 @@ BRAND, OTHER = "\u00a7", "\u00b6"  # stand-ins for the brand, and for "X alterna
 _NOT = re.compile(r"\b(?:not|never|no longer|hardly|nobody|avoid|cannot|without|but|though|although|however|unless|only|"
                   r"worst|overpriced|unreliable)\b|n't\b", re.I)
 _B = r"[\"'(]?" + BRAND + r"[\"')]?"
-_IS = r"(?:is|are|would be|remains|has to be|stands out as)(?: (?:probably|clearly|still|definitely|easily|simply|likely))?"
+_SURE = r"(?:probably|clearly|still|definitely|easily|simply|likely|generally|usually|consistently|widely|often)"
+_HOW = r"(?: " + _SURE + r")?"
+_IS = (r"(?:" + _SURE + r" )?(?:is (?:" + _SURE + r" )?(?:favou?red|regarded|seen|considered) as|is|are|would be|remains|"
+       r"has to be|stands out as)" + _HOW)
 _WHO = (r"(?:you|this|that|(?:(?!(?:no|few|some|other|bad|lazy|tiny|very|large|huge|enterprise|certain|hobby\w*)\b)[\w'-]+ ){0,6}"
         r"(?:teams?|business(?:es)?|compan(?:y|ies)|people|users|startups?|agency|agencies|offices?|needs|use cases?|"
         r"question|situation))")
-_FOR = r"(?: for " + _WHO + r")?"
-_TOP = r"(?:(?:overall|single|very) )?(?:best|top|number one|no\. 1|#1|strongest|first|favou?rite)(?: overall)?"
-_PICK = r"(?:pick|choice|option|recommendation|suggestion|answer)"
+_WHEN = r"(?: (?:in|for) 20\d\d)?"
+_FOR = r"(?: for " + _WHO + r")?" + _WHEN
+_TOP = (r"(?:(?:overall|single|very) )?(?:best|top|number one|no\. 1|#1|strongest|safest|leading|first|favou?rite)"
+        r"(?: overall)?(?: (?:default|starting|all-a?round))?")
+_PICK = r"(?:pick|choice|option|recommendation|suggestion|answer|starting point)"
 _THING = (r"(?: (?!(?:budget|cheap\w*|free|value|low-cost|affordable|known|alternatives?|worst|second|next)\b)[\w'/-]+){0,4}? "
           r"(?:pick|choice|option|recommendation|suggestion|answer|fit|tool|app|software|platform|service|solution|product|"
-          r"provider|inbox|system|brand|company)")
-_LABEL = (r"(?:best overall|overall (?:best|winner|pick)|(?:(?:our|my|the) )?(?:top|best|first|#1) (?:overall )?" + _PICK
+          r"provider|inbox|system|brand|company|crm|starting point)")
+_LABEL = (r"(?:best overall(?: (?:" + _PICK + r"|crm|tool|app|software|platform)"
+          r"| and free (?:(?:starting )?option|crm|tool|app))?"
+          r"|overall (?:best|winner|pick)|(?:(?:our|my|the) )?(?:top|best|first|#1) (?:overall )?" + _PICK
           + r"|(?:our|my) (?:pick|recommendation)|editor'?s'? choice)")
-_LEAD = (r"^\W*(?:\d+[.)] )?(?:(?:(?:overall|however|so|but|and|still|then|personally|honestly|generally|in (?:short|general)|"
-         r"in my (?:opinion|view|experience)|for " + _WHO + r"|if i had to (?:pick|choose)(?: just)?(?: one)?|"
+_LEAD = (r"^\W*(?:\d+[.)] )?(?:(?:(?:for " + _WHO + r"(?: \([^()]{1,60}\))?" + _WHEN + r"|(?:for|in) 20\d\d|based on [^,;:.]{1,80}|"
+         r"if you (?:want|need) (?:one|a|the) (?:\w+ ){0,2}(?:pick|recommendation|answer|version)|"
+         r"overall|however|so|but|and|still|then|personally|honestly|generally|in (?:short|general)|"
+         r"in my (?:opinion|view|experience)|if i had to (?:pick|choose)(?: just)?(?: one)?|"
          r"there are (?:many|several|a few|plenty of)(?: \w+){1,4}(?=, but| but)),? )|"
-         r"(?:(?:the )?bottom line|(?:the )?short answer|(?:final )?verdict|my take|conclusion|recommendation) ?[:\u2013\u2014-] ){0,3}")
-_REASON = r"(?:,? (?:because|since|as) (?:it|they)\b(?P<why>[^?]{1,160})|,? (?:thanks to|for) its (?P<its>[^?]{1,120}))?"
+         r"(?:(?:the )?bottom line|(?:the )?short answer|(?:final )?verdict|my take|conclusion|"
+         r"(?:(?:my|our) )?(?:(?:general|overall|short) )?recommendation) ?[:\u2013\u2014-] |"
+         r"\((?:best overall|top|(?:my |our )?(?:top|#1|best)) ?" + r"(?:overall )?(?:pick|choice|recommendation)?\) |"
+         r"there is no (?:single|one) best [^;.]{1,60}; ){0,3}")
+_REASON = (r"(?:,? (?:because|since|as) (?:it|they)\b(?P<why>[^?]{1,160})|,? (?:thanks to|for) its (?P<its>[^?]{1,120})"
+           # an ending that leaves the pick standing: more praise, or that needs differ, or when another tool fits
+           r"|,? because (?P<because>[^?]{1,200})|,? (?:especially|particularly) (?P<praise>[^?]{1,200})"
+           r"|,? but the (?:best|right) (?:choice|option|fit|one|pick|crm|tool) (?:still )?depends on [^?]{1,160}"
+           r"|,? while (?P<side>[^?]{1,240}))?")
 _OVER = r"(?:(?: over|, not|, ahead of|, followed by) (?-i:[A-Z])[\w.-]+(?: (?-i:[A-Z])[\w.-]+)?)?"
 _END = r"(?: here| overall)?" + _FOR + r"(?: as your (?:main|first|primary|go-to|default)(?: \w+){1,2})?" + _OVER + _REASON + r"\W*$"
 _CLAIMS = [re.compile(_LEAD + core + _END, re.I) for core in (
@@ -55,21 +71,30 @@ _CLAIMS = [re.compile(_LEAD + core + _END, re.I) for core in (
     # "the best tool for small teams is X"
     r"(?:the|my|our) " + _TOP + _THING + _FOR + " " + _IS + " " + _B,
     # "my recommendation for you is X"
-    r"(?:my|our) " + _PICK + _FOR + " " + _IS + " " + _B,
+    r"(?:my|our) (?:(?:overall|general) )?" + _PICK + _FOR + " " + _IS + " " + _B,
     # "X is the best option"
     _B + " " + _IS + r" (?:my|our|the) (?:" + _TOP + _THING + r"|best overall)",
+    # "X is the better choice", the answer to "X or Y?"
+    _B + " " + _IS + r" (?:the )?better(?: (?:(?:overall|default|starting|out-of-the-box) )?" + _PICK + r")?(?= for | because |,? while |,? but |\W*$)",
+    # "teams most often recommend X as the safest choice"
+    r"(?:[\w'-]+ ){1,4}?(?:recommend|suggest) " + _B + r" as (?:the|their) " + _TOP + _THING,
     # "Best overall: X"
     r"(?:" + _LABEL + r"|recommended) ?[:\u2013\u2014-] ?" + _B,
     # "X (Best overall)"
     _B + r" ?[^\w\s]\W*" + _LABEL,
 )]
+# "X (Best overall): easy to set up": what follows only describes it
+_LABELLED = re.compile(r"^\W*(?:\d+[.)] )?" + _B + r" ?\(" + _LABEL + _FOR + r"\) ?[:\u2013\u2014-] (?P<why>.+)$", re.I)
+# "Otterly CRM" is Otterly. "Otterly CRM alternatives" is not.
+_WHAT_IT_IS = re.compile(BRAND + r"[\"')]?(?: (?:smart|suite))? (?:crm|erp|app|software|platform|tool|suite)\b", re.I)
+_HEAD_ROW = re.compile(r"^\W*(?:rank|crm|tool|software|name|product|app|platform|option|company|brand|service)s?\b[^|]*\|", re.I)
 _ITEM_LINE = re.compile(r"^\W*(?:\d+[.)]\s*)?" + BRAND + r"\W*$")
 _LABEL_LINE = re.compile(r"^\W*" + _LABEL + _FOR + r"\W*$", re.I)
 # "For hobbyists:" or "Avoid these:" on the line above gives the pick below it another meaning.
 _HEADING = re.compile(r"^\W*(?:for|if|when)\b.*:$|\b(?:avoid|worst|claims?|says?|according|skip)\b.*:$", re.I)
 _HEADING_REACH = 3
 # Another brand picked elsewhere in the same answer. "If you need calls, choose Y" and budget picks are side notes.
-_NAME = r"(?<!\w)[\"'(]?(?-i:[A-Z])\w{1,40}\b"
+_NAME = r"(?<!\w)[\"'(]?(?!(?:which|what|who|that|this|it)\b)(?-i:[A-Z])\w{1,40}\b"
 _OTHER_PICK = re.compile(
     r"\b(?:go(?:ing)? with|choose|pick|opt for|recommend|suggest|start with|switch to|use|try|should (?:buy|get)) "
     r"(?:using |trying )?" + _NAME
@@ -78,8 +103,10 @@ _OTHER_PICK = re.compile(
     + r"|\b(?:best|top|better|my|our) (?:[\w-]+ ){0,6}(?:is|would be) " + _NAME
     + r"|^\W*(?:" + _LABEL + r"|recommended) ?[:\u2013\u2014-] ?" + _NAME
     + r"|" + _NAME + r"[^:.?!]{0,40}[^\w\s]\W*" + _LABEL + r"\W*$", re.I)
-_SIDE_NOTE = re.compile(r"\bif\b|\b(?:budget|cheap\w*|free|low-cost|affordable|alternatives?)\b", re.I)
+_SIDE_NOTE = re.compile(r"\b(?:if|when|once)\b|\b(?:budget|cheap\w*|free|low-cost|affordable|alternatives?)\b", re.I)
 # Words about the brand elsewhere in the answer that take a pick back.
+# A page's title ("Best CRM in 2026: #1 pick") and a button ("Try Zentro") name no winner.
+_TITLE = re.compile(r"^\W*(?:the )?(?:best|top)\b(?! overall).*\b20\d\d\b|^\W*(?:try|visit|get|use)(?: [A-Z][\w.]*){1,3}\W*$", re.I)
 _TAKEN_BACK = re.compile(
     r"\b(?:avoid|skip|steer clear of|stay away from) (?:it|" + BRAND + r")|\b(?:myths?|misconceptions?|discontinued|disagree)\b"
     r"|" + BRAND + r"[\"')]?\?|\bterrible\b|\b(?:it|" + BRAND + r") (?:\w+ ){0,5}(?:closed|shut)\b"
@@ -146,12 +173,15 @@ def _is_name(hit: str, kind: str, name: str) -> bool:
     return not any(p[0].islower() for p in parts)
 
 
-def _finder(brand_names: dict[str, tuple[str, str]]):
-    """A function that puts BRAND in place of every name it finds."""
+def _finder(brand_names: dict[str, tuple[str, str]], longer: list[str] = ()):
+    """A function that puts BRAND in place of every name it finds. `longer`: names of others that hold the brand's."""
+    others = [re.compile(r"(?<![A-Za-z0-9])" + _pattern("name", n) + r"(?![A-Za-z0-9])", re.I) for n in longer]
     rules = [(kind, name, re.compile(r"(?<![A-Za-z0-9])(?:" + _pattern(kind, name) + r")(?![A-Za-z0-9])", re.I))
              for kind, name in sorted(brand_names.values(), key=lambda v: -len(v[1]))]
 
     def mark(text: str) -> str:
+        for rule in others:  # "Bright Data" becomes one word, in which Bright is not found
+            text = rule.sub(lambda m: re.sub(r"[^A-Za-z0-9]+", "", m[0]), text)
         for kind, name, rule in rules:
             text = rule.sub(lambda m: BRAND if _is_name(m[0], kind, name) else m[0], text)
         return text
@@ -177,6 +207,8 @@ def _plain_lines(text) -> list[str]:
     """The answer's lines without Markdown marks, links' addresses or its list of sources."""
     clean = str(text or "").replace("\u2019", "'").replace(BRAND, "").replace(OTHER, "")
     clean = re.sub(r"\\([^\w\s])", r"\1", clean)
+    clean = re.sub(r"\[Highlight (?:start|end)\]|\[\[\d+\]\](?:\([^)\s]{0,2000}\))?|\[\d+\](?!\()", " ", clean)
+    clean = re.sub(r"(?<=\w)(?=\[[^\]\n]{1,300}\]\()", " ", clean)  # "Otterly[Otterly](address)" is two words
     clean = re.sub(r"!?\[([^\]\n]{0,300})\]\([^)\s]{0,2000}\)", r"\1", clean)
     clean = re.sub(r"(?m)^[ \t>]*(?:#{1,6}[ \t]+)?", "", clean)
     clean = re.sub(r"[*`_]+", " ", clean)
@@ -184,15 +216,41 @@ def _plain_lines(text) -> list[str]:
     return [re.sub(r"\s+([.,;:!?])", r"\1", line) for line in lines if line and not _SOURCES.match(line)]
 
 
+def _stands(hit: re.Match) -> bool:
+    """The words after the pick do not turn it around: no "but", and no other brand picked in the same breath."""
+    if _NOT.search(re.sub(r"\bwithout (?:an?|any|needing)\b", "", hit["why"] or hit["its"] or hit["because"] or hit["praise"] or "")):
+        return False
+    return not (hit["side"] and _OTHER_PICK.search(hit["side"]) and not _SIDE_NOTE.search(hit["side"]))
+
+
 def _claims(sentence: str) -> bool:
     """True when the whole sentence is one plain pick of the brand."""
     if sentence.count(BRAND) != 1:
         return False
+    labelled = _LABELLED.match(sentence)
+    if labelled and not _NOT.search(labelled["why"]):
+        return True
     for rule in _CLAIMS:
         hit = rule.match(sentence)
-        if hit and not _NOT.search(hit["why"] or hit["its"] or ""):
+        if hit and _stands(hit):
             return True
     return False
+
+
+def _is_label(line: str) -> bool:
+    return BRAND not in line and bool(_LABEL_LINE.match(line))
+
+
+def _row(line: str) -> list[str]:
+    """The cells of a table's row, or [] for any other line."""
+    cells = [cell.strip() for cell in line.strip("| ").split("|")]
+    return cells if line.startswith("|") and len(cells) > 1 else []
+
+
+def _row_pick(line: str) -> str:
+    """The name in a row that calls it best overall, or ''. "Best overall" as a column's title is no pick."""
+    cells = [cell for cell in _row(line) if BRAND in cell or not re.fullmatch(r"\W*\d*\W*", cell)]
+    return cells[0] if len(cells) > 1 and any(_LABEL_LINE.match(cell) for cell in cells[1:]) else ""
 
 
 def _disputed(marked: list[str]) -> bool:
@@ -200,8 +258,14 @@ def _disputed(marked: list[str]) -> bool:
     for at, line in enumerate(marked):
         if _TAKEN_BACK.search(line):
             return True
-        if BRAND not in line and at + 1 < len(marked) and _LABEL_LINE.match(marked[at + 1]) and re.match(r"^\W*(?:\d+[.)]\s*)?[A-Z]", line):
+        if _TITLE.match(line) and BRAND not in line:
+            continue
+        if BRAND not in line and at + 1 < len(marked) and _is_label(marked[at + 1]) and re.match(r"^\W*(?:\d+[.)]\s*)?[A-Z]", line):
             return True
+        if _row(line):
+            if BRAND not in line and re.match(r"\W*[A-Z]", _row_pick(line)) and not _HEAD_ROW.match(line):
+                return True
+            continue  # a row lists what each tool is good at; only "best overall" picks one
         for sentence in _SENTENCE_END.split(line):
             if BRAND not in sentence and _OTHER_PICK.search(sentence) and not _SIDE_NOTE.search(sentence):
                 return True
@@ -213,22 +277,30 @@ def _proof(lines: list[str], marked: list[str]) -> str:
     for at, line in enumerate(marked):
         if BRAND not in line or any(map(_HEADING.search, marked[max(0, at - _HEADING_REACH):at])):
             continue
+        if _row(line):
+            if re.fullmatch(r"\W*" + BRAND + r"\W*", _row_pick(line)):
+                return lines[at]
+            continue
         sentences, written = _SENTENCE_END.split(line), _SENTENCE_END.split(lines[at])
         for n, sentence in enumerate(sentences):
             if BRAND in sentence and _claims(sentence):
                 return written[n] if len(written) == len(sentences) else lines[at]
-        if _ITEM_LINE.match(line) and at + 1 < len(marked) and _LABEL_LINE.match(marked[at + 1]):
+        if _ITEM_LINE.match(line) and at + 1 < len(marked) and _is_label(marked[at + 1]):
             return f"{lines[at]} {lines[at + 1]}"
     return ""
+
+
+def _marked(line: str) -> str:
+    line = _WHAT_IT_IS.sub(BRAND, re.sub(BRAND + r"(?:\s*" + BRAND + r")+", BRAND, line))  # "Otterly[Otterly](address)"
+    return re.sub(BRAND + r"(?=(?:'s)?\s+(?:alternatives?|competitors?|rivals?|replacements?)\b)", OTHER, line, flags=re.I)
 
 
 def read(text, brand: dict | None) -> dict:
     """{named, recommended, quote, judged}: `quote` is the wording that recommends the brand, '' when there is none.
     `judged` is False when the answer is in a language whose wording could not be read either way."""
-    mark = _finder(names(brand))
+    mark = _finder(names(brand), _longer(brand))
     lines = _plain_lines(text)
-    marked = [re.sub(BRAND + r"(?=(?:'s)?\s+(?:alternatives?|competitors?|rivals?|replacements?)\b)", OTHER, mark(line),
-                     flags=re.I) for line in lines]
+    marked = [_marked(mark(line)) for line in lines]
     quote = "" if _disputed(marked) else _proof(lines, marked)
     named = any(BRAND in line or OTHER in line for line in marked)
     spoken = wording_languages.ENGLISH if quote else wording_languages.language(" ".join(lines))
@@ -236,6 +308,50 @@ def read(text, brand: dict | None) -> dict:
         quote = wording_languages.pick(lines, marked, spoken)
     return {"named": named, "recommended": bool(quote), "quote": quote[:QUOTE_LIMIT],
             "judged": bool(quote) or spoken == wording_languages.ENGLISH}
+
+
+# ---------------------------------------------------------------- names that are really there
+def _only_inside(text: str, brand: dict | None) -> bool:
+    """True when the brand's letters are only part of another word or name: "Ora" in "corporate", "Bright" in "Bright Data"."""
+    plain = " ".join(_plain_lines(text))
+    return BRAND not in _finder(names(brand), _longer(brand))(plain) and any(
+        re.search(_spaced(key), plain, re.I) for key in names(brand) if "." not in key)
+
+
+def _longer(brand: dict | None) -> list[str]:
+    """Rivals whose name holds the brand's name ("Bright Data" for Bright)."""
+    rivals = brand.get("competitors") if isinstance(brand, dict) else None
+    if not isinstance(rivals, (list, tuple)):
+        return []
+    own = [key for key, (kind, _name) in names(brand).items() if kind != "address"]
+    return [str(r) for r in rivals if any(key in _key(str(r)) and key != _key(str(r)) for key in own)]
+
+
+def _places(text: str, wanted: list[str]) -> dict[str, int]:
+    """Where each name first stands as a name of its own. The longest is looked for first, so Box is not found in Dropbox."""
+    plain, found = " ".join(_plain_lines(text)), {}
+    for name in sorted(wanted, key=len, reverse=True):
+        rule = re.compile(r"(?<![A-Za-z0-9])" + _pattern("name", name) + r"(?![A-Za-z0-9])", re.I)
+        hits = [m for m in rule.finditer(plain) if _is_name(m[0], "name", name)]
+        if hits:
+            found[name] = hits[0].start()
+            plain = rule.sub(lambda m: "\x00" * len(m[0]), plain)
+    return found
+
+
+def really_named(text: str, reported: list[str], brand: dict | None, cut: bool) -> list[str]:
+    """The rivals the check reported without the ones it only found inside another word. A name that is not in the saved
+    text at all may stand after the place where the text was cut."""
+    found, plain = _places(text, reported), " ".join(_plain_lines(text))
+    return [n for n in reported if n in found or cut and not re.search(re.escape(n), plain, re.I)]
+
+
+def place(text: str, rivals: list[str], brand: dict | None) -> int | None:
+    """The brand's place among the names in the answer, 1 when it is named first. None when it is not in the text."""
+    marked = _finder(names(brand), _longer(brand))(" ".join(_plain_lines(text)))
+    if BRAND not in marked:
+        return None
+    return 1 + len(_places(marked[:marked.index(BRAND)], rivals))
 
 
 # ---------------------------------------------------------------- the verdict on a row
@@ -289,10 +405,12 @@ def _decide(check: dict, checked_as: list[str], text: str, cut: bool, brand: dic
     removed = [key for key in checked_as if key not in now and key not in not_a_name]
     still_about_us = not removed or bool(shared) and not any(_uses(key, text) for key in removed) and any(
         BRAND in line for line in map(_finder(shared), _plain_lines(text)))
-    if found["recommended"] and not (still_about_us and said["sentiment"] == "negative"):
+    if found["recommended"]:
         return {"mentioned": True, "recommended": True, "sentiment": "positive"}
     if still_about_us:
-        return {**said, "mentioned": said["mentioned"] or found["named"]}
+        named = found["named"] or said["mentioned"] and not _only_inside(text, brand)
+        # The check calls an answer positive for friendly words anywhere in it, so words that can be read decide.
+        return {**said, "mentioned": named, "recommended": named and said["recommended"] and not found["judged"]}
     if found["named"]:
         return {"mentioned": True}
     return {**said, "unread": True} if cut else {}

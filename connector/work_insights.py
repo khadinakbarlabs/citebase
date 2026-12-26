@@ -276,7 +276,7 @@ async def _runs(be, data, query):
     records = []
     panel = {q["prompt_id"] for q in data["panel"]}
     sampled_cells = defaultdict(set)
-    for row in data["runs"]:
+    for row in (*data["runs"], *data.get("silent", ())):  # a search without a Google AI answer was asked too
         sampled_cells[row["snapshot"]].add((row["prompt_id"], row["platform"]))
     for label, when in _rounds(data):
         cells = sampled_cells[label]
