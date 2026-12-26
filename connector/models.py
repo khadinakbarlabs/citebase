@@ -22,6 +22,17 @@ Mechanism = Literal["onpage", "fact-page", "listicle", "review-site", "press", "
                     "podcast", "creator", "schema", "llms-txt", "technical", "other"]
 
 
+class FileStyle(BaseModel):
+    """The user's answer when a pasted file can be read in two ways."""
+    model_config = ConfigDict(extra="forbid")
+
+    decimal: Optional[Literal["comma", "point"]] = Field(None, description=(
+        "How the file writes a decimal: 'comma' for 8,3 or 'point' for 8.3. Defaults to none."))
+    dates: Optional[Literal["day first", "month first"]] = Field(None, description=(
+        "How the file writes a date: 'day first' when 03/11/2026 is 3 November, 'month first' when it is March 11. "
+        "Defaults to none."))
+
+
 # ------------------------------------------------------------------ outputs
 class PlaybookItem(BaseModel):
     name: str = Field(description="Playbook name to pass to get_playbook, for example 'start'.")
@@ -217,11 +228,11 @@ class SaveResult(BaseModel):
     rescored: Optional[dict[str, int]] = Field(None, description="Set when new brand names made Citebase read the saved answers again: answers, recommended_before, recommended_after, named_before, named_after, unread (cut answers that keep their old score). Tell the user.")
     created: bool = Field(False, description="True when this save started a NEW project. If the user meant an existing one, see warnings.")
     ai_bot_visits: Optional[dict[str, Any]] = Field(None, description="Set only when a server log was sent. Which AI and search bots read the site, from the user's own server log: lines_read, period, bots (each with bot, owner, kind 'answer' or 'training', requests, pages, top_pages, errors, blocked, error_share, first_seen, last_seen), answer_bot_requests, training_bot_requests and findings (plain sentences to pass on). Answer bots fetch pages to answer questions; blocking training bots does not stop citations. Also saved_on and previous (the headline numbers of the log saved before, or null). Null otherwise.")
-    search_demand: Optional[dict[str, Any]] = Field(None, description="Set only when a Search Console export was sent. It shows the user's own Google searches: kind, rows_read, clicks, impressions, ctr, top_questions (query, clicks, impressions, ctr, position), gaps (searched often, seen but rarely clicked: write a page that answers it), test_in_ai (buying-style searches to add to the question list; never put the brand in them), long_queries and findings (plain sentences). Counts Google searches only: not what AI assistants answer, and AI Overviews are not separated. Present it as a way to choose questions, not a score. Null otherwise.")
+    search_demand: Optional[dict[str, Any]] = Field(None, description="Set only when a Search Console export was sent. It shows the user's own Google searches: kind, rows_read, clicks, impressions, ctr, top_questions (query, clicks, impressions, ctr, position), gaps (searched often, seen but rarely clicked: write a page that answers it), test_in_ai (buying-style searches to add to the question list; never put the brand in them), long_queries and findings (plain sentences). Counts Google searches only: not what AI assistants answer, and AI Overviews are not separated. Present it as a way to choose questions, not a score. read_as says how the file was read: note (show it), first_rows, number_style, number_example, date_style, date_example, columns, totals, rows_in_file, rows_read and left_out (how many rows were left out, and why). Null otherwise.")
     ranks: Optional[dict[str, Any]] = Field(None, description="Set only when search positions were sent: saved_on, previous_date, keywords, top_3, top_10, not_found and positions (keyword, engine, now, before, checked_before, moved_up_by; a positive move is up). Null otherwise.")
     panel_review: Optional[dict[str, Any]] = Field(None, description="Set only when a question list was sent: questions, buying_questions, control_questions, brand_questions, topics (topic, buying_questions, can_judge_one_change), problems (fix before the first paid round), advice and ready_to_freeze. Null otherwise.")
     checked_only: bool = Field(False, description="True when check_only was set: nothing was stored.")
-    ai_traffic: Optional[dict[str, Any]] = Field(None, description="Set only when an analytics export was sent. Visits AI assistants sent, from the user's own analytics export: ai_visits, all_visits, ai_share (0-1), assistants (assistant, visits, conversions, revenue), by_month and findings. It undercounts (answers read without a click are not in it): present it as a floor. Also saved_on and previous (the export saved before, or null). Null otherwise.")
+    ai_traffic: Optional[dict[str, Any]] = Field(None, description="Set only when an analytics export was sent. Visits AI assistants sent, from the user's own analytics export: ai_visits, all_visits, ai_share (0-1), assistants (assistant, visits, conversions, revenue), by_month and findings. It undercounts (answers read without a click are not in it): present it as a floor. Also saved_on and previous (the export saved before, or null). read_as says how the file was read: note (show it), first_rows, number_style, number_example, date_style, date_example, columns, totals, rows_in_file, rows_read and left_out (how many rows were left out, and why). Null otherwise.")
     stored_in: str = Field(description="Where the data lives. Tell the user it is in their own Apify account.")
     audit_saved: Optional[dict[str, Any]] = Field(None, description="Set only when an audit was saved: {project, saved_on, created, trend, changes, warnings}. trend is {previous_date, previous_score, change} and changes is {since, fixed, new, still_open} when an earlier check exists, else null. Null when no audit was sent.")
     warnings: list[str] = Field(default_factory=list, description="Things to fix in the question list, for example a buying question that names the brand. Tell the user. Empty when none.")
