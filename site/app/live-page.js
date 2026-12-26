@@ -65,12 +65,17 @@
     async function read() {
       error.textContent = '';
       if (!view) body.replaceChildren(h('p', { class: 'muted', text: 'Reading the page as it is now…' }));
+      // Reading changes nothing, so the window is not held: it can be closed at any moment.
+      var focused = document.activeElement === main;
+      main.disabled = true; main.textContent = 'Looking…';
       try {
-        var next = await win.hold(main, 'Looking…', o.look);
-        show(next);
+        var next = await o.look();
+        if (win.el.isConnected === false) return;
+        main.disabled = false; show(next);
         if (lost && !next.already) error.textContent = 'It did not arrive. You can send it again.';
         lost = false;
-      } catch (e) { if (!view) body.replaceChildren(); again(e, 'Try again'); }
+      } catch (e) { main.disabled = false; if (!view) body.replaceChildren(); again(e, 'Try again'); }
+      if (focused && win.el.isConnected !== false) main.focus();
     }
     async function send() {
       var extra = { seen: view.seen, confirm: true };
@@ -98,7 +103,7 @@
     if ((r.left || []).length) open_.push('The ' + r.left.join(' and ') + (r.left.length > 1 ? ' are' : ' is') + ' not on the page yet. Add ' + (r.left.length > 1 ? 'them' : 'it') + ' by hand, then mark this to-do as done.');
     if (open_.length) return void CB.flows.dialog('Not everything changed', h('div', {}, open_.map(function (text) { return h('p', { text: text }); })), [{ label: 'Close' }]);
     var saved = r.action_recorded !== false;
-    CB.toast(r.undone ? 'The old words are back.' + (saved ? ' The to-do is open again.' : ' Citebase could not open the to-do again: choose Reopen in To-do.')
+    CB.toast(r.undone ? (r.next || 'The old words are back.') + (saved ? ' The to-do is open again.' : ' Citebase could not open the to-do again: choose Reopen in To-do.')
       : r.already || r.by_hand ? saved ? 'Marked as done.' : 'Citebase could not mark this to-do as done. Mark it in To-do.'
         : (r.next || 'Sent to ' + app + '. The page is updated.') + (saved ? ' The to-do is done.' : ' Citebase could not mark the to-do as done. Mark it in To-do.'), { tone: 'ok', ms: 9000 });
   }

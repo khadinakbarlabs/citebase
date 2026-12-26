@@ -335,23 +335,26 @@ def check_drafts(page, base, call, shot, width):
 def check_webflow(page, base, call, shot, width):
     sent = []
     fix = {"id": "f1", "title": "New pricing title", "page_url": PAGE, "after_title": "Shared inbox pricing for small teams",
-           "after_description": "See what each plan holds.", "page_found": True, "approval_revision": 2, "sent": None}
+           "after_description": "See what each plan holds.", "page_found": True, "approval_revision": 2}
+    look = {"action_id": "f1", "page_url": PAGE, "live": True, "notes": [], "already": False, "changed": "", "seen": "one", "fields": [
+        {"key": "search_title", "label": "Search title", "now": "Pricing", "new": fix["after_title"], "same": False},
+        {"key": "search_description", "label": "Search description", "now": "", "new": fix["after_description"], "same": False}]}
     article = {"id": "a1", "title": "How to choose a shared inbox", "slug": "choose-shared-inbox", "version": 1, "approved": False, "sent": None}
-    fix_state, article_state = dict(fix), dict(article)
+    fixes, article_state = [fix], dict(article)
 
     def webflow(route):
         asked = route.request.post_data_json
         action = asked["action"]
-        if action not in {"status", "fixes", "articles"}:
+        if action not in {"status", "fixes", "articles", "fix_look"}:
             sent.append((action, asked.get("confirm")))
         if action == "send_fix":
-            fix_state["sent"] = {"status": "saved_in_webflow"}
+            fixes.clear()
         if action == "article_approve":
             article_state["approved"] = True
         if action == "article_send":
             article_state["sent"] = {"status": "draft_in_webflow"}
         route.fulfill(json={"status": {"configured": True, "connected": True, "site": "Mail Otter", "collection": "Blog", "log": []},
-                            "fixes": {"fixes": [fix_state]}, "articles": {"articles": [article_state]},
+                            "fixes": {"fixes": fixes, "sent": []}, "fix_look": look, "articles": {"articles": [article_state]},
                             "send_fix": {"next": "Saved in Webflow. Publish your site in Webflow to make it live."},
                             "article_approve": {}, "article_send": {"next": "Saved as a draft in Webflow. It is not live."}}[action])
 
@@ -376,11 +379,11 @@ def check_webflow(page, base, call, shot, width):
         page.keyboard.press("Escape")
         expect(ask).to_have_count(0)
         # Both clicks in one step of the page, so the second one is early on the slowest computer too.
-        opener.evaluate("""(opener, label) => {
+        opener.evaluate("""opener => {
             opener.click();
             const asked = [...document.querySelectorAll('dialog[open]')].at(-1);
-            [...asked.querySelectorAll('button')].find(button => button.textContent === label).click();
-        }""", confirm)
+            [...asked.querySelectorAll('button')].at(-1).click();
+        }""")
         page.wait_for_timeout(100)
         assert sent == [], sent
         expect(ask).to_be_visible()

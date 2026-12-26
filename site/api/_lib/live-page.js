@@ -109,18 +109,19 @@ async function reopen(work, receipt, note) {
 }
 
 const LOG_SIZE = 30;
-/** Where an app keeps what it sent: one receipt per to-do with the old words, and the list of recent sends. */
-function records(api, base, project, app) {
+/** Where an app keeps what it sent: one receipt per to-do with the old words, and the list of recent sends.
+ *  own: {log, remember} of an app whose list has its own shape. */
+function records(api, base, project, app, own) {
   const receiptKey = id => base + 'p.' + project + '.' + app + '.fix.' + id, logKey = base + 'p.' + project + '.' + app + '.log';
-  const log = async () => { const saved = await api(logKey); return Array.isArray(saved?.items) ? saved.items : []; };
-  const remember = async entry => { await api(logKey, {method: 'PUT', body: {items: [{...entry, at: new Date().toISOString()}, ...await log()].slice(0, LOG_SIZE)}}); };
+  const log = own?.log || (async () => { const saved = await api(logKey); return Array.isArray(saved?.items) ? saved.items : []; });
+  const remember = own?.remember || (async entry => { await api(logKey, {method: 'PUT', body: {items: [{...entry, at: new Date().toISOString()}, ...await log()].slice(0, LOG_SIZE)}}); });
   return {log, remember, receipt: id => api(receiptKey(id)), keep: (id, value) => api(receiptKey(id), {method: 'PUT', body: value || {}}),
     logged: (value, kind) => after(() => remember({kind, action_id: value.action_id, title: value.title, undo: kind === 'fix', ...value.shown}))};
 }
 const notTaken = (saved, fields) => fields.filter(f => saved[f.key] !== undefined && !same(saved[f.key], f.next)).map(f => f.label);
 
 /** The look at an approved fix and, with body.send, the change itself. o: {app, item, receipt, records, work, fields, notes, shown, live,
- *  old: raw words now of an earlier receipt's fields, extra: what the receipt also keeps, ready(): last check, write(fields): the raw words saved, by key}. */
+ *  old: raw words now of an earlier receipt's fields, extra: what the receipt also keeps, next: what the person does after it, said and noted, ready(): last check, write(fields): the raw words saved, by key}. */
 async function fix(o, body, send) {
   const {app, item, receipt, fields, work} = o, now = {...o.old, ...Object.fromEntries(fields.map(f => [f.key, f.now]))};
   // An earlier send without an answer did arrive when its words are on the page.
@@ -144,7 +145,8 @@ async function fix(o, body, send) {
   await o.records.logged(next, 'fix');
   const ignored = notTaken(saved, chosen);
   const left = ['title', 'description'].filter(k => item['after_' + k] && !fields.some(f => f.kind === k && (chosen.includes(f) || same(f.now, f.next))));
-  return {...o.extra.shown, ignored, left, action_recorded: !ignored.length && !left.length && await finish('Sent to ' + app + ' on ' + today() + '.')};
+  return {...o.extra.shown, ...(o.next ? {next: 'Saved in ' + app + '. ' + o.next} : {}), ignored, left,
+    action_recorded: !ignored.length && !left.length && await finish('Sent to ' + app + ' on ' + today() + '.' + (o.next ? ' ' + o.next : ''))};
 }
 const canUndo = (app, receipt) => {
   if (!receipt?.fields?.length) throw new Halt(409, 'Citebase did not keep the old words of this change. Change it in ' + app + ' by hand.');
@@ -164,7 +166,7 @@ async function undo(o, body, send) {
   }
   await after(() => o.records.keep(receipt.action_id, {...receipt, status: 'undone', undone_at: new Date().toISOString()}));
   await o.records.logged(receipt, 'undo');
-  return {undone: true, ignored: [], action_recorded: await after(() => reopen(o.work, receipt, 'The old words were put back in ' + app + ' on ' + today() + '.'))};
+  return {undone: true, ...(o.next && !view.already ? {next: 'The old words are back in ' + app + '. ' + o.next} : {}), ignored: [], action_recorded: await after(() => reopen(o.work, receipt, 'The old words were put back in ' + app + ' on ' + today() + '.'))};
 }
 
 // A new draft that is on its way: a second press waits this long for the first answer. A site's clock may be this wrong.

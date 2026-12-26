@@ -21,7 +21,7 @@
   function sentLabel(sent) {
     if (!sent) return '';
     return ({ saved_in_webflow: 'Sent to Webflow', draft_in_webflow: 'Draft in Webflow', published: 'Published',
-      sending: 'Sending…', outcome_unknown: 'Not confirmed. Check Webflow.' })[sent.status] || sent.status;
+      sending: 'We don’t know if it arrived.', outcome_unknown: 'We don’t know if it arrived.', publish_unknown: 'We don’t know if it is live.' })[sent.status] || sent.status;
   }
 
   /* ---------- server calls ---------- */
@@ -30,7 +30,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json().catch(function () { return {}; });
-    if (!response.ok && !(action === 'status' && data.configured === false)) throw Object.assign(Error(data.error || 'Webflow is unavailable.'), { store: data.store });
+    if (!response.ok && !(action === 'status' && data.configured === false)) throw Object.assign(Error(data.error || 'Webflow is unavailable.'), { store: data.store, data: data });
     return data;
   }
   var cached = {};
@@ -49,11 +49,8 @@
     return b;
   }
   // Asks first, in the same kind of window as WordPress: it says exactly what will happen and only its own button does it.
-  // The window opens under the pointer, so a click in its first moment is the second half of a double-click and is ignored.
   // Focus starts on Cancel: Tab then Enter confirms, Esc closes. run(close) closes the window itself once the change is made,
   // so a list that cannot be read again afterwards never invites a second send.
-  var SETTLE_MS = 700;
-  function tooSoon(openedAt, clickedAt) { return clickedAt - openedAt < SETTLE_MS; }
   function ask(title, nodes, label, run, word) {
     var h = CB.h, error = h('div', { class: 'form-err', role: 'alert' });
     var win = CB.flows.dialog(title, h('div', { class: 'form' }, nodes, error), [{ label: 'Cancel', ghost: true },
@@ -61,36 +58,29 @@
         error.textContent = '';
         try { await win.hold(btn, word || 'Sending…', function () { return run(close); }); } catch (e) { error.textContent = e.message; }
       } }], { wide: true });
-    var openedAt = performance.now();
-    // mousedown too: it would take focus off Cancel and select the words under the pointer.
-    ['mousedown', 'click'].forEach(function (type) {
-      win.el.addEventListener(type, function (e) {
-        if (tooSoon(openedAt, e.timeStamp)) { e.preventDefault(); e.stopImmediatePropagation(); }
-      }, true);
-    });
+    CB.livePage.guard(win);
     win.foot.firstElementChild.focus();
     return win;
   }
-  // The page and its new words, as they will be sent.
-  function fixFacts(f) {
-    return [CB.workUI.kit.details([['Page', f.page_url], ['New title', f.after_title], ['New description', f.after_description]]),
-      CB.h('p', { class: 'muted', text: 'This saves the change in Webflow. It goes live when you publish your site there.' })];
+  // A change to a page: the shared window shows what the page says now next to the new words, and sends only what was seen.
+  function pageChange(project, id, undo, onDone) {
+    var server = function (action, extra) { return call(project, action, extra); };
+    return CB.livePage[undo ? 'undoWindow' : 'fixWindow']('Webflow', server, id, onDone, { send: 'send_fix',
+      where: 'This saves the change in Webflow. It goes live when you publish your site there.' + (undo ? ' The to-do goes back on your list.' : '') });
   }
   function field(label, control) { return CB.h('label', { class: 'wf-field' }, CB.h('span', { text: label }), control); }
 
-  /* ---------- 'Send to Webflow' on an approved fix (Actions list) ---------- */
+  /* ---------- 'Send to Webflow' on an approved fix, Undo on a sent one (To-do) ---------- */
   function fixButton(project, item, refresh) {
-    if (!CB.hasProjectWork || CB.demo || item.status !== 'approved' || !(item.after_title || item.after_description) || !item.page_url) return null;
-    var h = CB.h, slot = h('span', { class: 'wf-inline' });
+    if (!CB.hasProjectWork || CB.demo || ['approved', 'done'].indexOf(item.status) < 0 || !(item.after_title || item.after_description) || !item.page_url) return null;
+    var slot = CB.h('span', { class: 'wf-inline' });
     status(project).then(function (state) {
       if (!state || !state.connected || !state.site) return;
-      slot.append(button('Send to Webflow', function () {
-        ask('Change this page in Webflow?', fixFacts(item), 'Send to Webflow', async function (close) {
-          var r = await call(project, 'send_fix', { action_id: item.id, approval_revision: item.approval_revision, confirm: true });
-          close(); CB.toast(r.next, { tone: 'ok' }); status(project, true);
-          if (refresh) refresh();
-        });
-      }));
+      var undo = item.status === 'done';
+      if (undo && !(state.undo || {})[item.id]) return;
+      slot.append(button(undo ? 'Undo' : 'Send to Webflow', function () {
+        pageChange(project, item.id, undo, function () { status(project, true); if (refresh) refresh(); });
+      }, undo));
     });
     return slot;
   }
@@ -114,22 +104,22 @@
 
     async function loadFixes() {
       fixes.replaceChildren(h('p', { class: 'wf-hint', text: 'Loading approved fixes…' }));
-      var list = (await call(project, 'fixes')).fixes;
+      var data = await call(project, 'fixes'), list = data.fixes, sent = data.sent || [];
+      var changed = function (r) { status(project, true); told(r.next || 'Done.'); showFixes(); };
       fixes.replaceChildren();
-      if (!list.length) { fixes.append(h('p', { class: 'wf-hint', text: 'No approved title or description changes yet. Approve them in To-do first.' })); return; }
+      if (!list.length) { fixes.append(h('p', { class: 'wf-hint', text: 'No approved title or description changes yet. Approve them in To-do first.' })); }
       list.forEach(function (f) {
         var row = h('div', { class: 'wf-row' }, h('b', { text: f.title }), h('p', { class: 'wf-hint', text: f.page_url }),
           f.after_title ? h('p', { text: 'New title: ' + f.after_title }) : null,
           f.after_description ? h('p', { text: 'New description: ' + f.after_description }) : null);
-        if (f.sent) row.append(h('p', { class: 'wf-state', text: sentLabel(f.sent) }));
-        else if (!f.page_found) row.append(h('p', { class: 'wf-hint', text: 'Citebase cannot find this page in your Webflow site.' }));
-        else row.append(button('Send to Webflow', function () {
-          ask('Change this page in Webflow?', fixFacts(f), 'Send to Webflow', async function (close) {
-            var r = await call(project, 'send_fix', { action_id: f.id, approval_revision: f.approval_revision, confirm: true });
-            close(); told(r.next); showFixes();
-          });
-        }));
+        if (!f.page_found) row.append(h('p', { class: 'wf-hint', text: 'Citebase cannot find this page in your Webflow site.' }));
+        else row.append(button('Send to Webflow', function () { pageChange(project, f.id, false, changed); }));
         fixes.append(row);
+      });
+      sent.forEach(function (f) {
+        fixes.append(h('div', { class: 'wf-row' }, h('b', { text: f.title }), h('p', { class: 'wf-hint', text: f.page_url }),
+          h('p', { class: 'wf-state', text: 'Sent to Webflow ' + CB.day(f.at) }),
+          h('div', { class: 'actions' }, button('Undo', function () { pageChange(project, f.action_id, true, changed); }, true))));
       });
     }
     async function loadArticles() {
@@ -154,8 +144,10 @@
       else if (!a.sent) acts.append(button('Send as draft', function () {
         ask('Send this article to Webflow?', [h('p', { text: '“' + a.title + '”' }),
           h('p', { class: 'muted', text: 'It arrives in Webflow as a draft. It is not live until you publish it.' })], 'Send as draft', async function (close) {
-          var r = await call(project, 'article_send', { id: a.id, version: a.version, confirm: true });
-          close(); told(r.next); showArticles(); status(project, true);
+          var said;
+          try { said = (await call(project, 'article_send', { id: a.id, version: a.version, confirm: true })).next; }
+          catch (e) { if (!(e.data && e.data.lost)) throw e; said = e.message; } // the row then has one button, and it looks
+          close(); told(said); showArticles(); status(project, true);
         });
       }));
       else if (a.sent.status === 'draft_in_webflow') {
@@ -163,10 +155,17 @@
         acts.append(h('label', { class: 'wf-tick' }, tick, h('span', { text: 'Yes, make this article live on my website now' })),
           button('Publish', async function () {
             if (!tick.checked) { say('Tick the box first if you want this article live.'); return; }
-            await call(project, 'article_publish', { id: a.id, version: a.version, confirm: true, publish_live: true });
+            try { await call(project, 'article_publish', { id: a.id, version: a.version, confirm: true, publish_live: true }); }
+            catch (e) { if (e.data && e.data.lost) await showArticles(); throw e; }
             say('Published. It is now live on your website.'); status(project, true); await showArticles();
           }, false, say));
       }
+      else if (['sending', 'outcome_unknown', 'publish_unknown'].indexOf(a.sent.status) >= 0) acts.append(button('Look in Webflow', async function () {
+        var publishing = a.sent.status === 'publish_unknown', r = await call(project, 'article_find', { id: a.id, version: a.version });
+        told(r.status === 'published' ? 'It arrived. The article is live on your website.' : publishing ? 'It is not live yet. You can publish it again.'
+          : r.found ? 'It arrived. The article is a draft in Webflow.' : 'It is not in Webflow. You can send it again.');
+        status(project, true); await showArticles();
+      }, false, say));
       return row;
     }
     async function edit(id) {
@@ -260,5 +259,5 @@
 
   // True when Webflow is signed in and a site is chosen (the same rule the "Send to Webflow" button uses).
   function isConnected(project) { return status(project).then(function (state) { return state.unchecked ? null : !!(state.connected && state.site); }, function () { return null; }); }
-  CB.webflowUI = { SETTLE_MS: SETTLE_MS, tooSoon: tooSoon, manage: manage, fixButton: fixButton, isConnected: isConnected, sendDialog: sendDialog, status: webflowStatus, sentLabel: sentLabel };
+  CB.webflowUI = { manage: manage, fixButton: fixButton, isConnected: isConnected, sendDialog: sendDialog, status: webflowStatus, sentLabel: sentLabel };
 })();

@@ -28,7 +28,7 @@ function page(answers) {
       windows.push(win);
       return win;
     }}};
-  const context = {window: {CB}, performance: {now: () => clock.now}, location: {},
+  const context = {window: {CB}, performance: {now: () => clock.now}, location: {}, document: {},
     fetch: async (url, request) => {
       const body = JSON.parse(request.body);
       const reply = body.action === 'status' && !answers.status ? {configured: true, connected: true, site: {matches: true}, undo: answers.undo || {}} : answers.reply(body);
@@ -219,4 +219,19 @@ test('a draft whose answer got lost: one button looks for that very draft, and s
   await ui.press(); await ui.press();
   assert.equal(ui.got[0].post_id, 41);
   assert.equal(ui.last().closed, true);
+});
+
+test('while it only reads the page the window can be closed, and a late answer does nothing', async () => {
+  const ui = page({reply: () => LOOK}), slot = ui.CB.wordpressUI.fixButton('shop', item, () => {});
+  await settle();
+  const {dialog} = ui.CB.flows, held = [];
+  ui.CB.flows.dialog = (...args) => { const win = dialog(...args), hold = win.hold; win.hold = (btn, word, work) => { held.push(word); return hold(btn, word, work); }; return win; };
+  let answer;
+  const server = () => new Promise(resolve => { answer = resolve; });
+  ui.CB.livePage.fixWindow('WordPress', server, ID, () => {});
+  assert.deepEqual([held, ui.main().textContent, ui.main().disabled], [[], 'Looking…', true], 'nothing is being saved, so nothing holds the window');
+  ui.last().close(); ui.last().el.isConnected = false;
+  answer(LOOK); await settle();
+  assert.doesNotMatch(ui.words(), /Old/);
+  assert.ok(slot);
 });

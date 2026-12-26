@@ -36,7 +36,7 @@ function page(answers, before) {
       const [status, reply] = Array.isArray(answer) ? answer : [200, answer];
       return {ok: status < 400, status, json: async () => reply};
     }};
-  for (const file of ['connect-steps', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'webflow', 'wordpress', 'replies', 'connections']) {
+  for (const file of ['connect-steps', 'live-page', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'webflow', 'wordpress', 'replies', 'connections']) {
     runInNewContext(readFileSync(join(__dirname, '../../site/app', file + '.js'), 'utf8'), context, {filename: file + '.js'});
   }
   CB.connectSteps.confirmDisconnect = (app, run) => disconnects.push(run);
