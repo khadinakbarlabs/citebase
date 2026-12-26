@@ -22,6 +22,7 @@
        send     (values, over, tries) => the reply. over: the saved version this one comes after, {} for a new one
        tidy     optional: values the way the engine keeps them, such as a small-letter email address
        ignore   optional: fields the engine fills in itself
+       filled   optional: fields the engine fills in when they are left empty
        already  optional: what to say when a new one turns out to be saved before
        handsBack  the engine answers a new one that was saved before with that earlier version, not with a refusal }
      words: gives the keeper of the window's words (typed.js). Gives {save(), over(record), wasSaved(), goOnFrom(record)}.
@@ -32,7 +33,8 @@
     const now = () => { const all = Object.assign({}, ...record.forms.map(form => form.now())); return record.tidy ? record.tidy(all) : all; };
     let start = now();
     const names = Object.keys(start).filter(name => !(record.ignore || []).includes(name));
-    const same = (a, b) => names.every(name => equal(a[name], b[name]));
+    const filled = record.filled || [];
+    const same = (a, b) => names.every(name => equal(a[name], b[name]) || filled.includes(name) && equal(a[name], ''));
     const mine = saved => keeper().tries().some(sent => same(sent, saved));
     const part = reply => record.name ? reply[record.name] : reply;
     const whole = saved => record.name ? {[record.name]: saved} : saved;

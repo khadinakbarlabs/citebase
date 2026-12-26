@@ -59,14 +59,14 @@ test('the privacy page names every app the dashboard can connect, with what stay
   const connected = readdirSync(join(__dirname, '../site/api')).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3)).filter(f => !service.includes(f)).sort();
   assert.deepEqual(connected, Object.keys(named));
   for (const name of [...Object.values(named), 'IndexNow']) assert(privacy.includes(name), name);
-  assert.match(privacy, /Last updated: 25 December 2026/);
+  assert.match(privacy, /Last updated: 27 December 2026/);
   assert.match(privacy, /Limited Use requirements/);
 });
 
 test('the privacy page says what each permission allows, as the code asks for it', () => {
   // [the file, the permission it must still ask for, what the page says about it]
   const facts = [
-    ['site/api/microsoft.js', "scope:'offline_access Mail.Send Mail.Read User.Read'", 'Microsoft’s permission covers reading all your mail'],
+    ['site/api/microsoft.js', "scope:'offline_access Mail.Send Mail.ReadWrite User.Read'", 'Microsoft’s permission covers reading all your mail and changing it'],
     ['site/api/_lib/bing-webmaster.js', "SCOPE = 'webmaster.read'", 'Bing Webmaster Tools (read only)'],
     ['site/api/_lib/shopify-auth.js', "SCOPES = 'write_products,write_content'", 'does not ask for customers or orders'],
     ['site/api/webflow.js', "SCOPES='sites:read pages:read pages:write cms:read cms:write'", 'saved as a draft'],

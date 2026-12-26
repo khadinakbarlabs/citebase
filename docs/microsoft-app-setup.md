@@ -5,7 +5,7 @@ This turns on the **Outlook** card on the Connections page. Once it is on, your 
 - send the outreach emails they approve from their own Outlook or Microsoft 365 address, and
 - see replies to those emails on the Outreach page.
 
-Citebase only asks Microsoft for four things: stay signed in (`offline_access`), send mail (`Mail.Send`), read mail (`Mail.Read`, used only to find replies to emails Citebase sent) and see the account's email address (`User.Read`). Microsoft does not charge for this and there is no paid security review.
+Citebase only asks Microsoft for four things: stay signed in (`offline_access`), send mail (`Mail.Send`), make and read mail (`Mail.ReadWrite`: Microsoft needs it to make the email that is sent, and it is used to find replies to emails Citebase sent) and see the account's email address (`User.Read`). Microsoft does not charge for this and there is no paid security review.
 
 Until you finish these steps the Outlook card says **Not available** and nothing else changes.
 
@@ -44,8 +44,8 @@ On the app's **Overview** page, copy **Application (client) ID**. Keep it for St
 
 1. In the left menu, open **API permissions**.
 2. **User.Read** is usually already there. Click **+ Add a permission** → **Microsoft Graph** → **Delegated permissions**.
-3. Tick **offline_access**, **Mail.Send** and **Mail.Read** (use the search box). Click **Add permissions**.
-4. Check that the list shows exactly these four, all "Delegated": `offline_access`, `Mail.Send`, `Mail.Read`, `User.Read`.
+3. Tick **offline_access**, **Mail.Send** and **Mail.ReadWrite** (use the search box). Click **Add permissions**.
+4. Check that the list shows exactly these four, all "Delegated": `offline_access`, `Mail.Send`, `Mail.ReadWrite`, `User.Read`.
 5. Do **not** add anything else. Do not use "Application" permissions. You do not need to click "Grant admin consent": each customer approves for themselves when they connect.
 
 ## Step 6: Fill in branding

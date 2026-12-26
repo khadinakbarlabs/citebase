@@ -88,7 +88,10 @@ test('send step never unlocks before approval, a verified contact and a connecte
   const approved = {outcome: 'new', draft: draft(true), citationVerified: true};
   assert.equal(M.sendStep({outcome: 'new'}, {gmail: true}).state, 'none');
   assert.equal(M.sendStep(waiting, {gmail: true}).state, 'locked');
-  assert.equal(M.sendStep({...approved, citationVerified: false}, {gmail: true}).state, 'by-hand');
+  assert.equal(M.sendStep({...approved, citationVerified: false}, {gmail: true}).state, 'confirm');
+  assert.match(M.sendStep({...approved, citationVerified: false, email: 'jo@site.example'}, {gmail: true}).reason, /jo@site\.example/);
+  // Handed to a mailbox without a clear answer: never offered as ready to send.
+  assert.equal(M.sendStep({...approved, draft: {...approved.draft, handoff: 'unconfirmed'}}, {gmail: true}).state, 'unsure');
   assert.equal(M.sendStep(approved, {gmail: false, outlook: null}).state, 'connect');
   assert.equal(M.sendStep(approved, {}).state, 'connect');
   // A check that failed is not "not connected": nobody is asked to connect a mailbox that may be connected.
@@ -99,6 +102,19 @@ test('send step never unlocks before approval, a verified contact and a connecte
   assert.equal(M.sendStep(approved, {gmail: false, outlook: true}).label, 'Send from Outlook');
   assert.equal(M.sendStep({...approved, suppressed: true}, {gmail: true}).state, 'stopped');
   assert.equal(M.sendStep({...approved, outcome: 'contacted'}, {gmail: true}).state, 'done');
+});
+
+test('what needs the person comes first and finished emails last', () => {
+  const sites = [{id: 'won', outcome: 'placement_verified'}, {id: 'sent', outcome: 'contacted', draft: draft(true)}, {id: 'none', outcome: 'new'},
+    {id: 'ok', outcome: 'new', draft: draft(true)}, {id: 'yes', outcome: 'new', draft: draft(false)},
+    {id: 'unsure', outcome: 'new', draft: {...draft(true), handoff: 'unconfirmed'}}, {id: 'ask', outcome: 'replied', hold: {reason: 'maybe_stop'}},
+    {id: 'stop', outcome: 'replied', hold: {reason: 'maybe_stop'}, suppressed: true}, {id: 'yes2', outcome: 'new', draft: draft(false)}];
+  assert.deepEqual(plain(M.inOrder(sites)).map(p => p.id), ['ask', 'unsure', 'yes', 'yes2', 'ok', 'none', 'sent', 'won', 'stop']);
+  assert.deepEqual([M.stageOf(sites[5]), M.mainAction(sites[5]).label, M.mainAction(sites[6]).label], ['unsure', 'Check this email', 'Answer this first']);
+  assert.equal(M.pipeline(sites).stages.find(s => s.key === 'approved').count, 1);
+  assert.equal(M.sentToday({sent_today: 3, cap_today: 5}), '3 of 5 emails sent today, all your projects together.');
+  assert.match(M.sentToday({sent_today: 5, cap_today: 5}), /more tomorrow/);
+  assert.equal(M.sentToday(null), '');
 });
 
 test('follow-ups come only from the saved queue', () => {

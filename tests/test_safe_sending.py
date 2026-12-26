@@ -265,7 +265,7 @@ class NobodyKnows(Sending):
                          ("draft_approve", {"version": draft["version"], "expected_revision": row["draft"]["revision"]})):
             with self.assertRaisesRegex(ValueError, "does not know whether the last email"):
                 await self.work(op, prospectId=pid, **data)
-        with self.assertRaisesRegex(ValueError, "already has a mail handoff"):
+        with self.assertRaisesRegex(ValueError, "handed to your mail before"):
             await self.claim(pid, draft)
 
     async def test_the_question_stays_when_the_approval_is_too_old(self):

@@ -118,8 +118,9 @@ test('outreach lists a waiting draft and its panel approves the exact version th
   await settle();
   assert.deepEqual(calls.find(([op]) => op === 'draft_approve'), ['draft_approve', {prospectId: 'p1', version: 'v1', expected_revision: 3}]);
   assert(panel.body.textContent.includes('Approved for this version'));
-  // Added by hand (no verified citation): Citebase cannot send it, so step 2 offers a copy, never a send.
-  assert(byText(panel.body, 'Copy the email'));
+  // Added by hand: the person says that the address is right before anything can be sent.
+  await byText(panel.body, 'Yes, this address is right').fire('click');
+  assert.deepEqual(calls.find(([op]) => op === 'contact_confirm'), ['contact_confirm', {prospectId: 'p1', email: 'editor@site.example', confirm: true}]);
   assert(!calls.some(([op]) => /send/.test(op)));
 });
 

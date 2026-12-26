@@ -3,6 +3,7 @@ const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
 const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const {dispatch}=require('./_lib/google-mail');
+const mail=require('./_lib/mail-send');
 const reporting=require('./_lib/google-reporting');
 const {pageFilter}=reporting;
 const {saveMonths,savedKeys}=require('./_lib/google-months');
@@ -174,10 +175,14 @@ module.exports=async function(req,res){
    if(body.action!=='send'||!token.scope?.split(' ').includes(scopes.gmail))return json(403,{error:'Reconnect Gmail and approve sending this saved draft.'});
    let outcome;
    try{
-    outcome=await dispatch(body.draft,{work,send:async payload=>{await requireActive();return google('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',payload);},
-     save:receipt=>api(base+'p.'+project+'.gmail-receipt.'+receipt.claimId,{method:'PUT',body:receipt})});
-   }catch{return json(409,{error:'Could not confirm an unused handoff for this exact approved draft. Review project activity and your Sent folder.'});}
-   return json(outcome.status==='outcome_unknown'?409:200,outcome);
+    outcome=await dispatch(body.draft,{work,send:async payload=>{
+      // A connection that changed is found out before anything leaves.
+      await requireActive().catch(error=>{throw Object.assign(error,{notSent:true});});
+      return google('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',payload);},
+     save:receipt=>api(base+'p.'+project+'.gmail-receipt.'+receipt.claimId,{method:'PUT',body:receipt}),
+     refuse:refusal=>api(base+'p.'+project+'.gmail-refusal.'+refusal.claimId,{method:'PUT',body:refusal})});
+   }catch(error){return json(...mail.trouble(error));}
+   return json(...mail.reply(outcome));
   }
   const found=service==='gbp'?await business.scan(google,site):await reporting.scan(service,google,site),choices=found.choices;
   await requireActive();

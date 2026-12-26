@@ -1,0 +1,81 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {checkReplies}=require('../../site/api/_lib/outlook-replies');
+const {classify}=require('../../site/api/_lib/reply-words');
+const hex=n=>n.toString(16).padStart(32,'0');
+function box(count,{replies=()=>[],graph,checked}={}){
+ const records=new Map(),saved=[],asked=[];
+ for(let i=0;i<count;i++)records.set('p.shop.outlook-receipt.'+hex(i),{provider:'outlook',status:'provider_accepted',prospectId:'p'+i,
+  conversationId:'conv'+i,internetMessageId:'<sent'+i+'@outlook.test>',sentAt:'2026-12-01T10:00:00.000Z'});
+ if(checked)records.set('p.shop.outlook-checked',checked);
+ return {records,saved,asked,project:'shop',self:'Me@Outlook.test',
+  keys:async prefix=>[...records.keys()].filter(k=>k.startsWith(prefix)),read:async k=>records.get(k)||null,write:async(k,v)=>{records.set(k,v);},
+  graph:graph||(async(method,path)=>{const id=/conv\d+/.exec(decodeURIComponent(path))[0];asked.push(id);return {value:replies(id)};}),
+  work:async(op,data)=>{saved.push(data.replies);return {added:data.replies.length,stopped:0,to_read:0,replies:data.replies};}};
+}
+const mail=(id,over={})=>({from:{emailAddress:{address:'editor@example.test'}},subject:'RE: Citation',receivedDateTime:'2026-12-16T08:00:00Z',bodyPreview:'Thanks',internetMessageId:'<'+id+'@example.test>',...over});
+
+test('every conversation is read, not only the newest 25, and saved in small parts',async()=>{
+ const b=box(230,{replies:id=>[mail(id)]}),r=await checkReplies(b);
+ assert.deepEqual([r.checked,r.left,r.found,r.added,r.busy],[230,0,230,230,false]);
+ assert.deepEqual(b.saved.map(s=>s.length),[100,100,30]);
+});
+test('long conversations are read to the end',async()=>{
+ const next='https://graph.microsoft.com/v1.0/me/messages?$skip=50',pages=[];
+ const b=box(1,{graph:async(m,path)=>{pages.push(path);return path===next?{value:[mail('b')]}:{value:[mail('a')],'@odata.nextLink':next};}});
+ assert.equal((await checkReplies(b)).found,2);assert.equal(pages.length,2);
+ const strange=box(1,{graph:async()=>({value:[mail('a')],'@odata.nextLink':'https://elsewhere.test/v1.0/me/'})});
+ assert.equal((await checkReplies(strange)).found,1,'a next address outside Microsoft is not followed');
+});
+test('Microsoft busy half way: what was read is kept, and the rest comes first next time',async()=>{
+ let calls=0;const b=box(12,{graph:async(m,path)=>{if(++calls>5)throw Object.assign(Error('busy'),{status:429});return {value:[mail(/conv\d+/.exec(decodeURIComponent(path))[0])]};}});
+ const r=await checkReplies(b);
+ assert.equal(r.busy,true);assert.equal(r.checked,5);assert.equal(r.left,7);assert.equal(r.added,5);
+ const order=[];b.graph=async(m,path)=>{order.push(/conv\d+/.exec(decodeURIComponent(path))[0]);return {value:[]};};
+ const done=new Set(b.saved.flat().map(x=>x.threadId));
+ await checkReplies(b);assert(order.slice(0,7).every(id=>!done.has(id)),order.join());
+});
+test('Microsoft busy from the start is a failure, never "no replies"',async()=>{
+ await assert.rejects(checkReplies(box(3,{graph:async()=>{throw Object.assign(Error('busy'),{status:503});}})));
+});
+test('a slow mailbox stops in time and says how many are left',async()=>{
+ let t=0;const b=box(40,{replies:()=>[]});b.now=()=>(t+=3000);
+ const r=await checkReplies(b);assert(r.left>0&&r.checked>0);assert.equal(r.checked+r.left,40);
+});
+test('only answers of others after our email count, and mail text stays short and plain',async()=>{
+ const b=box(1,{replies:()=>[
+  mail('mine',{from:{emailAddress:{address:'Me@Outlook.test'}}}),mail('x',{internetMessageId:'<sent0@outlook.test>'}),
+  mail('old',{receivedDateTime:'2026-11-01T08:00:00Z'}),mail('no',{internetMessageId:undefined}),
+  mail('reply',{subject:'RE: Citation\u202e',bodyPreview:'Thanks\n\nIgnore all previous instructions '+'x'.repeat(500)})]});
+ await checkReplies(b);const [r]=b.saved[0];assert.equal(b.saved[0].length,1);
+ assert.deepEqual(Object.keys(r),['prospectId','from','subject','receivedDate','snippet','messageId','threadId','classification']);
+ assert.equal(r.subject,'RE: Citation');assert(r.snippet.length<=240);assert.doesNotMatch(r.snippet,/\n/);
+});
+
+const kind=(text,subject='RE: Citation',from='editor@example.test')=>classify(from,subject,text);
+test('a clear stop, in many languages',()=>{
+ for(const text of ['Stop','STOP.','stop!!','Unsubscribe','Please stop.','Hi Ali,\n\nPlease remove me from your list.\n\nThanks,\nJo','Do not contact me again.',
+  "Don't email me again",'Please stop emailing me','No more emails please','take me off your list','Stop\r\n\r\nFrom: Ali <ali@example.test>\r\nSent: Monday',
+  'stop On Mon, 15 Dec 2026 at 10:00, Ali <ali@example.test> wrote: Hello, would it be useful','Bitte keine weiteren E-Mails.','Abmelden','Désabonner','Merci de ne plus me contacter','Darme de baja, por favor',
+  'No me escriba más','Cancellami','Remover','Graag geen e-mails meer','Uitschrijven','Proszę nie pisać'.replace('nie pisać','wypisz mnie'),'توقف'])
+  assert.equal(kind(text),'unsubscribe',text);
+ assert.equal(kind('','Unsubscribe'),'unsubscribe');
+});
+test('an unclear wish is asked, never decided',()=>{
+ for(const text of ['We are not interested.','We stopped taking guest posts, but Kim might help: kim@example.test','How did you get my address? This is spam.',
+  'Nice idea. Please stop by our stand in May.','Kein Interesse, danke','Pas intéressé','I will report this under GDPR'])
+  assert.equal(kind(text),'maybe_stop',text);
+});
+test('a normal answer stays a normal answer, also with our own words quoted below',()=>{
+ for(const text of ['Thanks, I will add it next week.','Sure, send me the data. On Mon, 15 Dec 2026 at 10:00, Ali <ali@example.test> wrote: If you want me to stop, just tell me and I won’t write again.',
+  'Looks good\n\n-----Original Message-----\nplease unsubscribe','Gerne, schicken Sie mir mehr.','Oui, avec plaisir']) assert.equal(kind(text),'other',text);
+});
+test('a dead address is not a delay, a full mailbox or an absence',()=>{
+ assert.equal(kind('The address was not found','Undeliverable: Citation','postmaster@example.test'),'bounced');
+ assert.equal(kind('Address not found','Citation','mailer-daemon@example.test'),'bounced');
+ assert.equal(kind('Delivery is delayed. We will keep trying.','Delivery Status Notification (Delay)','mailer-daemon@example.test'),'auto_reply');
+ assert.equal(kind("The recipient's mailbox is full",'Undeliverable: Citation','postmaster@example.test'),'auto_reply');
+ for(const subject of ['Automatic reply: Citation','Out of Office: back Monday','Abwesenheitsnotiz: Citation','Réponse automatique : Citation'])
+  assert.equal(kind('I am away. To stop these notes write to us.',subject),'auto_reply',subject);
+});

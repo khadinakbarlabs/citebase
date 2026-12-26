@@ -129,7 +129,7 @@
  async function mail(project,action,draft,returnTo){
   const response=await fetch('/api/google/',{method:'POST',credentials:'same-origin',headers:{'X-Citebase-Session':'1',Authorization:'Bearer '+CB.token,'Content-Type':'application/json'},body:JSON.stringify({project,service:'gmail',action,draft,return_to:returnTo})});
   const data=await response.json();
-  if(!response.ok)throw Object.assign(Error(data.error||'Gmail is unavailable.'),{store:data.store,expired:data.expired===true});
+  if(!response.ok)throw Object.assign(Error(data.error||'Gmail is unavailable.'),{store:data.store,expired:data.expired===true,answered:true,outcome:data.status,released:data.released===true});
   return data;
  }
  CB.googleUI={panel,emptyHelp,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account!==CB.sessionId()||(active&&!active()))return;CB.connectSteps.leave('gmail',project);location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};

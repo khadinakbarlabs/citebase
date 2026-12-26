@@ -7,12 +7,16 @@ const crypto=require('node:crypto');
 const {trustedPost,actorCredential,googleCallbackCredential}=require('./session');
 const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const outlook=require('./_lib/outlook-mail');
+const replies=require('./_lib/outlook-replies');
+const mail=require('./_lib/mail-send');
+const {savedKeys}=require('./_lib/google-months');
 const signIn=require('./_lib/connect-return');
 const SERVICES={
- outlook:{scope:'offline_access Mail.Send Mail.Read User.Read',need:['Mail.Send','Mail.Read'],back:'/outreach'}
+ // Microsoft lets an app make a message, and take its own unsent one away again, only with Mail.ReadWrite. It includes reading.
+ outlook:{scope:'offline_access Mail.Send Mail.ReadWrite User.Read',need:['Mail.Send','Mail.ReadWrite'],back:'/outreach'}
 };
 const LOGIN='https://login.microsoftonline.com/common/oauth2/v2.0/';
-const MAX_RECEIPTS=200;
+const NOT_ANSWERING='Microsoft is not answering. Try again in a minute.';
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 function crypt(key,binding,value,open=false){
  const buf=open?Buffer.from(value,'base64url'):null;
@@ -24,10 +28,12 @@ function crypt(key,binding,value,open=false){
  return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64url');
 }
 async function request(url,options){
- const res=await fetch(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
- if(!res.ok){await res.body?.cancel();throw Object.assign(Error('Upstream unavailable'),{status:res.status});}
+ const {timeout,readError,...init}=options||{};
+ const res=await fetch(url,{...init,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeout||20000)});
+ // A Citebase rule that says no (400) carries its own sentence for the person.
+ if(!res.ok&&!(readError&&res.status===400)){await res.body?.cancel();throw Object.assign(Error('Upstream unavailable'),{status:res.status});}
  const chunks=[];let size=0;
- for await(const chunk of res.body){size+=chunk.byteLength;if(size>1024*1024)throw Error('Reply too large');chunks.push(chunk);}
+ for await(const chunk of res.body){size+=chunk.byteLength;if(size>4*1024*1024)throw Error('Reply too large');chunks.push(chunk);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 // Granted scopes may come back as "Mail.Send" or "https://graph.microsoft.com/Mail.Send".
@@ -109,7 +115,7 @@ module.exports=async function(req,res){
   try{token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh});}
   catch(error){
    // Only 400 and 401 are Microsoft's own no to this sign-in. Anything else is Microsoft being slow, busy or down.
-   if(error?.status!==400&&error?.status!==401)return json(503,{error:'Microsoft did not answer just now. Try again in a minute.'});
+   if(error?.status!==400&&error?.status!==401)return json(503,{error:NOT_ANSWERING});
    token=null;
   }
   if(!token?.access_token)return json(409,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.',expired:true});
@@ -121,36 +127,50 @@ module.exports=async function(req,res){
   const graph=outlook.client(token.access_token);
   const credential='Bearer '+access;
   const work=async(operation,data)=>{
-   const response=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool:'project_work',arguments:{project,operation,data}})});
-   if(response.ok!==true||!response.result?.result)throw Error('Project unavailable');
+   const response=await request('https://khadinakbar--citebase.apify.actor/run',{method:'POST',timeout:60000,readError:true,headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},body:JSON.stringify({tool:'project_work',arguments:{project,operation,data}})});
+   if(response.ok!==true||!response.result?.result)throw typeof response.error==='string'&&response.error.length<300?mail.plain(response.error):Error('Project unavailable');
    return response.result.result;
   };
+  const own=name=>base+'p.'+project+'.'+name;
+  const put=(kind,record)=>api(own(kind+'.'+record.claimId),{method:'PUT',body:record});
+  const checked=async(op,data)=>{await requireActive();return work(op,data);};
+  const mailbox={work:checked,save:receipt=>put('outlook-receipt',receipt),refuse:refusal=>put('outlook-refusal',refusal),
+   attempt:made=>put('outlook-attempt',made),read:claimId=>api(own('outlook-attempt.'+claimId))};
   if(service==='outlook'&&body.action==='send'){
-   if(token.scope&&!hasAll(token.scope,['Mail.Send']))return json(403,{error:'Reconnect Outlook and approve sending this saved draft.'});
+   if(token.scope&&!hasAll(token.scope,['Mail.Send']))return json(403,{error:'Nothing was sent. Connect Outlook again and allow sending.'});
    let outcome;
-   try{
-    outcome=await outlook.dispatch(body.draft,{work:async(op,data)=>{await requireActive();return work(op,data);},
-     graph:async(...args)=>{await requireActive();return graph(...args);},
-     save:receipt=>api(base+'p.'+project+'.outlook-receipt.'+receipt.claimId,{method:'PUT',body:receipt})});
-   }catch{return json(409,{error:'Could not confirm an unused handoff for this exact approved draft. Review project activity and your Sent Items.'});}
-   return json(outcome.status==='outcome_unknown'?409:200,outcome);
+   // A connection that changed is found out before anything leaves.
+   try{outcome=await outlook.dispatch(body.draft,{...mailbox,
+    graph:async(...args)=>{await requireActive().catch(error=>{throw Object.assign(error,{notSent:true});});return graph(...args);}});}
+   catch(error){return json(...mail.trouble(error));}
+   return json(...mail.reply(outcome));
+  }
+  if(service==='outlook'&&body.action==='look'){
+   const {prospectId,version}=body;
+   if(typeof prospectId!=='string'||!/^[a-f0-9]{64}$/.test(prospectId)||!mail.HEX32.test(version))return json(400,{error:'Open the email again.'});
+   try{return json(200,await outlook.settle({prospectId,version},{...mailbox,graph}));}
+   catch(error){
+    if(error?.code==='GRANT_CHANGED'||error?.userMessage)return json(409,{error:error.message});
+    return json(503,{error:NOT_ANSWERING});
+   }
   }
   if(service==='outlook'&&body.action==='replies'){
-   const prefix='p.'+project+'.outlook-receipt.';
-   const listed=await api('key-value-stores/'+store.id+'/keys?'+new URLSearchParams({prefix,limit:String(MAX_RECEIPTS)}));
-   const keys=(listed?.items||[]).map(i=>i?.key).filter(k=>typeof k==='string'&&k.startsWith(prefix)&&/^[a-f0-9]{32}$/.test(k.slice(prefix.length)));
-   const receipts=(await Promise.all(keys.map(k=>api(base+k)))).filter(r=>r?.provider==='outlook'&&r.status==='provider_accepted');
-   const found=await outlook.findReplies(receipts,graph,conn.address);
-   await requireActive();
-   const saved=await work('outlook_replies_save',{replies:found});
-   return json(200,{checked:receipts.length,found:found.length,added:saved.added||0,replies:saved.replies||[]});
+   try{
+    return json(200,await replies.checkReplies({project,self:conn.address,graph,work:checked,keys:prefix=>savedKeys(api,store.id,prefix),
+     read:name=>api(base+name),write:(name,value)=>api(base+name,{method:'PUT',body:value})}));
+   }catch(error){
+    if(error?.code==='GRANT_CHANGED'||error?.userMessage)return json(409,{error:error.message});
+    if(error?.status===401)return json(409,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.',expired:true});
+    if(error?.status===403)return json(403,{error:'Outlook does not let Citebase read replies. Connect Outlook again and allow it.'});
+    return json(503,{error:NOT_ANSWERING});
+   }
   }
   return json(400,{error:'Unknown action.'});
  }catch(error){
   if(callback)return visit.fail(error);
   if(error?.store)return json(error.status,{error:error.message,store:error.store});
   if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});
-  return json(400,{error:'Could not confirm this Microsoft operation. Check project activity before retrying, or reconnect Outlook.'});
+  return json(503,{error:'Citebase could not finish this. Nothing was sent. Try again in a minute.'});
  }
 };
 module.exports.SERVICES=SERVICES;

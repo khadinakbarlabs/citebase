@@ -506,7 +506,7 @@ async def execute(project, operation, data):
         if operation not in ('outreach_prepare', 'outreach_claim'):
             raise ValueError("Unknown citation outreach operation.")
         if current and current.get('status') != 'released':
-            raise ValueError("This version already has a mail handoff. Check the sender's Sent folder.")
+            raise ValueError("This email was handed to your mail before. Look in your Sent folder, then say here if it went out.")
         row = await outreach.view(store, base, await outreach.require_prospect(store, base, pid))
         draft = row.get('draft') or {}
         evidence = await store.private.get(key + '.citation')

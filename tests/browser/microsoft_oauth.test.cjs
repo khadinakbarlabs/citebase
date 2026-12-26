@@ -36,13 +36,13 @@ test('switched off until every Microsoft setting is present',async()=>{
 
 test('Microsoft sign-in, rotation, one send and reply lookup stay bound to the restricted project',async t=>{
  Object.assign(process.env,ENV);
- let refreshes=0,scope='Mail.Send Mail.Read User.Read profile openid email';
+ let refreshes=0,scope='Mail.Send Mail.ReadWrite User.Read profile openid email';
  const calls=[],work=[];
  t.mock.method(global,'fetch',async(url,opts)=>{
   url=String(url);calls.push(url);
   if(url==='https://login.microsoftonline.com/common/oauth2/v2.0/token'){
    const form=new URLSearchParams(opts.body.toString());
-   assert.equal(form.get('client_secret'),'ms-secret');assert.equal(form.get('scope'),'offline_access Mail.Send Mail.Read User.Read');
+   assert.equal(form.get('client_secret'),'ms-secret');assert.equal(form.get('scope'),'offline_access Mail.Send Mail.ReadWrite User.Read');
    if(form.get('grant_type')==='authorization_code'){assert.match(form.get('code_verifier'),/^[A-Za-z0-9_-]{43}$/);
     return Response.json({refresh_token:'fixture-refresh-0',access_token:'fixture-ms',scope});}
    assert.equal(form.get('refresh_token'),'fixture-refresh-'+refreshes);
@@ -67,7 +67,7 @@ test('Microsoft sign-in, rotation, one send and reply lookup stay bound to the r
  const flow=await post('connect',{return_to:'connections'});
  const url=new URL(flow.data.url);
  assert.equal(url.origin+url.pathname,'https://login.microsoftonline.com/common/oauth2/v2.0/authorize');
- assert.equal(url.searchParams.get('scope'),'offline_access Mail.Send Mail.Read User.Read');
+ assert.equal(url.searchParams.get('scope'),'offline_access Mail.Send Mail.ReadWrite User.Read');
  assert.equal(url.searchParams.get('code_challenge_method'),'S256');
  assert.equal(url.searchParams.get('redirect_uri'),'https://citebase.test/api/microsoft/');
  const state=url.searchParams.get('state'),cookie=flow.headers['Set-Cookie'].split(';')[0];
@@ -86,9 +86,9 @@ test('Microsoft sign-in, rotation, one send and reply lookup stay bound to the r
  refused(await callback('error=access_denied&state='+state),'/app/#/p/site-one/connections?card=outlook&problem=cancelled');
  store='wrong-store';refused(await callback('code=x&state='+state),'/app/#/p/site-one/connections?card=outlook&problem=account');store='store1';
  assert.deepEqual(calls,[],'no code exchange before state and binding pass');
- scope='Mail.Read User.Read';refused(await callback('code=x&state='+state),'/app/#/p/site-one/connections?card=outlook&problem=access');
+ scope='Mail.ReadWrite User.Read';refused(await callback('code=x&state='+state),'/app/#/p/site-one/connections?card=outlook&problem=access');
  assert.equal(records.has(RECORD),false,'a grant without sending is refused');
- scope='https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Mail.Read User.Read';
+ scope='https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Mail.ReadWrite User.Read';
  const done=await callback('code=x&state='+state);
  assert.equal(done.statusCode,303);assert.equal(done.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
  assert.doesNotMatch(JSON.stringify([...records]),/fixture-refresh|owner@contoso/);
@@ -131,6 +131,6 @@ test('an expired Microsoft sign-in asks to reconnect',async t=>{
  for(const answer of [async()=>new Response('{}',{status:503}),async()=>new Response('{}',{status:429}),async()=>{throw new TypeError('fetch failed');}]){
   t.mock.method(global,'fetch',answer);
   r=await post('replies');
-  assert.equal(r.statusCode,503);assert.equal(r.data.error,'Microsoft did not answer just now. Try again in a minute.');
+  assert.equal(r.statusCode,503);assert.equal(r.data.error,'Microsoft is not answering. Try again in a minute.');
  }
 });

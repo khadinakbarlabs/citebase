@@ -105,7 +105,7 @@ test('Gmail needs its own grant and exact approval, sends once and stores its re
   if(url.includes('apify.actor/run')){
    operations++;
    const {operation}=JSON.parse(opts.body).arguments;
-   if(claimed)return Response.json({ok:false});
+   if(claimed)return Response.json({ok:false,error:'This email was handed to your mail before.'},{status:400});
    if(operation==='outreach_claim')claimed=true;
    return Response.json({ok:true,result:{result:{...draft,claimId:'d'.repeat(32)}}});
   }
@@ -123,7 +123,7 @@ test('Gmail needs its own grant and exact approval, sends once and stores its re
  assert.equal((await post('send',{draft:{...draft,body:'Edited'}})).statusCode,409);
  const accepted=await post('send',{draft});assert.equal(accepted.data.messageId,'abcd');
  assert.equal(accepted.data.receiptSaved,true);
- assert.equal((await post('send',{draft})).statusCode,409);assert.equal(sends,1);
+ const again=await post('send',{draft});assert.equal(again.statusCode,409);assert.equal(again.data.error,'This email was handed to your mail before.');assert.equal(sends,1);
 });
 for(const reconnect of [false,true])test('delayed selection cannot restore a legacy grant after '+(reconnect?'reconnect':'disconnect'),async t=>{
  const base={project:reconnect?'second-site':'first-site',service:'gsc'};

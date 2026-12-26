@@ -287,7 +287,7 @@
       { key: 'approve', label: 'Need your OK', value: queue && Array.isArray(queue.to_approve) ? queue.to_approve.length : 0, hot: true },
       { key: 'sent', label: 'Sent', value: sent.length },
       { key: 'replied', label: 'Replied', value: sent.filter(function (p) { return REPLIED.indexOf(p.outcome) >= 0; }).length },
-      { key: 'won', label: 'Link won', value: prospects.filter(function (p) { return p && (p.outcome === 'placement_verified' || p.citationVerified); }).length }
+      { key: 'won', label: 'Link won', value: prospects.filter(function (p) { return p && p.outcome === 'placement_verified'; }).length }
     ];
   }
 

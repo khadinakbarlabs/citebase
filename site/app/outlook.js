@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h;
-  var KINDS = { other: 'Reply', auto_reply: 'Automatic reply', bounced: 'Could not be delivered' };
+  var KINDS = { other: 'Reply', auto_reply: 'Automatic reply', bounced: 'Could not be delivered', unsubscribe: 'Asked to stop', maybe_stop: 'May ask you to stop' };
 
   /* ---------- status logic (pure; covered by tests/browser/outlook_ui.test.cjs) ---------- */
   function status(state) {
@@ -21,7 +21,8 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ project: project, service: 'outlook', action: action }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Object.assign(Error(data.error || 'Outlook is unavailable.'), { store: data.store, expired: data.expired === true });
+    if (!response.ok) throw Object.assign(Error(data.error || 'Outlook is unavailable.'), { store: data.store, expired: data.expired === true,
+      answered: true, outcome: data.status, released: data.released === true });
     return data;
   }
   async function connect(project, active, returnTo) {
@@ -67,8 +68,17 @@
       h('h4', { text: r.from }), h('p', { text: r.subject || '(no subject)' }),
       r.snippet ? h('p', { class: 'work-preview', text: r.snippet }) : null);
   }
+  // What one look for replies found. "No new replies" is said only when every conversation was read.
+  function checkedWords(r) {
+    var many = function (n, one, more) { return n + ' ' + (n === 1 ? one : more); };
+    var words = r.added ? [many(r.added, 'new reply', 'new replies') + ' saved.'] : r.left ? [] : [r.checked ? 'No new replies.' : 'No emails sent from Outlook yet.'];
+    if (r.stopped) words.push(many(r.stopped, 'person', 'people') + ' will get no more emails.');
+    if (r.to_read) words.push(many(r.to_read, 'reply', 'replies') + ' may ask you to stop. Read ' + (r.to_read === 1 ? 'it' : 'them') + ' before you write again.');
+    if (r.left) words.push((r.busy ? 'Outlook stopped answering. ' : '') + many(r.left, 'conversation is', 'conversations are') + ' not read yet. Check again to go on.');
+    return words.join(' ');
+  }
   // Outreach page: saved Outlook replies and a button to check for new ones. Mail text shows as plain text only.
-  function repliesCard(project) {
+  function repliesCard(project, changed) {
     var list = h('div'), note = h('p', { class: 'muted', 'aria-live': 'polite' }), tools = h('div', { class: 'work-buttons' });
     var box = h('section', { class: 'card work-card', 'data-outlook-replies': '' }, h('h3', { text: 'Replies in Outlook' }), note, tools, list);
     var account = CB.sessionId();
@@ -83,8 +93,8 @@
         var result = await call(project, 'replies');
         if (!active()) return;
         show(result.replies);
-        note.textContent = result.added ? result.added + (result.added === 1 ? ' new reply saved.' : ' new replies saved.')
-          : result.checked ? 'No new replies.' : 'No emails sent from Outlook yet.';
+        note.textContent = checkedWords(result);
+        if (result.added && changed) changed();
       } catch (e) { if (active()) note.textContent = e.message; }
       finally { b.disabled = false; }
     }
@@ -117,10 +127,11 @@
   }
 
   CB.outlookUI = {
-    status: status, manage: manage, repliesCard: repliesCard, connect: connect,
+    status: status, checkedWords: checkedWords, manage: manage, repliesCard: repliesCard, connect: connect,
     state: function (project) { return call(project, 'status'); },
     disconnect: function (project) { return call(project, 'disconnect'); },
     send: function (project, draft) { return call(project, 'send', { draft: draft }); },
+    look: function (project, email) { return call(project, 'look', email); },
     replies: function (project) { return call(project, 'replies'); }
   };
 })();

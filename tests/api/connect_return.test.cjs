@@ -61,7 +61,7 @@ global.fetch = async (url, options = {}) => {
   if (url.includes('bing.com')) return reply(granted ? {refresh_token: 'fixture-secret', access_token: 'a'} : {access_token: 'a'});
   if (url.includes('github.com/login')) return reply(granted ? {access_token: 'fixture-secret', refresh_token: 'r', expires_in: 28800} : {error: 'bad_verification_code'});
   if (url.endsWith('github.com/user')) return reply({login: 'octo'});
-  if (url.includes('microsoftonline')) return reply({refresh_token: 'fixture-secret', access_token: 'a', scope: granted ? 'Mail.Send Mail.Read User.Read' : 'User.Read'});
+  if (url.includes('microsoftonline')) return reply({refresh_token: 'fixture-secret', access_token: 'a', scope: granted ? 'Mail.Send Mail.ReadWrite User.Read' : 'User.Read'});
   if (url.includes('graph.microsoft')) return reply({mail: 'owner@shop.example'});
   if (url.includes('slack.com/api')) return reply({ok: true, scope: granted ? 'incoming-webhook' : 'chat:write',
     incoming_webhook: {url: 'https://hooks.slack.com/services/T000/B000/abcdefgh12345678', channel: '#seo'}, team: {name: 'Shop'}});

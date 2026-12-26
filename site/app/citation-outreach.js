@@ -54,9 +54,37 @@
       // Marks this version Sent and sets the follow-up date. It never sends anything.
       async function record(proof) {
         const done = await call('outreach_finish',{...selector,...proof});
-        controls.replaceChildren(h('p',{text:'Marked as sent.' + (done.nextFollowUp ? ' Follow up on ' + (CB.day ? CB.day(done.nextFollowUp) : done.nextFollowUp) + ' if nobody answers.' : '')}));
+        controls.replaceChildren(h('p',{text:'Marked as sent.' + (done.nextFollowUp ? ' Follow up on ' + (CB.day ? CB.day(done.nextFollowUp) : done.nextFollowUp) + ' if nobody answers.' : '')}),
+          ...(proof.sentByMe ? [takeBack()] : []));
         if (changed) changed();
       }
+      // "Yes, it was sent" was a mistake: the email can be sent again.
+      function takeBack() {
+        return action('It was not sent. Undo',async () => {
+          await call('outreach_undo',selector);
+          if (changed) changed();
+          await start();
+        },true);
+      }
+      // Nobody knows if this version went out. Only the person's own Sent folder, or a look in Outlook, can tell.
+      function question(state) {
+        const release = async () => {
+          await call('outreach_release',{...selector,claimId:state.claimId,notSent:true});
+          if (changed) changed();
+          await start();
+        };
+        controls.replaceChildren(h('p',{text:'We don’t know if this email went out. Look in the Sent folder of your mail. Is it there?'}),
+          ...(outlookState?.connected ? [action('Look in Outlook',async () => {
+            const found = await guarded(() => outlook.look(project,selector));
+            if (found.status === 'outcome_unknown') { status.textContent = found.error; return; }
+            if (changed) changed();
+            await start(found.status === 'refused' ? found.error : '');
+          })] : []),
+          action('Yes, it was sent',() => record({claimId:state.claimId,sentByMe:true})),
+          action('No, it did not go out',release,true),
+          h('p',{text:'Until you answer, Citebase does not send this email again.'}));
+      }
+      // Where this version stands now. Gives true when there is nothing left to send.
       async function reconcile() {
         const state = await call('outreach_status',selector);
         if (state.status === 'provider_accepted') {
@@ -67,34 +95,20 @@
         }
         if (state.status === 'sent_by_person') {
           if (state.recorded === false) await record({claimId:state.claimId,sentByMe:true});
-          else controls.replaceChildren(h('p',{text:'You marked this email as sent.'}));
+          else controls.replaceChildren(h('p',{text:'You marked this email as sent.'}),takeBack());
           return true;
         }
-        if (state.status === 'claimed') {
-          controls.replaceChildren(h('p',{text:'This email was handed to your mail app. Look in your Sent folder. Did it go out?'}),
-            action('Yes, it was sent',() => record({claimId:state.claimId,sentByMe:true})),
-            action('Check again',reconcile,true),
-            h('p',{text:'Just pressed Send? Wait a few minutes and check again first. If it did not go out, copy the email above and send it yourself, then press Yes. Citebase will not send this version again.'}));
-          return true;
+        // The mail service said no, and only the opening of the draft was cut short.
+        if (state.status === 'refused') {
+          await call('outreach_release',{...selector,claimId:state.claimId});
+          if (changed) changed();
+          return false;
         }
+        if (state.status === 'claimed') { question(state); return true; }
         return false;
       }
-      if (await reconcile()) return;
-      const prepared = await call('outreach_prepare',selector);
-      const exact = {...selector,to:prepared.to,subject:prepared.subject,body:prepared.body,confirm:true};
-      const gmail = CB.googleUI?.gmail;
-      let state;
-      if (gmail) {
-        try { state = await guarded(() => gmail.status(project)); }
-        catch { status.textContent = 'Gmail connection status is unavailable.'; }
-      }
-      const outlook = CB.outlookUI;
-      let outlookState;
-      if (outlook) {
-        try { outlookState = await guarded(() => outlook.state(project)); }
-        catch { outlookState = null; }
-      }
-      if (!active()) return;
+      const gmail = CB.googleUI?.gmail, outlook = CB.outlookUI;
+      let state, outlookState;
       // The window may be closed before the answer arrives. The page behind it is still brought up to date.
       async function sent(answer) {
         const result = await answer;
@@ -102,44 +116,68 @@
         return result;
       }
       async function attempt(send, provider = 'Gmail') {
-        controls.replaceChildren(h('p',{text:'Preparing your ' + provider + ' handoff…'}));
+        controls.replaceChildren(h('p',{text:'Sending with ' + provider + '…'}));
         try { await send(); }
         catch (err) {
+          if (!active()) return;
           // Refused before the email was handed over: there is nothing to look for, only a sign-in to renew.
           if (err.expired) {
             return controls.replaceChildren(h('p',{text:'Nothing was sent. Your ' + provider + ' sign-in ended.'}),
               action('Sign in to ' + provider + ' again',() => provider === 'Outlook' ? outlook.connect(project,active,'outreach') : gmail.connect(project,active)));
           }
-          controls.replaceChildren(h('p',{text:'Check ' + (provider === 'Outlook' ? 'Outlook Sent Items' : 'Gmail Sent') + ' and the project receipt before taking further action.'}),
-            action('Check handoff status',async () => {
-              if (!await reconcile()) status.textContent = 'No saved handoff was found. Reopen the draft to review it again.';
-            }));
-          status.textContent = err.message || 'The ' + provider + ' response could not be verified.';
+          // A clear no, with its own reason: the reason is what counts, and the draft is open again.
+          const said = (err.answered || err.raw) && err.outcome !== 'outcome_unknown' ? err.message : '';
+          controls.replaceChildren(h('p',{text:said || 'We don’t know if this email went out.'}),action(said ? 'Go back to the email' : 'Look again',() => start()));
+          if (err.outcome === 'outcome_unknown' && changed) changed();
+          // An answer that got lost is looked up at once, so the person sees the question and not a riddle.
+          if (!said) await reconcile().then(known => { if (!known) return start('Nothing was sent. Citebase did not answer. Try again.'); }).catch(() => {});
         }
       }
-      if (state?.connected) {
-        controls.append(action('Send this email to ' + prepared.to,() => attempt(async () => {
-          const result = await guarded(() => sent(gmail.send(project,exact)));
-          if (result.status !== 'provider_accepted' || !result.messageId) throw Error('Gmail acceptance could not be verified.');
-          accepted(result,'Gmail');
-        })));
-      } else if (state?.configured) {
-        controls.append(action('Connect Gmail for this project',() => gmail.connect(project,active)));
+      // The email with its Send button. said: a sentence that has to stay readable, such as why it was refused.
+      async function start(said) {
+        controls.replaceChildren(h('p',{text:'Checking your mail connection…'}));
+        // null: there is such a mailbox, and its state could not be read.
+        [state, outlookState] = await Promise.all([
+          gmail && guarded(() => gmail.status(project)).catch(() => null), outlook && guarded(() => outlook.state(project)).catch(() => null)]);
+        if (!active()) return;
+        if (await reconcile()) return;
+        const prepared = await call('outreach_prepare',selector);
+        controls.replaceChildren(...(said ? [h('p',{text:said})] : []));
+        const {limits, emailedElsewhere:before, hold} = prepared, today = limits && CB.pageModels?.sentToday ? CB.pageModels.sentToday(limits) : '';
+        if (hold) { controls.append(h('p',{text:hold})); return; }
+        if (before) controls.append(h('p',{text:'You already emailed this person from your project ' + before.name + ' on ' + (CB.day ? CB.day(before.date) : before.date) + '. Send this one as well only if you mean to.'}));
+        const exact = {...selector,to:prepared.to,subject:prepared.subject,body:prepared.body,confirm:true,...(before ? {anyway:true} : {})};
+        const verb = before ? 'Send anyway' : 'Send';
+        if (state === null) status.textContent = 'Citebase couldn’t check your Gmail connection just now.';
+        if (state?.connected) {
+          controls.append(action(verb + (before ? '' : ' this email') + ' to ' + prepared.to,() => attempt(async () => {
+            const result = await guarded(() => sent(gmail.send(project,exact)));
+            if (result.status !== 'provider_accepted' || !result.messageId) throw Error('Gmail acceptance could not be verified.');
+            accepted(result,'Gmail');
+          })));
+        } else if (state?.configured) {
+          controls.append(action('Connect Gmail for this project',() => gmail.connect(project,active)));
+        }
+        if (outlookState?.connected) {
+          controls.append(action(verb + ' from Outlook to ' + prepared.to,() => attempt(async () => {
+            const result = await guarded(() => sent(outlook.send(project,exact)));
+            if (result.status !== 'provider_accepted' || !result.messageId) throw Error('Outlook acceptance could not be verified.');
+            accepted(result,'Outlook');
+          },'Outlook'),!!state?.connected));
+        } else if (outlookState?.configured) {
+          controls.append(action('Connect Outlook for this project',() => outlook.connect(project,active,'outreach'),!!state?.connected));
+        }
+        const boxes = [state?.connected ? 'Gmail sends from the Google account you chose when you connected it.' : '',
+          outlookState?.connected ? 'Outlook sends from ' + (outlookState.account || 'the account you connected') + '.' : ''].filter(Boolean);
+        controls.append(action('Open it in Gmail to send there',() => attempt(async () => {
+          const message = await call('outreach_claim',exact);
+          const params = new URLSearchParams({view:'cm',fs:'1',to:message.to,su:message.subject,body:message.body});
+          location.assign('https://mail.google.com/mail/?' + params);
+        }), !!(state?.connected || outlookState?.connected)),
+          h('p',{text:[...boxes,today].filter(Boolean).join(' ')}),
+          h('p',{text:'If you open it in Gmail, come back here afterwards and say if you sent it.'}));
       }
-      if (outlookState?.connected) {
-        controls.append(action('Send from Outlook to ' + prepared.to,() => attempt(async () => {
-          const result = await guarded(() => sent(outlook.send(project,exact)));
-          if (result.status !== 'provider_accepted' || !result.messageId) throw Error('Outlook acceptance could not be verified.');
-          accepted(result,'Outlook');
-        },'Outlook')));
-      } else if (outlookState?.configured) {
-        controls.append(action('Connect Outlook for this project',() => outlook.connect(project,active,'outreach')));
-      }
-      controls.append(action('Review in Gmail compose',() => attempt(async () => {
-        const message = await call('outreach_claim',exact);
-        const params = new URLSearchParams({view:'cm',fs:'1',to:message.to,su:message.subject,body:message.body});
-        location.assign('https://mail.google.com/mail/?' + params);
-      }), !!(state?.connected || outlookState?.connected)),h('p',{text:'Gmail compose opens this email for you to send there. It works once. Afterwards, come back here to mark it as sent.'}));
+      await start();
     }
     async function approve(p, draft) {
       if (draft.approved) return reviewApproved(p,draft);
@@ -157,8 +195,11 @@
         ".\n\nWould it be useful to review for the article? If this isn't relevant, just tell me and I won't write again.\n\n[Your name]\n[Your organization]";
       main.replaceChildren(h('p',{text:'To ' + p.email}),field('Subject',subject),field('Email, including your name and organization',body),
         action('Save and review draft',async () => {
-          const {draft} = await call('draft_save',{prospectId:p.id,expected_revision:p.draft?.revision || 0,
+          const {draft, checks} = await call('draft_save',{prospectId:p.id,expected_revision:p.draft?.revision || 0,
             subject:subject.value,body:body.value});
+          p = {...p,draft};
+          // What is missing is said here, where it can be typed, not at the approval.
+          if (checks && !checks.ready) throw Error('Saved. Before you can approve it: ' + checks.problems.join(' '));
           await approve(p,draft);
         }));
     }
