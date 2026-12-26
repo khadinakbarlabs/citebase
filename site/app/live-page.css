@@ -1,0 +1,6 @@
+/* The window before a change to a live page (live-page.js): now next to new, one block per field. */
+.lp{display:grid;gap:16px}
+.lp p{margin:0;line-height:1.45;overflow-wrap:anywhere}
+.lp-field{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--line)}
+.lp-when{color:var(--muted)}
+.lp-changed{font-weight:600}
