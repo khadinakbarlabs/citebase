@@ -467,11 +467,11 @@ class RunnerTests(Base):
 
     def test_addresses_of_the_checked_site_are_kept_as_they_were_read(self):
         kept = ["http://acme.com/a", "https://acme.com/shoes?color=red"]
-        bad = ["javascript:alert(1)", "https://u:p@acme.com/", "https://acme.com/in?session_id=5", "https://acme.com/a b"]
-        problem = {"check": "Title tag present", "level": "fail", "detail": "x", "example_urls": kept + bad,
+        bad = ["javascript:alert(1)", "https://u:p@acme.com/", "https://acme.com/a b"]
+        problem = {"check": "Title tag present", "level": "fail", "detail": "x", "example_urls": [*kept, *bad, "https://acme.com/in?session_id=5"],
                    "found": [{"url": kept[0], "text": "No title"}, {"url": bad[0], "text": "x"}]}
         saved = hist.clean_audit({**AUDIT, "problems": [problem], "key_pages": kept})
-        self.assertEqual(saved["problems"][0]["example_urls"], kept)
+        self.assertEqual(saved["problems"][0]["example_urls"], [*kept, "https://acme.com/in"])
         self.assertEqual(saved["problems"][0]["found"], [{"url": kept[0], "text": "No title"}])
         self.assertEqual(saved["key_pages"], kept)
 

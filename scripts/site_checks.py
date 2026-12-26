@@ -91,7 +91,7 @@ def _page_answer_checks(audit: dict, dead: bool) -> list[dict]:
     errors = [p for p in audit["pages"] if sv.is_site_fault(p)]
     found = {p["url"]: sv.answer(p) for p in audit["pages"]}
     out = [check("fail" if errors else "pass", "technical", "Broken internal pages (4xx/5xx)", f"{len(errors)} found", _urls(errors), found=found)]
-    unreachable = [p for p in audit["pages"] if p.get("status") == 0 and not str(p.get("error")).startswith("blocked")]
+    unreachable = [p for p in audit["pages"] if sv.is_unanswered(p)]
     if unreachable:
         out.append(check("fail", "technical", "Unreachable pages (network error)", f"{len(unreachable)}", _urls(unreachable), found=found))
     return out

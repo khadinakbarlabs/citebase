@@ -127,16 +127,41 @@ def is_picture_page(url: str) -> bool:
     return bool(_PICTURE_PAGE.search(path_of(url)))
 
 
+def ascii_name(host: str) -> str:
+    """'münchen.de' as it goes over the line: 'xn--mnchen-3ya.de'. Raises UnicodeError for a name that cannot exist."""
+    return host if host.isascii() else host.encode("idna").decode("ascii")
+
+
+def ascii_host(url: str) -> str:
+    """The address with the name of the website in that one spelling. An address that cannot be read stays as it is."""
+    if url.isascii():
+        return url
+    try:
+        parts = urllib.parse.urlsplit(url)
+        name, port = ascii_name(parts.hostname or ""), parts.port
+    except ValueError:  # UnicodeError is one too
+        return url
+    if not name or "@" in parts.netloc or parts.netloc.isascii():
+        return url
+    return urllib.parse.urlunsplit(parts._replace(netloc=name if port is None else f"{name}:{port}"))
+
+
+def _tells_nothing(pair: str) -> bool:
+    """A part of an address that never changes the page, also a bare moment in time: '?1766700000'."""
+    name, _, value = pair.partition("=")
+    return bool(_TRACKING.match(name)) or not value and bool(re.fullmatch(r"\d{9,}|=*", name))
+
+
 def same_key(url: str) -> str:
     """One key for every way to write the same page: with or without www, https, a closing slash or a campaign name."""
     try:
-        parts = urllib.parse.urlsplit(url)
+        parts = urllib.parse.urlsplit(ascii_host(url))
         host = (parts.hostname or "").lower().removeprefix("www.").rstrip(".")
         port = "" if parts.port in (None, 80, 443) else f":{parts.port}"
     except ValueError:
         return url
     path = re.sub(r"/index\.(?:html?|php)$", "/", urllib.parse.unquote(parts.path) or "/", flags=re.I).rstrip("/")
-    asked = [pair for pair in parts.query.split("&") if pair and "=" in pair and not _TRACKING.match(pair.split("=", 1)[0])]
+    asked = [pair for pair in parts.query.split("&") if pair and not _tells_nothing(pair)]
     return host + port + path + ("?" + "&".join(sorted(asked)) if asked else "")
 
 

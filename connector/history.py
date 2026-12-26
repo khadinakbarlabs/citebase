@@ -255,32 +255,56 @@ def _whole(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
-_SECRET_NAME = re.compile(r"token|key|auth|session|sid\b|code|pass|secret|sig|mail", re.I)
+# The parts of an address that tell two pages apart. Everything else after the '?' may be somebody's key, so it is not kept.
+_PAGE_PART = re.compile(r"(?:page|p|pg|paged|page_id|id|pid|cat|category|product|product_id|post|lang|hl|locale|section|topic|tag|sort|colou?r|size)=[\w.+-]{1,20}", re.I)
+_ADDRESS = re.compile(r"https?://[^\s\"'<>]+", re.I)
+
+
+def _bare_address(value: str) -> str:
+    """The address without sign-in details, without what follows '#', and with only the known parts after '?'."""
+    url = urllib.parse.urlsplit(value)
+    kept = "&".join(part for part in url.query.split("&") if _PAGE_PART.fullmatch(part))
+    return urllib.parse.urlunsplit((url.scheme, url.netloc.rpartition("@")[2], url.path, kept, ""))
+
+
+def _bare_text(value: Any, limit: int) -> str:
+    """Text of a check. An address inside it is kept like any other address."""
+    def bare(hit: re.Match) -> str:
+        try:
+            return _bare_address(hit[0]) if re.search(r"[?#@]", hit[0]) else hit[0]
+        except ValueError:
+            return ""
+    return _text(_ADDRESS.sub(bare, str(value)) if isinstance(value, str) else value, limit)
 
 
 def _page_urls(values: Any, limit: int) -> list[str]:
     """Addresses of the checked website, as they were read. Unlike a source link, such a page may have no secure version or
-    an address with a question mark. Sign-in details and anything that looks like a key are never kept."""
+    an address with a question mark."""
     out: list[str] = []
     for value in (values if isinstance(values, list) else [])[:60]:
-        if not isinstance(value, str) or len(value) > 500 or value in out or any(c.isspace() or c == "\\" or ord(c) < 32 for c in value):
+        if not isinstance(value, str) or len(value) > 500 or any(c.isspace() or c == "\\" or ord(c) < 32 for c in value):
             continue
         try:
             url = urllib.parse.urlsplit(value)
             safe = url.scheme in ("http", "https") and "." in (url.hostname or "") and not url.username and not url.password
+            bare = _bare_address(value)
         except ValueError:
             continue
-        if safe and not any(_SECRET_NAME.search(name) for name, _ in urllib.parse.parse_qsl(url.query, keep_blank_values=True)):
-            out.append(value)
+        if safe and bare not in out:
+            out.append(bare)
         if len(out) == limit:
             break
     return out
 
 
+def _rows(value: Any) -> list:
+    return value if isinstance(value, list) else []
+
+
 def _found(rows: Any) -> list[dict]:
     """What a check saw on a page: {url, text}. A row without a safe address or without text is left out."""
     good = [r for r in (rows if isinstance(rows, list) else [])[:sv.MAX_FOUND] if isinstance(r, dict)]
-    pairs = [(_page_urls([r.get("url")], 1), _text(r.get("text"), sv.MAX_FOUND_TEXT)) for r in good]
+    pairs = [(_page_urls([r.get("url")], 1), _bare_text(r.get("text"), sv.MAX_FOUND_TEXT)) for r in good]
     return [{"url": urls[0], "text": text} for urls, text in pairs if urls and text]
 
 
@@ -306,14 +330,14 @@ def clean_audit(audit: Any) -> dict:
                 for k, v in list(value.items())[:limit]}
 
     problems = []
-    for p in (audit.get("problems") or [])[:MAX_AUDIT_PROBLEMS]:
+    for p in _rows(audit.get("problems"))[:MAX_AUDIT_PROBLEMS]:
         if isinstance(p, dict):
-            problems.append({"check": _text(p.get("check"), 120), "detail": _text(p.get("detail")),
+            problems.append({"check": _text(p.get("check"), 120), "detail": _bare_text(p.get("detail"), MAX_TEXT),
                              "level": _text(p.get("level"), 10), "area": _text(p.get("area"), 30),
                              "example_urls": _page_urls(p.get("example_urls"), sv.MAX_URLS),
                              "money": p.get("money") is True, "critical": p.get("critical") is True,
                              "pages": _whole(p.get("pages")), "found": _found(p.get("found")),
-                             **({"names": names} if (names := [n for n in p.get("names") or [] if n in TRUST_NAMES]) else {}),
+                             **({"names": names} if (names := [n for n in _rows(p.get("names")) if n in TRUST_NAMES]) else {}),
                              **({"how_to_fix": _text(p["how_to_fix"])} if p.get("how_to_fix") else {})})
     pages = audit.get("pages_checked")
     passed = audit.get("passed") if isinstance(audit.get("passed"), list) else []
@@ -321,8 +345,8 @@ def clean_audit(audit: Any) -> dict:
             "counts": numbers(audit.get("counts"), 5),
             "pages_checked": int(pages) if isinstance(pages, (int, float)) and not isinstance(pages, bool) else None,
             "status": _text(audit.get("status") or "ok", 12), "score_version": _whole(audit.get("score_version")) or 1,
-            "notes": [{"kind": _text(n.get("kind"), 30), "text": _text(n.get("text"), 300), **({"to": _text(n["to"], 300)} if n.get("to") else {})}
-                      for n in (audit.get("notes") or [])[:6] if isinstance(n, dict)],
+            "notes": [{"kind": _text(n.get("kind"), 30), "text": _bare_text(n.get("text"), 300), **({"to": _bare_text(n["to"], 300)} if n.get("to") else {})}
+                      for n in _rows(audit.get("notes"))[:6] if isinstance(n, dict)],
             "problems": problems, "passed": [_text(name, 120) for name in passed[:120]],
             "key_pages": _page_urls(audit.get("key_pages"), 10)}
 

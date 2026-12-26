@@ -68,7 +68,7 @@ def page_facts(parser, final_url: str, host: str, html: str) -> dict:
         if not href or href.startswith(("#", "mailto:", "tel:", "javascript:")):
             continue
         try:
-            absu = urllib.parse.urljoin(final_url, href)
+            absu = sp.ascii_host(urllib.parse.urljoin(final_url, href))
             netloc = urllib.parse.urlsplit(absu).netloc.lower()
         except ValueError:
             continue
@@ -233,13 +233,13 @@ def blocker_checks(audit: dict, pages: list[dict], check: CheckFn) -> list[dict]
             out.append(check("warn", "technical", "Sitemap lists only live, indexable pages",
                              f"{sm['bad_count']} sitemap addresses redirect, error, are noindex or point their "
                              "canonical elsewhere. A sitemap should list only the pages you want indexed",
-                             sm.get("bad")))
+                             sm.get("bad"), total=sm["bad_count"]))
         if sm.get("complete"):
             orph = sm.get("orphan_count", 0)
             out.append(check("warn" if orph else "pass", "on-page", "Pages linked from your own pages",
                              (f"{orph} pages in the sitemap have no link from any page read. Link to them from "
                               "pages that already get visits, or remove them") if orph else
-                             "Every sitemap page is linked from at least one page", sm.get("orphans")))
+                             "Every sitemap page is linked from at least one page", sm.get("orphans"), total=orph))
     placeholder = [p["url"] for p in pages if p.get("placeholders")]
     if placeholder:
         found = sorted({x for p in pages for x in p.get("placeholders", [])})
@@ -311,4 +311,4 @@ def folder_checks(pages: list[dict], check: CheckFn) -> list[dict]:
     return [check("warn", "on-page", "Folders of template pages",
                   f"{desc}. Pages made from one template need their own facts each, and should be published in small "
                   "batches; keep pages that get visits, improve or merge the rest",
-                  [f["folder"] for f in folders])]
+                  [f["folder"] for f in folders], total=sum(f["pages"] for f in folders))]

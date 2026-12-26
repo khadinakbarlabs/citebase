@@ -14,6 +14,7 @@ MAX_LINKS = 5  # a real page has a menu
 BARE_WORDS = 40  # nothing on the page but the notice
 MAX_LETTERS = 20_000  # a notice is far shorter; a hostile page can hold megabytes that count as a few words
 EMPTY_WORDS = 25  # fewer words than this and no link: there is nothing to judge
+SHELL_WORDS = 60  # what a cookie notice says on a page whose own text only scripts can bring
 ROBOT_CHECK, MAINTENANCE, PARKED, SIGN_IN, EMPTY = "robot check", "maintenance", "parked", "sign in", "empty page"
 REASONS = {ROBOT_CHECK: "the site showed a robot check instead of its page, so it does not let tools like this read it",
            MAINTENANCE: "the site is showing a maintenance page right now",
@@ -22,7 +23,13 @@ REASONS = {ROBOT_CHECK: "the site showed a robot check instead of its page, so i
            EMPTY: "the page has almost no text until JavaScript has run, so AI tools that read only the page itself see nothing either"}
 _PARKED_HOSTS = re.compile(r"(?:^|\.)(?:hugedomains|sedo|sedoparking|afternic|dan|bodis|parkingcrew|above|undeveloped|domainmarket|"
                            r"brandbucket|squadhelp|atom|uniregistry|buydomains|parklogic)\.(?:com|net)$", re.I)
-_PARKED = re.compile(r"\b(?:this |the )?domain(?: name)? (?:is|may be|could be|has been)(?: \w+){0,2} (?:for sale|parked|registered|expired)|"
+BLANK = "the page has almost no text of its own yet, so there is nothing to check"
+SHUT_OUT = "the site's robots file tells everyone not to read it, Google included, so search engines cannot show its pages"
+CIRCLE = "the address keeps forwarding and never arrives at a page"
+# 'Your domain is registered with us' is a sentence of somebody who sells names, so 'this domain' has to say it.
+_PARKED = re.compile(r"\b(?:this |the )?domain(?: name)? (?:is|may be|could be|has been)(?: \w+){0,2} (?:for sale|parked)\b|"
+                     r"\bthis domain(?: name)? (?:is|has been)(?: \w+){0,2} (?:registered|expired)\b|"
+                     r"\bdomain(?: name)? [\w-]{1,63}(?:\.[\w-]{1,63}){1,3} (?:is|may be) for sale\b|"
                      r"\bbuy this domain\b|\bparked free,? courtesy of\b|\bdomain (?:is )?for sale\b|\bthis domain has expired\b|"
                      r"\bdomain steht zum verkauf\b|\bdomaine? est (?:à vendre|en vente)\b|\bdominio (?:está )?(?:en venta|in vendita)\b", re.I)
 _TO_LANDER = re.compile(r"location(?:\.href)?\s*=\s*[\"']/lander", re.I)  # how a large registrar's parked names begin
@@ -92,9 +99,18 @@ def no_page_kind(title: str, headings: list[str], text: str, words: int, *, link
     return ""
 
 
+def fills_itself(page: dict) -> bool:
+    """Whether scripts are meant to bring the text of this page."""
+    return bool(page.get("scripts") or page.get("empty_shell"))
+
+
 def is_empty(page: dict) -> bool:
-    """A page that shows nothing until its scripts have run. A short page without scripts is just a short page."""
-    return page.get("word_count", EMPTY_WORDS) < EMPTY_WORDS and not page.get("internal_links") and bool(page.get("scripts"))
+    """A page with no text of its own: blank, only frames, or waiting for its scripts. A short page is just a short page."""
+    words = page.get("body_words", page.get("word_count", EMPTY_WORDS))
+    if "word_count" not in page or page.get("internal_links"):
+        return False
+    return (words == 0 or words < EMPTY_WORDS and (fills_itself(page) or bool(page.get("frames")))
+            or words < SHELL_WORDS and bool(page.get("empty_shell")))
 
 
 def kind_of(title: str, headings: list[str], text: str, words: int, links: int = 0) -> str:
@@ -132,10 +148,15 @@ def unread(audit: dict) -> tuple[str, str] | None:
         return "no_answer", "no page was read before the time limit"
     if stand_in:
         host = first.get("stand_in_host")
+        if stand_in == EMPTY and not first.get("fills_itself", True):
+            return "empty_page", BLANK
         why = f"the address leads to the sign-in page of {host}, so there is no public page to check" if host and stand_in == SIGN_IN else REASONS[stand_in]
         return stand_in.replace(" ", "_"), why
     if status == "blocked_by_robots":
-        return "robots_file", "the site's robots file tells crawlers not to read it"
+        google = ((audit.get("signals") or {}).get("ai_crawler_access") or {}).get("Googlebot")
+        return "robots_file", SHUT_OUT if google is False else "the site's robots file tells crawlers not to read it"
+    if status in (301, 302, 303, 307, 308) or first.get("leads_on"):
+        return "not_a_page", CIRCLE
     if status in (401, 403, 429):
         return "refused", f"the site refused the request (status {status}), which usually means a login or a bot check"
     if first.get("challenge") or status == 202:

@@ -11,6 +11,8 @@ import urllib.parse
 from collections import Counter
 from typing import Callable
 
+import site_pages as sp
+
 SCORE_VERSION = 2  # 1 took no notice of how many pages a problem was on. Scores of two versions are never compared.
 CRITICAL_CAP = 40
 HARM_SCALE = 14  # one serious fault on the whole site takes about 20 points, a small one on a few pages 1 or 2
@@ -43,13 +45,13 @@ def weight_of(name: str) -> int:
 
 
 def check(level: str, area: str, name: str, detail: str, urls: list[str] | None = None, *, found: dict[str, str] | None = None,
-          names: list[str] | None = None, whole_site: bool = False) -> dict:
+          names: list[str] | None = None, whole_site: bool = False, total: int | None = None) -> dict:
     """One line of the report. `found`: what was seen on a page, by its address. `whole_site`: the addresses are examples of
-    something that is true of the whole site."""
+    something that is true of the whole site. `total`: how many pages it is about, when `urls` names only some of them."""
     urls = list(dict.fromkeys(urls or []))
     seen = [{"url": u, "text": " ".join(str(found[u]).split())[:MAX_FOUND_TEXT]} for u in urls if found and found.get(u)]
     return {"level": level, "area": area, "check": name, "detail": detail, "urls": urls[:MAX_URLS], "weight": weight_of(name),
-            "pages": None if whole_site or not urls else len(urls), "found": seen[:MAX_FOUND], "critical": name in CRITICAL and level == "fail",
+            "pages": None if whole_site or not urls else total or len(urls), "found": seen[:MAX_FOUND], "critical": name in CRITICAL and level == "fail",
             **({"names": names} if names else {})}
 
 
@@ -99,13 +101,21 @@ def summarise(checks: list[dict]) -> dict:
 
 # ---------------------------------------------------------------- what kind of answer a page was
 def is_site_fault(page: dict) -> bool:
-    """A page the site itself cannot show. A refusal (401, 403, 429) or a robot check says nothing about visitors."""
+    """A page the site itself cannot show. A refusal (401, 403, 429) or a robot check says nothing about visitors, and a link that
+    leads to another website says nothing about this one."""
     status = page.get("status")
-    return isinstance(status, int) and (status in SITE_FAULTS or status >= 500) and not page.get("stand_in") and not page.get("challenge")
+    return not page.get("elsewhere") and isinstance(status, int) and (status in SITE_FAULTS or status >= 500) and not page.get("stand_in") and not page.get("challenge")
+
+
+def is_unanswered(page: dict) -> bool:
+    return page.get("status") == 0 and not page.get("elsewhere") and not str(page.get("error")).startswith("blocked")
 
 
 def is_refused(page: dict) -> bool:
+    """Our reader was stopped where a visitor would not be. A page for members (401) stops visitors too."""
     status = page.get("status")
+    if status == 401 or page.get("elsewhere"):
+        return False
     return bool(page.get("challenge") or page.get("stand_in") == "robot check"
                 or isinstance(status, int) and 400 <= status < 500 and status not in SITE_FAULTS)
 
@@ -113,21 +123,40 @@ def is_refused(page: dict) -> bool:
 # ---------------------------------------------------------------- the three disasters
 def _host(url: str) -> str:
     try:
-        return (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+        return (urllib.parse.urlsplit(sp.ascii_host(url)).hostname or "").lower().removeprefix("www.")
     except ValueError:
         return ""
 
 
-def _hidden(audit: dict, pages: list[dict]) -> dict | None:
-    home = [p["url"] for p in pages if p.get("depth", 1) == 0 and p.get("noindex")]
-    hidden = [p["url"] for p in pages if p.get("noindex")]
+def _is_home(page: dict) -> bool:
+    return page.get("depth", 1) == 0
+
+
+def _shut_out(audit: dict, pages: list[dict]) -> dict | None:
+    """The robots file keeps Google away from the first page, or from most of the pages that were read."""
     closed = ((audit.get("signals") or {}).get("ai_crawler_access") or {}).get("Googlebot") is False
-    if closed:
-        return check("fail", "technical", HIDDEN, "The robots file tells Google to stay away from the whole site, so none of its pages can "
-                     "be found. Remove the lines that shut Google out", [p["url"] for p in pages], whole_site=True)
-    if not home and not (len(hidden) >= 2 and len(hidden) * 2 >= len(pages)):
+    blocked = [p["url"] for p in pages if "Googlebot" in (p.get("blocked_for") or [])]
+    if not closed and not (len(blocked) >= 2 and len(blocked) * 2 > len(pages)):
         return None
-    what = f"{len(hidden)} of {len(pages)} pages read" + (", the home page among them," if home else "")
+    if audit.get("only_below"):
+        return check("fail", "technical", HIDDEN, "The website this page is on tells Google to stay away from it, so it cannot be found. Ask the "
+                     "people who run that website", blocked, whole_site=True)
+    if blocked and len(blocked) < len(pages):
+        return check("fail", "technical", HIDDEN, f"The robots file tells Google to stay away from {len(blocked)} of {len(pages)} pages read"
+                     + (", the home page among them" if closed else "") + ", so they cannot be found. Remove the lines that shut Google out", blocked)
+    return check("fail", "technical", HIDDEN, "The robots file tells Google to stay away from the whole site, so none of its pages can "
+                 "be found. Remove the lines that shut Google out", [p["url"] for p in pages], whole_site=True)
+
+
+def _hidden(audit: dict, pages: list[dict]) -> dict | None:
+    if shut := _shut_out(audit, pages):
+        return shut
+    looked_for = [p for p in pages if _is_home(p) or not sp.is_minor(p)]  # small print, tag and account pages are hidden on purpose
+    hidden = [p["url"] for p in looked_for if p.get("noindex")]
+    home = any(_is_home(p) and p.get("noindex") for p in pages)
+    if not home and not (len(hidden) >= 2 and len(hidden) * 2 > len(looked_for)):
+        return None
+    what = f"{len(hidden)} of {_pages(len(looked_for))} read" + (", the home page among them," if home else "")
     return check("fail", "technical", HIDDEN, f"{what} tell search engines not to show them (noindex). Remove that setting from every page "
                  "that should be found", hidden, found={u: "Asks search engines not to show this page (noindex)" for u in hidden})
 
@@ -135,8 +164,8 @@ def _hidden(audit: dict, pages: list[dict]) -> dict | None:
 def _original_elsewhere(pages: list[dict]) -> dict | None:
     away = {p["url"]: p["canonical"] for p in pages if p.get("canonical") and _host(p["canonical"])
             and _host(p["canonical"]) != _host(p.get("final_url") or p["url"])}
-    home = any(p["url"] in away for p in pages if p.get("depth", 1) == 0)
-    if not away or not home and len(away) * 2 < len(pages):
+    home = any(p["url"] in away for p in pages if _is_home(p))
+    if not home and not (len(away) >= 2 and len(away) * 2 > len(pages)):  # one article printed elsewhere first is as it should be
         return None
     where = Counter(map(_host, away.values())).most_common(1)[0][0]
     return check("fail", "technical", ELSEWHERE, f"{len(away)} of {len(pages)} pages read name {where} as the original address (canonical), "
@@ -145,8 +174,8 @@ def _original_elsewhere(pages: list[dict]) -> dict | None:
 
 
 def _dead(audit: dict, pages: list[dict]) -> dict | None:
-    dead = [p for p in audit["pages"] if is_site_fault(p) or p.get("status") == 0]
-    if len(dead) < 2 or len(dead) < len(pages):
+    dead = [p for p in audit["pages"] if is_site_fault(p) or is_unanswered(p)]
+    if len(dead) < 2 or len(dead) <= len(pages):
         return None
     return check("fail", "technical", DEAD, f"{len(dead)} of the {len(dead) + len(pages)} pages asked for do not open", [p["url"] for p in dead],
                  found={p["url"]: answer(p) for p in dead})
@@ -171,8 +200,9 @@ def notes(audit: dict) -> list[dict]:
     if to := audit.get("forwarded_to"):
         out.append({"kind": "forwarded", "text": f"This address forwards to {_host(to)}. That website was checked.", "to": to})
     if name := audit.get("insecure_start"):
-        out.append({"kind": "insecure_address", "text": f"The secure address https://{name} does not open. Visitors who type it see a warning, "
-                                                        "so ask your host to renew its certificate."})
+        advice = ("Visitors who type it see a warning, so ask your host to renew its certificate." if audit.get("bad_certificate") else
+                  "Visitors who type it get no page, so ask your host to make it work.")
+        out.append({"kind": "insecure_address", "text": f"The secure address https://{name} does not open. {advice}"})
     if audit.get("only_below"):
         out.append({"kind": "part_of_site", "text": "This address is one page on a website that many businesses share. Only this page and the "
                                                     "pages below it were checked."})
@@ -189,17 +219,22 @@ def _pages(count: int) -> str:
 
 
 # ---------------------------------------------------------------- checks about words that must fit the page
-_ADVERTS = re.compile(r"create (?:a|your) free website|just another wordpress (?:site|weblog)|this is a sample page|hello world!? welcome to wordpress|"
+_ADVERTS = re.compile(r"just another wordpress (?:site|weblog)|this is a sample page|hello world!? welcome to wordpress|"
                       r"this site was designed with the .{1,20} website builder|powered by shopify.{0,20}password|your awesome title|"
-                      r"edit this text|click here to edit|insert your text here|add your text here|site title goes here", re.I)
+                      r"click here to add your own text and edit me|click edit button to change this text|insert your text here|"
+                      r"site title goes here", re.I)
+# These are also words of a real sentence ('click here to edit the size'), so only a line that says nothing else counts.
+_ADVERT_LINES = re.compile(r"(?:click here to edit(?: this| the| this text)?|edit this text|add your text here|create (?:a|your)(?: own)? free website"
+                           r"(?: or blog)?(?: (?:with|at|on) (?:wix|weebly|webnode|jimdo|wordpress|webflow|strikingly|site123)(?:\.com)?)?)[.! ]*", re.I)
 _ADVERT_TITLES = re.compile(r"(?:sample page|hello world!?|my wordpress (?:blog|site)|my site(?: \d+)?|my store|untitled(?: document| page)?|new page(?: \d+)?|"
                             r"home ?page title|page title|document|react app|vite app|create next app|.{0,40}\bjust another wordpress site)", re.I)
 
 
 def leftover(title: str, text: str) -> str:
-    """Words a website builder put there and the owner never replaced, or ''."""
+    """Words a website builder put there and the owner never replaced, or ''. `text`: what the page shows, line by line."""
     first = re.split(r"\s[|–—-]\s", title.strip())[0].strip()
     if _ADVERT_TITLES.fullmatch(first) or _ADVERT_TITLES.fullmatch(title.strip()):
         return title.strip()[:80]
-    hit = _ADVERTS.search(text)
-    return hit.group(0)[:80] if hit else ""
+    if hit := _ADVERTS.search(text):
+        return hit[0][:80]
+    return next((line.strip()[:80] for line in text.split("\n") if len(line) < 200 and _ADVERT_LINES.fullmatch(line.strip())), "")

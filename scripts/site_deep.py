@@ -35,6 +35,8 @@ TTFB_SLOW_MS = 800
 SLOW_SHARE = 0.25
 BIG_IMAGE_KB = 300
 USUAL_WIDTH = 800
+MAX_SIZES = 200
+_WIDTH = re.compile(r"(\d{1,6})w(?:,(\S*))?")
 NEAR_DUP = 0.9
 MIN_DUP_WORDS = 150
 SHINGLE = 5
@@ -131,10 +133,16 @@ def _faq_missing(main) -> int:
 
 def shown_picture(img: dict) -> str:
     """The file a browser takes on a usual screen: of several sizes on offer the first of at least 800 dots wide, else the largest."""
-    sizes = re.findall(r"(\S+)\s+(\d+)w", img.get("srcset") or "")
-    if not sizes:
+    ordered, url = [], ""
+    for word in (img.get("srcset") or "").split()[:MAX_SIZES]:  # '/a.jpg 400w, /b.jpg 800w', also without the space
+        width = _WIDTH.fullmatch(word)
+        if width and url:
+            ordered.append((int(width[1]), url))
+        url = ((width[2] or "") if width else word).strip(",")
+        url = "" if url.startswith("data:") else url  # the picture itself, inside the page
+    if not ordered:
         return img.get("src") or ""
-    ordered = sorted(((int(width), url.lstrip(",")) for url, width in sizes))
+    ordered.sort()
     return next((url for width, url in ordered if width >= USUAL_WIDTH), ordered[-1][1])
 
 
@@ -190,15 +198,13 @@ def page_facts(parser, final_url: str, host: str, html: str, headers: dict) -> d
             externals.append(url)
     images: list[str] = []
     for img in parser.images:
-        url = _abs(final_url, shown_picture(img))
+        url = _abs(getattr(parser, "base", "") or final_url, shown_picture(img))
         if url and url not in images:
             images.append(url)
         if len(images) >= PER_PAGE_SAMPLE:
             break
-    hreflang = [[lang.strip(), _abs(final_url, href) or ""] for lang, href in getattr(parser, "hreflang_links", [])]
-    return {"meta_robots": " ".join(parser.meta.get(k, "") for k in ("robots", "googlebot")).lower().strip(),
-            "header_robots": (headers.get("x-robots-tag") or "").lower(),
-            "internal_nofollow": internal_nofollow,
+    hreflang = [[lang.strip(), _abs(getattr(parser, "base", "") or final_url, href) or ""] for lang, href in getattr(parser, "hreflang_links", [])]
+    return {"internal_nofollow": internal_nofollow,
             "mixed_content": len(MIXED.findall(html)) if final_url.startswith("https://") else 0,
             "hreflang_links": hreflang[:50],
             "schema_gaps": schema_gaps(parser.jsonld),

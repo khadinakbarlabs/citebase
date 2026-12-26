@@ -159,9 +159,11 @@ def audit(saved: Any, key: str) -> tuple[dict | None, list[str]]:
     if problems is not None:
         good = [p for p in problems if isinstance(p, dict)] if isinstance(problems, list) else []
         good = [p if words(p.get("check")) and isinstance(p.get("detail") or "", str) and isinstance(p.get("example_urls") or [], list)
+                and isinstance(p.get("names") or [], list)
                 else {**p, "check": p["check"] if words(p.get("check")) else "Site finding",
                       "detail": p["detail"] if isinstance(p.get("detail"), str) else "",
-                      "example_urls": p["example_urls"] if isinstance(p.get("example_urls"), list) else []} for p in good]
+                      "example_urls": p["example_urls"] if isinstance(p.get("example_urls"), list) else [],
+                      "names": p["names"] if isinstance(p.get("names"), list) else []} for p in good]
         if good != problems:
             wrong["problems"] = good
     for name, kind, instead in (("subscores", dict, {}), ("counts", dict, {}), ("passed", list, []), ("notes", list, []), ("status", str, "ok")):

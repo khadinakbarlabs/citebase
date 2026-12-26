@@ -24,21 +24,21 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.robotparser
 import zlib
-from collections import Counter, defaultdict
-from html.parser import HTMLParser
+from collections import Counter
 
 import site_blockers as sb
 import site_business as sz
 import site_deep as sd
 import site_language
 import site_pages as sp
+import site_robots
 import site_standin
 import site_verdict as sv
 from brand_scope import is_shared
 from site_checks import (ANSWER_BOTS, TITLE_RANGE, TRAINING_BOTS, is_key_page, is_money_page, money_url, rendering_checks,  # noqa: F401
                          price_checks, score, snippet_blocked, snippet_check, technical_checks)
+from site_parser import MAX_LINKS_PER_PAGE, PageParser, decode, leads_to  # noqa: F401
 from site_queue import ReadingOrder, explains_business, offered_links, translated
 from site_rounds import next_round, timed_alone, together
 from site_standin import unread
@@ -69,7 +69,6 @@ MAX_BYTES = 3_000_000
 ALLOW_PRIVATE = False  # set by --allow-private (local development and tests only)
 NOT_FOUND_PROBE = "/citebase-audit-should-404"
 TOTAL_TIMEOUT_S = 30.0  # wall-clock limit for one response, however slowly it trickles in
-MAX_LINKS_PER_PAGE = 5000
 MAX_QUEUE = 20000
 MAX_SITEMAP_URLS = 5000
 MAX_CHILD_SITEMAPS = 3
@@ -77,150 +76,13 @@ MAX_CANONICAL_FETCHES = 10
 CANONICAL_EXTRA_S = 20   # canonical checks may run this long past the crawl's own time budget
 # Pages read before the rest of the queue: pricing and comparison pages ("best" posts wait their turn). See site_queue.py.
 PRIORITY_PAGE = re.compile(r"/(pricing|prices?|plans|vs|versus|alternatives?|compare|comparison)(\b|[-_/])", re.I)
+MAX_LEADS = 3  # pages in a row that only lead on to the next one
+MAX_LEAD_TEXT = 20_000
+CERTIFICATE = re.compile(r"certificate|\bssl\b|\btls\b", re.I)
 MAX_REFUSED = 4  # a site that refuses this many pages does not want to be read: no more are asked for
 MAX_CLI_PAGES = 2000  # page limit for the command line; the hosted check keeps its own smaller limit
-ROOT_IDS = {"root", "app", "__next", "__nuxt", "___gatsby"}
 HOST_FOLDER = re.compile(r"^(?:https?://[^/]+)?/cdn-cgi/", re.I)  # Cloudflare hides mail addresses behind such a link; it is no page
 SKIP_EXT = re.compile(r"\.(pdf|jpe?g|png|gif|webp|avif|svg|zip|mp4|mp3|css|js|xml|json|ico)$", re.I)
-
-
-class PageParser(HTMLParser):
-    """Collects the SEO-relevant parts of one HTML document."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.title = ""
-        self._in_title = False
-        self.title_done = False
-        self.scripts = 0
-        self.root_depth = 0  # >0 while inside a #root/#app container (client-side app shell detection)
-        self.root_found = False
-        self.root_content = False
-        self.meta: dict[str, str] = {}
-        self.links: list[dict] = []
-        self.canonical = ""
-        self.hreflang: list[str] = []
-        self.hreflang_links: list[tuple[str, str]] = []
-        self.headings: dict[str, list[str]] = defaultdict(list)
-        self._heading: str | None = None
-        self._heading_buf: list[str] = []
-        self.images: list[dict] = []
-        self.jsonld: list[str] = []
-        self._in_jsonld = False
-        self._jsonld_buf: list[str] = []
-        self._skip = 0
-        self.text: list[str] = []
-        self.lang = ""
-        self._a_href: str | None = None
-        self._a_rel = ""
-        self._a_text: list[str] = []
-        self._a_at = 0
-        self.words = 0  # visible words read so far: where each link sits on the page
-        self.h1_text_index = 0  # index in self.text where the first H1 starts (the page's lead follows it)
-        self._h1_seen = False
-        self.password = False  # a field for a password: this may be a sign-in page
-
-    def handle_starttag(self, tag, attrs):
-        a = {k.lower(): (v or "") for k, v in attrs}
-        if self.root_depth:
-            if tag == "div":
-                self.root_depth += 1
-            if not self._skip and tag not in ("script", "style", "noscript"):
-                self.root_content = True
-        elif tag == "div" and not self.root_found and a.get("id", "").lower() in ROOT_IDS:
-            self.root_depth, self.root_found = 1, True
-        if tag == "html":
-            self.lang = a.get("lang", "")
-        elif tag == "title" and not self._skip and not self.title_done:
-            self._in_title = True  # first real <title> only; SVG <title> elements are skipped
-        elif tag == "meta":
-            key = (a.get("name") or a.get("property") or a.get("http-equiv") or "").lower()
-            if key:
-                self.meta[key] = a.get("content", "")
-        elif tag == "link":
-            rel = a.get("rel", "").lower()
-            if "canonical" in rel:
-                self.canonical = a.get("href", "")
-            if "alternate" in rel and a.get("hreflang"):
-                self.hreflang.append(a.get("hreflang"))
-                if len(self.hreflang_links) < 200:
-                    self.hreflang_links.append((a.get("hreflang"), a.get("href", "")))
-        elif tag == "a":
-            self._a_href = a.get("href")
-            self._a_rel = a.get("rel", "").lower()
-            self._a_text = []
-            self._a_at = self.words
-        elif tag in ("h1", "h2", "h3"):
-            self._heading, self._heading_buf = tag, []
-            if tag == "h1" and not self._h1_seen:
-                self._h1_seen, self.h1_text_index = True, len(self.text)
-        elif tag == "img":
-            if len(self.images) < MAX_LINKS_PER_PAGE and not self._skip and not is_invisible(a):
-                self.images.append({"src": a.get("src", ""), "alt": attrs_get(attrs, "alt"), "srcset": a.get("srcset", "")})
-        elif tag == "input" and a.get("type", "").lower() == "password":
-            self.password = True
-        elif tag == "script" and "ld+json" in a.get("type", "").lower():
-            self._in_jsonld, self._jsonld_buf = True, []
-        elif tag in ("script", "style", "noscript", "svg"):
-            self._skip += 1
-            if tag == "script" and a.get("src"):
-                self.scripts += 1
-
-    @property
-    def empty_shell(self) -> bool:
-        return self.root_found and not self.root_content
-
-    def handle_endtag(self, tag):
-        if tag == "div" and self.root_depth:
-            self.root_depth -= 1
-        if tag == "title" and self._in_title:
-            self._in_title, self.title_done = False, True
-        elif tag == "a" and self._a_href is not None:
-            if len(self.links) < MAX_LINKS_PER_PAGE:
-                self.links.append({"href": self._a_href, "rel": self._a_rel,
-                                   "text": " ".join(self._a_text).strip()[:120], "at": self._a_at})
-            self._a_href = None
-        elif tag == self._heading:
-            self.headings[tag].append(" ".join(self._heading_buf).strip()[:200])
-            self._heading = None
-        elif tag == "script" and self._in_jsonld:
-            self.jsonld.append("".join(self._jsonld_buf))
-            self._in_jsonld = False
-        elif tag in ("script", "style", "noscript", "svg") and self._skip:
-            self._skip -= 1
-
-    def handle_data(self, data):
-        if self._in_title:
-            self.title += data
-        if self._in_jsonld:
-            self._jsonld_buf.append(data)
-            return
-        if self._skip:
-            return
-        if self.root_depth and data.strip():
-            self.root_content = True
-        if self._heading:
-            self._heading_buf.append(data)
-        if self._a_href is not None:
-            self._a_text.append(data)
-        self.text.append(data)
-        self.words += len(data.split())
-
-
-def is_invisible(img: dict) -> bool:
-    """A visit counter of one pixel, a placeholder without an address, or a picture that is hidden from readers on purpose."""
-    small = any(re.fullmatch(r"\s*[01](?:px)?\s*", img.get(side, "")) for side in ("width", "height"))
-    lazy = any(img.get(name) for name in ("data-src", "data-srcset", "data-lazy-src", "srcset"))
-    empty = not img.get("src") or img["src"].startswith("data:")
-    return small or empty and not lazy or img.get("role") in ("presentation", "none") or img.get("aria-hidden") == "true"
-
-
-def attrs_get(attrs, name):
-    """Returns the raw attribute value, or None when the attribute is absent."""
-    for k, v in attrs:
-        if k.lower() == name:
-            return v or ""
-    return None
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -357,11 +219,10 @@ def wire(url: str) -> str:
     Raises ValueError for a name that cannot be written that way."""
     parts = urllib.parse.urlsplit(url)
     name = (parts.hostname or "").rstrip(".")
-    if not name.isascii():
-        try:
-            name = name.encode("idna").decode("ascii")
-        except UnicodeError as err:
-            raise ValueError("invalid name") from err
+    try:
+        name = sp.ascii_name(name)
+    except UnicodeError as err:
+        raise ValueError("invalid name") from err
     if "@" in parts.netloc or parts.netloc.startswith("[") or not name:
         netloc = parts.netloc
     else:
@@ -374,9 +235,15 @@ def wire(url: str) -> str:
 def _packed_size(resp, body: bytes, headers: dict) -> int:
     """How many bytes a visitor downloads. Without the server's own number: what packing would make of it."""
     said = headers.get("content-length", "")
-    if said.isdigit() and headers.get("content-encoding"):
+    if re.fullmatch(r"[0-9]{1,12}", said) and headers.get("content-encoding"):
         return int(said)
     return len(zlib.compress(body, 6)) if body else 0
+
+
+def _headers(sent) -> dict:
+    """Header names in small letters. Every X-Robots-Tag counts, so those are kept one per line; of others the first."""
+    rules = sent.get_all("x-robots-tag") if hasattr(sent, "get_all") else None
+    return {**{k.lower(): v for k, v in dict(sent or {}).items()}, **({"x-robots-tag": "\n".join(rules)} if rules else {})}
 
 
 def fetch(url: str) -> dict:
@@ -397,15 +264,14 @@ def fetch(url: str) -> dict:
         req = urllib.request.Request(sent, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
         _CLOCK.connected = start
         resp = _OPENER.open(req, timeout=TIMEOUT_S)
-        status, hdrs = resp.status, dict(resp.headers)
+        status, headers = resp.status, _headers(resp.headers)
     except urllib.error.HTTPError as err:
-        status, hdrs, resp = err.code, dict(err.headers or {}), err
+        status, headers, resp = err.code, _headers(err.headers), err
     except Exception as err:  # network failures are reported as data, not raised
         return {"url": url, "status": 0, "error": str(err)[:200], "headers": {}, "body": b"",
                 "ms": int((time.time() - start) * 1000)}
     start = max(start, getattr(_CLOCK, "connected", start))  # looking up the name and shaking hands is not counted
     ttfb = int((time.time() - start) * 1000)  # headers are in: the server has started answering
-    headers = {k.lower(): v for k, v in hdrs.items()}
     try:
         body, truncated = read_body(resp, headers, deadline) if getattr(resp, "fp", True) else (b"", False)
     except Exception as err:
@@ -492,12 +358,16 @@ def safe_join(base: str, ref: str) -> str:
         return ""
 
 
-def decode(body: bytes, headers: dict) -> str:
-    m = re.search(r"charset=([\w-]+)", headers.get("content-type", ""))
-    try:
-        return body.decode(m.group(1) if m else "utf-8", errors="replace")
-    except Exception:  # unknown or unusable charset names (LookupError, UnicodeError, ...)
-        return body.decode("utf-8", errors="replace")
+def place_links(p: PageParser, address: str) -> None:
+    """Every link and picture as the browser reads it: from the <base> of the page, with the name of the site in one spelling."""
+    def place(ref: str) -> str:
+        ref = (ref or "").strip()
+        if not ref or ref.startswith("#") or len(ref) > 4000:
+            return ref
+        return plain_port(sp.ascii_host(safe_join(p.base, ref))) or ref
+    p.base = safe_join(address, p.base) or address
+    p.links = [{**link, "href": place(link["href"])} for link in p.links]
+    p.images = [{**img, "src": place(img["src"])} for img in p.images]
 
 
 def schema_types(blocks: list[str]) -> tuple[list[str], int]:
@@ -524,6 +394,9 @@ def schema_types(blocks: list[str]) -> tuple[list[str], int]:
 def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
     page = {"url": url, "final_url": chain[-1], "status": res.get("status"), "ms": res.get("ms"),
             "ttfb_ms": res.get("ttfb_ms"), "redirects": len(chain) - 1, "error": res.get("error")}
+    landed = (urllib.parse.urlsplit(chain[-1]).hostname or "").lower()
+    if len(chain) > 1 and own_part(landed) != own_part(host.split(":")[0]):
+        return {**page, "elsewhere": True}  # the link leads to another website: what that one answers is not this owner's fault
     if site_standin.refusal(res.get("status"), res.get("headers") or {}):
         page["challenge"] = True
     if res.get("status") != 200 or "html" not in res["headers"].get("content-type", ""):
@@ -535,13 +408,16 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
     except Exception as err:
         page["error"] = f"parse: {err}"[:200]
         return page
+    place_links(p, chain[-1])
+    if onward := leads_to(p, chain[-1]):
+        return {**page, "leads_on": onward, "internal_links": [onward] if urllib.parse.urlsplit(onward).netloc.lower() == host else []}
     internal, external, nofollow = set(), set(), 0
     for link in p.links:
         href = (link["href"] or "").strip()
         if not href or href.startswith(("#", "mailto:", "tel:", "javascript:")) or HOST_FOLDER.search(href):
             continue
         try:
-            absu = urllib.parse.urldefrag(urllib.parse.urljoin(chain[-1], href))[0]
+            absu = urllib.parse.urldefrag(urllib.parse.urljoin(p.base, href))[0]
             is_internal = urllib.parse.urlsplit(absu).netloc.lower() == host
         except ValueError:
             continue  # malformed href (for example an unclosed IPv6 bracket from a template placeholder)
@@ -549,27 +425,28 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
             nofollow += 1
         (internal if is_internal else external).add(absu)
     types, bad_schema = schema_types(p.jsonld)
-    robots_meta = (p.meta.get("robots", "") + " " + res["headers"].get("x-robots-tag", "")).lower().strip()
+    robots_tags = site_robots.spelled_out(",".join(p.robots))
+    robots_header = site_robots.for_google(res["headers"].get("x-robots-tag", ""))
+    robots = ", ".join(filter(None, (robots_tags, robots_header)))
     text, title = " ".join(p.text), re.sub(r"\s+", " ", p.title).strip()
     words = len(re.findall(r"\b\w+\b", text))
     elsewhere = {safe_norm(link) for link in internal} - {safe_norm(url), safe_norm(chain[-1])}
     visible, h1 = "\n".join(p.text), p.headings.get("h1", [])
-    landed = (urllib.parse.urlsplit(chain[-1]).hostname or "").lower()
     stand_in = site_standin.kind_of(title, h1, visible, words, len(elsewhere)) or site_standin.no_page_kind(
         title, h1, visible, words, links=len(elsewhere), password=p.password, address=chain[-1], host=landed, body=html)
     if stand_in:  # not the owner's page, so it counts as one that was not read
         return {**page, "stand_in": stand_in, "stand_in_host": landed}
-    if len(chain) > 1 and own_part(landed) != own_part(host.split(":")[0]):
-        return {**page, "elsewhere": True}  # the link leads to another website: its faults are not this owner's
     page.update({
         "title": title,
         "meta_description": p.meta.get("description", "").strip(),
         "meta_keywords": p.meta.get("keywords", "")[:500],
         "h1": [h for h in h1 if h],
         "h2": p.headings.get("h2", [])[:15],
-        "canonical": safe_join(chain[-1], p.canonical),
-        "robots": robots_meta,
-        "noindex": "noindex" in robots_meta,
+        "canonical": safe_join(p.base, p.canonical),
+        "robots": robots,
+        "meta_robots": robots_tags,
+        "header_robots": robots_header,
+        "noindex": site_robots.hides(robots),
         "lang": p.lang,
         "hreflang": p.hreflang,
         "og_title": p.meta.get("og:title", ""),
@@ -577,6 +454,8 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
         "og_type": p.meta.get("og:type", "").strip().lower(),
         "viewport": bool(p.meta.get("viewport")),
         "word_count": words,
+        "body_words": words - len(re.findall(r"\b\w+\b", title)),
+        "frames": p.frames,
         "images": len(p.images),
         "images_missing_alt": sum(1 for i in p.images if i["alt"] is None),  # alt="" is valid for decorative images
         "scripts": p.scripts,
@@ -593,12 +472,12 @@ def analyse_page(url: str, res: dict, chain: list[str], host: str) -> dict:
         or sp.shows_writer(text),
         "words_seen": site_language.words_seen(text),
         "trust_links": sp.trust_words(p.links),
-        "leftover": sv.leftover(title, text),
+        "leftover": sv.leftover(title, visible),
     })
     page.update(sb.page_facts(p, chain[-1], host, html))
     page.update(sd.page_facts(p, chain[-1], host, html, res["headers"]))
     try:
-        page.update(sz.page_facts(p, chain[-1], host, html))
+        page.update(sz.page_facts(p, p.base, host, html))
     except Exception as err:  # what the page says about the business is extra: it must never cost the page its checks
         page["business_error"] = type(err).__name__
     return page
@@ -627,24 +506,25 @@ def _sitemaps(origin: str, addresses: list[str], answers: list) -> tuple[list[di
     return [row for row, _, _ in rows], urls
 
 
-def site_signals(origin: str) -> tuple[dict, urllib.robotparser.RobotFileParser]:
+def site_signals(origin: str, address: str = "") -> tuple[dict, site_robots.Robots]:
+    """`address`: the page to ask the robots file about, when only one part of a shared website is checked."""
     sig: dict = {}
     robots, _ = follow(urllib.parse.urljoin(origin, "/robots.txt"))
     txt = decode(robots["body"], robots["headers"]) if robots.get("status") == 200 else ""
     sig["robots_txt"] = {"status": robots.get("status"), "bytes": len(txt)}
-    rp = urllib.robotparser.RobotFileParser()
-    rp.parse(txt.splitlines())
+    rp = site_robots.Robots(txt)
     if robots.get("status") == 0:
         sig["ai_crawler_access"] = {bot: None for bot in AI_CRAWLERS}  # unknown: robots.txt unreachable
     else:
-        sig["ai_crawler_access"] = {bot: rp.can_fetch(bot, origin + "/") for bot in AI_CRAWLERS}
+        sig["ai_crawler_access"] = {bot: rp.can_fetch(bot, address or origin + "/") for bot in AI_CRAWLERS}
     named = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", txt) or [urllib.parse.urljoin(origin, "/sitemap.xml")]
     sitemaps = [urllib.parse.urljoin(origin + "/", sm) for sm in named[:5]]  # robots.txt may use relative paths
     host = urllib.parse.urlsplit(origin).netloc
     alt_host = host[4:] if host.startswith("www.") else "www." + host
-    (llms, _), (http_res, http_chain), (alt_res, alt_chain), not_found, *answers = together([
+    (llms, _), (http_res, http_chain), (alt_res, alt_chain), (https_res, https_chain), not_found, *answers = together([
         lambda: follow(urllib.parse.urljoin(origin, "/llms.txt")), lambda: follow(f"http://{host}/"),
-        lambda: follow(f"https://{alt_host}/"), lambda: fetch(urllib.parse.urljoin(origin, NOT_FOUND_PROBE)),
+        lambda: follow(f"https://{alt_host}/"),
+        lambda: follow(f"https://{host}/") if origin.startswith("http://") else ({}, [origin]), lambda: fetch(urllib.parse.urljoin(origin, NOT_FOUND_PROBE)),
         *(lambda u=sm: follow(u) for sm in sitemaps)])
     sig["sitemaps"], sitemap_urls = _sitemaps(origin, sitemaps, answers)
     sig["llms_txt"] = llms.get("status") == 200 and "html" not in llms["headers"].get("content-type", "")
@@ -654,13 +534,13 @@ def site_signals(origin: str) -> tuple[dict, urllib.robotparser.RobotFileParser]
     landed = urllib.parse.urlsplit(alt_chain[-1]).netloc
     sig["www_consolidated"] = True if landed == host else False if landed == alt_host and alt_res.get("status") == 200 else None
     if origin.startswith("http://"):
-        sig["no_https"] = fetch(f"https://{host}/").get("status") != 200
+        sig["no_https"] = not https_res.get("status") or not https_chain[-1].startswith("https://")
     sig["soft_404"] = not_found.get("status") == 200
     sig["_sitemap_urls"] = sitemap_urls  # removed by crawl(); too long to keep in the report
     return sig, rp
 
 
-def _read_page(url: str, answer: tuple, host: str, rp: urllib.robotparser.RobotFileParser) -> dict:
+def _read_page(url: str, answer: tuple, host: str, rp: site_robots.Robots) -> dict:
     """One page of the report from what follow_detail() brought back."""
     res, ch, codes, loop = answer
     try:
@@ -677,14 +557,43 @@ def _read_page(url: str, answer: tuple, host: str, rp: urllib.robotparser.RobotF
     return page
 
 
-def _open_site(start: str) -> tuple[dict, list[str]]:
-    """The first page. An address that does not answer over https is tried over http: some old websites have nothing else."""
+def _open_site(start: str) -> tuple[dict, list[str], str]:
+    """(the first page, the addresses it came by, why the secure address did not open or ''). An address that does not answer over
+    https is tried over http: some old websites have nothing else. A page that only leads on to another one is followed."""
     first, chain = follow(start)
+    why = ""
     if first.get("status") == 0 and start.lower().startswith("https://") and not str(first.get("error")).startswith("blocked"):
         plain, plain_chain = follow("http://" + start[len("https://"):])
         if plain.get("status"):
-            return plain, plain_chain
-    return first, chain
+            first, chain, why = plain, plain_chain, str(first.get("error") or "no answer")
+    for _ in range(MAX_LEADS):
+        onward = _leads_on(first, chain[-1])
+        if not onward or onward in chain:
+            break
+        res, more = follow(onward)
+        if res.get("status") != 200:
+            break
+        first, chain = res, chain + more
+    return first, chain, why
+
+
+def _leads_on(res: dict, address: str) -> str:
+    if res.get("status") != 200 or "html" not in res["headers"].get("content-type", ""):
+        return ""
+    p = PageParser()
+    try:
+        p.feed(decode(res["body"], res["headers"])[:MAX_LEAD_TEXT])
+    except Exception:  # a page that cannot be read leads nowhere
+        return ""
+    p.base = safe_join(address, p.base) or address
+    return leads_to(p, address)
+
+
+def _still_closed(start: str, why: str, typed: str, landed: str) -> bool:
+    """Whether the secure address that was typed really does not open: one slow moment is no broken certificate."""
+    if not why or typed == landed:  # the same name was then read over https
+        return False
+    return bool(CERTIFICATE.search(why) or re.search(r"refused", why, re.I)) or not fetch(start).get("status")
 
 
 def _shared_scope(url: str) -> str:
@@ -694,23 +603,36 @@ def _shared_scope(url: str) -> str:
     return path if path and is_shared((parts.hostname or "").lower().removeprefix("www.")) else ""
 
 
-def _first_of_its_kind(page: dict, seen: dict[str, str]) -> dict:
+def _looks(page: dict) -> tuple:
+    return page.get("title"), tuple(page.get("h1") or []), page["word_count"]
+
+
+def _same_page(one: dict, other: dict) -> bool:
+    """Two addresses that differ only in a visit number or the like. '?v=1' and '?v=2' can also be two different pages."""
+    if one["final_url"] == other["final_url"]:
+        return True
+    (title, h1, words), (title2, h2, words2) = _looks(one), _looks(other)
+    return (title, h1) == (title2, h2) and abs(words - words2) <= 5 + words * 0.05
+
+
+def _first_of_its_kind(page: dict, seen: dict[str, list[dict]]) -> dict:
     """The page itself, or only how it was reached when its final address was read before: one page is never counted twice."""
     if "word_count" not in page:
         return page
-    key = sp.same_key(page["final_url"])
-    first = seen.setdefault(key, page["url"])
-    if first == page["url"]:
+    before = seen.setdefault(sp.same_key(page["final_url"]), [])
+    first = next((p for p in before if _same_page(p, page)), None)
+    if first is None:
+        before.append(page)
         return page
     return {k: page[k] for k in ("url", "final_url", "status", "redirects", "redirect_codes", "redirect_loop", "internal_links",
-                                 "links_to_broken") if k in page} | {"same_as": first}
+                                 "links_to_broken") if k in page} | {"same_as": first["url"]}
 
 
 def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = None) -> dict:
     """Reads up to max_pages; stops starting new pages once time_budget seconds have passed (if given). Pages that were closed,
     refused, or reached before under another address take no place of the ones that can be read."""
     began = time.monotonic()
-    first, chain = _open_site(start)
+    first, chain, why = _open_site(start)
     if first.get("status") == 0 and str(first.get("error")).startswith("blocked"):
         raise SystemExit(f"Cannot reach {start}: {first.get('error')}")
     parts = urllib.parse.urlsplit(wire(plain_port(chain[-1])))
@@ -719,8 +641,8 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
     if first.get("status") == 0:
         return {"start": start, "origin": origin, "crawled": 0, "signals": {}, "stopped_early": False,
                 "pages": [{"url": start_url, "final_url": start_url, "status": 0, "error": first.get("error"), "depth": 0}]}
-    signals, rp = site_signals(origin)
     scope = _shared_scope(start_url)
+    signals, rp = site_signals(origin, start_url if scope else "")
     seen: set[str] = set()
     pages: list[dict] = []
     inlinks: Counter = Counter()
@@ -735,7 +657,7 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
             stopped_early = True  # reported to the caller: the result covers fewer pages than asked for
             break
         batch = next_round(queue, seen, max_pages - read)
-        allowed = [url for url, _ in batch if rp.can_fetch("*", url)]
+        allowed = [url for url, _ in batch if rp.can_fetch(site_robots.OWN_NAME, url)]
         asked = [url for url in allowed if url not in known]
         answers = known | dict(zip(asked, together([lambda u=url: follow_detail(u) for url in asked])))
         for url, priority in batch:
@@ -765,7 +687,8 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
                         path)), explains=0 if copy else explains_business(n, start_url) or (3 if n in offered else 0))
         time.sleep(delay)
     if read == 1 and site_standin.is_empty(pages[0]):  # the whole site is one page without text: there is nothing to judge
-        pages[0] = {k: v for k, v in pages[0].items() if k not in ("word_count", "business")} | {"stand_in": site_standin.EMPTY}
+        pages[0] = {k: v for k, v in pages[0].items() if k not in ("word_count", "business")} | {
+            "stand_in": site_standin.EMPTY, "fills_itself": site_standin.fills_itself(pages[0])}
         read = 0
     pages = timed_alone(pages, fetch, lambda p: (p.get("ttfb_ms") or 0) > sd.TTFB_SLOW_MS,
                         None if time_budget is None else began + time_budget)
@@ -787,11 +710,11 @@ def crawl(start: str, max_pages: int, delay: float, time_budget: float | None = 
     complete = not stopped_early and not queue and len(queued) < MAX_QUEUE and refused < MAX_REFUSED
     typed, landed = (urllib.parse.urlsplit(wire(u)).hostname or "" for u in (start, chain[-1]))
     # Asked for over https, and only http answered. A site without any https says so in its own line of the report.
-    is_insecure = start.lower().startswith("https://") and chain[0].lower().startswith("http://") and origin.startswith("https://")
+    is_insecure = origin.startswith("https://") and _still_closed(start, why, typed, landed)
     forwarded = typed.removeprefix("www.") != landed.removeprefix("www.")
     return {"start": start, "origin": origin, "crawled": read, "signals": signals, "pages": pages,
             "stopped_early": stopped_early, "only_below": scope, **({"forwarded_to": origin} if forwarded else {}),
-            **({"insecure_start": wire(start).split("/")[2]} if is_insecure else {}),
+            **({"insecure_start": wire(start).split("/")[2], "bad_certificate": bool(CERTIFICATE.search(why))} if is_insecure else {}),
             "canonical_targets": canonicals,
             "sitemap_compare": {"listed": 0} if scope else sb.compare_sitemap(sitemap_urls, pages, linked, start_url, complete),
             "trust_pages": {} if scope else trust, "link_facts": link_facts, "sample_requests": sample}
@@ -809,16 +732,17 @@ def canonical_targets(pages: list[dict], deadline: float | None = None) -> dict:
     fetched = 0
     for p in pages:
         canon = p.get("canonical")
-        if not canon or norm(canon) == norm(p.get("final_url") or p["url"]) or p["url"] in out:
+        named = safe_norm(canon) if canon else None
+        if named is None or named == norm(p.get("final_url") or p["url"]) or p["url"] in out:
             continue
-        target = by_url.get(norm(canon))
+        target = by_url.get(named)
         if target is None:
             if fetched >= MAX_CANONICAL_FETCHES or (deadline is not None and time.monotonic() > deadline):
                 continue
             fetched += 1
             res, ch = follow(canon)
             target = {"status": res.get("status"), "redirects": len(ch) - 1,
-                      "noindex": "noindex" in res.get("headers", {}).get("x-robots-tag", "").lower()}
+                      "noindex": site_robots.hides(site_robots.for_google(res.get("headers", {}).get("x-robots-tag", "")))}
         onward = target.get("canonical")
         problem = ("broken" if target.get("status") != 200 or target.get("noindex") else
                    "redirect" if target.get("redirects", 0) > 0 else

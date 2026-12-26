@@ -269,7 +269,7 @@ def run_audit(url: str, max_pages: int = 15, time_budget: float = 60.0, ai_readi
                 "headline": detail + " No score was given.",
                 "problems": [{"level": "fail", "area": "technical", "check": "Site could not be read",
                               "detail": detail[:300], "example_urls": [audit["start"][:300]],
-                              "money": False, "critical": False, "pages": None, "found": [],
+                              "money": False, "critical": sa.site_standin.SHUT_OUT in reason, "pages": None, "found": [],
                               "how_to_fix": fix_rules.how_to_fix("Site could not be read")}],
                 "business": None,
                 "passed": [], "limits": limits,
