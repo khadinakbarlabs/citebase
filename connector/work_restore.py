@@ -303,12 +303,14 @@ async def cancel(load, data):
     return {"cancelled": True}
 
 
+FIELDS = ("step", "id", "parts", "name", "about", "number", "records", "piece")
 STEPS = {"begin": begin, "part": part, "finish": finish, "cancel": cancel}
 
 
 async def execute(project, operation, data):
     if operation not in OPERATIONS:
         raise ValueError("Unknown backup operation.")
+    work_actions.valid_keys(data, FIELDS)
     step, ident = data.get("step"), data.get("id")
     if step not in STEPS or not isinstance(ident, str) or not records.HEX32.fullmatch(ident):
         raise ValueError("Send step (begin, part, finish or cancel) and the id of this load. The dashboard does this for a chosen file.")

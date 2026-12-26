@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import uuid
+from difflib import get_close_matches
 from urllib.parse import urlsplit
 
 import fact_checks
@@ -261,8 +262,26 @@ def validate_revision(data, current):
 
 
 def valid_keys(data, allowed):
-    if not isinstance(data, dict) or set(data) - set(allowed):
-        raise ValueError("Use only the supported fields for this project operation.")
+    """Refuses a field this place does not know, by name. A field that is ignored in silence would look saved."""
+    names = list(allowed) if isinstance(allowed, (tuple, list)) else sorted(allowed)
+    if not isinstance(data, dict):
+        raise ValueError(f"Send the fields by name, for example {{\"{names[0]}\": ...}}." if names else "Send {}: no fields are needed here.")
+    unknown = sorted(str(name)[:40] for name in set(data) - set(names))
+    if not unknown:
+        return
+    quoted = ", ".join(f"'{name}'" for name in unknown[:5])
+    close = [likely for name in unknown[:5] if (likely := likely_field(name, names))]
+    # The dashboard recognises an engine that was not updated yet by "only the supported fields". Keep those words.
+    raise ValueError((f"There is no field {quoted} here." if len(unknown) == 1 else f"There are no fields {quoted} here.")
+                     + (f" Did you mean {', '.join(repr(name) for name in dict.fromkeys(close))}?" if close else "")
+                     + " Use only the supported fields: " + (", ".join(names) + "." if names else "this one takes none, so send {}."))
+
+
+def likely_field(name, names):
+    """The field a misspelled name was meant to be: daily_cap for dailyCap, revison for revision."""
+    plain = {other.replace("_", "").lower(): other for other in names}
+    found = get_close_matches(name.replace("_", "").lower(), plain, n=1, cutoff=0.7)
+    return plain[found[0]] if found else None
 
 
 def check_page(value, meta):
