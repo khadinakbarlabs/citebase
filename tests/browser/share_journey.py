@@ -211,7 +211,7 @@ def walk(page, base, call, ops):
     page.evaluate("""([project, id]) => window.CB.work(project, 'prospects_list', {}).then(r =>
       window.CB.citationOutreach.review(project, r.prospects.find(p => p.id === id), () => { window.__refreshed = true; }))""", ["desk", pid])
     review = page.locator("dialog.dlg")
-    expect(review).to_contain_text("Did it go out?")
+    expect(review).to_contain_text("We don’t know if this email went out.")
     each_width("8-did-it-go-out")
     review.get_by_role("button", name="Yes, it was sent").click()
     expect(review).to_contain_text("Marked as sent. Follow up on")
