@@ -9,7 +9,7 @@ const vm = require('node:vm');
 
 const window = {CB: {}};
 const context = vm.createContext({window, URL, Intl});
-for (const file of ['business-model.js', 'question-drafts.js', 'audit-words.js', 'setup-report-model.js']) {
+for (const file of ['business-model.js', 'question-drafts.js', 'audit-words.js', 'site-findings.js', 'host-name.js', 'setup-report-model.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
 }
 const S = window.CB.setupModel;
@@ -114,11 +114,19 @@ test('competitors from the site start unticked; one can be added, never the busi
 test('problems come worst first with honest counts, and scores are 0 to 100 only', () => {
   const p = S.problems(audit());
   assert.deepEqual(plain(p.list.map(x => x.check)), ['Title tag present', 'XML sitemap']);
-  assert.deepEqual([p.fail, p.warn, p.list[0].fix, p.list[0].url], [1, 2, 'Give each page its own title.', ADDRESS + 'bread']);
-  assert.deepEqual(plain(S.problems(null)), {list: [], fail: 0, warn: 0});
+  assert.deepEqual([p.fail, p.warn, p.list[0].fix, p.list[0].rows[0].url], [1, 2, 'Give each page its own title.', ADDRESS + 'bread']);
+  assert.deepEqual(plain(S.problems(null)), {list: [], critical: 0, fail: 0, warn: 0});
   assert.deepEqual(plain(S.scores(audit())), [{key: 'ai-search', label: 'AI search', value: 90, tone: 'good'}, {key: 'on-page', label: 'On the page', value: 55, tone: 'bad'},
     {key: 'technical', label: 'Technical', value: 80, tone: 'good'}]);
   assert.deepEqual(plain(S.scores(audit({subscores: {technical: null, 'on-page': 140}}))), []);
+});
+
+test('the order, the pages and the proof of the service reach the report unchanged', () => {
+  const rows = [{check: 'Most pages do not open', level: 'fail', critical: true, pages: 9, example_urls: [ADDRESS + 'a'], found: [{url: ADDRESS + 'a', text: 'Error 404'}], how_to_fix: 'Ask your host.'},
+    {check: 'Image alt text', level: 'warn', pages: 2, example_urls: []}, {check: 'Title tag present', level: 'fail', pages: 1, example_urls: []}];
+  const p = S.problems(audit({score_version: 2, problems: rows, counts: {fail: 2, warn: 1}}));
+  assert.deepEqual(plain(p.list.map(x => x.check)), rows.map(r => r.check));
+  assert.deepEqual([p.list[0].critical, p.list[0].where, p.list[0].rows[0].text, p.critical], [true, '9 pages', 'Error 404', 1]);
 });
 
 test('a waiting step is ticked only when its own data has arrived', () => {

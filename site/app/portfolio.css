@@ -134,9 +134,25 @@
 .audit-level.warn { background: var(--warn-soft); color: color-mix(in srgb, var(--warn) 75%, var(--ink)); }
 .audit-detail { padding: .8rem clamp(1rem, 2vw, 1.4rem) 1rem; color: var(--ink-2); font-size: var(--fs-md); }
 .audit-detail p, .audit-first-finding p { margin: 0; }
-.audit-urls { display: grid; justify-items: start; gap: .2rem; margin-top: .55rem; }
-.audit-urls b { font-size: var(--fs-xs); }
-.audit-urls a { color: var(--brand); overflow-wrap: anywhere; text-underline-offset: .15em; }
+.audit-detail > * + * { margin-top: 12px; }
+.audit-detail p { max-width: 68ch; }
+.audit-detail b { color: var(--ink); font-weight: 500; }
+.audit-finding.is-critical { background: var(--bad-soft); }
+.audit-finding.is-critical summary:hover, .audit-finding.is-critical[open] > summary { background: transparent; }
+.audit-finding.is-critical summary small { color: var(--bad); }
+
+/* The pages of a problem with what was found on each (site-report.js), here and in the setup report. */
+.sf-pages ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.sf-pages li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-md); line-height: 20px; }
+.sf-pages a { color: var(--brand); overflow-wrap: anywhere; text-decoration: none; }
+.sf-pages a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sf-pages p { margin: 0; color: var(--ink-2); font-size: var(--fs-md); line-height: 20px; overflow-wrap: anywhere; }
+.sf-pages .sf-more { margin-top: 8px; color: var(--muted); }
+.sf-notes { display: grid; gap: 4px; }
+.sf-notes p { max-width: 68ch; margin: 0; color: var(--ink-2); font-size: var(--fs-md); line-height: 1.5; overflow-wrap: anywhere; }
+.audit-summary .sf-notes { grid-column: 1 / -1; }
+.sf-todo { display: grid; justify-items: start; gap: 8px; }
+.sf-todo .note { margin: 0; }
 .audit-passed { border-top: 1px solid var(--line); padding-inline: clamp(1rem, 2vw, 1.4rem); font-size: var(--fs-md); }
 .audit-passed ul { margin: 0 0 .9rem; padding-left: 1.2rem; columns: 2; }
 .audit-quiet { margin: 0; padding: .4rem 1.25rem 1rem; }

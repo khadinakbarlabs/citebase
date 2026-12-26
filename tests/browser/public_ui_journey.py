@@ -156,11 +156,11 @@ def check_public_journey(page, base):
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo")
     focus = page.get_by_role("region", name="What to do next")
     focus.get_by_label("Filter by priority").select_option("opportunity")
-    finding_href = "#/p/acme-payroll/answers/evidence?record=sample%2Fsite%2FThin%20pricing%20page"
+    finding_href = "#/p/acme-payroll/answers/evidence?record=sample%2Fsite%2FUnique%20title%20tags"
     focus.locator(f'a[href="{finding_href}"]').click()
     expect(page).to_have_url(base + "/app/?demo=1" + finding_href)
-    expect(selected.get_by_role("heading")).to_have_text("Thin pricing page")
-    expect(selected).to_have_attribute("data-record-id", "sample/site/Thin pricing page")
+    expect(selected.get_by_role("heading")).to_have_text("Several pages share the same title")
+    expect(selected).to_have_attribute("data-record-id", "sample/site/Unique title tags")
     expect(selected).to_be_focused()
 
     page.goto(base)

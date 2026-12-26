@@ -8,7 +8,7 @@
   const groups = [
     {key: 'review', label: 'Page changes', state: 'Page change'},
     {key: 'overdue', label: 'Overdue', state: 'Overdue to-do'},
-    {key: 'open', label: 'Open to-dos', state: 'Open to-do'},
+    {key: 'open', label: 'Next up', state: 'Open to-do'},
     {key: 'opportunity', label: 'Findings', state: 'Finding'}
   ];
   const groupFor = key => groups.find(group => group.key === key);

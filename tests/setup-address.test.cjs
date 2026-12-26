@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const window = {CB: {}};
 const context = vm.createContext({window, URL, Intl});
-for (const file of ['business-model.js', 'question-drafts.js', 'audit-words.js', 'setup-report-model.js']) {
+for (const file of ['business-model.js', 'question-drafts.js', 'audit-words.js', 'site-findings.js', 'host-name.js', 'setup-report-model.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
 }
 const S = window.CB.setupModel;
@@ -98,4 +98,19 @@ test('a website that sends some countries elsewhere: the person can stay with th
   assert.deepEqual(plain(S.businessParts(kept)).map(p => p.business.other_names), [['Oat'], undefined], 'the other names are what the website says');
   const again = S.withRead(S.unpack(S.pack(kept, 5), 6), S.reading(null, audit('https://oat.agency')));
   assert.deepEqual([S.website(again).address, plain(S.view(again).other_names)], ['https://oat.example/', []], 'after a reload and another read too');
+});
+test('the check says that the address forwards: the new address is saved and the old one still counts', () => {
+  const forwards = (to, more) => ({...audit('https://oat.agency'), key_pages: [], score_version: 2, notes: [{kind: 'forwarded', text: 'This address forwards to oat.agency.', to}], ...more});
+  assert.deepEqual(saved('https://oldoat.example/', forwards('https://oat.agency/')), ['oat.agency', 'https://oat.agency/', ['oldoat.example']]);
+  assert.deepEqual(saved('https://oldoat.example/home', forwards('https://oat.agency/')), ['oat.agency', 'https://oat.agency/', ['oldoat.example']], 'a front page typed in full is the same website');
+  assert.deepEqual(saved('https://oldoat.example/', forwards('https://oat.agency/en', {site: ''})), ['oat.agency', 'https://oat.agency/', ['oldoat.example']]);
+  assert.deepEqual(saved('https://oldoat.example/', forwards('https://login.oat.agency/', {site: 'https://login.oat.agency'})), ['oldoat.example', 'https://oldoat.example/', []]);
+  assert.deepEqual(saved('https://oldoat.example/', forwards('https://parking.example/buy/oldoat', {site: 'https://parking.example'})), ['oldoat.example', 'https://oldoat.example/', []]);
+  assert.deepEqual(saved('https://oldoat.example/', forwards('javascript:alert(1)', {site: ''})), ['oldoat.example', 'https://oldoat.example/', []]);
+});
+test('a name in another alphabet is shown as typed and saved as the address the web uses', () => {
+  const draft = S.start(new URL('https://bäckerei.example/').href);
+  assert.equal(S.shownHost(draft.address), 'bäckerei.example');
+  assert.equal(S.hostOf(draft.address), 'xn--bckerei-5wa.example');
+  assert.doesNotMatch(S.view(draft).name, /xn/i);
 });

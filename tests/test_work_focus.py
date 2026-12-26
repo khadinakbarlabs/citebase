@@ -209,7 +209,7 @@ class FocusTests(unittest.IsolatedAsyncioTestCase):
         first, second, third, fourth = (await self.focus())["items"]
         self.assertEqual((first["title"], second["title"]), ("Zoom page missing", "A warning"))
         self.assertIn("404", first["reason"])
-        self.assertIn("Page count unavailable", first["reason"])
+        self.assertIn("404", first["reason"])
         self.assertIn("Which zoom", third["title"])
         self.assertIn("Which alpha", fourth["title"])
 

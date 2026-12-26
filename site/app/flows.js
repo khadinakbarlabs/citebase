@@ -209,19 +209,19 @@
     return CB.tool('audit_site', { project: project, url: url, max_pages: pages }).finally(function () { activeSiteAudits.delete(key); });
   }
   function auditReceipt(audit) {
-    var blocked = audit.status === 'unreadable';
-    var title = blocked ? 'The site could not be read' : audit.saved ? 'Site audit saved' : 'Site audit finished';
-    var counts = audit.counts || {}, first = (audit.problems || [])[0];
+    var unread = CB.siteFindings.unreadable(audit), blocked = !!unread;
+    var title = blocked ? unread.title : audit.saved ? 'Site audit saved' : 'Site audit finished';
+    var counts = audit.counts || {}, first = CB.siteFindings.list(audit)[0];
     var metrics = [
       [Number.isFinite(audit.health_score) ? audit.health_score + '/100' : null, 'Site health'],
-      [audit.pages_checked, 'Pages checked'], [counts.fail, 'High priority'], [counts.warn, 'Warnings']
+      [audit.pages_checked, 'Pages checked'], [counts.fail, 'To fix first'], [counts.warn, 'To fix soon']
     ].filter(function (item) { return item[0] != null; });
     return h('section', { class: 'audit-receipt', role: 'status' }, h('h3', { text: title }),
-      blocked ? h('p', { text: audit.headline || 'Check the address and crawler access, then run a new audit.' }) :
+      blocked ? h('p', { text: unread.next }) :
         h('dl', {}, metrics.map(function (item) { return h('div', {}, h('dt', { text: item[1] }), h('dd', { text: String(item[0]) })); })),
-      audit.status === 'partial' ? h('p', { text: 'The crawl reached its time limit. The results cover the pages it could read.' }) : null,
-      !blocked && first && first.check ? h('div', { class: 'audit-first-finding' }, h('b', { text: first.check }),
-        first.detail ? h('p', { text: first.detail }) : null) : null);
+      audit.status === 'partial' ? h('p', { text: 'Reading stopped at the time limit. The results cover the pages Citebase could read.' }) : null,
+      blocked ? null : CB.siteReport.notes(CB.siteFindings.notes(audit)),
+      !blocked && first ? h('div', { class: 'audit-first-finding' }, h('b', { text: first.title }), first.fix ? h('p', { text: first.fix }) : null) : null);
   }
   function projectWebsite(value) {
     var text = value.trim();
@@ -232,7 +232,8 @@
       url = new URL(address);
     } catch (_) { throw new Error('Enter a website such as yourbrand.com.'); }
     if (url.username || url.password) throw new Error('Use a website address without a username or password.');
-    if (!/^https?:$/.test(url.protocol) || !url.hostname.includes('.') || /^\/\//.test(text)) {
+    url.hostname = url.hostname.replace(/\.$/, ''); // copied with the full stop of a sentence
+    if (!/^https?:$/.test(url.protocol) || !/^[^.]+(\.[^.]+)+$/.test(url.hostname) || /^\/\//.test(text)) {
       throw new Error('Enter a website such as yourbrand.com.');
     }
     if (url.href.length > 200) throw new Error('Use a website address of 200 characters or fewer.');
@@ -599,8 +600,8 @@
         var add = h('button', { type: 'button', class: 'btn tiny', text: 'Create to-do' });
         add.addEventListener('click', function () {
           add.disabled = true;
-          var title = st.step.slice(0, 200);
-          var save = CB.hasProjectWork ? CB.work(project, 'action_save', { title: title, finding_id: 'next-step/' + st.step.slice(0, 250), evidence: st.why || '', owner: st.who || '', status: 'open' })
+          var title = st.step.slice(0, 200), check = (/^site check: (.+)$/.exec(st.based_on || '') || [])[1];
+          var save = CB.hasProjectWork ? CB.work(project, 'action_save', { title: title, finding_id: check ? CB.siteFindings.todoId(check) : 'next-step/' + st.step.slice(0, 250), evidence: st.why || '', owner: st.who || '', status: 'open' })
             : CB.saveTodo(project, [{step: title, status: 'open'}]);
           save.then(function () { add.textContent = 'Added'; if (done) done(); },
             function (e) { add.disabled = false; CB.toast(e.message, true); });

@@ -43,10 +43,11 @@
     if (!Math.round(dlt)) return h('span', { class: 'flat', text: '= same' });
     return h('span', { class: clear === false ? 'flat' : 'delta ' + (dlt > 0 ? 'up' : 'down'), text: (dlt > 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(dlt)) + (unit || '') });
   }
-  function tableToggle(chart, table) {
-    var holder = h('div', {}, chart), on = false;
-    var btn = h('button', { class: 'btn tiny', type: 'button', 'aria-pressed': 'false', text: 'Table' });
-    btn.addEventListener('click', function () { on = !on; btn.setAttribute('aria-pressed', String(on)); CB.clear(holder).appendChild(on ? table : chart); });
+  // The button names the view it opens, so the way back is on it too.
+  function tableToggle(chart, table, names) {
+    var holder = h('div', {}, chart), on = false, label = names || ['Chart', 'Table'];
+    var btn = h('button', { class: 'btn tiny', type: 'button', text: label[1] });
+    btn.addEventListener('click', function () { on = !on; btn.textContent = label[on ? 0 : 1]; CB.clear(holder).appendChild(on ? table : chart); });
     return { body: holder, button: btn };
   }
   // One bar made of parts (a stacked bar). The words are for screen readers; the colours are never the only signal (order and width carry it).
@@ -856,8 +857,7 @@
         return { label: b.you ? b.name + ' (you)' : b.name, value: b.share, cls: b.you ? '' : 'dim',
           tip: [b.answers + ' of ' + rv.answers + ' buying answers name ' + (b.you ? 'you' : b.name)].concat(b.before != null ? ['Check before: ' + pct(b.before) + (b.now != null && pct(b.now) !== pct(b.share) ? ', now ' + pct(b.now) + ' on the same AI tools' : '')] : []) }; }) });
     var board = (CB.answersPage && CB.answersPage.rivalsBoard(rv)) || CB.proof.leaderboard(rv, pct, arrow);
-    var t = tableToggle(board, chart);
-    t.button.textContent = 'Bar chart';
+    var t = tableToggle(board, chart, ['List', 'Bar chart']);
     var s = rv.sentiment || {}, total = ['positive', 'neutral', 'mixed', 'negative'].reduce(function (n, k) { return n + (s[k] || 0); }, 0);
     var mood = total ? h('div', { class: 'mood' }, h('span', { class: 'k', text: 'Tone' }),
       h('div', { class: 'moodbar', role: 'img', 'aria-label': 'Sentiment of answers that name you' }, ['positive', 'neutral', 'mixed', 'negative'].filter(function (k) { return s[k]; }).map(function (k) {
@@ -937,7 +937,7 @@
       { key: 'answers_for_rivals_without_you', label: 'For rivals', num: true },
       { key: 'answers_that_recommend_you', label: 'Recommend you', num: true }, { key: 'eng', label: 'AI tools', sortable: false, render: function (r) { return r.engines.map(CB.engine).join(', '); } },
       { key: 'rv', label: 'Rivals named', sortable: false, render: function (r) { return r.rivals_named.join(', '); } }], gap.sites, { sort: 'answers_for_rivals_without_you' });
-    var t = tableToggle(list, tbl);
+    var t = tableToggle(list, tbl, ['List', 'Table']);
     return card('Cited for rivals, not you', 'Sites AI cited in answers that named a rival and left you out (' + (gap.round === 'baseline' ? 'starting point' : 'AI check ' + CB.roundCalled(d.snapshots, gap.round)) + '). Your outreach list, by type of site.',
       t.body, t.button);
   }
@@ -1073,127 +1073,8 @@
   }
 
   /* ---------- tab: site ---------- */
-  function auditArea(key) {
-    var text = String(key || '').replace(/[-_]/g,' ');
-    return { 'ai search': 'AI search', 'on page': 'On-page', technical: 'Technical' }[text] || text.charAt(0).toUpperCase()+text.slice(1);
-  }
-  // One audit finding becomes one to-do. Saved only when the person presses the button.
-  function addFixTodo(project, item, button, done) {
-    if (CB.demo) { CB.toast('Sign in with Apify to save to-dos. The sample is read-only.', { tone: 'info' }); return; }
-    var title = ('Fix: ' + item.check).slice(0, 200), url = (item.example_urls || []).map(CB.safeUrl).filter(Boolean)[0] || '';
-    button.disabled = true;
-    var save = CB.hasProjectWork
-      ? CB.work(project, 'action_save', { title: title, finding_id: 'audit/' + String(item.check).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 120),
-          page_url: url || undefined, evidence: item.detail || '', status: 'open' })
-      : CB.saveTodo(project, [{ step: title, status: 'open' }]);
-    save.then(function () { button.textContent = 'Added to your to-dos'; if (done) done(); },
-      function (e) { button.disabled = false; CB.toast(e.message, true); });
-  }
-  // "Plan fixes": only the fixes found by this site audit, never outreach or content ideas.
-  function planFixes(project, audit) {
-    var list = (audit.problems || []).slice().sort(function (a, b) { return Number(b.level === 'fail') - Number(a.level === 'fail'); });
-    var body = h('div', {}, h('p', { class: 'muted', text: 'These are the problems this site check found. Add the ones you want to work on to your to-dos.' }),
-      h('ol', { class: 'steplist' }, list.map(function (item) {
-        var add = h('button', { type: 'button', class: 'btn tiny', text: 'Add to my to-dos' });
-        add.addEventListener('click', function () { addFixTodo(project, item, add, route); });
-        return h('li', {}, h('div', {}, h('b', { text: item.check }), item.detail ? h('p', { text: item.detail }) : null,
-          h('small', { text: (item.level === 'fail' ? 'High priority' : 'Warning') + ' · ' + auditArea(item.area) })), add);
-      })));
-    CB.flows.dialog('Plan fixes', body, [{ label: 'Close', ghost: true }], { wide: true });
-  }
-  function auditFindings(audit, project) {
-    var problems = audit.problems || [], passed = audit.passed || [], counts = audit.counts || {};
-    var filter = h('select', { 'aria-label': 'Filter findings' }, h('option', { value: 'all', text: 'All priorities' }),
-      h('option', { value: 'fail', text: 'High priority' }), h('option', { value: 'warn', text: 'Warnings' }));
-    var list = h('div', { class: 'audit-finding-list' }), description = h('p', { class: 'audit-counts', role: 'status' });
-    function finding(item) {
-      var links = (item.example_urls || []).map(CB.safeUrl).filter(Boolean).map(function (value) {
-        var url = new URL(value);
-        if (url.username || url.password) return null;
-        return h('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer', text: url.host + url.pathname + url.search });
-      }).filter(Boolean);
-      var addButton = h('button', { type: 'button', class: 'btn tiny', text: 'Add to my to-dos' });
-      addButton.addEventListener('click', function () { addFixTodo(project, item, addButton, route); });
-      return h('details', { class: 'audit-finding' },
-        h('summary', {}, h('span', { class: 'sev-dot ' + (item.level === 'fail' ? 'high' : 'warn') }, h('i', { 'aria-hidden': 'true' }), h('span', { class: 'sr-only', text: item.level === 'fail' ? 'High priority' : 'Warning' })),
-          h('strong', {}, item.check, item.money ? h('span', { class: 'audit-money', text: 'Buyer page' }) : null), h('small', { text: auditArea(item.area) })),
-        h('div', { class: 'audit-detail' }, item.detail ? h('p', { text: item.detail }) : null,
-          links.length ? h('div', { class: 'audit-urls' }, h('b', { text: links.length === 1 ? 'Example page' : 'Example pages' }), links) : null,
-          h('p', { class: 'note', text: 'This is what the check found. Add it to your to-dos to work on it, then run the audit again to see it clear.' }),
-          addButton));
-    }
-    function show() {
-      var rows = problems.filter(function (item) { return filter.value === 'all' || filter.value === item.level; })
-        .sort(function (a, b) { return Number(b.level === 'fail') - Number(a.level === 'fail'); });
-      var total = filter.value === 'all' ? (Number.isInteger(counts.fail) && Number.isInteger(counts.warn) ? counts.fail + counts.warn : null) : counts[filter.value];
-      description.textContent = total > rows.length ? 'Showing ' + rows.length + ' of ' + total + ' findings.' :
-        rows.length + (rows.length === 1 ? ' finding' : ' findings') + (Number.isInteger(counts.pass) ? ' · ' + counts.pass + ' checks passed' : '');
-      CB.clear(list);
-      rows.forEach(function (item) { list.appendChild(finding(item)); });
-      if (!rows.length) list.appendChild(h('p', { class: 'audit-quiet', text: total > 0 ?
-        'Individual findings were not included in this saved check.' : 'No recorded problems match this selection.' }));
-    }
-    filter.addEventListener('change', show); show();
-    var sevBar = stackedBar([{ key: 'high', count: problems.filter(function (x) { return x.level === 'fail'; }).length, label: 'high priority' },
-      { key: 'warn', count: problems.filter(function (x) { return x.level !== 'fail'; }).length, label: problems.filter(function (x) { return x.level !== 'fail'; }).length === 1 ? 'warning' : 'warnings' },
-      { key: 'good', count: passed.length || counts.pass || 0, label: 'passed' }], 'sev-stack');
-    return h('section', { class: 'audit-findings', 'aria-label': 'Audit findings' },
-      h('header', { class: 'audit-findings-head' }, h('div', {}, h('h3', { text: 'Audit findings' }), description, sevBar),
-        h('div', { class: 'audit-finding-tools' }, problems.length ? filter : null,
-          problems.length ? h('button', { class: 'btn ghost small', type: 'button', text: 'Plan fixes', onclick: function () {
-            planFixes(project, audit);
-          } }) : null)), list,
-      passed.length ? h('details', { class: 'audit-passed' }, h('summary', { text: 'Passed checks (' + passed.length + ')' }),
-        h('ul', {}, passed.map(function (check) { return h('li', { text: check }); }))) : null);
-  }
   function tabSite(body, d, project) {
-    var brand = d.brand || {}, website = brand.site || (brand.domain ? 'https://' + brand.domain : '');
-    var audits = d.audits || [], aud = d.latest_audit || audits[audits.length - 1];
-    var run = h('button', { type: 'button', class: 'btn', text: 'Run site audit', onclick: function () {
-      CB.flows.checkSite(project, website, route);
-    } });
-    body.appendChild(h('header', { class: 'audit-heading' }, h('div', {}, h('h2', { text: 'Site audit' }),
-      h('p', { text: aud ? 'Last checked ' + day(CB.days.saved(aud.date)) + (Number.isInteger(aud.pages_checked) ?
-        ' · ' + aud.pages_checked + (aud.pages_checked === 1 ? ' page checked' : ' pages checked') : '') :
-        'Check how search engines and AI assistants can read your website.' })), run));
-    if (!aud) {
-      body.appendChild(h('section', { class: 'audit-first' }, h('h3', { text: 'No site audit yet' }),
-        h('p', { text: 'Your first audit gives you a health score and the pages behind each finding.' })));
-      if (CB.hasProjectWork) body.appendChild(CB.workUI.pageReview(project, website));
-      return;
-    }
-    var sub = aud.subscores || {}, keys = Object.keys(sub).filter(function (k) { return Number.isFinite(sub[k]); }).sort(function (a, b) { return sub[a] - sub[b]; });
-    var score = projectHealth(aud), prior = audits.length > 1 ? projectHealth(audits[audits.length - 2]) : null;
-    var scoreLabel = h('div', { class: 'audit-score' }, ring(score), h('div', {}, h('h3', { text: 'Site health' }),
-      h('p', { text: score === null ? 'Score unavailable' : 'Score out of 100' }),
-      prior !== null ? h('small', { text: 'Previous score ' + prior }) : null));
-    var scores = h('section', { class: 'audit-summary', 'aria-label': 'Site health and area scores' }, scoreLabel,
-      keys.length ? h('dl', { class: 'audit-areas' }, keys.map(function (k) {
-        var was = audits.length > 1 && audits[audits.length - 2].subscores ? audits[audits.length - 2].subscores[k] : null;
-        return h('div', {}, h('dt', { text: auditArea(k) }), h('dd', {},
-          h('meter', { min: 0, max: 100, low: 60, high: 80, optimum: 100, value: String(sub[k]), 'aria-hidden': 'true' }), h('b', { text: String(sub[k]) }),
-          Number.isFinite(was) ? h('span', { class: 'sub-chg' }, arrow(sub[k] - was, ''), h('span', { class: 'sr-only', text: ' since the check before' })) : null));
-      })) : null);
-    body.appendChild(scores);
-    if (aud.status === 'partial') body.appendChild(h('p', { class: 'audit-coverage' }, h('b', { text: 'Partial coverage' }), ' The crawl reached its time limit. These results cover the pages Citebase could read.'));
-    if (Array.isArray(aud.problems)) body.appendChild(auditFindings(aud, project));
-    else body.appendChild(card('Site findings', 'Open the suggested fixes for the latest saved audit.', null,
-      h('button', { type: 'button', class: 'btn ghost small', text: 'See suggested fixes', onclick: function () { CB.flows.nextSteps(project, route); } })));
-    var ch = d.site_changes;
-    function group(title, items, tone) {
-      var n = (items || []).length;
-      return h('details', { class: 'change ' + tone + (n ? '' : ' is-empty') }, h('summary', {}, h('span', { class: 'change-t', text: title }), h('span', { class: 'count', text: String(n) })),
-        n ? h('ul', {}, items.map(function (x) { return h('li', { text: String(x).replace(/_/g, ' ') }); })) : h('p', { class: 'note', text: 'None.' }));
-    }
-    if (ch) body.appendChild(card('Changes since ' + day(ch.since), ch.note || null, h('div', { class: 'changes' }, group('Fixed', ch.fixed, 'good'), group('New problems', ch['new'], 'bad'), group('Still open', ch.still_open, 'warn'))));
-    if (CB.hasProjectWork) body.appendChild(CB.workUI.pageReview(project, website));
-    if (CB.hasProjectWork && !CB.demo && CB.siteHealth) body.appendChild(CB.siteHealth.speed(project));
-    var trend = audits.length > 1 ? CB.lineChart({ labels: audits.map(function (a) { return short(a.date); }), max: 100, height: 150,
-      fmt: function (v) { return Number.isFinite(v) ? String(Math.round(v)) : '–'; }, aria: 'Site health by audit', series: [
-        { name: 'Site health', cls: 'cb', vals: audits.map(projectHealth) }], tipTitle: function (i) { return day(CB.days.saved(audits[i].date)); } }) : null;
-    body.appendChild(card('Audit history', null, h('div', { class: 'audit-history' }, trend, CB.table([{ key: 'date', label: 'Checked', render: function (a) { return day(CB.days.saved(a.date)); } }, { key: 'health_score', label: 'Score', num: true }]
-      .concat(keys.map(function (k) { return { key: k, label: auditArea(k), num: true, render: function (a) { return a.subscores && a.subscores[k] != null ? String(a.subscores[k]) : '–'; } }; })),
-      audits.slice().reverse(), { plain: true }))));
+    CB.siteReport.tab(body, d, project, { ring: ring, arrow: arrow, card: card, stackedBar: stackedBar, refresh: route });
   }
 
   /* ---------- tab: traffic ---------- */
@@ -1340,11 +1221,12 @@
 
   // Keywords in the top 3, 10, 20 and 100, with how many entered or left each group since the check before.
   function rankBuckets(rk) {
-    var compare = !!rk.previous_date;
+    var compare = !!rk.previous_date, google = rk.positions.filter(function (m) { return m.engine === 'google'; });
+    if (!google.length) return null; // Bing alone is counted in the line above the table.
     function inTop(pos, n) { return pos != null && pos <= n; }
     return h('div', { class: 'rank-buckets', role: 'list', 'aria-label': 'Keywords by Google position' }, [3, 10, 20, 100].map(function (n) {
       var count = 0, entered = 0, left = 0;
-      rk.positions.forEach(function (m) {
+      google.forEach(function (m) {
         var was = m.checked_before && inTop(m.before, n), is = inTop(m.now, n);
         if (is) count++;
         if (is && !was) entered++;
@@ -1356,12 +1238,13 @@
     }));
   }
 
-  // Position per search and engine over the last checks, oldest first. Blank: not checked that day.
+  // Position per search and engine over the last checks, newest first: a phone shows the first columns. Blank: not checked that day.
   function rankHistory(rk) {
     var past = rk.history;
     if (!past || !past.dates || past.dates.length < 2 || !(past.lines || []).length) return null;
     var cols = [{ key: 'keyword', label: 'Search' }, { key: 'engine', label: 'Where', render: function (x) { return x.engine === 'bing' ? 'Bing' : x.engine === 'google' ? 'Google' : x.engine; } }];
-    past.dates.forEach(function (date, i) {
+    past.dates.map(function (date, i) { return [date, i]; }).reverse().forEach(function (column) {
+      var date = column[0], i = column[1];
       cols.push({ key: 'p' + i, label: day(date), num: true, sortValue: function (x) { return x.positions[i]; }, render: function (x) {
         return x.checked[i] ? (x.positions[i] == null ? 'not found' : String(x.positions[i])) : ''; } });
     });

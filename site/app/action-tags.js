@@ -19,7 +19,7 @@
 
   function kindOf(action, finding) {
     if (finding && CHANNEL_KIND[finding.channel]) return CHANNEL_KIND[finding.channel];
-    if (text(action.technical_check)) return 'technical';
+    if (text(action.technical_check) || /^audit\//.test(text(action.finding_id))) return 'technical';
     if (text(action.after_title) || text(action.after_description)) return 'on_page';
     const sample = /^sample\/([a-z_]+)/.exec(text(action.finding_id));
     if (sample && SAMPLE_KIND[sample[1]]) return SAMPLE_KIND[sample[1]];

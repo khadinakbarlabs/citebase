@@ -63,7 +63,7 @@ test('answers nobody can judge give no score, never 0%', () => {
   assert.equal(M.VERDICTS['not judged'], 'Names you, not judged');
 });
 
-const H = load('days.js', 'compare.js', 'proof.js', 'home-data.js', 'home-queue.js', 'first-result.js');
+const H = load('days.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'first-result.js');
 const uneven = [round('baseline', .4, {chatgpt: .8, gemini: 0}, {saved_on: '2026-12-01', prompts: 40}),
   round('b', .5, {chatgpt: .5}, {saved_on: '2026-12-20', prompts: 20, since_last: {previous: 'baseline', engines: ['chatgpt'], engines_gone: ['gemini'], engines_new: [],
     questions: 20, before: .8, now: .5, by_engine: {chatgpt: -.3}}})];

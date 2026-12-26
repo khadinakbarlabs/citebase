@@ -22,18 +22,18 @@
     var same = older && S.hostOf(older.address) === S.hostOf(url) ? older : null, saved = S.findSite(projects, url, same);
     function next() {
       if (same || !unfinished(older)) { ctx.read(url, same, ai.choice(), projects); return; }
-      question(host, 'This replaces your unfinished setup for ' + S.hostOf(older.address) + '.',
+      question(host, 'This replaces your unfinished setup for ' + S.shownHost(older.address) + '.',
         [plain('Replace it', function () { ctx.read(url, null, ai.choice(), projects); }), plain('Continue that one', function () { ctx.resume(older); })]);
     }
     if (!saved) { next(); return; }
-    question(host, S.hostOf(url) + ' is already saved as ' + (saved.label || saved.brand || saved.project) + '.',
+    question(host, S.shownHost(url) + ' is already saved as ' + (saved.label || saved.brand || saved.project) + '.',
       [plain('Open it', function () { ctx.openSaved(saved.project); }), plain('Add it again', next)]);
   }
   async function offerEarlier(host, input, typed, ai, ctx) {
     var older = await CB.setupDraft.read();
     if (!ctx.active() || !older) return;
     if (!unfinished(older)) {
-      if (!typed && !input.value) { input.value = S.hostOf(older.address); if (older.ai === false) ai.untick(); }
+      if (!typed && !input.value) { input.value = S.shownHost(older.address); if (older.ai === false) ai.untick(); }
       return;
     }
     host.appendChild(strip(older, function () { ctx.resume(older); }, function () { CB.setupDraft.drop(); CB.clear(host); input.focus(); }));
@@ -69,11 +69,7 @@
   }
 
   /* ---------- the site could not be read ---------- */
-  // The service explains itself for AI assistants too: the reason stays, the status number and "no score" go.
-  function reasonOf(audit) {
-    var text = String((audit && audit.headline) || '').replace(/\s*\(status \d+\)/g, '').replace(/\s*No score was given\.?/i, '').replace(/^Citebase could not read \S+: /, '').trim();
-    return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'The website did not answer in a way Citebase can read.';
-  }
+  function reasonOf(audit) { return CB.siteFindings.plainReason(audit && audit.headline) || 'The website did not answer in a way Citebase can read.'; }
   // A lost connection is told for this window; every other refusal keeps the wording the whole dashboard uses.
   function isLost(error) { return /could not reach|failed to fetch|networkerror|load failed|did not answer in time/i.test(String((error && error.message) || error)); }
   function trouble(node, error, lost) {
@@ -102,8 +98,10 @@
   }
   // found: {audit, problem} - what the service said about the site, or why no answer came.
   function unread(draft, found, ctx) {
-    var host = S.hostOf(draft.address), why = h('div', { class: 'su-why' }), title = h('h2', { tabindex: '-1', text: 'We could not read ' + host });
-    var said = found.audit ? reasonOf(found.audit) : S.noAnswer(found.problem);
+    var host = S.shownHost(draft.address), why = h('div', { class: 'su-why' }), seen = found.audit && found.audit.unreadable_kind ? CB.siteFindings.unreadable(found.audit) : null;
+    var title = h('h2', { tabindex: '-1', text: seen ? seen.title : 'We could not read ' + host });
+    var said = seen ? seen.next : found.audit ? reasonOf(found.audit) : S.noAnswer(found.problem);
+    if (seen) why.appendChild(h('p', { class: 'su-host', text: host }));
     if (said) why.appendChild(h('p', { text: said }));
     else trouble(why, found.problem || new Error('The website could not be read.'), 'Citebase could not be reached, so your site was not read. Check your connection, then try again.');
     var el = h('div', { class: 'su-unread' }, title, why, h('div', { class: 'su-go' }, main('Try again', ctx.again), plain('Change the address', ctx.change)), byHand(draft, ctx.go));
@@ -130,7 +128,7 @@
     return ', last opened ' + CB.day(d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()));
   }
   function strip(draft, resume, discard) {
-    var host = S.hostOf(draft.address);
+    var host = S.shownHost(draft.address);
     return h('section', { class: 'su-strip', 'aria-label': 'Unfinished setup' }, CB.journey.badge(S.view(draft).name || host, 'sm'),
       h('p', {}, h('b', { text: 'Continue your setup' }), h('span', { text: host + openedOn(draft) })),
       h('div', { class: 'su-notice-go' }, plain('Discard', discard), plain('Continue', resume)));

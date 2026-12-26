@@ -1,7 +1,7 @@
 /* The setup report as plain data: what two reads of a website found, what the person changed on top of it, the draft
    kept in the browser, and exactly what is sent when the project is saved. Every function returns a new draft.
-   No page needed: Node tests run this file as it is. Load after business-model.js, question-drafts.js and
-   audit-words.js. */
+   No page needed: Node tests run this file as it is. Load after business-model.js, question-drafts.js,
+   site-findings.js and host-name.js. */
 (function () {
   'use strict';
   var CB = window.CB = window.CB || {};
@@ -14,6 +14,7 @@
   var FIELDS = ['name', 'other_names', 'summary', 'kind', 'offers', 'audiences', 'places', 'country', 'language', 'profiles', 'topics'];
 
   function hostOf(address) { try { return new URL(address).hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, ''); } catch (_) { return ''; } }
+  function shownHost(address) { return CB.hostName.shown(hostOf(address)); }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function put(draft, change) { return Object.assign({}, draft, change); }
 
@@ -54,17 +55,19 @@
   // as it was typed, and so does one the person chose to keep. led: the host the read ended on.
   function website(draft) {
     var audit = readable(draft.audit) ? draft.audit : {}, typed = draft.address, url = new URL(typed), from = hostOf(typed);
-    var end = B.link(audit.site), led = hostOf(end), stay = { address: typed, host: from, old: '', led: led };
+    // The service says so itself when an address forwards; checks from before that only name the website they ended on.
+    var told = (CB.siteFindings.notes(audit).filter(function (n) { return n.kind === 'forwarded' && n.to; })[0] || {}).to || '';
+    var end = told ? new URL(told).origin : B.link(audit.site), led = hostOf(end), stay = { address: typed, host: from, old: '', led: led };
     if (draft.keep || !led || SIGN_IN.test(led)) return stay;
     if (led === from) {
       var same = new URL(end).origin + url.pathname + url.search;
       return same.length > MAX_ADDRESS ? stay : { address: same, host: from, old: '', led: led };
     }
     // business.site carries the business's own folder on a website many share. That website never becomes its domain.
-    var part = B.link((audit.business || {}).site), first = B.link((audit.key_pages || [])[0]);
+    var part = B.link((audit.business || {}).site), first = told || B.link((audit.key_pages || [])[0]);
     var folder = hostOf(part) === led && new URL(part).pathname !== '/' ? part : '';
     if (!folder && !(hostOf(first) === led && FRONT.test(new URL(first).pathname))) return stay;
-    return { address: folder || end, host: folder || inside(led, from) ? from : led, old: inside(led, from) || inside(from, led) || url.pathname !== '/' ? '' : from, led: led };
+    return { address: folder || B.link(end), host: folder || inside(led, from) ? from : led, old: inside(led, from) || inside(from, led) || !FRONT.test(url.pathname) ? '' : from, led: led };
   }
   // Some websites send visitors from one country elsewhere: the person can stay with the address they typed.
   function keepTyped(draft) {
@@ -97,7 +100,7 @@
   function view(draft) {
     var shown = Object.assign({}, draft.business, draft.edits);
     if (!shown.name && !('name' in draft.edits)) {
-      var guess = Q.brandFrom(hostOf(draft.address));
+      var guess = Q.brandFrom(shownHost(draft.address));
       shown.name = guess ? guess.name : ''; shown.name_source = 'address';
     }
     return shown;
@@ -190,20 +193,17 @@
       var words = k.replace(/[-_]+/g, ' '); return [k, words.charAt(0).toUpperCase() + words.slice(1)];
     })).filter(function (a) { return isScore(sub[a[0]]); }).map(function (a) { return { key: a[0], label: a[1], value: Math.round(sub[a[0]]), tone: tone(sub[a[0]]) }; });
   }
+  // The problems in the order of the service, each with its pages. The counts are the service's own when it sent them.
   function problems(audit) {
-    var list = ((readable(audit) && audit.problems) || []).filter(function (p) { return p && p.check; }), counts = (audit && audit.counts) || {};
-    var first = list.filter(function (p) { return p.level === 'fail'; }), soon = list.filter(function (p) { return p.level !== 'fail'; });
-    return { list: first.concat(soon).map(function (p) {
-      var said = CB.auditWords.say(p);
-      return { check: B.tidy(p.check, 160), title: B.tidy(said.title, 160), detail: B.tidy(said.detail, 300), pages: said.pages, fix: B.tidy(p.how_to_fix, 300), first: p.level === 'fail', money: p.money === true,
-        url: B.link((p.example_urls || [])[0]) };
-    }), fail: Number.isInteger(counts.fail) && readable(audit) ? counts.fail : first.length, warn: Number.isInteger(counts.warn) && readable(audit) ? counts.warn : soon.length };
+    var list = CB.siteFindings.list(readable(audit) ? audit : null), counts = (readable(audit) && audit.counts) || {};
+    function count(given, first) { return Number.isInteger(given) ? given : list.filter(function (p) { return p.first === first; }).length; }
+    return { list: list, critical: list.filter(function (p) { return p.critical; }).length, fail: count(counts.fail, true), warn: count(counts.warn, false) };
   }
   // What the waiting screen may tick: a step is done only when its own data has arrived. withAi: AI reads the pages too.
   function steps(address, quick, full, withAi) {
     var all = readable(full), some = all || readable(quick), read = reading(quick, full), offers = read ? read.business.offers.length : 0, ai = all ? aiOf(full) : null;
     function row(key, label, done, doing, found) { return { key: key, label: label, state: done ? 'done' : doing ? 'doing' : 'waiting', found: found || '' }; }
-    return [row('open', 'Open ' + hostOf(address), some, true),
+    return [row('open', 'Open ' + shownHost(address), some, true),
       row('pages', 'Read up to ' + FULL_PAGES + ' pages', all, some, all ? plural(full.pages_checked || 0, 'page read', 'pages read') : '')
     ].concat(withAi ? row('ai', 'Let AI read those pages', !!ai && ai.used, false, all && !(ai && ai.used) ? 'Did not work' : '') : [],
       row('offers', 'Find what you sell', all, false, all ? (offers ? plural(offers, 'thing found', 'things found') : 'None found') : offers ? offers + ' so far' : ''),
@@ -338,7 +338,7 @@
     return 'The website did not answer. Check the address, or try again in a minute.';
   }
 
-  CB.setupModel = { QUICK_PAGES: QUICK_PAGES, FULL_PAGES: FULL_PAGES, MAX_QUESTIONS: MAX_QUESTIONS, KEEP_DAYS: KEEP_DAYS, hostOf: hostOf, website: website, keepTyped: keepTyped, start: start, readable: readable, reading: reading, withRead: withRead,
+  CB.setupModel = { QUICK_PAGES: QUICK_PAGES, FULL_PAGES: FULL_PAGES, MAX_QUESTIONS: MAX_QUESTIONS, KEEP_DAYS: KEEP_DAYS, hostOf: hostOf, shownHost: shownHost, website: website, keepTyped: keepTyped, start: start, readable: readable, reading: reading, withRead: withRead,
     wantAi: wantAi, readArgs: readArgs, aiNote: aiNote,
     view: view, edit: edit, setQuestion: setQuestion, dropQuestion: dropQuestion, questionError: questionError, lengthError: lengthError, addQuestions: addQuestions, picked: picked,
     questionGroups: questionGroups, namesBusiness: namesBusiness, setRival: setRival, dropRival: dropRival, addRival: addRival, pickedRivals: pickedRivals,
