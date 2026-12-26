@@ -184,7 +184,9 @@ def changes_part(measure: dict | None) -> str:
 def site_part(audits: list[dict]) -> str:
     if not audits:
         return ""
-    last, scores = audits[-1], [float(a.get("health_score") or 0) for a in audits]
+    last = audits[-1]
+    audits = [a for a in audits if hist.same_scale(a, last)]  # one line never joins scores that were counted in two ways
+    scores = [float(a.get("health_score") or 0) for a in audits]
     read = last.get("pages_checked")
     extent = f", from {read} page{'' if read == 1 else 's'}" if isinstance(read, int) else ""
     chart = spark([(a["date"], s, s, s) for a, s in zip(audits, scores)], False)

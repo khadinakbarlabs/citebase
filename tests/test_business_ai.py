@@ -647,8 +647,8 @@ class ToolTests(unittest.TestCase):
 
     def test_an_unreadable_site_costs_nothing(self):
         ask = mock.Mock()
-        with serve(HOST, PIGEON), mock.patch.object(ai_model, "ask", ask), self.assertRaises(ValueError):
-            tools.run_audit("https://nobody.example/", 15, ai_reading=True)
+        with serve(HOST, PIGEON), mock.patch.object(ai_model, "ask", ask):
+            self.assertIsNone(tools.run_audit("https://nobody.example/", 15, ai_reading=True)["business"])
         with serve(HOST, {}), mock.patch.object(ai_model, "ask", ask):
             self.assertIsNone(tools.run_audit(f"https://{HOST}/", 15, ai_reading=True)["business"])
         ask.assert_not_called()

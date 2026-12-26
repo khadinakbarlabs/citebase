@@ -462,7 +462,7 @@ test('an early renewal that fails leaves the present key in use, and a refused r
     await at(3700, async () => assert.deepEqual((await tab.request('restore')).json, ended));
   });
   assert.equal(lines.length, 2);
-  assert.match(lines[0], /renewal refused by Apify, the present key is used to its end/); assert.match(lines[1], /ended, .+ \(1 h old, renewed 0 times\)$/);
+  assert.match(lines[0], /renewal refused by Apify \(no reason given\), the present key is used to its end/); assert.match(lines[1], /ended, .+ \(1 h old, renewed 0 times\)$/);
 });
 
 test('the service decides by its own clock whether an early renewal is due, and a key refused by Apify never counts as early', async () => {
@@ -477,6 +477,17 @@ test('the service decides by its own clock whether an early renewal is due, and 
   const other = browser(), second = await login(other);
   provider(() => [400, {error:'invalid_grant'}]);
   assert.deepEqual((await other.request('refresh', {sessionId:second.sessionId, version:second.version})).json, ended);
+});
+
+test('the reason Apify gives for a refusal is written down in fixed words, never in its own', async () => {
+  for (const [said, noted] of [['Refresh token was revoked by a@b.example', 'the key was withdrawn'], ['Refresh token expired', 'the key ran out'],
+    ['Token already used', 'the key was used before'], ['Invalid refresh token', 'the key is not known'], ['Tea time', 'another reason'], [undefined, 'no reason given']]) {
+    const tab = browser();
+    await login(tab);
+    provider(() => [400, {error:'invalid_grant', error_description:said}]);
+    const lines = await written(() => at(3700, () => tab.request('restore')));
+    assert.deepEqual(lines, ['citebase sign-in: ended, Apify refused the renewal: ' + noted + ' (1 h old, renewed 0 times)']);
+  }
 });
 
 test('each end of a sign-in is written down once with its reason, and without anything personal', async () => {

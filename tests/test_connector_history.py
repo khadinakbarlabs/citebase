@@ -458,9 +458,22 @@ class RunnerTests(Base):
         self.assertIn("baseline", out["snapshots_saved"])
         self.assertIsNotNone(out["audit_saved"])
 
-    def test_audit_site_takes_no_project(self):
-        with self.assertRaises(ValueError):
-            run(runner.run_tool("audit_site", {"url": "acme.com", "project": "acme-site"}))
+    def test_a_check_that_read_nothing_starts_no_project(self):
+        unread = {"site": "https://acme.com", "status": "unreadable", "health_score": None, "problems": []}
+        with mock.patch.object(tools, "run_audit", return_value=unread):
+            out = run(runner.run_tool("audit_site", {"url": "acme.com", "project": "acme-site"}))
+        self.assertIsNone(out["saved"])
+        self.assertEqual(run(hist.list_projects()), [])
+
+    def test_addresses_of_the_checked_site_are_kept_as_they_were_read(self):
+        kept = ["http://acme.com/a", "https://acme.com/shoes?color=red"]
+        bad = ["javascript:alert(1)", "https://u:p@acme.com/", "https://acme.com/in?session_id=5", "https://acme.com/a b"]
+        problem = {"check": "Title tag present", "level": "fail", "detail": "x", "example_urls": kept + bad,
+                   "found": [{"url": kept[0], "text": "No title"}, {"url": bad[0], "text": "x"}]}
+        saved = hist.clean_audit({**AUDIT, "problems": [problem], "key_pages": kept})
+        self.assertEqual(saved["problems"][0]["example_urls"], kept)
+        self.assertEqual(saved["problems"][0]["found"], [{"url": kept[0], "text": "No title"}])
+        self.assertEqual(saved["key_pages"], kept)
 
     def test_import_and_save_through_runner(self):
         run(hist.save_results("acme-site", runs("baseline", {"p1"}), PANEL))

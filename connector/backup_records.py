@@ -232,7 +232,7 @@ META = shape({}, {
     "imports": soft(table(label, many(dataset, 1000)), {}),
     "todo": soft(many(shape({"step": text(200, empty=False), "status": one_of(*history.TODO_STATES)}, {"updated": text(40)}), history.MAX_TODO), []),
     "retired": soft(lambda value: sound(checked(QUESTION), value, 400)[0], None),  # questions only older checks asked
-    "last_audit": soft(shape({"date": day}, {"health_score": whole(0, 100), "pages_checked": whole()}), None),
+    "last_audit": soft(shape({"date": day}, {"health_score": whole(0, 100), "pages_checked": whole(), "score_version": whole()}), None),
     "scored": soft(shape({"rule": whole(0, 1000)}, {"names": many(text(200), 50), "domains": many(text(300), 50)}), None)})
 
 
