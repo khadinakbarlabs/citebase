@@ -133,7 +133,7 @@ test('a search larger than what is left in the Apify account never starts, and s
   await find(f.card, 'Find people').onclick();
   await find(f.dialog.foot, 'Start the search').onclick();
   assert.equal(f.posts.length, 0);
-  assert.ok(find(f.dialog.body, 'Apify did not start this check. Open your Apify account to see why.'));
+  assert.ok(find(f.dialog.body, 'This check is larger than what your Apify account has left this month.'));
   assert.ok(find(f.dialog.body, 'Nothing was started.'));
   assert.equal(find(f.dialog.body, 'Open Apify').href, 'https://console.apify.com/billing');
 });

@@ -108,7 +108,7 @@ test('the account is checked and the receipt is saved before the first start and
   const world = account(), first = tab(world);
   await first.start();
   assert.deepEqual(world.recordedAtStart, {at: '2026-12-22T09:00:00.000Z', round: 'baseline', append: false, runs: [], start_state: 'starting', import_state: null});
-  assert.deepEqual(first.calls, ['quote_cost', 'GET users/me/limits', 'check_job_save', 'POST acts/owner~check/runs', 'check_job_save', 'POST acts/owner~check/runs', 'check_job_save']);
+  assert.deepEqual(first.calls, ['quote_cost', 'GET users/me/limits', 'GET users/me/limits', 'check_job_save', 'POST acts/owner~check/runs', 'check_job_save', 'POST acts/owner~check/runs', 'check_job_save']);
   const saved = world.jobs.record('coffee').job;
   assert.deepEqual(saved.runs, [RUN(1), RUN(2)]);
   assert.equal(saved.start_state, null);
@@ -531,11 +531,11 @@ test('a check with a run that has no cap offers no start at all', async () => {
 });
 
 test('without room in the account nothing starts, nothing is recorded, and one plain sentence says so', async () => {
-  const world = account(), one = tab(world), go = await one.open();
+  const world = Object.assign(account(), {quote: QUOTE}), one = tab(world), go = await one.open();
   world.account = {limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 4}};   // it changed while the window was open
   await go.listeners.click();
   const dialog = one.dialogs[0];
-  assert.match(seen(dialog.body), /Apify did not start this check\. Open your Apify account to see why\.\s+Nothing was started\./);
+  assert.match(seen(dialog.body), /This check is larger than what your Apify account has left this month\.\s+Untick some AI tools to make it smaller\.\s+Nothing was started\./);
   assert.doesNotMatch(seen(dialog.body) + seen(dialog.foot), MONEY);
   const link = nodes(dialog.body).find(n => n.textContent === 'Open Apify').attrs;
   assert.deepEqual([link.href, link.target, link.rel], ['https://console.apify.com/billing', '_blank', 'noopener noreferrer']);
@@ -544,7 +544,7 @@ test('without room in the account nothing starts, nothing is recorded, and one p
   // With room again the same button works.
   world.account = {limits: {maxMonthlyUsageUsd: 50}, current: {monthlyUsageUsd: 4}};
   await go.listeners.click();
-  assert.equal(world.started.length, 2);
+  assert.equal(world.started.length, 3);
 });
 
 test('a check that stops halfway says how many runs started', async () => {
@@ -565,4 +565,54 @@ test('only the newest plan can start a check', async () => {
   await old.listeners.click();
   assert.deepEqual(world.started, []);
   assert.equal(one.count('check_job_save'), 0);
+});
+
+const LARGE = /This check is larger than what your Apify account has left this month\./;
+test('a check that does not fit says so before the press, says how to make it fit, and the note goes once it fits', async () => {
+  const world = Object.assign(account(), {quote: QUOTE}), one = tab(world);
+  world.account = {limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 3.5}};   // 1.5 left, the three tools may need 2
+  const go = await one.open(), body = one.dialogs[0].body;
+  assert.match(seen(body), LARGE);
+  assert.match(seen(body), /Untick some AI tools to make it smaller\./);
+  assert.doesNotMatch(seen(body), /Nothing was started|Apify did not start/, 'nobody pressed anything yet');
+  assert.doesNotMatch(seen(body), MONEY);
+  await go.listeners.click();
+  assert.equal(seen(body).match(new RegExp(LARGE, 'g')).length, 1, 'the note is not shown twice');
+  assert.match(seen(body), /Nothing was started\./);
+  assert.deepEqual(world.started, []);
+  // Google AI Overviews is unticked: the smaller plan fits and starts.
+  world.quote = [QUOTE[0]];
+  const tools = nodes(body).find(n => n.tag === 'fieldset');
+  nodes(tools).filter(n => n.tag === 'input').forEach(n => { n.checked = n.attrs.value !== 'google-aio'; });
+  tools.listeners.change();
+  assert.doesNotMatch(seen(body), LARGE, 'the note about the old plan goes at once');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  for (let i = 0; i < 6; i++) await turn();
+  assert.doesNotMatch(seen(body), LARGE);
+  await one.buttons.get('Start the AI check').listeners.click();
+  assert.equal(world.started.length, 1);
+});
+
+test('an account with nothing left says that, without advice that cannot help', async () => {
+  for (const limits of [{limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 5}}, {limits: {maxMonthlyUsageUsd: 0}, current: {}}]) {
+    const world = Object.assign(account(), {quote: QUOTE, account: limits}), one = tab(world), go = await one.open(), body = one.dialogs[0].body;
+    for (const press of [false, true]) {
+      if (press) await go.listeners.click();
+      assert.match(seen(body), /Your Apify account has nothing left for this month\./);
+      assert.doesNotMatch(seen(body), /Untick|larger than/);
+      assert.doesNotMatch(seen(body), MONEY);
+    }
+    assert.deepEqual(world.started, []);
+  }
+});
+
+test('one AI tool that does not fit is not told to untick more, and a limit that cannot be read says nothing', async () => {
+  const world = Object.assign(account(), {quote: [{...QUOTE[0], input: {...QUOTE[0].input, platforms: ['chatgpt']}}]}), one = tab(world);
+  world.account = {limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 4.9}};
+  await one.open();
+  assert.match(seen(one.dialogs[0].body), LARGE);
+  assert.doesNotMatch(seen(one.dialogs[0].body), /Untick/);
+  const other = Object.assign(account('other'), {quote: QUOTE, account: {}}), two = tab(other);
+  await two.open();
+  assert.doesNotMatch(seen(two.dialogs[0].body), LARGE);
 });

@@ -354,6 +354,7 @@
     return Number.isFinite(r.max_cost_per_run_usd) && r.max_cost_per_run_usd > 0 &&
       (r.times == null || (Number.isSafeInteger(r.times) && r.times > 0));
   }
+  function inSight(node) { if (node.scrollIntoView) node.scrollIntoView({ block: 'nearest' }); }
   // Apify said no, or the check has no cap: one plain sentence and the way to Apify.
   function refusedNote() { return CB.usage.errorDetails({ refused: true }); }
   function scopeView(runs, first) {
@@ -424,7 +425,7 @@
       toolNote.textContent = (q.warnings || []).some(function (w) { return TOOLS_DIFFER.test(w); })
         ? 'Different AI tools than your first check. Totals may not compare.' : '';
       var cap = runs.reduce(function (n,r) { return n + r.max_cost_per_run_usd * (r.times || 1); },0);
-      var submitting = false;
+      var submitting = false, says = h('div', { class: 'check-says', 'aria-live':'polite' });
       // Every check is saved on its own. Adding a new check to an earlier one would mix answers from two dates.
       var snaps = d.snapshots || [], round = CB.compare.nextRound(snaps, new Date());
       plan.appendChild(h('p', { class: 'lead-s', text: 'Citebase asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
@@ -440,8 +441,8 @@
       if (room) plan.appendChild(h('p', { text: room.text }));
       if (!boxes) picker(runs);
       if (place && !place.ready) { footer(); return; }
-      var says = h('div', { class: 'check-says', 'aria-live':'polite' });
-      plan.appendChild(says);
+      plan.insertBefore(says, plan.firstChild);   // beside the ticks: on a phone the end of a long list of questions is out of sight
+      var smaller = quotedEngines(runs).length > 1 ? 'Untick some AI tools to make it smaller.' : '';
       var go = h('button', { type: 'button', class: 'btn', text: START });
       go.addEventListener('click', async function () {
         // A plan that is no longer the newest one never starts anything.
@@ -456,14 +457,14 @@
         CB.clear(says);
         busy(go, true, 'Checking your account…');
         function notStarted(node) {
-          CB.clear(says).appendChild(node);
+          CB.clear(says).appendChild(node); inSight(tools); inSight(says);
           submitting = false; tools.disabled = false; busy(go, false, START);
           if (place) place.lock(false);
         }
         // The plan may have stayed open while another run used this account, so its room is read again here.
         try { await CB.usage.verify(cap); }
         catch (error) {
-          if (account === CB.sessionId()) notStarted(CB.usage.errorDetails(error) || h('p', { text: error.message }));
+          if (account === CB.sessionId()) notStarted(CB.usage.errorDetails(error, 0, 0, smaller) || h('p', { text: error.message }));
           return;
         }
         // Another tab, device or assistant may have saved a check since this page was read, so the name is chosen again.
@@ -490,6 +491,10 @@
         } finally { starting.delete(key); }
       });
       footer(go);
+      // Told before the press: a check that does not fit into the account right now, and how to make it fit.
+      CB.usage.shortNote(cap, smaller).then(function (note) {
+        if (note && turn === asked && !submitting && !says.firstChild && account === CB.sessionId()) says.appendChild(note);
+      });
     }
     var none = F.room((d.snapshots || []).length);
     if (none && none.full) withdraw(none.text, true); else ask(null);
@@ -548,6 +553,7 @@
       await J.save(job).catch(function () { job.unsaved = true; try { J.remember(job); } catch (_) { /* The receipt in the account still prevents a direct retry. */ } });
     }
     if (ui.account !== CB.sessionId()) return;
+    setTimeout(function () { inSight(ui.says); }, 0);   // once the words below are in
     if (!no) {
       ui.says.textContent = 'Start interrupted. Review Activity before starting another check. Confirmed run IDs: '+(job.runs.join(', ') || 'none received')+'. '+e.message;
       return;
