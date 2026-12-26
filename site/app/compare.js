@@ -88,6 +88,8 @@
     return { rank: full ? full.rank : at + 1, of: full && finite(full.of) ? full.of : brands.length, brands: brands,
       before: full && finite(full.before) ? full.before : null, now: full && finite(full.now) ? full.now : null, told: !!full };
   }
+  // The length of a bar beside a percentage. Every track runs from 0 to 100, so one number has one length on every page.
+  function barWidth(share) { return toPct(Math.max(0, Math.min(1, share || 0))) + '%'; }
   // The move of one brand's share in points, on what both checks have. null without a check before.
   function shareMove(b) { return rate(b.before) ? toPct(finite(b.now) ? b.now : b.share) - toPct(b.before) : null; }
 
@@ -102,5 +104,5 @@
   }
 
   CB.compare = { scored: scored, sameTools: sameTools, unjudged: unjudged, unjudgedText: unjudgedText, since: since, question: question, judgedAnswers: judgedAnswers,
-    place: place, shareMove: shareMove, nextRound: nextRound };
+    place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
 })();

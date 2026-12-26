@@ -35,7 +35,7 @@
     function only(key) { return !!(view.engines && view.engines.length === 1 && view.engines[0] === key); }
     bars.forEach(function (bar) {
       var fill = h('span', { class: 'c4-bar-fill ' + CB.ecls(bar.key) });
-      fill.style.width = Math.max(bar.pct || 0, 1) + '%';
+      fill.style.width = CB.compare.barWidth(bar.value);
       var name = CB.engine(bar.key), said = bar.pct == null ? name + ': not judged' : name + ': recommends you in ' + bar.pct + '% of answers';
       group.appendChild(h('button', { type: 'button', class: 'c4-bar', 'data-engine': bar.key, 'aria-pressed': String(only(bar.key)),
         'aria-label': said + '. Show only ' + name,
@@ -82,10 +82,9 @@
   function rivalsBoard(rv) {
     var spot = M.place(rv);
     if (!spot) return null;
-    var top = Math.max.apply(null, spot.rows.map(function (r) { return r.share; }).concat([1e-9]));
     var rows = spot.rows.map(function (r) {
       var bar = h('span', { class: 'board-bar' + (r.you ? ' you' : '') });
-      bar.style.width = Math.max(2, r.share / top * 100) + '%';
+      bar.style.width = CB.compare.barWidth(r.share);
       return h('tr', { class: r.you ? 'is-you' : null },
         h('td', { class: 'board-rank', text: String(r.rank) }),
         h('th', { scope: 'row', class: 'board-name' }, h('span', { class: 'c4-name' }, avatar(r.name, r.you), h('span', { text: r.name }),

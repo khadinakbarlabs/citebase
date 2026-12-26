@@ -157,7 +157,6 @@
   /* ---------- brand leaderboard ---------- */
   function leaderboard(rv, pct, arrow) {
     var spot = CB.compare.place(rv), brands = spot ? spot.brands : (rv.brands || []);
-    var top = Math.max.apply(null, brands.map(function (b) { return b.share; }).concat([1e-9]));
     var me = spot && brands.find(function (b) { return b.you; });
     function moved(b) { var n = CB.compare.shareMove(b); return n == null ? null : arrow(n, ' pts'); }
     var head = me ? h('p', { class: 'board-head' },
@@ -165,7 +164,7 @@
       h('b', { text: pct(me.share) }), ' of buying answers name you',
       me.before != null ? h('span', {}, ' · ', moved(me), ' since the check before') : null) : null;
     var rows = brands.map(function (b, i) {
-      var bar = h('span', { class: 'board-bar' + (b.you ? ' you' : '') }); bar.style.width = Math.max(2, b.share / top * 100) + '%';
+      var bar = h('span', { class: 'board-bar' + (b.you ? ' you' : '') }); bar.style.width = CB.compare.barWidth(b.share);
       return h('tr', { class: b.you ? 'is-you' : null },
         h('td', { class: 'board-rank', text: '#' + (b.you && spot ? spot.rank : b.rank || i + 1) }),
         h('th', { scope: 'row', class: 'board-name' }, h('span', { text: b.name }), b.you ? h('span', { class: 'you-tag', text: 'You' }) : null),

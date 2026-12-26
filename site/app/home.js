@@ -300,7 +300,7 @@
     var bars = h('ul', { class: 'home-bars' });
     rv.rows.forEach(function (r) {
       var fill = h('span', { class: 'home-bar-fill' });
-      fill.style.width = Math.max(2, Math.round(r.share * 100)) + '%';
+      fill.style.width = CB.compare.barWidth(r.share);
       bars.appendChild(h('li', { class: 'home-bar' + (r.you ? ' me' : '') },
         h('span', { class: 'home-bar-name' }, r.name, r.you ? h('span', { class: 'sr-only', text: ' (you)' }) : null),
         h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),

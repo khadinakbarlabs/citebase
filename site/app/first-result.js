@@ -74,10 +74,10 @@
       h('span', { class: 'fr-ring-text' }, h('strong', { text: value + '%' }), h('small', { text: 'recommended' })));
   }
   function rank(m, name) {
-    var h = CB.h, top = Math.max.apply(null, m.rows.map(function (r) { return r.share; }).concat([1]));
+    var h = CB.h;
     return h('ol', { class: 'fr-rank', 'aria-label': 'You and your rivals' }, m.rows.map(function (r) {
       var fill = h('span', { class: 'fr-bar-fill' });
-      fill.style.width = Math.max(2, Math.round(r.share / top * 100)) + '%';
+      fill.style.width = CB.compare.barWidth(r.share / 100);
       return h('li', { class: r.you ? 'is-you' : null }, h('span', { class: 'fr-place', text: String(r.place) }),
         h('span', { class: 'fr-name' }, CB.journey && CB.journey.badge ? CB.journey.badge(r.you ? name || r.name : r.name, 'hq') : null,
           h('span', { text: r.name + (r.you ? ' (you)' : '') })),
