@@ -513,6 +513,15 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     expect(sample.get_by_role("status")).to_have_text("Practice only. Sign in to save.")
     expect(sample.get_by_role("list", name="Keywords", exact=True)).to_contain_text("payroll for restaurants")
     page.goto(base + "/app/?demo=1#/p/acme-payroll/answers/competitors")
+    # The ranking shows, the "You" mark above stands on the marks of the rows, and no badge covers a name.
+    expect(page.locator(".leaderboard").get_by_role("row")).to_have_count(6)
+    for width in (1366, 375):
+        page.set_viewport_size({"width": width, "height": 860})
+        placed = page.evaluate("""() => { const box = el => el.getBoundingClientRect(), track = el => { const b = box(el); return [Math.round(b.left), Math.round(b.width)]; };
+            return {tracks: [...document.querySelectorAll('.cx-grid .cx-bar-track')].map(track),
+              covered: [...document.querySelectorAll('.cx-tile')].filter(t => box(t.querySelector('.jr-badge')).right > box(t.querySelector('.cx-name')).left).length}; }""")
+        assert len(placed["tracks"]) == 5 and all(t == placed["tracks"][0] for t in placed["tracks"]) and not placed["covered"], (width, placed)
+    page.set_viewport_size(WIDE)
     sample = page.locator(".cx-list")
     sample.get_by_label("Competitor name", exact=True).fill("Practice Rival")
     sample.get_by_role("button", name="Add competitor", exact=True).click()
