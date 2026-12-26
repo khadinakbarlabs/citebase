@@ -67,6 +67,9 @@ test('an unclear wish is asked, never decided',()=>{
   'Nice idea. Please stop by our stand in May.','Kein Interesse, danke','Pas intéressé','I will report this under GDPR'])
   assert.equal(kind(text),'maybe_stop',text);
 });
+test('a wish for fewer emails inside a longer answer is asked about',()=>{
+ for(const text of ['We do not need more emails about labels, but who made the test?',"I don't want to get these messages any more, sorry",'We no longer wish to receive emails.'])assert.equal(kind(text),'maybe_stop',text);
+});
 test('a normal answer stays a normal answer, also with our own words quoted below',()=>{
  for(const text of ['Thanks, I will add it next week.','Sure, send me the data. On Mon, 15 Dec 2026 at 10:00, Ali <ali@example.test> wrote: If you want me to stop, just tell me and I won’t write again.',
   'Looks good\n\n-----Original Message-----\nplease unsubscribe','Gerne, schicken Sie mir mehr.','Oui, avec plaisir']) assert.equal(kind(text),'other',text);
