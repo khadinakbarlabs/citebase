@@ -4,3 +4,7 @@
 .lp-field{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--line)}
 .lp-when{color:var(--muted)}
 .lp-changed{font-weight:600}
+/* Why "Publish as pull request" cannot open yet: a line of its own under the buttons (github.js). */
+.gh-publish{display:contents}
+.gh-why{flex:1 0 100%;order:1;margin:0;line-height:1.45;color:var(--muted)}
+.gh-why:empty{position:absolute}

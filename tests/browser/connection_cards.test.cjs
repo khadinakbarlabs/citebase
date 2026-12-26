@@ -273,16 +273,16 @@ test('the Google page of a connected website without searches yet does not ask t
   }
 });
 
-test('"Publish as pull request" says why when it cannot open, and goes to Connections only to connect', async () => {
+test('"Publish as pull request" says why when it cannot open, and never jumps to another page', async () => {
   let answer = BUSY;
-  const ui = page((card, action) => card === 'github' && answer), button = ui.CB.githubUI.publishButton('shop');
+  const ui = page((card, action) => card === 'github' && answer), slot = ui.CB.githubUI.publishButton('shop'), button = byText(slot, 'Publish as pull request');
   ui.context.location.hash = '#/p/shop/fixes';
   await button.fire('click');
   assert.deepEqual([ui.toasts, ui.context.location.hash], [[[STORE_PROBLEM, true]], '#/p/shop/fixes']);
   for (answer of [{configured: true, connected: false}, {configured: false, error: 'Not switched on.'}]) {
-    ui.context.location.hash = '#/p/shop/fixes';
     await button.fire('click');
-    assert.equal(ui.context.location.hash, '#/p/shop/connections');
+    assert.equal(ui.context.location.hash, '#/p/shop/fixes');
+    assert.match(slot.textContent, answer.configured ? /Connect GitHub first/ : /not switched on/);
   }
 });
 
