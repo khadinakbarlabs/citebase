@@ -652,6 +652,7 @@ test('a limit that cannot be read leaves the run to its own cap', async () => {
   assert.deepEqual(plain(await env.cb.usage.read()), {limit:null, room:null});
   await env.cb.usage.verify(1);
   await assert.rejects(env.cb.usage.verify(undefined), /Apify did not start this check/);
+  assert.equal(env.cb.usage.decision({limit:null, room:null}, 1),'ready');
   await assert.rejects(env.cb.apify('GET','users/me/limits'), error => error.status===403 && error.type==='insufficient-permissions' && !env.cb.usage.refusal(error));
 });
 

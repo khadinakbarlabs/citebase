@@ -6,6 +6,8 @@
   const CB = window.CB;
   const h = (...args) => CB.h(...args);
   const REFUSED = 'Apify did not start this check. Open your Apify account to see why.';
+  const TOO_LARGE = 'This check is larger than what your Apify account has left this month.';
+  const NOTHING_LEFT = 'Your Apify account has nothing left for this month.';
   const CARD_TYPES = ['not-enough-usage-to-run-paid-actor','apify-plan-required-to-use-paid-actor','failed-to-charge-user',
     'no-payment-method-available','user-problem-with-card','missing-billing-info','stripe-generic-decline'];
   const amount = value => Number.isFinite(value) && value >= 0 ? value : null;
@@ -27,13 +29,18 @@
     const slack = Number.EPSILON * Math.max(1, cap, account.limit || 0) * 8;
     return most != null && (most === 0 || cap-most > slack) ? 'blocked' : 'ready';
   }
-  // Throws when a check with this cap may not start.
+  // Throws when a check with this cap may not start. short: the account has too little left for it, with the sentence that
+  // says so. smaller: a smaller check may still fit.
   async function verify(cap) {
-    if (decision(await read(),cap) === 'blocked') throw Object.assign(new Error(REFUSED),{refused:true});
+    const account = await read();
+    if (decision(account,cap) === 'ready') return;
+    const smaller = !!amount(cap) && (account.room ?? account.limit) > 0;
+    const short = !amount(cap) ? '' : smaller ? TOO_LARGE : NOTHING_LEFT;
+    throw Object.assign(new Error(short || REFUSED),{refused:true,short,smaller});
   }
   // The plain sentence when Apify itself refused a start for the account's plan, card or monthly limit; null for any other error.
   function refusal(error) {
-    if (error?.refused) return REFUSED;
+    if (error?.refused) return error.short || REFUSED;
     if (!error || !Number.isInteger(error.status) || error.status < 400 || error.status >= 500) return null;
     const type = error.type || '', detail = error.raw || error.message || '';
     if (CARD_TYPES.includes(type) || error.status === 402) return REFUSED;
@@ -45,12 +52,21 @@
     return h('a',{class:'ext',href:'https://console.apify.com/billing',target:'_blank',rel:'noopener noreferrer',text:'Open Apify'});
   }
   // The notice for a refused start, or null. started of total: the runs Apify accepted before it said no.
-  function errorDetails(error, started = 0, total = 0) {
+  // hint: how to make the check smaller on this page. It is shown only when that can help.
+  function errorDetails(error, started = 0, total = 0, hint = '') {
     const message = refusal(error);
     if (!message) return null;
     return h('div',{class:'apify-refused',role:'alert'},
       h('p',{text:started ? 'Apify started ' + started + ' of ' + total + ' runs, then stopped. Open your Apify account to see why.' : message}),
+      error.smaller && hint && h('p',{text:hint}),
       h('p',{text:started ? 'Nothing else will start.' : 'Nothing was started.'}), openLink());
+  }
+  // The same check, before anyone presses start: the notice that it does not fit, or null.
+  async function shortNote(cap, hint = '') {
+    try { await verify(cap); return null; }
+    catch (error) {
+      return error.short ? h('div',{class:'apify-refused'},h('p',{text:error.short}),error.smaller && hint && h('p',{text:hint}),openLink()) : null;
+    }
   }
   // Apify answered with a clear no, so no run exists. A lost answer, a timeout or a fault on its side leaves that open.
   function saidNo(error) {
@@ -61,5 +77,5 @@
     if (error.status === 429) return 'Apify is busy right now, so nothing was started. Try again in a minute.';
     return 'Apify did not accept this check, so nothing was started. ' + (error.raw || 'Try again. If it happens again, open your Apify account.');
   }
-  CB.usage = {read,decision,verify,refusal,errorDetails,openLink,saidNo,noText};
+  CB.usage = {read,decision,verify,shortNote,refusal,errorDetails,openLink,saidNo,noText};
 })();
