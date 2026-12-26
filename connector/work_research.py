@@ -1,7 +1,9 @@
 """Project-scoped evidence and reviewed search-volume collection."""
 from collections import defaultdict
 from datetime import date
+from itertools import chain
 import asyncio
+import contextlib
 import json
 import re
 from urllib.parse import urlsplit
@@ -141,41 +143,161 @@ def ranked_cell(answers, name, names):
             "position_samples": len(samples), "position_evidence": list(dict.fromkeys(line for _, line in samples))[:10]}
 
 
-def report(project, record):
-    out = {k: list(record.get(k, [])) for k in FIELDS}
+# One row for every question, AI tool, check and brand, and one for every link: these two lists grow with every AI check
+# and never shrink. The dashboard's relay carries at most 4 MB per answer, so a reply holds a part of them: the newest rows
+# unless it is told otherwise. A page that was opened before a release does not know how to ask, and shows those.
+LONG_LISTS = ("ai", "citations")
+PAGE_ROWS, MAX_PAGE_ROWS = 100, 200
+
+
+def answer_cells(project, imported):
+    """The saved answers of one question, AI tool, day and check together, in the order they were saved."""
     prompts = {p["prompt_id"]: p["prompt"] for p in project["panel"]}
-    brand = project["meta"].get("brand") or {}
-    cells = defaultdict(list)
-    imported = {(r.get("dataset_id"), r["term"], r["engine"]) for r in out["ai"]
-                if r.get("provenance") == "verified_actor_run" and r.get("dataset_id")}
-    snapshots = {}
+    cells, snapshots = defaultdict(list), {}
+    known = {(r.get("dataset_id"), r["term"], r["engine"]) for r in imported
+             if r.get("provenance") == "verified_actor_run" and r.get("dataset_id")}
     for r in project["runs"]:
         engine = ENGINES.get(str(r.get("platform")).lower())
         term = prompts.get(r.get("prompt_id"))
         if engine and term:
             dataset = r.get("source_dataset_id")
             identity = (dataset, term, engine)
-            if dataset and (identity in imported or snapshots.setdefault(identity, r.get("snapshot")) != r.get("snapshot")):
+            if dataset and (identity in known or snapshots.setdefault(identity, r.get("snapshot")) != r.get("snapshot")):
                 continue
-            cells[term, engine, r.get("date"), r.get("snapshot")].append(r)
-    for (term, engine, day, snapshot), answers in cells.items():
-        common = dict(term=term, engine=engine, observed_at=day, snapshot=snapshot, source="Saved project answers", provenance="project_history")
-        common["dataset_ids"] = sorted({r["source_dataset_id"] for r in answers if r.get("source_dataset_id")})
-        name = brand.get("name")
-        names = [name, *brand.get("competitors", [])]
-        out["ai"].append(dict(common, brand=name, answers=len(answers), mentions=sum(insights._truthy(r.get("mentioned")) for r in answers),
-                              recommended=sum(insights._truthy(r.get("recommended")) for r in answers), **ranked_cell(answers, name, names)))
-        for rival in brand.get("competitors", []):
-            tracked = [r for r in answers if rival.casefold() in insights._items(r.get("monitored_competitors"))]
-            positives = [r for r in answers if rival.casefold() in insights._items(r.get("competitors"))]
-            rank = ranked_cell(answers, rival, names)
-            if tracked or positives or rank["position_samples"]:
-                known = len(tracked) == len(answers)
-                out["ai"].append(dict(common, brand=rival, answers=len(answers) if known else None,
-                                      mentions=len(positives) if known or positives else None,
-                                      coverage_known=known, **rank))
-        for url in sorted({url for r in answers for url in r.get("cited_urls", []) if source_url(url)}):
-            out["citations"].append(dict(common, url=url))
+            day = r.get("date") if isinstance(r.get("date"), str) else None  # an older save could hold anything here
+            cells[term, engine, day, r.get("snapshot")].append(r)
+    return cells
+
+
+def cell_facts(cell, answers):
+    term, engine, day, snapshot = cell
+    return dict(term=term, engine=engine, observed_at=day, snapshot=snapshot, source="Saved project answers", provenance="project_history",
+                dataset_ids=sorted({r["source_dataset_id"] for r in answers if r.get("source_dataset_id")}))
+
+
+def ai_rows(cell, answers, brand):
+    name, common, out = brand.get("name"), cell_facts(cell, answers), []
+    names = [name, *brand.get("competitors", [])]
+    out.append(dict(common, brand=name, answers=len(answers), mentions=sum(insights._truthy(r.get("mentioned")) for r in answers),
+                    recommended=sum(insights._truthy(r.get("recommended")) for r in answers), **ranked_cell(answers, name, names)))
+    monitored = [set(insights._items(r.get("monitored_competitors"))) for r in answers]
+    named = [set(insights._items(r.get("competitors"))) for r in answers]
+    for rival in brand.get("competitors", []):
+        tracked = sum(rival.casefold() in items for items in monitored)
+        positives = sum(rival.casefold() in items for items in named)
+        rank = ranked_cell(answers, rival, names)
+        if tracked or positives or rank["position_samples"]:
+            known = tracked == len(answers)
+            out.append(dict(common, brand=rival, answers=len(answers) if known else None,
+                            mentions=positives if known or positives else None,
+                            coverage_known=known, **rank))
+    return out
+
+
+class LongLists:
+    """The two long lists of one project. Rows are built only for the part that is asked for; the rest is counted."""
+
+    def __init__(self, project, record):
+        self.brand = project["meta"].get("brand") or {}
+        self.imported = {k: list(record.get(k, [])) for k in LONG_LISTS}
+        self.cells = answer_cells(project, self.imported["ai"])
+        rivals = [r.casefold() for r in self.brand.get("competitors", [])]
+        self.sizes, self.urls, public = {"ai": {}, "citations": {}}, {}, {}
+        for cell, answers in self.cells.items():
+            seen = {item for r in answers for field in ("monitored_competitors", "competitors") for item in insights._items(r.get(field))}
+            self.sizes["ai"][cell] = 1 + sum(rival in seen for rival in rivals)
+            urls = {url for r in answers for url in r.get("cited_urls") or [] if isinstance(url, str)}
+            public.update((url, bool(source_url(url))) for url in urls - public.keys())  # the same pages come back every week
+            self.urls[cell] = sorted(url for url in urls if public[url])
+            self.sizes["citations"][cell] = len(self.urls[cell])
+
+    def total(self, kind):
+        return len(self.imported[kind]) + sum(self.sizes[kind].values())
+
+    def rows(self, kind, cell):
+        if kind == "ai":
+            return ai_rows(cell, self.cells[cell], self.brand)
+        common = cell_facts(cell, self.cells[cell])
+        return [dict(common, url=url) for url in self.urls[cell]]
+
+    def everything(self, kind):
+        return self.imported[kind] + [row for cell in self.cells for row in self.rows(kind, cell)]
+
+    def tools(self):
+        return sorted({r["engine"] for r in self.imported["ai"]} | {engine for _, engine, _, _ in self.cells})
+
+    def pick(self, kind, start, limit):
+        """The part of a list that begins at entry `start`, newest first: (its entries, where the next part begins).
+        An entry is one imported row, or the rows of one cell, so the answers to a question always stay together."""
+        rounds = {}
+        for _, _, _, snapshot in self.cells:
+            rounds.setdefault(snapshot, len(rounds))
+        entries = [(str(r.get("observed_at") or ""), len(rounds), r, 1) for r in self.imported[kind]]
+        entries += [(cell[2] or "", rounds[cell[3]], cell, size) for cell, size in self.sizes[kind].items() if size]
+        entries.sort(key=lambda e: e[:2], reverse=True)
+        end, rows = start, 0
+        while end < len(entries) and (end == start or rows + entries[end][3] <= limit):
+            rows, end = rows + entries[end][3], end + 1
+        return [e[2] for e in entries[start:end]], end if end < len(entries) else None
+
+    def build(self, kind, picked):
+        rows = [row for entry in picked for row in ([entry] if isinstance(entry, dict) else self.rows(kind, entry))]
+        return self.with_pages(rows) if kind == "ai" else rows
+
+    def with_pages(self, rows):
+        """How many pages were cited beside each row, counted here because the reply holds only a part of the links."""
+        of_check, of_tool = defaultdict(int), defaultdict(int)
+        for (term, engine, _, snapshot), size in self.sizes["citations"].items():
+            of_check[term, engine, snapshot] += size
+            of_tool[term, engine] += size
+        for r in self.imported["citations"]:
+            of_tool[r["term"], r["engine"]] += 1
+        return [{**r, "cited_pages": of_check[r["term"], r["engine"], r["snapshot"]] if r.get("snapshot") else of_tool[r["term"], r["engine"]]}
+                for r in rows]
+
+    def measured(self):
+        """What the collection plan looks at: one row for every question, tool and brand with a known answer count."""
+        found, names = {}, {self.brand.get("name"), *self.brand.get("competitors", [])}
+        for cell in chain([None], reversed(self.cells)):  # the newest check mostly has them all
+            if cell and all((cell[0], cell[1], name) in found for name in names):
+                continue
+            for row in self.rows("ai", cell) if cell else self.imported["ai"]:
+                if row.get("answers") and row.get("coverage_known", True):
+                    found.setdefault((row["term"], row["engine"], row["brand"]), row)
+        return list(found.values())
+
+    def links(self):
+        """Every cited page once for each question and tool, whatever the number of checks that named it."""
+        found = {(r["term"], r["engine"], r["url"]): r for r in self.imported["citations"]}
+        for (term, engine, _, _), urls in self.urls.items():
+            for url in urls:
+                found.setdefault((term, engine, url), {"term": term, "engine": engine, "url": url})
+        return list(found.values())
+
+
+def long_list_request(data):
+    """Which long lists a reader asks for, from where and how many rows. A web address sends all three as text."""
+    work.valid_keys(data, ("lists", "offset", "limit"))
+    lists = data.get("lists", list(LONG_LISTS))
+    lists = lists.split(",") if isinstance(lists, str) else lists
+    if not isinstance(lists, list) or any(name not in LONG_LISTS for name in lists):
+        raise ValueError("Set lists to 'ai', 'citations' or both.")
+    start, limit = (int(v) if isinstance(v, str) and re.fullmatch(r"[0-9]{1,9}", v) else v
+                    for v in (data.get("offset", 0), data.get("limit", PAGE_ROWS)))
+    if type(start) is not int or start < 0 or type(limit) is not int or not 1 <= limit <= MAX_PAGE_ROWS:
+        raise ValueError(f"Set offset to the 'next' of the reply before, and limit to 1 to {MAX_PAGE_ROWS}.")
+    return lists, start, limit
+
+
+def report(project, record, long=None, chosen=None):
+    """`chosen`: the rows of the two long lists to send, `long`: their totals. Without these every row is in the report."""
+    out = {k: list(record.get(k, [])) for k in FIELDS}
+    prompts = {p["prompt_id"]: p["prompt"] for p in project["panel"]}
+    brand = project["meta"].get("brand") or {}
+    if chosen is None:
+        every = LongLists(project, record)
+        chosen = {k: every.everything(k) for k in LONG_LISTS}
+    out.update(chosen)
     for snapshot in project.get("ranks", []):
         for rank in snapshot.get("rows", []):
             url = source_url(rank.get("url"))
@@ -189,7 +311,7 @@ def report(project, record):
     # Terms count as chosen once the person has saved them: at the end of the guided setup or straight from the dashboard.
     confirmed = onboarding.get("terms_confirmed", onboarding.get("stage") == "research")
     chosen = [r["term"] for r in onboarding.get("terms", []) if r.get("selected")] if confirmed else []
-    return {**out, "first_party": project.get("first_party", {"gsc": None, "ga4": None}), "revision": record.get("revision", 0), "coverage": {k: len(v) for k,v in out.items()},
+    return {**out, "first_party": project.get("first_party", {"gsc": None, "ga4": None}), "revision": record.get("revision", 0), "coverage": {k: long.total(k) if long and k in LONG_LISTS else len(v) for k,v in out.items()},
             "terms": chosen or list(dict.fromkeys(p.get("topic") or p["prompt"] for p in project["panel"])), "rivals": brand.get("competitors", []),
             "market": tools.search_context(project["meta"].get("settings")),
             "brand": brand, "questions": list(prompts.values()),
@@ -489,11 +611,12 @@ async def first_party_signal(be, slug, site, service):
     return result
 
 
-async def historical_ranks(content, private):
+async def historical_ranks(content, private, rows):
+    """Numbered positions need the wording of an answer, so they are read only for the answers that are shown."""
     if not private:
         return
     by_record = defaultdict(list)
-    for row in content["runs"]:
+    for row in rows:
         ref, record = row.get("answer_ref"), row.get("answer_record")
         if not isinstance(ref, str) or not re.fullmatch("[a-f0-9]{64}", ref) or not isinstance(record, str):
             continue
@@ -509,24 +632,38 @@ async def historical_ranks(content, private):
                 row["_ranked_labels"] = numbered_recommendations(texts.get(ref), names)
 
 
-async def execute(project, operation, data):
+def part_of_long_lists(content, record, lists=(), start=0, limit=PAGE_ROWS):
+    """(the counted lists, the entries to show, what the reply says about each list)."""
+    long, picked, about = LongLists(content, record), {}, {}
+    for kind in LONG_LISTS:
+        total = long.total(kind)
+        picked[kind], following = long.pick(kind, start, limit) if kind in lists else ([], 0 if total else None)
+        about[kind] = {"total": total, "next": following}
+    about["ai"]["tools"] = long.tools()
+    if any(row["next"] is not None for row in about.values()):
+        about["how"] = ('Only a part of the rows of ai and citations is here, because they grow with every AI check. Send '
+                        '{"lists": ["ai"], "offset": <next>} for up to 200 rows at a time, newest first.')
+    return long, picked, about
+
+
+async def execute(project, operation, data, *, links=False):
+    """`links`: with every cited page once, for the engine's own list of sources. It is never sent as it is."""
     slug = storage.clean_slug(project)
     be = await storage.get_backend()
-    async with history.lock_for(slug):
+    write = operation == "research_import"
+    async with history.alone(be, slug) if write else contextlib.nullcontext():  # reading waits for no save
         content = await history.load_project(slug)
-        write = operation == "research_import"
         # A save operation (for example plays_import or link_check) may read research on its writable connection.
         writable = write or getattr(be, "read_only", True) is False
         private = await be.private_store() if writable else await be.existing_private_store()
         content["runs"] = [dict(row) for row in content["runs"]]
-        await historical_ranks(content, private)
         mutation = work.tag(json.dumps([operation, data], sort_keys=True))
         store = await work.RevisionStore.open(be, private, mutation) if private is not None else None
         key = work.prefix(be, slug) + ".research"
         current = await store.get(key) if store else None
         content["onboarding"] = await store.get(work.prefix(be, slug) + ".onboarding") if store else None
-        rank_keys = sorted(await be.keys(storage.key(slug, "signal", "ranks") + "."))
-        content["ranks"] = [await be.get(rank_keys[-1])] if rank_keys else []
+        ranks = await history.latest_signal(be, slug, "ranks")
+        content["ranks"] = [ranks] if ranks else []
         brand = content["meta"].get("brand") or {}
         site = brand.get("site") or brand.get("domain")
         services = ("gsc", "ga4")
@@ -544,17 +681,29 @@ async def execute(project, operation, data):
                 gsc["hidden_searches"] = hidden
             if months := await search_history.saved_months(be, slug, site, gsc.get("property")):
                 gsc["history"] = search_history.history_view(months, search_history.brand_words(brand))
-        view = report(content, current or {})
-        local = await work_local.local_signal(be, slug, site)
-        if local:
-            view["local"] = local  # Google Business Profile, only when imported
-        if not write:
+        if operation == "research_plan":
             work.valid_keys(data, ())
-            if operation == "research_plan":
-                return plan(view)
-            if operation != "research_get":
-                raise ValueError("Unknown research operation.")
-            return view
+            long = LongLists(content, current or {})
+            return plan(report(content, current or {}, long, {"ai": long.measured(), "citations": []}))
+        if not write and operation != "research_get":
+            raise ValueError("Unknown research operation.")
+        local = await work_local.local_signal(be, slug, site)
+
+        def reply(record, long, chosen, about):
+            view = {**report(content, record, long, chosen), "long_lists": about}
+            return {**view, "local": local} if local else view  # Google Business Profile, only when imported
+
+        def imported(record):
+            """The answer to an import. The page looks up its own run in it, so the imported rows stay in."""
+            long, _, about = part_of_long_lists(content, record)
+            return reply(record, long, long.imported, about)
+        if not write:
+            long, picked, about = part_of_long_lists(content, current or {}, *long_list_request(data))
+            if links:
+                return reply(current or {}, long, {"ai": [], "citations": long.links()}, about)
+            await historical_ranks(content, private, [r for cell in picked["ai"] if isinstance(cell, tuple) for r in long.cells[cell]])
+            return reply(current or {}, long, {k: long.build(k, picked[k]) for k in LONG_LISTS}, about)
+        view = report(content, current or {}, chosen={"ai": [], "citations": []})
         if "run_id" in data:
             work.valid_keys(data, ("run_id", "expected_revision"))
             if not re.fullmatch(r"[A-Za-z0-9]{17}", label(data["run_id"])):
@@ -565,10 +714,10 @@ async def execute(project, operation, data):
                    r.get("actor") in (ACTOR, *RANKED_SAVED, SERP, TRAFFIC, AI_ACTOR) and
                    r.get("provenance") == "verified_actor_run"
                    for k in FIELDS for r in (current or {}).get(k, [])):
-                return view
+                return imported(current)
         receipt = await store.replay(key, data)
         if receipt:
-            return report(content, receipt)
+            return imported(receipt)
         work.validate_revision(data, view["revision"])
         if "run_id" in data:
             added = await run_rows(be, data["run_id"], view)
@@ -587,4 +736,4 @@ async def execute(project, operation, data):
         if sum(map(len, updated.values())) > 1500:
             raise ValueError("Project research storage is full.")
         updated["revision"] = view["revision"] + 1
-        return report(content, await store.set(key, updated))
+        return imported(await store.set(key, updated))

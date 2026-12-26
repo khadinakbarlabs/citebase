@@ -106,7 +106,9 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     pasted.fill("\n".join([second.upper(), "tiny", extra, ""]))
     expect(editor.get_by_text("1 to add · 1 already tracked · 1 too short or long", exact=True)).to_be_visible()
     editor.get_by_role("button", name="Add 1", exact=True).click()
-    expect(status).to_have_text("Saved")
+    expect(status).to_have_text("Saved 1. 1 line is still in the box, not added.")
+    expect(pasted).to_have_value("tiny")
+    pasted.fill("")
     expect(rows).to_have_text([reworded, second, extra])
     shot("questions")
 
@@ -122,9 +124,9 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
     late = "Which bakery sells rye bread?"
     new.fill(late)
     new.press("Enter")
-    expect(status).to_have_text("This list changed somewhere else. It is up to date now. Try again.")
+    expect(status).to_have_text("This list changed somewhere else. It is up to date now. Your text is still here. Try again.")
     expect(rows).to_have_text([reworded, second, extra, elsewhere])
-    new.fill(late)
+    expect(new).to_have_value(late)
     new.press("Enter")
     expect(status).to_have_text("Saved")
     expect(count).to_have_text("5 of 50")
@@ -335,12 +337,14 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     assert sent("onboarding_save")[-1]["competitors"] == ["Rival Bakes", "Crust & Co"]
     shot("competitors", card)
 
-    # Rename and change the website in the row. Escape leaves it as it was; Save keeps the row's place and focus.
+    # Rename and change the website in the row. Escape throws nothing away, Cancel does; Save keeps the row's place and focus.
     card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True).click()
     new_name = card.get_by_label("Name for Crust & Co", exact=True)
     expect(new_name).to_be_focused()
     new_name.fill("Something else")
     new_name.press("Escape")
+    expect(new_name).to_have_value("Something else")
+    card.get_by_role("form", name="Edit Crust & Co").get_by_role("button", name="Cancel").click()
     expect(card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True)).to_be_focused()
     expect(rows.filter(has_text="Something else")).to_have_count(0)
     card.get_by_role("button", name="Edit competitor: Crust & Co", exact=True).click()
@@ -389,7 +393,7 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     work("onboarding_save", {"revision": saved["revision"], "step": "competitors", "competitors": ["Crust and Company", "Elsewhere Bakes"]})
     name.fill("Late Loaf")
     add.click()
-    expect(status).to_have_text("This list changed somewhere else. It is up to date now. Try again.")
+    expect(status).to_have_text("This list changed somewhere else. It is up to date now. Your text is still here. Try again.")
     expect(rows).to_have_count(2)
     expect(name).to_have_value("Late Loaf")
     add.click()
@@ -430,7 +434,9 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     pasted.fill("rye bread\nSOURDOUGH\nx")
     expect(editor.get_by_text("1 to add · 1 already listed · 1 too short or long", exact=True)).to_be_visible()
     editor.get_by_role("button", name="Add 1", exact=True).click()
-    expect(said).to_have_text("Saved")
+    expect(said).to_have_text("Saved 1. 1 line is still in the box, not added.")
+    expect(pasted).to_have_value("x")
+    pasted.fill("")
     expect(words).to_have_text(["Delivery", "Sourdough", "fresh bread delivery", "rye bread"])
 
     # Remove: a keyword the project found comes back as a suggestion with one-tap Add; a typed one just goes.

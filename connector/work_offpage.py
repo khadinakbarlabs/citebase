@@ -342,7 +342,7 @@ def link_check_due(row, today):
 
 async def research_view(project):
     import work_research
-    return await work_research.execute(project, "research_get", {})
+    return await work_research.execute(project, "research_get", {}, links=True)
 
 
 def brand_site(view):
@@ -481,7 +481,7 @@ async def execute(project, operation, data):
             return await queue(view, store, base)
         return await link_check(view, store, base, data, slug)
     # A wish not to be contacted belongs to the whole account, so it is kept also when this project is gone by now.
-    async with history.lock_for(slug) if operation == "dnc_save" else history.saving(backend, slug):
+    async with history.alone(backend, slug) if operation == "dnc_save" else history.saving(backend, slug):
         if operation == "outreach_settings":
             current = await read_settings(store, base)
             if set(data) - {"expected_revision"}:

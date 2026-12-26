@@ -195,8 +195,8 @@ class FocusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_incomplete_round_does_not_look_like_an_empty_or_missing_project(self):
         self.be.data["p.alpha.meta"]["snapshots"] = {"missing-round": "2026-11-17"}
-        with self.assertRaisesRegex(ValueError, "incomplete|reload|Reload"):
-            await self.focus()
+        result = await self.focus()
+        self.assertEqual((result["items"], result["left_out"]), ([], ["AI check missing-round"]))
 
     async def test_failed_audit_checks_and_better_sampled_questions_rank_first(self):
         await history.save_audit("alpha", {"health_score": 55, "problems": [
@@ -216,15 +216,16 @@ class FocusTests(unittest.IsolatedAsyncioTestCase):
     async def test_bad_saved_audit_and_missing_measurements_are_not_reported_as_evidence(self):
         await history.save_audit("alpha", {"health_score": 60, "problems": [{"check": "Title"}]})
         self.be.data["p.alpha.audit.2026-11-19"]["status"] = "unreadable"
-        with self.assertRaisesRegex(ValueError, "incomplete"):
-            await self.focus()
+        result = await self.focus()
+        self.assertEqual((result["items"], result["left_out"]), ([], ["site check of 2026-11-19"]))
         self.be.data["p.alpha.audit.2026-11-19"]["status"] = "ok"
         await history.save_results("alpha", [{"snapshot": "round", "date": "2026-11-18", "platform": "chatgpt",
                                               "prompt_id": "p1", "recommended": False}],
                                    panel=[{"prompt_id": "p1", "prompt": "Which tool?", "type": "consideration"}])
         del self.be.data["p.alpha.runs.round"][0]["recommended"]
-        with self.assertRaisesRegex(ValueError, "incomplete"):
-            await self.focus()
+        result = await self.focus()
+        self.assertEqual([i["title"] for i in result["items"]], ["Title"])  # never "0 recommendations" from an answer without a verdict
+        self.assertEqual(result["left_out"], ["AI check round"])
 
     async def test_filter_reaches_items_beyond_the_display_limit(self):
         for i in range(22):

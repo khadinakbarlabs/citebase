@@ -104,6 +104,9 @@
       h('div', {class: 'focus-detail-body'}, why(item), next(item), metadata(item), sourceLink(project, item.evidence_url)));
     return h('li', {class: 'focus-row'}, status(item), h('h4', {}, link, pageTag(item)), disclosure);
   }
+  const shown = (item, filter) => item && (item.kind === 'action' || item.kind === 'opportunity') &&
+    groupFor(item.priority) && (filter === 'all' || filter === item.priority) &&
+    [item.record_id, item.title, item.reason, item.next_step].every(words);
   function readResponse(result, filter) {
     if (!result || !Array.isArray(result.items) || !count(result.total) || !result.counts ||
         !groups.every(group => count(result.counts[group.key])) ||
@@ -111,10 +114,12 @@
     const matched = filter === 'all' ? result.total : result.counts[filter];
     if (result.matched_total !== undefined && result.matched_total !== matched) return null;
     if (result.items.length > Math.min(matched, MAX_ITEMS) || (matched && !result.items.length)) return null;
-    if (!result.items.every(item => item && (item.kind === 'action' || item.kind === 'opportunity') &&
-        groupFor(item.priority) && (filter === 'all' || filter === item.priority) &&
-        [item.record_id, item.title, item.reason, item.next_step].every(words))) return null;
-    return {items: result.items, counts: result.counts, total: result.total, asOf: result.as_of, matched};
+    // One odd entry must not close the whole list: the others are shown and the note under them says what is missing.
+    const items = result.items.filter(item => shown(item, filter)), odd = result.items.length - items.length;
+    if (matched && !items.length) return null;
+    const leftOut = (Array.isArray(result.left_out) ? result.left_out : []).filter(words)
+      .concat(odd ? [odd === 1 ? 'one next step' : odd + ' next steps'] : []);
+    return {items, counts: result.counts, total: result.total, asOf: result.as_of, matched, leftOut};
   }
   function mount(body, history, project) {
     const heading = h('h2', {id: 'project-focus-heading', tabindex: -1, text: 'What to do next'});
@@ -130,6 +135,11 @@
     const responses = new Map();
     let request = 0;
     function show(result, filter) {
+      draw(result, filter);
+      if (result.leftOut.length) content.appendChild(h('p', {class: 'focus-left', text: 'Could not be read and is not in this list: ' +
+        result.leftOut.join(', ') + '. Nothing was deleted.'}));
+    }
+    function draw(result, filter) {
       choices.forEach((group, i) => {
         const n = group.key === 'all' ? result.total : result.counts[group.key];
         options[i].textContent = group.label + ' (' + CB.num(n) + ')';

@@ -46,3 +46,9 @@ def open_browser(playwright):
         browser = playwright.chromium.launch(channel=CHANNEL)
     with pictures_on_failure(lambda: browser.contexts):
         yield browser
+
+
+def unanswered(error):
+    """Safari's engine on Linux calls every question that gets no answer an error of the page, also when a walk cut the line
+    or left the page. The website only asks itself, so no other website ever refuses an answer here."""
+    return CHANNEL == "webkit" and str(error).endswith(" due to access control checks.")

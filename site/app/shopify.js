@@ -85,8 +85,9 @@
         event.preventDefault(); note.textContent = '';
         if (!input.value.trim()) { note.textContent = 'Enter your store’s Shopify address first.'; input.focus(); return; }
         form.inert = true;
-        try { await connect(slug, input.value, active); } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
+        try { await connect(slug, input.value, active); if (words) words.saved(); } catch (e) { note.textContent = e.message; } finally { form.inert = false; }
       });
+      var words = CB.typed && CB.typed.guard(form, slug + '/shopify-address');
       return form;
     }
     async function openList() {

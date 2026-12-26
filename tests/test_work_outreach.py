@@ -151,8 +151,8 @@ class OutreachTests(unittest.IsolatedAsyncioTestCase):
         store = await work_outreach.Records.open(self.backend, "digest_get", {})
         base = work_outreach.work_actions.prefix(self.backend, "bravo")
         a, b = await asyncio.gather(
-            work_outreach.digest_state(self.backend, store, base, config, {}, [], []),
-            work_outreach.digest_state(self.backend, store, base, config, {}, [], [{"status":"open", "due_date":"2026-12-01"}]))
+            work_outreach.digest_state(self.backend, store, base, config, {}, [], [], True),
+            work_outreach.digest_state(self.backend, store, base, config, {}, [], [{"status":"open", "due_date":"2026-12-01"}], True))
         self.assertEqual(a["currentIssue"], b["currentIssue"])
         self.assertEqual(len(await store.private.keys(base + ".issue.")), 1)
 

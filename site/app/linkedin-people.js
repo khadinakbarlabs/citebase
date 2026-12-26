@@ -30,12 +30,16 @@
       save.disabled = true;
       try {
         if (CB.demo) throw new Error('Sign in with Apify to save changes to your own project. The sample is read-only.');
-        await CB.work(project, 'people_message', {profileUrl:person.profileUrl, domain:site.domain, message:message.value});
+        const words = message.value;
+        await CB.work(project, 'people_message', {profileUrl:person.profileUrl, domain:site.domain, message:words});
+        if (kept && message.value === words) kept.saved();
         if (active()) CB.toast('Message saved');
       } catch (error) { if (active()) CB.toast(error.message, true); }
       finally { save.disabled = false; }
     }, 'btn ghost');
     const copy = button('Copy message', () => CB.flows.copy(message.value, copy), 'btn');
+    const box = h('div', {}, h('label', {class:'field'}, h('span', {text:'Message'}), message), count);
+    const kept = CB.typed && CB.typed.guard(box, project + '/people/' + site.domain + '/' + person.profileUrl);
     const open = profile.test(person.profileUrl || '')
       ? h('a', {class:'btn ghost ext', href:person.profileUrl, target:'_blank', rel:'noopener noreferrer', text:'Open in LinkedIn'})
       : null;
@@ -43,7 +47,7 @@
       h('h5', {text:person.name + ' · ' + person.role}),
       person.headline ? note(person.headline) : null,
       person.location ? note(person.location) : null,
-      h('label', {class:'field'}, h('span', {text:'Message'}), message), count,
+      box,
       h('div', {class:'actions'}, copy, open, save));
   }
 

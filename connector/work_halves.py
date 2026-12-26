@@ -18,6 +18,7 @@ import storage
 
 log = logging.getLogger("citebase")
 JOINED = "citebase-joined."  # + the id of the first store. Kept in the store in use, so the copy happens once.
+WAIT = 3  # seconds for a project that is just being saved: the page that asked goes on, and the copy is tried again
 RETRY_AFTER = 30  # seconds before a copy that failed is tried again, so that a page of many requests tries once
 BATCH = 12  # the same bound the private reads use, so Apify is never sent a burst
 VERSION = re.compile(r"^(.+\.v\.\d{12})\.([a-f0-9]{32})$")
@@ -68,19 +69,28 @@ async def _copy(first, used, keys) -> int:
 
 async def projects(first, used) -> int:
     """Projects that only the first store has, each complete. A project that was made again keeps its newer records."""
+    import history
     theirs, ours = await first.keys(storage.KEY_PREFIX), set(await used.keys(storage.KEY_PREFIX))
     copied = 0
     for slug in sorted({key.split(".")[1] for key in theirs}):
-        own, meta, panel = (storage.key(slug, part) for part in ("", "meta", "panel"))
-        if meta in ours:
-            if panel in theirs and not await used.get(panel):  # the second save did not carry the questions
-                copied += await _copy(first, used, [panel])
-        elif meta in theirs:
-            page = storage.key(slug, "report") + "."
-            copied += await _copy(first, used, [key for key in theirs if key.startswith(own) and key not in ours
-                                                and key != meta and not key.startswith(page)])
-            copied += await _copy(first, used, [meta])  # last: a project shows up only when it is whole
+        meta, panel = storage.key(slug, "meta"), storage.key(slug, "panel")
+        if panel in theirs and not await used.get(panel) if meta in ours else meta in theirs:
+            async with history.alone(used, slug, WAIT):  # another process may be doing the same, or saving or deleting this project
+                copied += await _project(first, used, slug)
     return copied
+
+
+async def _project(first, used, slug) -> int:
+    own, meta, panel = (storage.key(slug, part) for part in ("", "meta", "panel"))
+    theirs, ours = await first.keys(own), set(await used.keys(own))
+    if meta in ours:
+        if panel in theirs and not await used.get(panel):  # the second save did not carry the questions
+            return await _copy(first, used, [panel])
+    elif meta in theirs:
+        page = storage.key(slug, "report") + "."
+        copied = await _copy(first, used, [key for key in theirs if key not in ours and key != meta and not key.startswith(page)])
+        return copied + await _copy(first, used, [meta])  # last: a project shows up only when it is whole
+    return 0
 
 
 def private_records(project_store):

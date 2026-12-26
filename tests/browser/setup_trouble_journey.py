@@ -9,6 +9,7 @@ import re
 from playwright.sync_api import expect
 
 from setup_journey import AI_BOX, audit_website, no_money, section, setup_window
+from walk_browser import unanswered
 
 UNKNOWN = "Set 'operation' to one of: brief_get, brief_save."
 
@@ -459,7 +460,7 @@ def check_setup_trouble(open_page, base, call):
     """open_page() gives a signed-in page of its own: the replies lost here on purpose are nobody else's errors."""
     page = open_page()
     broken = []
-    page.on("pageerror", lambda error: broken.append(str(error)))
+    page.on("pageerror", lambda error: None if unanswered(error) else broken.append(str(error)))
     replies = Replies(page, base)
     check_lost_reply(page, base, call, replies)
     check_quick_changes(page, base, call)

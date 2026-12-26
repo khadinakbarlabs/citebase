@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 
 import history
+import saved_records
 import storage
 import tools
 import work_actions
@@ -353,6 +354,7 @@ async def execute(project, operation, data):
     meta = await be.get(storage.key(slug, "meta"))
     if meta is None:
         raise ValueError("Choose an existing project.")
+    meta, _ = saved_records.meta(meta, slug)
     if not isinstance(data, dict):
         raise ValueError("Provide the operation fields as an object.")
     key = storage.key(slug, "indexnow")

@@ -28,7 +28,7 @@ from business_sites import PIGEON, serve  # noqa: E402
 from public_ui_journey import fits_viewport  # noqa: E402
 import server as connector_server  # noqa: E402
 from setup_journey import audit_website, setup_window  # noqa: E402
-from walk_browser import CHANNEL, open_browser  # noqa: E402
+from walk_browser import CHANNEL, open_browser, unanswered  # noqa: E402
 
 SITE, SLUG, NAME = "parcelpigeon.example", "parcelpigeon-example", "Parcel Pigeon"
 DEVICES = {"a computer": {"viewport": {"width": 1366, "height": 768}},
@@ -109,9 +109,7 @@ def open_device(browser, base, device, errors):
 def open_page(device, errors):
     page = device.new_page()
     page.set_default_timeout(8000)
-    # Safari's engine on Linux calls it an error of the page when the question "are you there?" gets no answer.
-    page.on("pageerror", lambda error: errors.append(f"{page.url}: {error}")
-            if not str(error).endswith("/favicon.svg due to access control checks.") else None)
+    page.on("pageerror", lambda error: None if unanswered(error) else errors.append(f"{page.url}: {error}"))
     # Only Google is set up on this website. The Google page asks Bing for its report too and is told that it is off.
     page.on("response", lambda reply: errors.append(f"HTTP {reply.status} {reply.url} {reply.request.post_data}")
             if reply.status >= 400 and not (reply.status == 503 and reply.url.endswith("/api/bing/")) else None)
@@ -325,7 +323,7 @@ def walk(browser, name, options, shots=None):
             in_directory(page, base)
             page.screenshot(path=str(Path(shots) / f"first-day-{name.split()[-1]}.png"))
         made = sorted(kind for who, kind, named in account.made if who == ENGINE)
-        assert made == ["queue", "store", "store"], account.made
+        assert made == ["queue", "queue", "store", "store"], account.made  # the queues: revisions, and who saves next
         delete_for_good(page, base, account)
         new_project(page, base)
         expect(in_directory(page, base)).to_be_visible()

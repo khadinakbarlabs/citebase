@@ -162,7 +162,7 @@ async def execute(project: str, operation: str, data: dict) -> dict:
     reading = operation == "business_get"
     if reading:
         work.valid_keys(data, ())
-    async with history.lock_for(project):
+    async with history.alone(be, project):
         meta = await history._require_project(project)
         private = await be.existing_private_store() if reading else await be.private_store()
         if private is None:

@@ -296,6 +296,15 @@
   var localHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   var session = 0, renewal = null, hosted = !(localHost && OA.session === false), broker = window.CitebaseSession;
   var remoteId = '', tokenVersion = 0, renewAfter = 0, canRefresh = false, verification = null, authReady = false;
+  // The hour of a key is measured with the service's clock: clockAhead is how far it is ahead of this computer's.
+  // From EARLY_MS before the end the next key is asked for beside the work, at most once a minute, so a renewal that
+  // fails harms nobody while the present key still works.
+  var EARLY_MS = 5 * 60 * 1000, EARLY_AGAIN_MS = 60 * 1000, DROPPED_WAIT_MS = 400;
+  var clockAhead = 0, signInUntil = 0, earlyAsked = -Infinity, writing = 0;
+  function serviceNow() { return Date.now() + clockAhead; }
+  // Whose page this is, as an opaque mark (session.js): `mark` in this sign-in, `markBefore` in the one before it in
+  // this tab. `place` is the page to return to, kept for that person only.
+  var mark = '', markBefore = '', place = null;
   // fresh-sign-in:start
   // Apify can refuse an account's first requests for a short while right after it signs in. Only reads, and the site
   // audit that saves nothing, are asked again, only then, and a little later each time. Returns the wait in
@@ -317,7 +326,7 @@
     onChange: function (listener) { waitListeners.add(listener); return function () { waitListeners.delete(listener); }; } };
   function store(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) {} }
   function stored(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } }
-  function resetSession() { session++; renewal = null; verification = null; projectReads.clear(); }
+  function resetSession() { session++; renewal = null; verification = null; mark = ''; projectReads.clear(); }
   function requireSession(id) { if (id !== session) throw new Error('signed out'); }
   CB.sessionId = function () { return session; };
   CB.endedMessage = 'Your sign-in ended. Sign in again to continue.';
@@ -328,7 +337,8 @@
   function redirectUri() { return OA.redirectUri || (location.origin + location.pathname); }
   CB.signIn = function () {
     if (hosted) {
-      if (location.hash.startsWith('#/') && location.hash.length <= 2048) store('cb.after', location.hash);
+      // The visitor's own link, or the page of a sign-in that ended: that one is marked as its person's.
+      if (goodPlace(location.hash)) store('cb.after', JSON.stringify({ to: location.hash, whose: stored('cb.whose') }));
       location.assign('/api/session/?start');
       return;
     }
@@ -357,15 +367,17 @@
     if (tokens.refresh_token) store('cb.r', tokens.refresh_token);
     return true;
   }
-  async function renew(id, attemptedToken) {
+  // early: the present key still works, so nothing ends when this fails.
+  async function renew(id, attemptedToken, early) {
     requireSession(id);
     if (CB.token !== attemptedToken) return; // Another request already renewed this session.
     var credential = hosted ? null : stored('cb.r');
+    var renewed = false;
     if (hosted || credential) {
       if (!renewal) {
-        var rotate = hosted ? broker.request('refresh', {sessionId:remoteId, version:tokenVersion}).then(function (result) {
+        var rotate = hosted ? broker.request('refresh', {sessionId:remoteId, version:tokenVersion, early:early === true}).then(function (result) {
           requireSession(id);
-          if (!result.signedIn || result.sessionId !== remoteId) return false;
+          if (!result.signedIn || result.sessionId !== remoteId) return signedOutOnPurpose(result) ? 'on purpose' : false;
           setHostedSession(result);
           return true;
         }) : tokenCall({ grant_type: 'refresh_token', refresh_token: credential }, id);
@@ -373,16 +385,81 @@
           .finally(function () { if (renewal === pending) renewal = null; });
         renewal = pending;
       }
-      if (await renewal) return;
+      renewed = await renewal;
+      if (renewed === true) return;
     }
     requireSession(id);
-    CB.onSignedOut(CB.endedMessage);
+    finish(renewed === 'on purpose' ? 'You are signed out.' : CB.endedMessage, renewed === 'on purpose');
     throw new Error('signed out');
   }
+  function renewEarly(id) {
+    var now = serviceNow();
+    if (!hosted || !canRefresh || !renewAfter || writing || now < renewAfter - EARLY_MS || now - earlyAsked < EARLY_AGAIN_MS) return;
+    earlyAsked = now;
+    renew(id, CB.token, true).catch(function () { /* The present key goes on; asked again in a minute. */ });
+  }
+  // The credentials of a sign-in. What its person may come back to (cb.after, cb.whose, unsaved words) stays; see leaveNothing.
   CB.forget = function () {
     resetSession();
-    CB.token = ''; remoteId = ''; tokenVersion = 0; renewAfter = 0; canRefresh = false;
-    ['cb.t', 'cb.r', 'cb.v', 'cb.s', 'cb.sid', 'cb.after', 'cb.pending'].forEach(function (k) { store(k, null); });
+    CB.token = ''; remoteId = ''; tokenVersion = 0; renewAfter = 0; canRefresh = false; earlyAsked = -Infinity;
+    ['cb.t', 'cb.r', 'cb.v', 'cb.s', 'cb.sid', 'cb.pending'].forEach(function (k) { store(k, null); });
+  };
+  /* A sign-in that ended by itself keeps the person's page and unsaved words for the next sign-in of the same person.
+     Signing out on purpose, here or in another tab, leaves nothing for the next person at this computer. */
+  function goodPlace(address) { return typeof address === 'string' && address.startsWith('#/') && address.length <= 2048; }
+  function finish(message, onPurpose) {
+    var whose = stored('cb.whose');
+    if (onPurpose) leaveNothing();
+    else if (whose && goodPlace(location.hash)) store('cb.after', JSON.stringify({ to: location.hash, whose: whose }));
+    else if (!whose && markBefore) {
+      // It ended again before the account's name was known: what was kept for the person before stays kept for them.
+      store('cb.whose', markBefore);
+      if (place) store('cb.after', JSON.stringify(place));
+    }
+    CB.onSignedOut(message);
+  }
+  function leaveNothing() {
+    place = null; markBefore = '';
+    if (CB.typed) CB.typed.forget(); else if (broker && broker.forgetTyped) broker.forgetTyped();
+    ['cb.after', 'cb.whose'].forEach(function (k) { store(k, null); });
+  }
+  // The service says `ended` for a sign-in that was lost. Without it, somebody pressed Sign out, or the 90 days are over.
+  function signedOutOnPurpose(result) {
+    return !result.ended && !result.changed && !(signInUntil && serviceNow() >= signInUntil);
+  }
+  // For a tab without a sign-in that still keeps something for its person: did they sign out on purpose meanwhile?
+  function signedOutElsewhere(result) {
+    if (result.signedIn || result.ended || !stored('cb.whose')) return false;
+    leaveNothing();
+    return true;
+  }
+  // Reads the page to return to, once. An address kept by an older version of this page is a plain text.
+  function takePlace() {
+    var kept = stored('cb.after'), found = null;
+    store('cb.after', null);
+    try { found = kept.startsWith('#/') ? { to: kept, whose: '' } : JSON.parse(kept || 'null'); } catch (_) { /* Unreadable: no page to return to. */ }
+    return found && goodPlace(found.to) ? found : null;
+  }
+  // Once the account's name is known: is it the same person as before in this tab?
+  async function recognize(name, id) {
+    if (!hosted || !broker || !broker.markOf) return;
+    var account = String(name).toLowerCase(), now = await broker.markOf(account);
+    if (id !== session) return;
+    if (markBefore && markBefore !== now) await broker.forgetTypedOfOthers(account);
+    if (id !== session) return;
+    markBefore = ''; mark = now; store('cb.whose', now);
+  }
+  // Whether a page waits for its person, and that page, or null when somebody else signed in.
+  CB.hasPlace = function () { return !!place; };
+  CB.comeBack = async function () {
+    var kept = place, id = session;
+    if (!kept) return null;
+    var name = await CB.whoami();
+    if (id !== session || place !== kept) return null;
+    place = null;
+    if (name && mark) return mark === kept.whose ? kept.to : null;
+    store('cb.after', JSON.stringify(kept)); // Nobody could say who this is: ask again when the page is opened next.
+    return null;
   };
   CB.signOut = async function () {
     store('cb.out', null); // Retired marker from the old automatic Apify redirect.
@@ -390,14 +467,31 @@
     ['cb.connect.return', 'cb.connect.page', 'cb.connect.problem'].forEach(function (k) { store(k, null); });
     var id = session;
     var result = hosted ? await broker.request('logout', {sessionId:remoteId}) : {};
+    leaveNothing(); // Only now: after a sign-out that failed the person goes on writing.
     if (id === session) {
       CB.onSignedOut(result.changed ? 'The account in this browser changed.' : 'You are signed out.');
       if (result.changed) location.replace(location.pathname);
     }
   };
+  // What a "Sign out" button does. label: where its words are, the button itself unless given.
+  CB.signOutWith = async function (button, label) {
+    label = label || button;
+    var words = label.textContent;
+    button.disabled = true; label.textContent = 'Signing out…';
+    try { await CB.signOut(); }
+    catch (_) {
+      button.disabled = false; label.textContent = words;
+      CB.toast('Could not sign out. Check your connection and try again.', true);
+    }
+  };
   function setHostedSession(result) {
     if (typeof result.accessToken !== 'string' || !result.accessToken || !result.sessionId) throw new Error('Sign-in unavailable.');
-    if (stored('cb.sid') !== result.sessionId) store('cb.pending', null);
+    if (stored('cb.sid') !== result.sessionId) {
+      store('cb.pending', null);
+      markBefore = stored('cb.whose'); store('cb.whose', null);
+    }
+    if (Number.isFinite(result.clockAhead)) clockAhead = result.clockAhead;
+    signInUntil = 1000 * result.sessionUntil;
     if (remoteId !== result.sessionId) resetSession();
     remoteId = result.sessionId; tokenVersion = result.version; CB.token = result.accessToken;
     renewAfter = 1000 * Math.min(result.sessionUntil, result.expiresAt || result.sessionUntil);
@@ -410,7 +504,8 @@
     var current = broker.request('verify', {sessionId:remoteId}).then(function (result) {
       requireSession(id);
       if (!result.signedIn || result.sessionId !== remoteId) {
-        CB.onSignedOut(result.changed ? 'The account in this browser changed.' : CB.endedMessage);
+        var onPurpose = signedOutOnPurpose(result);
+        finish(result.changed ? 'The account in this browser changed.' : onPurpose ? 'You are signed out.' : CB.endedMessage, onPurpose);
         if (result.changed) location.replace(location.pathname);
         throw new Error('signed out');
       }
@@ -439,13 +534,14 @@
       setHostedSession(result);
       CB.justSignedIn = Boolean(code);
       if (code) signedInAt = Date.now();
-      var target = stored('cb.after');
-      store('cb.after', null);
-      if (code && target.startsWith('#/') && target.length <= 2048) history.replaceState(null, '', location.pathname + target);
+      var target = takePlace(), elsewhere = /^#\/./.test(location.hash);
+      if (target && target.whose) place = elsewhere ? null : target;
+      else if (target && code) history.replaceState(null, '', location.pathname + target.to); // the visitor's own link
       return 'in';
     }
     // `?signin=1` only comes from a Sign in click, so going on to Apify is what the visitor asked for.
     if (fromSignIn) { CB.signIn(); return 'redirecting'; }
+    if (signedOutElsewhere(result)) history.replaceState(null, '', location.pathname);
     return result.ended ? 'ended' : 'out';
   }
   if (hosted && broker) {
@@ -456,17 +552,18 @@
       wakeTimer = setTimeout(function () {
         if (remoteId) verifyAccount(session).catch(function () { /* Offline: verify again before any write. */ });
         else broker.request('status').then(function (result) {
-          if (result.signedIn && !remoteId) location.reload();
+          if (!remoteId && (result.signedIn || signedOutElsewhere(result))) location.reload();
         }).catch(function () {});
       }, 40);
     }
     broker.onChange(function (event) {
       if (CB.demo) return;
       if (event.kind === 'check') { reconcile(); return; }
-      if (!remoteId) { if (event.kind === 'in') location.reload(); return; }
-      if (event.kind === 'out' && event.sessionId === remoteId) CB.onSignedOut('You are signed out.');
+      if (!remoteId) { if (event.kind === 'in') location.reload(); else if (event.kind === 'out') reconcile(); return; }
+      if (event.kind === 'out' && event.sessionId === remoteId) finish('You are signed out.', true);
+      if (event.kind === 'ended' && event.sessionId === remoteId) finish(CB.endedMessage, false);
       if (event.kind === 'in' && event.sessionId !== remoteId) {
-        CB.onSignedOut('The account in this browser changed. Open the dashboard to continue.');
+        finish('The account in this browser changed. Open the dashboard to continue.', false);
         location.reload();
       }
     });
@@ -501,11 +598,20 @@
     }
     return CB.token ? 'in' : 'out';
   };
+  // Asked once in each sign-in: the answer cannot change in it. No answer: asked again the next time.
+  var asked = { id: null, name: null };
   CB.whoami = function () {
     if (CB.demo) return Promise.resolve(null);
-    return apify('GET', 'users/me').then(function (user) { return (user && user.username) || null; })
-      .catch(function () { return null; });
+    if (asked.id === session) return asked.name;
+    var mine = asked = { id: session, name: nameOf(session) };
+    mine.name.then(function (name) { if (!name && asked === mine) asked = { id: null, name: null }; });
+    return mine.name;
   };
+  function nameOf(id) {
+    return apify('GET', 'users/me').then(function (user) { return (user && user.username) || null; })
+      .then(function (name) { return name ? recognize(name, id).catch(function () {}).then(function () { return name; }) : null; })
+      .catch(function () { return null; });
+  }
 
   /* ---------- Citebase calls ---------- */
   var readTools = new Set(['get_history', 'quote_cost', 'next_steps', 'get_playbook', 'measure_recommendation_share',
@@ -523,7 +629,7 @@
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',
     'content_draft_save', 'project_rename', 'project_delete', 'check_job_save', 'check_job_clear',
     'plays_import', 'outreach_settings', 'outreach_finish', 'dnc_save', 'doc_link_save', 'doc_import_save',
-    'outlook_replies_save', 'people_message', 'share_stop', 'business_save']);
+    'outlook_replies_save', 'people_message', 'share_stop', 'business_save', 'project_restore']);
   function safeRead(tool, args) {
     return readTools.has(tool) || (tool === 'project_work' && readWork.has(args.operation))
       || (tool === 'save_results' && args.check_only === true);
@@ -558,8 +664,9 @@
   }
   async function authenticatedJson(service, url, init, readOnly, repeatable, wanted) {
     var wait = { on: false };
+    if (!readOnly) writing++;
     try { return await sendSigned(service, url, init, readOnly, repeatable, wait, wanted); }
-    finally { if (wait.on) countWait(-1); }
+    finally { if (!readOnly) writing--; if (wait.on) countWait(-1); }
   }
   // wanted(): whether somebody still waits for this answer. Once it says no, nothing is sent any more.
   async function sendSigned(service, url, init, readOnly, repeatable, waiting, wanted) {
@@ -575,10 +682,11 @@
       init.headers['X-Citebase-Session'] = '1';
     }
     var id = session;
-    if (hosted && !readOnly) await verifyAccount(id);
-    else if (hosted && renewAfter && Date.now() + 5000 >= renewAfter) await renew(id, CB.token);
+    // The service itself renews a key that ran out, by its own clock, and only then.
+    if (hosted && (!readOnly || (renewAfter && serviceNow() + 5000 >= renewAfter))) await verifyAccount(id);
+    renewEarly(id);
     var advice = readOnly ? 'Check your connection and try again.' : 'Review the project or Activity to see whether the change went through.';
-    var refusals = 0;
+    var refusals = 0, dropped = false;
     for (var attempt = 0; attempt < 2; attempt++) {
       requireSession(id);
       if (wanted && !wanted()) throw new Error('Nobody waits for this any more, so it was not sent.');
@@ -593,8 +701,14 @@
       try { response = await fetch(url, init); }
       catch (_) {
         requireSession(id);
-        // An opaque gateway 401 and a lost response both look like a network failure.
-        if (attempt || !readOnly || !(hosted ? canRefresh : stored('cb.r'))) throw new Error('Could not reach ' + service + '. ' + advice);
+        // Hosted: the relay and Apify both say 401 in a way the page can read, so a dropped read is only asked again.
+        // Without the relay an opaque gateway 401 and a lost response look the same.
+        if (dropped || attempt || !readOnly || (!hosted && !stored('cb.r'))) throw new Error('Could not reach ' + service + '. ' + advice);
+        if (hosted) {
+          dropped = true; attempt--;
+          await new Promise(function (resolve) { setTimeout(resolve, DROPPED_WAIT_MS); });
+          continue;
+        }
       }
       requireSession(id);
       if (relay && !readOnly && response && response.status === 401 &&

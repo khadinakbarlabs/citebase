@@ -1,13 +1,16 @@
 """Website-first setup backed by the signed-in project's elected private revisions."""
 import asyncio
+import contextlib
 import json
 import re
 from urllib.parse import unquote, urlsplit
 
 import history
 import insights
+import saved_records
 import storage
 import tools
+import turns
 import wording
 import work_actions as work
 
@@ -148,8 +151,7 @@ async def suggest(be, project, state, meta, data, store):
             if len(terms) == 12:
                 break
     terms.extend(retained)
-    rank_keys = await be.keys(storage.key(project, "signal", "ranks") + ".")
-    ranks = await be.get(max(rank_keys)) if rank_keys else {}
+    ranks = await history.latest_signal(be, project, "ranks") or {}
     terms.extend(candidate("term", row["keyword"], "ranks", "Observed in the saved search position report.")
                  for row in ranks.get("rows", []) if row.get("keyword"))
     snapshots = meta.get("snapshots") or {}
@@ -564,9 +566,12 @@ async def _execute(project, operation, data):
     elif operation not in ("onboarding_save", "questions_update"):
         raise ValueError("Unknown setup operation.")
     be = await storage.get_backend()
-    async with history.lock_for(project):
+    suggesting = operation == "onboarding_suggest"  # reads the website first, and no other process has to wait for that
+    async with history.lock_for(project) if suggesting else history.alone(be, project):
         meta = await history._require_project(project)
-        panel = await be.get(storage.key(project, "panel")) or []
+        # An odd record must not close the setup page. A change stops at a list in which nothing can be read.
+        panel = (saved_records.panel(await be.get(storage.key(project, "panel")))[0] if reading
+                 else await history.saved_panel(be, project))
         private = await be.existing_private_store() if reading else await be.private_store()
         state = initial(meta, panel)
         if private is None:
@@ -604,9 +609,12 @@ async def _execute(project, operation, data):
             updated = choose(state, data, panel)
             if data["step"] == "competitors":
                 updated["competitors_revision"] = revision + 1
-        result = work.visible(await store.set(key, {**updated, "revision": revision + 1}))
-        if operation == "questions_update":
-            return await publish_questions(be, project, panel, result)
-        if result.get("competitors_revision") or operation == "onboarding_save":
-            return await project_choices(be, project, result)
-        return result
+        async with turns.turn(be, project) if suggesting else contextlib.nullcontext():
+            if suggesting:
+                await history._require_project(project)
+            result = work.visible(await store.set(key, {**updated, "revision": revision + 1}))
+            if operation == "questions_update":
+                return await publish_questions(be, project, panel, result)
+            if result.get("competitors_revision") or operation == "onboarding_save":
+                return await project_choices(be, project, result)
+            return result

@@ -179,10 +179,16 @@ test('the Actor relay bounds chunked input and output even with a misleading len
       return new Response(body,{status:200, headers:length ? {'Content-Length':length} : {}});
     };
     const tooLarge = await send();
-    assert.equal(tooLarge.status,502); assert.match(tooLarge.json.error,/narrow/i); assert.match(tooLarge.json.error,/Activity/);
+    assert.equal(tooLarge.status,502); assert.match(tooLarge.json.error,/Nothing was changed or lost.*Everything \(JSON\)/);
     assert.equal(cancelled,true); assert.ok(emitted < 15); assert.equal(tooLarge.headers['x-citebase-not-dispatched'],undefined);
   }
   assert.equal(calls,4);
+  // Only a call that looks something up may say that nothing changed.
+  const said = async body => (await send({body})).json.error;
+  const work = operation => ({tool:'project_work',arguments:{project:'shop',operation,data:{note:'"operation":"research_get"'}}});
+  assert.match(await said(work('research_get')), /Nothing was changed/);
+  for (const body of [work('action_save'), work('project_delete'), {tool:'save_results',arguments:{}}])
+    assert.match(await said(body), /may have been saved.*look before you send it again/);
 });
 
 test('a rotating refresh cannot be duplicated or mixed with another account', async () => {
@@ -412,4 +418,267 @@ test('reloading while Apify renews the sign-in keeps the visitor signed in (2026
     assert.equal(calls, 2);
     assert.ok(seen.length && seen.every(init => init.keepalive === true), 'sign-in requests survive a reload');
   } finally { Date.now = current; }
+});
+
+/* ---------- a sign-in meant for 90 days lasts 90 days (5-05), and a slow check is not its end (5-06) ---------- */
+// What the service writes down, while `run` is busy.
+async function written(run) {
+  const lines = [], log = console.log;
+  console.log = (...parts) => lines.push(parts.join(' '));
+  try { await run(); } finally { console.log = log; }
+  return lines;
+}
+async function at(seconds, run) {
+  const real = Date.now;
+  Date.now = () => real() + seconds * 1000;
+  try { return await run(); } finally { Date.now = real; }
+}
+const early = first => ({sessionId:first.sessionId, version:first.version, early:true});
+
+test('an early renewal that fails leaves the present key in use, and a refused renewal key is not used again', async () => {
+  for (const answer of [() => [503, {}], () => { throw Object.assign(Error('private detail'), {name:'TimeoutError'}); }]) {
+    const tab = browser(), first = await login(tab);
+    const lines = await written(() => at(3400, async () => {
+      provider(answer);
+      const kept = await tab.request('refresh', early(first));
+      assert.equal(kept.status, 200); assert.equal(kept.json.accessToken, 'access-one'); assert.equal(kept.json.canRefresh, true);
+      assert.deepEqual(kept.cookies, []);
+      provider(() => [200, {access_token:'access-two', refresh_token:'refresh-two', expires_in:3600}]);
+      assert.equal((await tab.request('refresh', early(first))).json.accessToken, 'access-two', 'asked again later, it works');
+    }));
+    assert.equal(lines.length, 1); assert.match(lines[0], /^citebase sign-in: renewal failed, Apify (answered 503|took too long) \(0 h old, renewed 0 times\)$/);
+  }
+  const tab = browser(), first = await login(tab);
+  let asked = 0;
+  const lines = await written(async () => {
+    provider(() => { asked++; return [400, {error:'invalid_grant'}]; });
+    await at(3400, async () => {
+      const kept = (await tab.request('refresh', early(first))).json;
+      assert.deepEqual([kept.signedIn, kept.accessToken, kept.canRefresh], [true, 'access-one', false]);
+      assert.equal((await tab.request('refresh', early(first))).json.accessToken, 'access-one');
+      assert.equal((await tab.request('restore')).json.accessToken, 'access-one');
+      assert.equal(asked, 1);
+    });
+    await at(3700, async () => assert.deepEqual((await tab.request('restore')).json, ended));
+  });
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /renewal refused by Apify, the present key is used to its end/); assert.match(lines[1], /ended, .+ \(1 h old, renewed 0 times\)$/);
+});
+
+test('the service decides by its own clock whether an early renewal is due, and a key refused by Apify never counts as early', async () => {
+  const tab = browser(), first = await login(tab);
+  let asked = 0;
+  provider(() => { asked++; return [503, {}]; });
+  assert.equal((await tab.request('refresh', early(first))).json.accessToken, 'access-one');
+  await at(3200, () => tab.request('refresh', early(first)));
+  assert.equal(asked, 0);
+  provider(() => [400, {error:'invalid_grant'}]);
+  await at(3700, async () => assert.deepEqual((await tab.request('refresh', early(first))).json, ended, 'a key that ran out is not carried on with'));
+  const other = browser(), second = await login(other);
+  provider(() => [400, {error:'invalid_grant'}]);
+  assert.deepEqual((await other.request('refresh', {sessionId:second.sessionId, version:second.version})).json, ended);
+});
+
+test('each end of a sign-in is written down once with its reason, and without anything personal', async () => {
+  const lines = await written(async () => {
+    const quitter = browser(), mine = await login(quitter);
+    await quitter.request('logout', {sessionId:mine.sessionId});
+    await quitter.request('restore');
+    const gone = browser();
+    await login(gone);
+    for (const name of [...gone.cookies.keys()].filter(key => key.includes('session'))) gone.cookies.delete(name);
+    await gone.request('restore');
+    const spoiled = browser();
+    await login(spoiled);
+    for (const name of [...spoiled.cookies.keys()].filter(key => key.includes('session'))) spoiled.cookies.set(name, 'AAAA');
+    await spoiled.request('restore');
+    const keyless = browser();
+    await login(keyless, {access_token:'access-one', expires_in:60});
+    await at(65, async () => { await keyless.request('restore'); await keyless.request('restore'); });
+    await browser().request('restore');
+  });
+  assert.deepEqual(lines.map(line => line.replace('citebase sign-in: ', '')), [
+    'ended, signed out on purpose (0 h old, renewed 0 times)',
+    'ended, the saved sign-in is gone from the browser',
+    'ended, the saved sign-in is over 90 days old or cannot be opened',
+    'ended, the key ran out and nothing can renew it (0 h old, renewed 0 times)']);
+  assert.doesNotMatch(lines.join(), /access-one|refresh-one|one-time-code|__Host/);
+});
+
+test('looking for a cookie never asks Apify, changes nothing and tells nothing', async () => {
+  const tab = browser(), first = await login(tab);
+  provider(() => { throw Error('Looking must not renew'); });
+  assert.deepEqual((await tab.request('restore', {look:true})).json, first);
+  await at(3700, async () => {
+    for (const action of ['restore', 'status', 'verify']) {
+      const seen = await tab.request(action, {sessionId:first.sessionId, look:true});
+      assert.deepEqual([seen.status, seen.json, seen.cookies], [200, {signedIn:false, renewing:true}, []]);
+    }
+  });
+  assert.equal((await tab.request('restore', {look:true}, {headers:{origin:'https://elsewhere.example'}})).status, 403);
+});
+
+test('every answer carries the time of the service', async () => {
+  const seen = Number((await browser().request('restore')).headers['x-citebase-time']);
+  assert.ok(Math.abs(seen - Date.now() / 1000) < 3);
+});
+
+// One browser with its storage, which outlives a page. A clock of its own: waiting takes no real time.
+function household(tab) {
+  const kept = new Map(), clock = {now:Date.now()}, asked = [];
+  return {kept, clock, asked, open(lost = () => false) {
+    const window = {addEventListener() {}};
+    vm.runInNewContext(readFileSync(path.join(root,'site/app/session.js'),'utf8'), {
+      window, navigator:{}, Date:{now:() => clock.now}, setTimeout:(run, ms) => { clock.now += ms; setImmediate(run); },
+      sessionStorage:{getItem(){return ''},removeItem(){},setItem(){}},
+      localStorage:{getItem:key => kept.get(key) ?? null, setItem:(key, value) => kept.set(key, value), removeItem:key => kept.delete(key)},
+      fetch:async (url, init) => {
+        const {action,...input} = JSON.parse(init.body);
+        asked.push(input.look ? 'look' : action);
+        if (lost(action, input)) return new Promise(() => {});  // the page is gone before the answer comes
+        const r = await tab.request(action, input);
+        return {ok:r.status === 200, status:r.status, json:async () => r.json, headers:{get:name => r.headers[name.toLowerCase()]}};
+      }
+    });
+    return window.CitebaseSession;
+  }};
+}
+
+test('a page opened during the renewal of a page that is gone looks for its cookie and never uses the old key again', async () => {
+  const tab = browser(), first = await login(tab), home = household(tab);
+  await at(3700, async () => {
+    let asked = 0;
+    provider(() => { asked++; return [200, {access_token:'access-two', refresh_token:'refresh-two', expires_in:3600}]; });
+    home.open(() => true).request('restore');
+    assert.match(home.kept.get('cb.renewing'), /^\d+$/, 'only a time is noted');
+    const start = home.clock.now, next = home.open((action, input) => {
+      if (home.clock.now - start >= 6000 && !asked) tab.request('restore');  // the first renewal arrives after six seconds
+      return false;
+    }).request('restore');
+    assert.equal((await next).accessToken, 'access-two');
+    assert.equal(asked, 1); assert.equal(home.asked.filter(what => what === 'restore').length, 1);
+    assert.equal(home.kept.size, 0, 'the note goes when the answer is there');
+    assert.equal((await tab.request('restore')).json.sessionId, first.sessionId);
+  });
+});
+
+test('when the cookie never comes the page asks for itself after twelve seconds, and an old note delays nobody', async () => {
+  const tab = browser(); await login(tab);
+  const home = household(tab);
+  await at(3700, async () => {
+    provider(() => [200, {access_token:'access-two', refresh_token:'refresh-two', expires_in:3600}]);
+    home.open(() => true).request('restore');
+    const start = home.clock.now;
+    assert.equal((await home.open().request('restore')).accessToken, 'access-two');
+    const waited = home.clock.now - start;
+    assert.ok(waited >= 12000 && waited < 14000, String(waited));
+  });
+  const other = browser(); await login(other);
+  const later = household(other);
+  later.kept.set('cb.renewing', String(later.clock.now - 31000));
+  provider(() => [200, {access_token:'access-two', refresh_token:'refresh-two', expires_in:3600}]);
+  await at(3700, () => later.open().request('restore'));
+  assert.deepEqual(later.asked, ['restore']);
+});
+
+test('a page opened during an early renewal works on with the present key and does not use the old renewal key again', async () => {
+  const tab = browser(), first = await login(tab), home = household(tab);
+  await at(3400, async () => {
+    let asked = 0;
+    provider(() => { asked++; return [200, {access_token:'access-two', refresh_token:'refresh-two', expires_in:3600}]; });
+    home.open(() => true).request('refresh', early(first));   // sent, and the page is gone before its answer
+    const page = home.open(), start = home.clock.now;
+    assert.equal((await page.request('restore')).accessToken, 'access-one');
+    assert.equal((await page.request('refresh', early(first))).accessToken, 'access-one');
+    assert.equal(home.clock.now, start, 'nobody waits for it');
+    assert.equal(asked, 0);
+    await tab.request('refresh', early(first));               // now the first one arrives
+    assert.equal((await page.request('refresh', early(first))).accessToken, 'access-two');
+    home.clock.now += 31000;
+    await page.request('restore');
+    assert.equal(asked, 1); assert.equal(home.kept.size, 0);
+  });
+  const gone = browser(), old = household(gone);
+  old.kept.set('cb.renewing', String(old.clock.now));
+  const {state} = Object.fromEntries(new URL((await gone.request('start')).location).searchParams);
+  provider(() => [200, {access_token:'access-one', refresh_token:'refresh-one', expires_in:3600}]);
+  assert.equal((await old.open().request('exchange', {code:'one-time-code', state})).signedIn, true);
+  assert.equal(old.kept.size, 0, 'a new sign-in ends the wait for an older one');
+});
+
+// Tabs of one browser: one queue of Web Locks and one channel between them, as in a real one.
+function tabs(tab) {
+  const channels = new Set(), waiting = new Map();
+  const locks = {request(name, run) {
+    const job = (waiting.get(name) || Promise.resolve()).then(run);
+    waiting.set(name, job.catch(() => {}));
+    return job;
+  }};
+  class BroadcastChannel {
+    constructor() { channels.add(this); }
+    postMessage(data) { channels.forEach(other => { if (other !== this && other.onmessage) other.onmessage({data}); }); }
+  }
+  return {open() {
+    const window = {addEventListener() {}};
+    vm.runInNewContext(readFileSync(path.join(root,'site/app/session.js'),'utf8'), {
+      window, navigator:{locks}, BroadcastChannel, setTimeout, sessionStorage:{getItem(){return ''},removeItem(){},setItem(){}},
+      localStorage:{getItem(){return null},setItem(){},removeItem(){}},
+      fetch:async (url, init) => {
+        const {action,...input} = JSON.parse(init.body), r = await tab.request(action, input);
+        return {ok:r.status === 200, status:r.status, json:async () => r.json, headers:{get:name => r.headers[name.toLowerCase()]}};
+      }
+    });
+    return window.CitebaseSession;
+  }};
+}
+const sealed = tab => [...tab.cookies.keys()].filter(name => /_(session|spent|rejected)_/.test(name));
+
+test('signing out does not wait for a renewal, and the late renewal leaves no sign-in behind', async () => {
+  const tab = browser(), first = await login(tab), both = tabs(tab), one = both.open(), two = both.open();
+  let finish;
+  provider(() => new Promise(done => { finish = () => done([200, {access_token:'late', refresh_token:'late-refresh', expires_in:3600}]); }));
+  await at(3400, async () => {
+    const late = one.request('refresh', early(first));
+    await new Promise(setImmediate);
+    let out = null;
+    one.request('logout', {sessionId:first.sessionId}).then(result => { out = result; });
+    for (let turn = 0; turn < 20 && !out; turn++) await new Promise(setImmediate);
+    assert.deepEqual(out && out.signedIn, false, 'signing out waited for the renewal');
+    finish();
+    assert.equal((await late).signedIn, false, 'the page is not handed a key any more');
+    assert.deepEqual(sealed(tab), [], 'and the browser keeps none');
+    assert.equal((await two.request('restore')).signedIn, false);
+  });
+});
+
+test('a tab that was just being opened while another one signed out is signed out too', async () => {
+  const tab = browser(), first = await login(tab), both = tabs(tab), one = both.open(), two = both.open();
+  let finish;
+  provider(() => new Promise(done => { finish = () => done([200, {access_token:'late', refresh_token:'late-refresh', expires_in:3600}]); }));
+  await at(3700, async () => {
+    const opening = two.request('restore');
+    await new Promise(setImmediate);
+    await one.request('logout', {sessionId:first.sessionId});
+    finish();
+    const result = await opening;
+    assert.equal(result.signedIn, false); assert.equal(result.accessToken, undefined);
+    assert.deepEqual(sealed(tab), []);
+  });
+});
+
+test('what a late renewal left in the browser is taken out by the next page that is opened, for whoever that is', async () => {
+  for (const next of [null, {access_token:'other', refresh_token:'other-refresh', expires_in:3600}]) {
+    const tab = browser(), first = await login(tab);
+    let finish;
+    provider(() => new Promise(done => { finish = done; }));
+    const late = tab.request('refresh', {sessionId:first.sessionId, version:first.version});
+    await tab.request('logout', {sessionId:first.sessionId});
+    const now = next && await login(tab, next);
+    finish([200, {access_token:'late', refresh_token:'late-refresh', expires_in:3600}]);
+    await late;
+    assert.equal(sealed(tab).length, next ? 2 : 1, 'the tab was closed: nobody could clean up yet');
+    assert.equal((await tab.request('restore')).json.signedIn, Boolean(next));
+    assert.deepEqual(sealed(tab).map(name => name.split('_session_')[1]), next ? [now.sessionId] : []);
+    assert.equal((await tab.request('restore')).json.accessToken, next ? 'other' : undefined);
+  }
 });

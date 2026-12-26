@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        walk: [first_day, honest_home, onboarding, project_work, right_numbers, right_results, search, setup, setup_trouble, share, site_session, small_screens]
+        walk: [backup, clumsy_customer, first_day, honest_home, kept_windows, kept_words, onboarding, project_work, right_numbers, right_results, search, setup, setup_trouble, share, signin_end, site_session, small_screens]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -102,7 +102,7 @@ jobs:
       matrix:
         include:
           - browser: webkit
-            walks: first_day right_numbers right_results setup setup_trouble small_screens
+            walks: first_day kept_windows kept_words right_numbers right_results setup setup_trouble small_screens
           - browser: firefox
             walks: first_day right_numbers setup small_screens
     steps:
@@ -126,9 +126,11 @@ jobs:
           CITEBASE_BROWSER_CHANNEL: ${{ matrix.browser }}
           CITEBASE_FAILURES: ${{ runner.temp }}/pictures
         run: |
+          failed=
           for walk in ${{ matrix.walks }}; do
-            python tests/browser/${walk}_journey.py
+            python tests/browser/${walk}_journey.py || failed="$failed $walk"
           done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
       - name: Keep pictures of what went wrong
         if: failure()
         uses: actions/upload-artifact@v7

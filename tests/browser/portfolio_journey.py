@@ -140,7 +140,7 @@ def check_rename_and_delete(page, base, call, ops):
     tool("Delete project")
     dialog = page.get_by_role("dialog", name="Delete project")
     for line in ("Results and history", "Questions and rivals", "To-dos and outreach drafts",
-                 "Automatic checks are stopped", "App connections are removed", "This cannot be undone."):
+                 "Automatic checks are stopped", "App connections are removed", "Without a backup file this cannot be undone."):
         expect(dialog.get_by_text(line, exact=True)).to_be_visible()
     expect(dialog).to_contain_text("stay authorised on their side")
     confirm = dialog.get_by_role("button", name="Delete project", exact=True)

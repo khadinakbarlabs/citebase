@@ -10,6 +10,7 @@ import uuid
 
 import fact_checks
 import history
+import saved_records
 import storage
 import tools
 import work_actions
@@ -64,8 +65,12 @@ def domain_block_key(domain):
     return "suppressed.domain." + hashlib.sha256(domain.lower().encode()).hexdigest()
 
 
+def is_prospect_id(pid):
+    return isinstance(pid, str) and len(pid) == 64 and all(c in "0123456789abcdef" for c in pid)
+
+
 def prospect_key(slug, pid):
-    if not isinstance(pid, str) or len(pid) != 64 or any(c not in "0123456789abcdef" for c in pid):
+    if not is_prospect_id(pid):
         raise ValueError("Select a saved prospect.")
     return slug + ".prospect." + pid
 
@@ -88,7 +93,7 @@ class Records:
         if current:
             return current
         legacy = await self.private.get(key)
-        return {**legacy, "revision": 0} if legacy else None
+        return {**legacy, "revision": 0} if isinstance(legacy, dict) and legacy else None
 
     async def write(self, key, data, current, updated, *, lost=None):
         revision = (current or {}).get("revision", 0)
@@ -123,22 +128,30 @@ async def view(store, slug, row):
     blocked = blocked or next((b for b in domain_blocked if b), None)
     if draft:
         approval = draft.get("approval") if "approval" in draft else await store.private.get(key + ".approval")
-        usable = bool(approval and approval["version"] == draft["version"]
+        usable = bool(isinstance(approval, dict) and approval.get("version") and approval["version"] == draft["version"]
                       and approval["expiresAt"] > dt.datetime.now(dt.timezone.utc).isoformat()
                       and row.get("closedDraftVersion") != draft["version"]
                       and not blocked and row["outcome"] != "declined")
         draft = {**work_actions.visible(draft), "approved": usable}
         draft.pop("approval", None)
-    return {**work_actions.visible(row), "suppressed": bool(blocked), "citationVerified": bool(citation and citation.get("email") == row["email"]), "draft": draft}
+    return {**work_actions.visible(row), "suppressed": bool(blocked), "citationVerified": bool(isinstance(citation, dict) and citation.get("email") == row["email"]), "draft": draft}
 
 
-async def rows_for(store, slug):
+def readable(row):
+    return (isinstance(row, dict) and is_prospect_id(row.get("id"))
+            and all(isinstance(row.get(name), str) for name in ("email", "outcome")) and "@" in row["email"])
+
+
+async def rows_for(store, slug, left_out=None):
+    """Every saved contact. One that is half saved or damaged is skipped and its key goes into `left_out`."""
     prefix = slug + ".prospect."
     keys = await store.prospect_keys(prefix)
     results = []
     for start in range(0, len(keys), 12):
         rows = await asyncio.gather(*(store.read(key) for key in keys[start:start + 12]))
-        results.extend(await asyncio.gather(*(view(store, slug, row) for row in rows if row)))
+        if left_out is not None:
+            left_out.extend(key for key, row in zip(keys[start:start + 12], rows) if not readable(row))
+        results.extend(await asyncio.gather(*(view(store, slug, row) for row in rows if readable(row))))
     return results
 
 
@@ -302,17 +315,29 @@ def summarize(period_end, review_date, meta, audit_keys, actions, rows):
     return preview, bool(changed)
 
 
-async def digest_state(backend, store, base, settings, meta, audit_keys, actions):
+def this_week():
+    today = today_utc()
+    return today - dt.timedelta(days=today.weekday())
+
+
+async def issue_is_due(store, base, settings):
+    """Does this week's summary still have to be put into the archive?"""
+    return (settings["enabled"] and not storage._read_only.get()
+            and await store.private.get(f"{base}.issue.{this_week().isoformat()}") is None)
+
+
+async def digest_state(backend, store, base, settings, meta, audit_keys, actions, archive):
+    """`archive`: put this week's summary away when it is not there yet. Only inside the project's turn."""
     today = today_utc()
     rows = await rows_for(store, base)
     live, changed = summarize(today, today, meta, audit_keys, actions, rows)
     prefix = base + ".issue."
-    week = today - dt.timedelta(days=today.weekday())
+    week = this_week()
     key = prefix + week.isoformat()
     current = None
     if settings["enabled"]:
         current = await store.private.get(key)
-        if current is None and not storage._read_only.get():
+        if current is None and archive:
             period_end = week - dt.timedelta(days=1)
             preview, had_changes = summarize(period_end, today, meta, audit_keys, actions, rows)
             current = {"week": week.isoformat(), "periodStart": (week - dt.timedelta(days=7)).isoformat(),
@@ -326,14 +351,14 @@ async def digest_state(backend, store, base, settings, meta, audit_keys, actions
             current = {k: v for k, v in elected.items() if k not in {"_mutation", "revision"}}
             await store.private.set(key, current)
     keys = sorted(await store.private.keys(prefix), reverse=True)
-    archive = []
+    issues = []
     for start in range(0, len(keys), 12):
         records = await asyncio.gather(*(store.private.get(k) for k in keys[start:start + 12]))
-        archive.extend(r for r in records if r and r["status"] == "delivered")
-        if len(archive) >= 52:
+        issues.extend(r for r in records if r and r["status"] == "delivered")
+        if len(issues) >= 52:
             break
     return {**work_actions.visible(settings), "delivery": "in_app", "handoffDelivery": "manual", "preview": live, "handoff": HANDOFF,
-            "muted": bool(settings["muteUnchanged"] and not changed), "currentIssue": current, "archive": archive[:52]}
+            "muted": bool(settings["muteUnchanged"] and not changed), "currentIssue": current, "archive": issues[:52]}
 
 
 async def prepare_handoff(store, base, data):
@@ -366,6 +391,7 @@ async def execute(project, operation, data):
     meta = await backend.get(storage.key(slug, "meta"))
     if meta is None:
         raise ValueError("Choose an existing project.")
+    meta, _ = saved_records.meta(meta, slug)
     base = work_actions.prefix(backend, slug)
     if not isinstance(data, dict):
         raise ValueError("Provide the operation fields as an object.")
@@ -374,18 +400,28 @@ async def execute(project, operation, data):
         actions = (await work_actions.execute(slug, "actions_list", {}))["actions"]
         audit_keys = await backend.keys(storage.key(slug, "audit") + ".")
         key = base + ".weekly-digest"
+
+        async def state(settings, archive):
+            return await digest_state(backend, store, base, settings, meta, audit_keys, actions, archive)
+        if operation == "digest_get":
+            settings = await store.read(key) or DEFAULT_DIGEST
+            if await issue_is_due(store, base, settings):
+                async def put_away():
+                    return await state(await store.read(key) or DEFAULT_DIGEST, True)
+                done, shown = await history.in_passing(backend, slug, put_away)
+                if done:
+                    return shown
+            return await state(settings, False)
         async with history.saving(backend, slug):
             settings = await store.read(key) or DEFAULT_DIGEST
-            if operation == "digest_save":
-                updated = digest_settings(data)
-                settings = await store.write(key, data, settings, updated)
-            return await digest_state(backend, store, base, settings, meta, audit_keys, actions)
+            return await state(await store.write(key, data, settings, digest_settings(data)), True)
     async with history.saving(backend, slug):
         if operation == "digest_handoff":
             return await prepare_handoff(store, base, data)
         if operation == "prospects_list":
-            return {"prospects": await rows_for(store, base), "recipientTypes": list(GUIDANCE),
-                    "outcomes": list(OUTCOMES), "guidance": GUIDANCE}
+            left_out = []
+            return {"prospects": await rows_for(store, base, left_out), "recipientTypes": list(GUIDANCE),
+                    "outcomes": list(OUTCOMES), "guidance": GUIDANCE, **({"left_out": len(left_out)} if left_out else {})}
         if operation == "prospect_save":
             return await save_prospect(store, base, data)
         if operation in {"draft_save", "draft_approve"}:

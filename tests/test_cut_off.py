@@ -5,10 +5,13 @@ each call to Apify in turn, on the practice account of tests/apify_account.py.
 """
 import ast
 import asyncio
+import contextlib
 import copy
+import datetime as dt
 import json
 from pathlib import Path
 import re
+import time
 import unittest
 from unittest import mock
 
@@ -17,6 +20,7 @@ import test_first_day as day
 if day.apify:
     from apify_account import CutOff, cut_off
     import history
+    import turns
     import work_actions
     import work_halves
 
@@ -26,12 +30,46 @@ WITHOUT_QUESTIONS = {key: value for key, value in CHANGED.items() if key != "pan
 READ = {**day.AUDIT, "headline": "Read."}
 
 
+def older_engine():
+    """Two processes of which one is the engine from before 0.5.18: it takes no turns, so neither waits for the other."""
+    return mock.patch.object(history, "alone", lambda *_: contextlib.nullcontext())
+
+
 class CutOffSave(day.FirstDay):
     """The practice account, with requests that stop half-way."""
+
+    def setUp(self):
+        super().setUp()
+        if not hasattr(self, "waited"):  # waiting for a turn takes no time here
+            self.waited, now = [0.0], turns._now
+
+            async def sleep(seconds):
+                self.waited[0] += seconds
+                await asyncio.sleep(0)
+            later = {"_now": lambda: now() + dt.timedelta(seconds=self.waited[0]), "clock": lambda: time.monotonic() + self.waited[0]}
+            for name, stand_in in {**later, "sleep": sleep}.items():
+                patched = mock.patch.object(turns, name, stand_in)
+                patched.start()
+                self.addCleanup(patched.stop)
 
     def later(self, when=True):
         """More than two minutes on: whatever was running then has ended."""
         return mock.patch.object(work_actions, "LOST_AFTER", 0 if when else 120)
+
+    async def test_a_page_opens_when_nothing_can_be_saved(self):
+        """The to-do list and the weekly summary would also put something away. They open without that."""
+        await self.ask("save_results", {**BY_ASSISTANT, "todo": [{"step": "Write to the baker", "status": "open"}]})
+        self.account.next_day()
+        for what in ("no writes", "no turns"):
+            def refuse(who, action, resource, key, what=what):
+                if action in ("write", "add") if what == "no writes" else resource.kind == "queue" and "turns" in resource.name:
+                    raise RuntimeError("Monthly usage hard limit exceeded")
+            self.account.before = refuse
+            with self.subTest(what), self.assertLogs("history", "WARNING") as said:
+                self.assertEqual([a["title"] for a in (await self.work("actions_list"))["actions"]], ["Write to the baker"])
+                self.assertIn("preview", await self.work("digest_get"))
+            self.assertEqual(len(said.output), 2, "both had something to put away")
+            self.account.before = None
 
     async def request(self, tool, args):
         """One request on a practice account that is open already: several of them can run side by side."""
@@ -191,7 +229,7 @@ class ANewProject(CutOffSave):
         for name, (tool, args) in saves.items():
             self.setUp()
             made.clear()
-            with self.subTest(name), mock.patch.object(history, "lock_for", lambda slug: asyncio.Lock()), \
+            with self.subTest(name), older_engine(), \
                     mock.patch.object(history, "drop_leftovers", after_the_other), \
                     mock.patch.object(day.runner.tools, "run_audit", lambda *_, **__: copy.deepcopy(READ)):
                 self.assertEqual(await self.attempt(tool, args), work_actions.JUST_SAVED)
@@ -211,7 +249,7 @@ class ANewProject(CutOffSave):
             return await panel(*args, **kwargs)
         old, real = {r.user_data.at for r in self.account.named(day.QUEUE).records.values()}, work_actions.just_now
         with mock.patch.object(work_actions, "just_now", lambda at: at not in old and real(at)), mock.patch.object(history, "first_panel", overtaken), \
-                mock.patch.object(history, "lock_for", lambda slug: asyncio.Lock()):
+                older_engine():
             self.assertEqual(await self.attempt("save_results", day.NEW), work_actions.JUST_SAVED)
         saved = await self.ask("get_history", {"project": "shop"})
         self.assertEqual((assistant, saved["brand"]["competitors"], await self.questions()), (["started", None], ["Rival", "Hill Bakery"], day.QUESTIONS[:2]))
@@ -228,7 +266,7 @@ class ANewProject(CutOffSave):
                 said.append("running")
                 said.append(await self.attempt(*other))
             return await real(*rest, **options)
-        with mock.patch.object(history, step, overtaken), mock.patch.object(history, "lock_for", lambda slug: asyncio.Lock()), \
+        with mock.patch.object(history, step, overtaken), older_engine(), \
                 mock.patch.object(work_actions, "just_now", lambda at: at not in old and now(at)):
             return await self.attempt(tool, args), said[1]
 
@@ -267,7 +305,7 @@ class ANewProject(CutOffSave):
                       for i, name in enumerate(("One", "Two"))]
             others = [[*others, day.NEW][i] for i in pair]  # the third one is the window whose save was cut off, unchanged
             with mock.patch.object(work_actions, "just_now", lambda at: at not in old and real(at)), \
-                    mock.patch.object(history, "lock_for", lambda slug: asyncio.Lock()), self.account.signed_in():
+                    older_engine(), self.account.signed_in():
                 said = await asyncio.gather(*(self.attempt("save_results", o, self.request) for o in others))
             self.assertEqual(sorted(s is None for s in said), [False, True], (cut, pair, said))
             won = others[said.index(None)]
@@ -442,17 +480,18 @@ class AfterADelete(CutOffSave):
         self.assertEqual(await self.questions(), day.QUESTIONS[:2])
 
     def test_every_save_looks_for_the_project_once_it_is_its_turn(self):
-        """`lock_for` alone is for code that reads the project inside the lock, for reads, and for the delete itself."""
+        """`lock_for` or `alone` is for code that reads the project inside the lock, for reads, and for the delete itself."""
         reads_inside = {
-            "history.py": {"turn", "saving"}, "runner.py": {"save"},
+            "history.py": {"alone", "turn", "saving", "in_passing"}, "runner.py": {"save"},
             "sharing.py": {"publish", "refresh"}, "work_sharing.py": {"share_stop"},  # a page without a project removes itself
             "work_actions.py": {"execute"}, "work_business.py": {"execute"}, "work_check_jobs.py": {"execute"},
-            "work_onboarding.py": {"_execute"}, "work_research.py": {"execute"}, "work_project.py": {"rename", "delete"},
-            "work_halves.py": {"join"}, "work_offpage.py": {"execute"}}  # a do-not-contact wish belongs to the whole account
+            "work_onboarding.py": {"_execute"}, "work_research.py": {"execute"}, "work_project.py": {"rename", "delete", "clear_leftovers"},
+            "work_restore.py": {"begin", "part", "finish", "cancel"},  # it makes a project, so there is none to look for
+            "work_halves.py": {"join", "projects"}, "work_offpage.py": {"execute"}}  # a do-not-contact wish belongs to the whole account
         for file in sorted((Path(__file__).resolve().parents[1] / "connector").glob("*.py")):
             for function in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
                 if isinstance(function, (ast.AsyncFunctionDef, ast.FunctionDef)):
-                    used = [n for n in ast.walk(function) if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) == "lock_for"]
+                    used = [n for n in ast.walk(function) if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("lock_for", "alone")]
                     if used:
                         self.assertIn(function.name, reads_inside.get(file.name, ()), f"{file.name}:{used[0].lineno} should use history.saving")
 

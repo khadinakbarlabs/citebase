@@ -76,11 +76,7 @@
         href: CB.cfg.oauth && CB.cfg.oauth.session === false ? './?signin=1' : '/api/session/?start', text: 'Use my data' }));
       return;
     }
-    var signOut = h('button', { class: 'btn link', type: 'button', text: 'Sign out', onclick: async function () {
-      signOut.disabled = true;
-      try { await CB.signOut(); }
-      catch (_) { signOut.disabled = false; CB.toast('Could not sign out. Check your connection and try again.', true); }
-    } });
+    var signOut = h('button', { class: 'btn link', type: 'button', text: 'Sign out', onclick: function () { CB.signOutWith(signOut); } });
     var account = CB.sessionId();
     // Account menu: who is signed in, the Account page and sign out, out of the way of the page.
     var whoName = h('span', {class:'me ps-n', text:'Account'}), face = CB.shell.accountFace(whoName);
@@ -102,6 +98,10 @@
   /* ---------- signed out ---------- */
   function signedOut(msg) {
     var leaving = access === 'in' || access === 'demo';
+    // The window with kept words, to say which one to open again. A window that keeps nothing is not named.
+    var typing = Array.from(document.querySelectorAll('dialog.dlg')).filter(function (d) { return d.open && d.dataset.typed && CB.typed.kept(d.dataset.typed); }).pop();
+    var kept = !(msg && CB.typed.any()) ? '' : typing ? ' Your text is kept. After you sign in, open “' + typing.getAttribute('aria-label') + '” again and your text is in it.'
+      : ' Your text is kept. After you sign in it is there again.';
     access = 'out'; navigation++; clearTimeout(watchTimer); CB.forget();
     view = initialView(); viewProject = null;
     Array.from(document.querySelectorAll('dialog.dlg')).reverse().forEach(function (dialog) {
@@ -120,7 +120,7 @@
       h('div', { class: 'signin-pitch' },
         h('span', { class: 'eyebrow', text: 'Citebase dashboard' }),
         h('h1', { id: 'signin-title' }, 'Do AI tools ', h('em', { text: 'recommend' }), ' your business?'),
-        msg ? h('p', { class: 'signin-notice', role: 'status', text: msg }) : null,
+        msg ? h('p', { class: 'signin-notice', role: 'status', text: msg + kept }) : null,
         h('p', { class: 'lead', text: 'People now ask ChatGPT, Gemini and Google what to buy. Citebase shows what they say about you, and helps you get named more often.' }),
         h('ul', { class: 'signin-points' }, ['See what AI tools say about you and your rivals', 'A plain to-do list: what to fix and who can do it',
           'You approve changes and emails before they go out'].map(function (text) {
@@ -276,14 +276,15 @@
     CB.history().then(function (r) {
       if (!current()) return;
       page();
-      var list = r.projects || [];
-      CB.accountSettings.keepOnly(list.map(function (p) { return p.project; }));
+      var saved = r.projects || [], list = saved.filter(function (p) { return !p.unreadable; });
+      CB.accountSettings.keepOnly(saved.map(function (p) { return p.project; }));
       var newBtn = CB.demo && CB.api ? h('a', { class: 'btn', href: './?signin=1#/new', text: 'Add your own project' }) :
         h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: function () { openNew(); } });
       // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
       var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup', onclick: function () { openNew(); } }) : null;
+      var loadBtn = CB.projectLoad.entry(list, current, function () { if (!location.hash || location.hash === '#/') route(); }); // a project back from its backup file
       main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
-        list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, newBtn) : null));
+        list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, loadBtn, newBtn) : null));
       var earlier = main.appendChild(h('div', {}));
       CB.setupFlow.offer(earlier, openNew);
       var suggest = CB.fullUI.suggestion(list.length);
@@ -291,9 +292,10 @@
       if (!CB.demo) main.appendChild(CB.guide.workspaceGuide(list, CB.justSignedIn));
       else if (!new URLSearchParams(location.search).has('tour')) main.appendChild(h('p',{class:'sample-tour-link'},h('a',{class:'ext',href:CB.guide.tourUrl,text:'Take the dashboard tour →'})));
       main.appendChild(CB.pages.waiting(list));
+      saved.filter(function (p) { return p.unreadable; }).forEach(function (p) { main.appendChild(brokenProject(p.project)); });
       if (!list.length) {
         main.appendChild(h('section', { class: 'portfolio-start' }, h('h2', { text: 'Add your first website' }),
-          h('p', { text: 'Type one address. Citebase reads your site and shows what you sell, what to fix and which questions to track.' }), newBtn));
+          h('p', { text: 'Type one address. Citebase reads your site and shows what you sell, what to fix and which questions to track.' }), h('div', { class: 'portfolio-start-go' }, newBtn, loadBtn)));
       } else if (CB.fullUI.isFull()) main.appendChild(CB.fullUI.directory(list, { projectUrl: projectUrl }));
       else main.appendChild(projectDirectory(list));
       // Setup for each project lives in one place: the setup card inside the project (setup-card.js).
@@ -302,6 +304,14 @@
         openNew();
       }
     }, function (e) { if (current()) failed(e, route); });
+  }
+  // A project whose own record cannot be read: named, apart from the others, with the one thing that still works.
+  function brokenProject(slug) {
+    var current = currentRequest();
+    return h('div', { class: 'livebox', role: 'status' }, h('div', {}, h('b', { text: '“' + slug + '” cannot be opened' }),
+      h('span', { text: 'Its saved details cannot be read. Nothing was deleted, and your other projects are not affected.' })),
+      h('button', { type: 'button', class: 'btn ghost small', text: 'Delete project', 'aria-label': 'Delete project ' + slug,
+        onclick: function () { CB.flows.deleteProject(slug, slug, function () { if (current()) route(); }); } }));
   }
   // Full view: every project's "Needs your yes" in one place. Each button links to that project's own screen.
   function inbox() {
@@ -355,6 +365,9 @@
       if (!mountedProject || mountedProject.data !== d || mountedProject.slug !== slug) {
         page();
         mountedProject = projectShell(slug, d);
+        if ((d.unreadable || []).length) mountedProject.live.before(h('div', { class: 'livebox', role: 'status' }, h('div', {},
+          h('b', { text: 'Some saved results cannot be read' }),
+          h('span', { text: 'Left out of these pages: ' + d.unreadable.join(', ') + '. Nothing was deleted.' }))));
         recount(mountedProject);
       }
       var shell = mountedProject;
@@ -374,16 +387,50 @@
     if (recounts.get(id)) showRecount(shell, id);
     if (CB.demo || !d.recount_due || !name || recounts.has(id)) return;
     recounts.set(id, null);
+    var moved = false;
     CB.tool('save_results', { project: shell.slug, brand: { name: name } }).then(function (r) {
-      var c = r.rescored, moved = c && (c.recommended_before !== c.recommended_after || c.named_before !== c.named_after);
+      var c = r.rescored; moved = !!c && (c.recommended_before !== c.recommended_after || c.named_before !== c.named_after);
       if (moved) recounts.set(id, { title: 'Your numbers were counted again', text: 'Citebase now counts answers more strictly. ' + CB.brandDetails.rescoreText(c) + ' Nothing was asked again.' });
     }, function () {
       recounts.set(id, { title: 'Your numbers still use the older counting', text: 'Citebase could not count your saved answers again. It tries once more the next time you open the dashboard.' });
     }).then(function () {
       if (account !== CB.sessionId()) return;
       CB.refresh();
-      if (mountedProject === shell) route();
+      if (mountedProject !== shell) return;
+      // Not counted: the numbers on the page are still the saved ones, so the note is enough.
+      if (recounts.get(id) && !moved) showRecount(shell, id); else arrived(shell, moved);
     });
+  }
+
+  /* ---------- a page that changes by itself ---------- */
+  // Results came in while the project is open. The new page is read first, because the person may start typing while it
+  // is on its way. It is shown at once only when that takes nothing from them; else one line offers it (redraw.js).
+  // worthTelling: false when nothing on the page would look different.
+  function arrived(shell, worthTelling) {
+    function open() { return shell === mountedProject && shell.live.isConnected; }
+    function ready(read) {
+      if (!open()) return;
+      if (read && !CB.redraw.busy()) showNew(); else if (worthTelling) offerNew(shell);
+    }
+    CB.history(shell.slug).then(function () { ready(true); }, function () { ready(false); });
+  }
+  function showNew() { var back = CB.redraw.keepPlace(); route(); back(); }
+  // The line stays in sight while the page is scrolled. On phones it sticks below the top bar, whose height depends on the page.
+  function belowTopBar(el) {
+    var bar = document.getElementById('side');
+    function place() { el.style.top = (window.innerWidth <= 600 ? bar.offsetHeight : 0) + 8 + 'px'; }
+    place();
+    if (!window.ResizeObserver) return;
+    var watch = new ResizeObserver(function () { if (el.isConnected) place(); else watch.disconnect(); });
+    watch.observe(bar);
+  }
+  function offerNew(shell) {
+    // The line takes the place of "AI check finished". A check that is still running keeps its own box.
+    var done = shell.live.querySelector('.livebox.good');
+    if (done) done.remove();
+    belowTopBar(shell.news);
+    CB.clear(shell.news).appendChild(h('div', { class: 'livebox good news-line' }, h('b', { text: 'New results are in' }),
+      h('button', { type: 'button', class: 'btn ghost small', text: 'Show them', onclick: function () { showNew(); main.focus({ preventScroll: true }); } })));
   }
   function showRecount(shell, id) {
     var note = h('div', { class: 'livebox recounted', role: 'status' }, h('div', {}, h('b', { text: recounts.get(id).title }), h('span', { text: recounts.get(id).text })),
@@ -480,9 +527,9 @@
     // "Your first week" in the sidebar, under the project pages, until every step is done or it is hidden.
     // It is drawn once its follow-on steps are known (setWeek), so its count never jumps.
     var weekHost = navigation.node.appendChild(h('div', { class: 'cb-setup-host' }));
-    var live = h('div', { class: 'live', role: 'status' });
-    main.appendChild(h('div', { class: 'project-layout' }, h('div', { class: 'project-content' }, live, body)));
-    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live, weekHost: weekHost };
+    var live = h('div', { class: 'live', role: 'status' }), news = h('div', { class: 'news', role: 'status' });
+    main.appendChild(h('div', { class: 'project-layout' }, h('div', { class: 'project-content' }, news, live, body)));
+    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live, news: news, weekHost: weekHost };
   }
   // Small tabs inside a page that holds more than one older section (AI answers, Google, Settings, Home › To-do).
   function sectionTabs(slug, page, section) {
@@ -515,7 +562,8 @@
     CB.clear(shell.body); CB.untip();
     var tabs = sectionTabs(shell.slug, page, tab);
     if (tabs) shell.body.appendChild(tabs);
-    var views = { setup: CB.onboarding, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
+    // On this page a saved fact draws everything again: the person stays where they were.
+    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
       todo: tabTodo, evidence: CB.workUI.evidence, outreach: CB.workUI.outreach, connections: CB.connectionsUI.render,
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
       schedules: CB.projectPages.schedules, all: CB.settingsUI.all, assistants: CB.settingsUI.assistants,
@@ -537,11 +585,11 @@
       live.awaitingCheck = false;
       if (!st || !document.body.contains(live)) return;
       CB.clear(live);
-      if (st.gone) { route(); return; }   // finished in another tab or device: show its saved results
+      if (st.gone) { if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
       if (st.imported || st.error) {
         live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
-          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '". The charts below are up to date.' })));
-        if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected) route(); }, 1200);
+          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '".' })));
+        if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected && mountedProject) arrived(mountedProject, true); }, 1200);
         if (st.retry) watchTimer = setTimeout(function () { watchRuns(slug, live); }, 60000);
         return;
       }
@@ -1400,10 +1448,41 @@
     }
   }
   window.addEventListener('hashchange', route);
+  // Checking a sign-in takes a moment, and longer when its key has to be renewed. The page is never without words.
+  var SLOW_CHECK_MS = 4000, BACK_WAIT_MS = 4000;
+  function waitingFor(text) {
+    page(); document.body.classList.add('shell-ready');
+    var note = h('span', { class: 'load-note' });
+    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note)));
+    setTimeout(function () { note.textContent = 'This is taking longer than usual. The page goes on by itself.'; }, SLOW_CHECK_MS);
+  }
+  // After a sign-in that ended by itself: back to the page the person was on, once the account is known to be theirs.
+  function firstPage() {
+    if (CB.justSignedIn || CB.hasPlace()) tellKeptText();
+    if (!CB.hasPlace()) { route(); return; }
+    waitingFor('Opening the page you were on');
+    var before = navigation;
+    function untouched() { return !/^#\/./.test(location.hash) && !document.querySelector('dialog[open]'); }
+    var enough = setTimeout(function () { if (navigation === before) route(); }, BACK_WAIT_MS);
+    CB.comeBack().then(function (address) {
+      clearTimeout(enough);
+      if (access !== 'in') return;
+      if (address && untouched()) { history.replaceState(null, '', location.pathname + address); route(); }
+      else if (navigation === before) route();
+    });
+  }
+  function tellKeptText() {
+    if (!CB.typed.any()) return;
+    // The words of another account are forgotten before its name arrives here (core.js, recognize).
+    CB.whoami().then(function (name) {
+      if (name && access === 'in' && CB.typed.any()) CB.toast('Your unsaved text is kept. Open the same window again and your text is in it.', { tone: 'info', ms: 9000 });
+    });
+  }
+  if (!CB.demo) waitingFor('Checking your sign-in');
   CB.startAuth().then(function (state) {
     if (state === 'redirecting') return;
     if (state === 'unavailable') { failed(new Error('Could not check your sign-in. Check your connection and try again.'), function () { location.reload(); }); return; }
-    if (state === 'demo' || state === 'in') { access = state; accountBar(); CB.accountSettings.start(); route(); return; }
+    if (state === 'demo' || state === 'in') { access = state; CB.typed.ready(); accountBar(); CB.accountSettings.start(); firstPage(); return; }
     // A signed-out visitor always sees the Citebase sign-in screen first, never a surprise Apify page.
     signedOut(state === 'failed' ? 'Sign-in could not be finished. Please try again.' : state === 'cancelled' ? 'Sign-in was cancelled.'
       : state === 'ended' ? CB.endedMessage : '');

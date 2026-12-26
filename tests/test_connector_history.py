@@ -65,6 +65,32 @@ class BrandAliasTests(Base):
         meta = run(hist.history("acme-site"))["brand"]
         self.assertLessEqual(len(meta["aliases"]), 20)
 
+    def test_the_names_that_do_not_fit_are_named_in_the_reply(self):
+        rivals = [f"Rival {i}" for i in range(1, 24)]
+        result = self.save({"name": "Acme", "competitors": rivals, "aliases": ["AcmeGo"]})
+        said = [w for w in result["warnings"] if "Not saved" in w]
+        self.assertEqual(said, ["A project keeps up to 20 competitors. Not saved: Rival 21, Rival 22, Rival 23. "
+                                "To keep one of these, take another off the list and save again."])
+        self.assertEqual(result["brand"]["competitors"], rivals[:20])
+
+    def test_empty_names_take_no_place_and_a_full_list_says_nothing(self):
+        rivals = [f"Rival {i}" for i in range(1, 21)]
+        result = self.save({"name": "Acme", "competitors": ["", None, *rivals]})
+        self.assertEqual(result["brand"]["competitors"], rivals)
+        self.assertFalse([w for w in result["warnings"] if "Not saved" in w])
+
+    def test_a_very_long_list_is_named_in_part_and_counted(self):
+        said = hist.brand_left_out({"aliases": [f"Name {i}" for i in range(1, 101)]})
+        self.assertEqual(len(said), 1)
+        self.assertIn("Name 40 and 60 more.", said[0])
+        self.assertNotIn("Name 41", said[0])
+        self.assertEqual(hist.brand_left_out(None), [])
+
+    def test_a_check_before_saving_says_it_too(self):
+        out = run(runner.run_tool("save_results", {"project": "acme-site", "check_only": True,
+                                                   "brand": {"name": "Acme", "competitors": [f"Rival {i}" for i in range(1, 22)]}}))
+        self.assertTrue(any("Not saved: Rival 21." in w for w in out["warnings"]), out)
+
 
 class SlugTests(unittest.TestCase):
     def test_clean_slug_accepts_normal_names(self):

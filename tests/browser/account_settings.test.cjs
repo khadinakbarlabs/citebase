@@ -32,7 +32,7 @@ function browser(cloud, {storage = memory(), demo = false, available = !demo} = 
   const listeners = {}, documentListeners = {}, timers = new Map();
   let nextTimer = 1, session = 1, applied = 0;
   const dataset = new Proxy({}, {set(target, key, value) { if (key === 'accent') applied++; target[key] = value; return true; }});
-  const document = {documentElement:{dataset}, hidden:false, activeElement:null, querySelector:() => null,
+  const document = {documentElement:{dataset}, hidden:false, activeElement:null, querySelector:() => null, querySelectorAll:() => [],
     addEventListener:(name, run) => { documentListeners[name] = run; }};
   const window = {addEventListener:(name, run) => { (listeners[name] ||= []).push(run); },
     dispatchEvent:event => (listeners[event.type] || []).forEach(run => run(event))};
@@ -43,6 +43,7 @@ function browser(cloud, {storage = memory(), demo = false, available = !demo} = 
     Event:class { constructor(type) { this.type = type; } },
     setTimeout:run => { timers.set(nextTimer, run); return nextTimer++; }, clearTimeout:id => timers.delete(id)});
   vm.runInContext(read('appearance.js'), context, {filename:'appearance.js'});
+  vm.runInContext(read('app/redraw.js'), context, {filename:'redraw.js'});
   vm.runInContext(read('app/account-settings.js'), context, {filename:'account-settings.js'});
   return Object.assign(tab, {prefs:window.CitebasePrefs, settings:window.CB.accountSettings,
     choose:patch => window.CitebasePrefs.set(Object.assign(window.CitebasePrefs.get(), patch)),
@@ -83,6 +84,18 @@ test('an equal account copy changes nothing on the page', async () => {
   assert.equal(again.applied(), painted);
   assert.equal(again.redraws, 0);
   assert.equal(again.waiting(), 0);
+});
+
+test('the same choices listed in another order are not saved again when a page opens', async () => {
+  const cloud = account(A), first = browser(cloud);
+  await first.open(); first.choose({accent:'rose', projects:'table'}); await first.pause();
+  cloud.settings.prefs = Object.fromEntries(Object.entries(cloud.settings.prefs).reverse());
+  for (const storage of [first.storage, memory()]) {
+    const tab = browser(cloud, {storage});
+    await tab.open(); await tab.pause();
+    assert.equal(tab.prefs.get().accent, 'rose');
+  }
+  assert.equal(cloud.saves().length, 1);
 });
 
 test('a visitor who never chose anything gets nothing stored anywhere', async () => {
@@ -223,7 +236,7 @@ test('a one-time panel waits for the account, then the page draws once more', as
 test('an open window or a half-typed field is not redrawn', async () => {
   const cloud = account(A), first = browser(cloud), second = browser(cloud);
   await first.open(); first.choose({view:'full'}); await first.pause();
-  second.document.activeElement = {tagName:'INPUT'};
+  second.document.activeElement = {tagName:'INPUT', matches:picks => picks.includes('input')};
   await second.open();
   assert.equal(second.prefs.get().view, 'full');
   assert.equal(second.redraws, 0);

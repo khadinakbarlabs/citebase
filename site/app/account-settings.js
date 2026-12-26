@@ -14,7 +14,9 @@
     return !!store && !CB.demo && CB.hasProjectWork && (CB.cfg.oauth || {}).session !== false && CB.api === 'https://khadinakbar--citebase.apify.actor';
   }
   function mine() { return session !== null && session === CB.sessionId(); }
-  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  // The account's copy can list the same choices in another order. That is no difference, so nothing is saved for it.
+  function inOrder(v) { return v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().map(function (k) { return [k, v[k]]; }) : v; }
+  function same(a, b) { return JSON.stringify(inOrder(a)) === JSON.stringify(inOrder(b)); }
   // What was changed on this page since `from`, so it can be laid over a copy that arrived later.
   function changes(from, now) {
     var out = {};
@@ -32,9 +34,10 @@
     var after = store.get();
     var needed = wantsDraw || REDRAWN.some(function (k) { return !same(before[k], after[k]); });
     wantsDraw = false;
-    // An open window or a half-typed field is left alone; the next page shows the new choice.
-    var busy = document.querySelector('dialog[open]') || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
-    if (needed && !busy && CB.fullUI) CB.fullUI.changed();
+    // Somebody in the middle of something is left alone (redraw.js); the next page shows the new choice.
+    if (!needed || !CB.fullUI || CB.redraw.busy()) return;
+    var back = CB.redraw.keepPlace();
+    CB.fullUI.changed(); back();
   }
   function apply(reply) {
     var remote = reply.settings, now = store.record(), changed = changes(base.prefs, now.prefs), touched = Object.keys(changed).length > 0;

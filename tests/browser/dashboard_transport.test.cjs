@@ -867,3 +867,120 @@ test('signing out forgets which app this tab was connecting, so the next person 
   await env.cb.signOut();
   assert.deepEqual(notes.filter(k => env.values.has(k)), []);
 });
+
+/* ---------- a sign-in that is renewed only when due, and that ends without losing a word ---------- */
+// A hosted page with the answers of the sign-in service in the test's hands. `answers` gets (action, fields, clock).
+async function hostedTab(reply, answers, options = {}) {
+  const env = await tab(reply, {hosted: true, start: false, values: options.values}), calls = [];
+  Object.assign(env.context.window.CitebaseSession, {markOf: async name => 'mark-of-' + name.length, forgetTyped() { calls.push('forget words'); },
+    forgetTypedOfOthers: async () => { calls.push('forget words of others'); },
+    request: async (action, fields) => { calls.push(fields && fields.early ? 'early ' + action : action); return answers(action, fields, env.clock); }});
+  env.location.hash = options.hash || '';
+  env.auth = await env.cb.startAuth();
+  return Object.assign(env, {calls});
+}
+// `off`: how far the service's clock is ahead of this computer's, in milliseconds.
+function signedIn(clock, version = 1, off = 0, left = 3600) {
+  const now = Math.floor((clock.start + off) / 1000);
+  return {signedIn: true, sessionId: 'fixture-session', version, accessToken: 'access-' + version, canRefresh: true, clockAhead: off,
+    expiresAt: now + left, sessionUntil: now + 90 * 86400};
+}
+const named = ({url}) => url.includes('/users/me') ? response({data: {username: 'owner'}}) : toolReply({projects: []});
+const steady = (off = 0) => (action, fields, clock) => {
+  if (!(clock.now - clock.start < 3600e3)) clock.start = clock.now; // like the service: a key that ran out is replaced
+  return signedIn(clock, 1, off);
+};
+
+test('a dropped read is asked again without renewing, and a second drop is said', async () => {
+  let drops = 1;
+  const env = await hostedTab(() => drops-- > 0 ? offline() : toolReply({projects: []}), steady());
+  assert.deepEqual((await env.cb.history()).projects, []);
+  assert.deepEqual(env.calls, ['restore']);
+  assert.equal(env.requests.length, 2);
+  drops = 9;
+  await assert.rejects(env.cb.history('coffee'), /Could not reach Citebase/);
+  assert.equal(env.requests.length, 4);
+  assert.deepEqual(env.calls, ['restore']); assert.equal(env.signedOut.length, 0);
+});
+
+test('a read that is dropped and then refused still gets its renewal', async () => {
+  let sent = 0, version = 1;
+  const env = await hostedTab(({bearer}) => ++sent === 1 ? offline() : bearer === 'Bearer access-1' ? response({}, 401) : toolReply({projects: []}),
+    (action, fields, clock) => { clock.start ??= clock.now; if (action === 'refresh') version++; return signedIn(clock, version); });
+  assert.deepEqual((await env.cb.history()).projects, []);
+  assert.deepEqual(env.calls, ['restore', 'refresh']);
+});
+
+test('the hour is measured with the clock of the service, whatever this computer says', async () => {
+  for (const off of [-3600e3, 48 * 3600e3, -48 * 3600e3]) {
+    const env = await hostedTab(named, steady(off));
+    await env.cb.history('', true); env.clock.now += 50 * 60e3; await env.cb.history('', true);
+    assert.deepEqual(env.calls, ['restore'], String(off));
+    env.clock.now += 11 * 60e3; await env.cb.history('', true);
+    assert.deepEqual(env.calls, ['restore', 'verify'], 'when it is over the service is asked, and decides itself');
+  }
+});
+
+test('five minutes before the end a read asks for the next key beside its work, once a minute, and never during a change', async () => {
+  const slow = deferred(), change = deferred();
+  const env = await hostedTab(({body}) => body && body.tool === 'save_results' ? change.promise : named({url: runUrl}),
+    (action, fields, clock) => { clock.start ??= clock.now; return action === 'refresh' ? slow.promise : signedIn(clock); });
+  env.clock.now += 56 * 60e3;
+  const saving = env.cb.tool('save_results', {project: 'coffee'});
+  await settle(); await env.cb.history('', true);
+  assert.deepEqual(env.calls, ['restore', 'verify'], 'a change that is on its way keeps its key');
+  change.resolve(toolReply({saved: true})); await saving;
+  await env.cb.history('', true); await env.cb.history('', true);
+  assert.deepEqual(env.calls, ['restore', 'verify', 'early refresh'], 'the reads did not wait for it');
+  slow.reject(new Error('unavailable')); await settle();
+  assert.equal(env.signedOut.length, 0);
+  env.clock.now += 61e3; await env.cb.history('', true);
+  assert.equal(env.calls.filter(call => call === 'early refresh').length, 2);
+});
+
+test('a sign-in that ended keeps the page and the words for its person, a sign-out on purpose keeps nothing', async () => {
+  for (const [answer, onPurpose] of [[{signedIn: false, ended: true}, false], [{signedIn: false}, true]]) {
+    const env = await hostedTab(named, (action, fields, clock) => action === 'verify' ? answer : steady()(action, fields, clock), {hash: '#/p/coffee/home/todo'});
+    await env.cb.whoami();
+    await assert.rejects(env.cb.work('coffee', 'action_save', {}), /signed out/);
+    assert.deepEqual(env.signedOut, [onPurpose ? 'You are signed out.' : 'Your sign-in ended. Sign in again to continue.']);
+    assert.equal(env.calls.includes('forget words'), onPurpose);
+    assert.equal(env.values.has('cb.after'), !onPurpose);
+    assert.doesNotMatch([...env.values].flat().join(), /owner|access-/, 'no name and no key is kept');
+    if (onPurpose) continue;
+    env.location.hash = ''; // as the page does
+    const same = await hostedTab(named, steady(), {values: Object.fromEntries(env.values)});
+    assert.equal(same.cb.hasPlace(), true); assert.equal(await same.cb.comeBack(), '#/p/coffee/home/todo');
+    assert.equal(same.calls.includes('forget words of others'), false); assert.equal(same.values.has('cb.after'), false);
+    const other = await hostedTab(({url}) => url.includes('/users/me') ? response({data: {username: 'somebody-else'}}) : toolReply({}), steady(), {values: Object.fromEntries(env.values)});
+    assert.equal(await other.cb.comeBack(), null);
+    assert.ok(other.calls.includes('forget words of others')); assert.equal(other.values.has('cb.after'), false);
+    const unnamed = await hostedTab(() => response({}, 500), steady(), {values: Object.fromEntries(env.values)});
+    assert.equal(await unnamed.cb.comeBack(), null);
+    assert.ok(unnamed.values.has('cb.after'), 'nobody could say who this is: kept for the next time');
+  }
+});
+
+test('the account is asked for once in a sign-in, and again after no answer or a new sign-in', async () => {
+  let up = false;
+  const env = await hostedTab(({url}) => !up ? response({}, 500) : named({url}), steady());
+  assert.equal(await env.cb.whoami(), null);
+  up = true; const before = env.requests.length;
+  assert.deepEqual(await Promise.all([env.cb.whoami(), env.cb.whoami()]), ['owner', 'owner']);
+  assert.equal(await env.cb.whoami(), 'owner');
+  assert.equal(env.requests.length, before + 1);
+  env.cb.forget(); await env.cb.whoami();
+  assert.equal(env.requests.length, before + 2, 'the name of the sign-in before is never given to the next one');
+});
+
+test('a tab that was away finds out about a sign-out on purpose and forgets, and a failed sign-out forgets nothing', async () => {
+  const away = await hostedTab(named, () => ({signedIn: false}), {hash: '#/p/coffee/home', values: {'cb.whose': 'mark-of-5', 'cb.t': '', 'cb.r': ''}});
+  assert.equal(away.auth, 'out'); assert.deepEqual(away.calls, ['restore', 'forget words']); assert.equal(away.values.has('cb.whose'), false);
+  const ended = await hostedTab(named, () => ({signedIn: false, ended: true}), {hash: '#/p/coffee/home', values: {'cb.whose': 'mark-of-5'}});
+  assert.equal(ended.auth, 'ended'); assert.deepEqual(ended.calls, ['restore']);
+  ended.cb.signIn();
+  assert.deepEqual(JSON.parse(ended.values.get('cb.after')), {to: '#/p/coffee/home', whose: 'mark-of-5'});
+  const stuck = await hostedTab(named, (action, fields, clock) => { if (action === 'logout') throw new Error('offline'); return steady()(action, fields, clock); });
+  await assert.rejects(stuck.cb.signOut());
+  assert.deepEqual(stuck.calls, ['restore', 'logout']); assert.equal(stuck.signedOut.length, 0);
+});

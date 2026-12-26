@@ -1,12 +1,7 @@
-/* Webflow connection (webflow.js): the Send to Webflow dialog and the inline send button. Colors from appearance.css tokens. */
-.wf-dialog{width:min(760px,calc(100vw - 2rem));max-height:calc(100vh - 3rem);padding:1.2rem 1.3rem;border:1px solid var(--line);
-  border-radius:var(--r);background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
-.wf-dialog::backdrop{background:color-mix(in srgb,var(--ink) 35%,transparent)}
-.wf-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:1rem}
-.wf-dialog-head h2{margin:0;font:600 var(--fs-2xl)/1.25 var(--display)}
-.wf-dialog h3{margin:1.2rem 0 .5rem;font:600 var(--fs-lg)/1.3 var(--display)}
+/* Webflow connection (webflow.js): the Send to Webflow window and the inline send button. Colors from appearance.css tokens. */
+.wf-send h3{margin:1.2rem 0 .5rem;font:600 var(--fs-lg)/1.3 var(--display)}
 .wf-list{display:grid;gap:.6rem}
-.wf-dialog>.btn{margin:12px 0}
+.wf-send>.btn{margin:12px 0}
 .wf-row{display:grid;gap:.25rem;padding:.7rem .8rem;border:1px solid var(--grid);border-radius:var(--r);background:var(--card-2)}
 .wf-row p{margin:0;line-height:1.45;overflow-wrap:anywhere}
 .wf-row .actions{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.3rem}

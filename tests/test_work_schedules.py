@@ -92,7 +92,7 @@ class ScheduleControlTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await ws.execute("acme", "schedule_apply", {"plan_id": self.preview["plan_id"]})
         await runner.run_tool(
-            "save_results", {"project": "acme", "brand": {"name": "Acme", "domain": "elsewhere.org"}}
+            "save_results", {"project": "acme", "brand": {"name": "Acme", "domain": "elsewhere.org", "replaces": "example.com"}}
         )
         with self.assertRaises(ValueError):
             await ws.execute("acme", "schedule_apply", {"plan_id": self.preview["plan_id"], "confirmed": True})

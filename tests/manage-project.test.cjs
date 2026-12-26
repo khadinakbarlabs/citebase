@@ -93,9 +93,9 @@ test('practice in the sample changes a copy and never the saved state', () => {
   assert.equal(state.question_ideas.length, 2);
 });
 
-test('other names: commas split, repeats and the brand name itself are left out, 20 at most', () => {
+test('other names: commas split, repeats and the brand name itself are left out; too many are said, not cut off', () => {
   assert.deepEqual(Array.from(M.parseNames('Shoppe, The Shop ,shoppe, Shop, Shop Ltd ', 'Shop')), ['Shoppe', 'The Shop', 'Shop Ltd']);
-  assert.equal(M.parseNames(Array.from({length: 30}, (_, i) => 'Name ' + i).join(','), 'Shop').length, 20);
+  assert.equal(M.parseNames(Array.from({length: 30}, (_, i) => 'Name ' + i).join(','), 'Shop').length, 30);
   assert.equal(M.parseNames('x'.repeat(120), 'Shop')[0].length, 80);
 });
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 
 import fact_checks
 import history
+import saved_records
 import storage
 import tools
 
@@ -29,6 +31,7 @@ REVISION_QUEUE = "citebase-work-revisions-v1"
 LOST_AFTER = 120  # seconds: a record saved longer ago than this that still cannot be read is lost
 LOOK_AGAIN = 1.0
 JUST_SAVED = "Somebody saved this a moment ago and Citebase cannot read it yet. Try again in two minutes."
+LIST_BYTES = 3_000_000  # one list of to-dos: the dashboard's relay carries 4 MB per answer
 LOST_WINDOW = 12  # the same bound the private reads use, so Apify is never sent a burst
 
 
@@ -159,7 +162,8 @@ class RevisionStore:
             value = await self.store.get(base + "." + token)
             if value is None:
                 raise ValueError(JUST_SAVED)
-        return True, value
+        # A record that arrived but holds nothing usable is as good as lost: the revision before it counts again.
+        return True, value if isinstance(value, dict) and type(value.get("revision")) is int else None
 
     async def version(self, key, rev):
         return (await self.saved(key, rev))[1]
@@ -227,7 +231,7 @@ class RevisionStore:
             if previous is None:
                 rev, previous = await self.after_lost(key, rev + 1)
             if previous is not None:
-                if previous["_mutation"] != self.mutation:
+                if previous.get("_mutation") != self.mutation:
                     raise ValueError("Another edit won this revision. Reload the project and review the latest version.")
                 return previous
 
@@ -336,6 +340,20 @@ def legacy_actions(meta, key):
     return result
 
 
+def whole(record):
+    """A saved to-do with every field in place: an older save or a hand edit can miss some or hold something odd."""
+    odd = {name: "" for name in ACTION_FIELDS if not isinstance(record.get(name), str)}
+    if str(record.get("status")) not in STATES:
+        odd["status"] = "open"
+    if not isinstance(record.get("history"), list) or any(not isinstance(v, dict) for v in record["history"]):
+        odd["history"] = [v for v in record["history"] if isinstance(v, dict)] if isinstance(record.get("history"), list) else []
+    if not isinstance(record.get("recheck"), (dict, type(None))):
+        odd["recheck"] = None
+    if not isinstance(record.get("legacy_step", ""), str):
+        odd["legacy_step"] = ""
+    return {**record, **odd} if odd else record
+
+
 def ticket(action):
     lines = [action["title"]]
     for label, name in (("Page", "page_url"), ("Question", "question"), ("Evidence", "evidence"),
@@ -355,6 +373,34 @@ def ticket(action):
 
 def present(action):
     return {**visible(action), "technical_ticket": ticket(action)}
+
+
+def size(value):
+    return len(json.dumps(value, ensure_ascii=False).encode())
+
+
+def earlier(version):
+    """What the revision history shows and counts of an earlier version, without its texts."""
+    check = version.get("recheck") if isinstance(version.get("recheck"), dict) else {}
+    return {**{k: version.get(k) for k in ("revision", "title", "status", "updated_at", "page_url")},
+            "recheck": {k: check.get(k) for k in ("status", "checked_at", "changed_from_before")} if check else None}
+
+
+def fitted(actions):
+    """(the to-dos that fit in one answer, how many are left out). Earlier versions lose their texts first; only then are
+    to-dos left out, finished and older ones first. Every one that is listed is whole, so it can be edited."""
+    if size(actions) <= LIST_BYTES:
+        return actions, 0
+    slim = [{**a, "history": [earlier(v) for v in a["history"]]} for a in actions]
+    by_need = sorted(range(len(slim)), key=lambda i: str(slim[i].get("updated_at") or ""), reverse=True)
+    by_need.sort(key=lambda i: slim[i]["status"] in {"done", "skipped"})
+    kept, used = set(), 0
+    for i in by_need:
+        used += size(slim[i])
+        if used > LIST_BYTES:
+            break
+        kept.add(i)
+    return [a for i, a in enumerate(slim) if i in kept], len(slim) - len(kept)
 
 
 def revised(current, updated):
@@ -476,27 +522,46 @@ async def reconcile_todo(store, record_key, item, old):
     return item if effective is item else await store.set(record_key, revised(item, effective))
 
 
+async def listed(store, key, legacy):
+    """({id: to-do}, {id: to-do to put away}, how many cannot be read). An older to-do from the project's own record gets a
+    record of its own, because the project's list only keeps the newest ones. Until then it is shown as it will be saved."""
+    records, unsaved, left_out = {}, {}, 0
+    for place, record in await store.entries(await store.store.keys(key + ".")):
+        ident = place[len(key) + 1:]
+        if record:
+            record = whole({**record, "id": ident})
+            effective = effective_legacy_action(record, legacy.get(ident))
+            if effective is not record:
+                unsaved[ident] = revised(record, effective)
+                effective = {**effective, "revision": record["revision"] + 1}
+            records[ident] = effective
+        elif ident in legacy:  # damaged: it is shown as the project's own record has it, and saved when somebody changes it
+            records[ident] = legacy[ident]
+        else:  # half saved or damaged: the others are still shown
+            left_out += 1
+    missing = {ident: item for ident, item in legacy.items() if ident not in records}
+    return {**records, **missing}, {**unsaved, **missing}, left_out
+
+
 async def action_operation(be, slug, store, key, op, data, meta):
     legacy = legacy_actions(meta, key)
     if op == "actions_list":
         valid_keys(data, ())
-        records = {}
-        for record in await store.records(key + "."):
-            if record:
-                ident = record["id"]
-                if storage._read_only.get():
-                    effective = effective_legacy_action(record, legacy.get(ident))
-                    records[ident] = (effective if effective is record else
-                                      {**effective, "revision": record["revision"] + 1})
-                else:
-                    records[ident] = await reconcile_todo(store, key + "." + ident, record, legacy.get(ident))
-        for ident, item in legacy.items():
-            if ident not in records:
-                if not storage._read_only.get():
-                    await store.set(key + "." + ident, item)
-                records[ident] = item
+        records, unsaved, left_out = await listed(store, key, legacy)
+        if unsaved:
+            async def keep():
+                fresh = legacy_actions(saved_records.meta(await be.get(storage.key(slug, "meta")), slug)[0], key)
+                records, unsaved, left_out = await listed(store, key, fresh)
+                for ident, item in unsaved.items():
+                    records[ident] = await store.set(key + "." + ident, item)
+                return records, left_out
+            done, kept = await history.in_passing(be, slug, keep)
+            if done:
+                records, left_out = kept
         actions = [present(item) for item in records.values()]
-        return {"actions": actions, "legacy_todo": legacy_view(meta.get("todo") or [], actions)}
+        actions, too_many = fitted(actions)
+        return {"actions": actions, "legacy_todo": legacy_view(meta.get("todo") or [], actions),
+                **({"left_out": left_out} if left_out else {}), **({"not_listed": too_many} if too_many else {})}
     if op == "action_recheck":
         valid_keys(data, ("id", "expected_revision", "request_id"))
     else:
@@ -511,7 +576,8 @@ async def action_operation(be, slug, store, key, op, data, meta):
     receipt = await store.replay(record_key, data)
     if receipt:
         return {"action": present(receipt)}
-    saved = await store.get(record_key) or legacy.get(ident)
+    saved = await store.get(record_key)
+    saved = whole({**saved, "id": ident}) if saved else legacy.get(ident)
     if (supplied or op == "action_recheck") and not saved:
         raise ValueError("Select an existing action in this project.")
     if saved and not supplied:
@@ -585,10 +651,12 @@ async def execute(project, operation, data):
         meta = await history._require_project(slug)
         url = check_page(fact_checks.field(data, "page_url", 2000, required=True), meta)
         return {"page": await asyncio.to_thread(inspect_page, url)}
-    async with history.lock_for(slug):
+    # What only reads never waits for a save, also when it is asked for inside a request that may write.
+    async with contextlib.nullcontext() if operation in ("brief_get", "actions_list") else history.alone(be, slug):
         meta = await be.get(storage.key(slug, "meta"))
         if meta is None:
             raise ValueError("Choose an existing project.")
+        meta, _ = saved_records.meta(meta, slug)
         mutation = tag(json.dumps([operation, data], sort_keys=True, ensure_ascii=True))
         store = await RevisionStore.open(be, await be.private_store(), mutation)
         base = prefix(be, slug)

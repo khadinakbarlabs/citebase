@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 
 import fact_checks
+import saved_records
 import storage as stg
 import wording  # puts scripts/ on the path
 import brand_scope
@@ -73,6 +74,7 @@ async def plan(be, slug: str, meta: dict, brand: dict) -> dict:
     fetched = await asyncio.gather(*(be.get(stg.key(slug, "runs", label)) for label in labels))
     rounds, pairs, unread = {}, [], 0
     for label, rows in zip(labels, fetched):
+        rows, _ = saved_records.answers(rows, label)
         ours = {ref: r for ref, r in fact_checks.text_answers(rows or []).items() if _by_citebase(r)}
         texts = await fact_checks.load_text(be, ours)
         after = []
@@ -106,8 +108,10 @@ async def apply(be, slug: str, meta: dict, brand: dict) -> dict | None:
         # Read again right before writing: a scheduled check may have added answers to this round meanwhile.
         key = stg.key(slug, "runs", label)
         scored = {row["answer_ref"]: {f: row.get(f) for f in STORED} for row in rows if row.get("check")}
-        current = await be.get(key) or []
-        await be.set(key, [_tidy({**row, **scored.get(row.get("answer_ref"), {})}) for row in current])
+        raw = await be.get(key)
+        current, _ = saved_records.answers(raw, label)
+        await be.set(key, [*(_tidy({**row, **scored.get(row.get("answer_ref"), {})}) for row in current),
+                           *saved_records.unread(raw, label)])
     return totals(planned) if planned["pairs"] else None
 
 

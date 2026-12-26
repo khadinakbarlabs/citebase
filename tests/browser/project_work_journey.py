@@ -36,7 +36,7 @@ from saved_check_journey import check_saved_check
 from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
 from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
-from walk_browser import open_browser
+from walk_browser import open_browser, unanswered
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts"), str(ROOT / "tests")]
@@ -354,6 +354,9 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
               and (req.post_data_json or {}).get("action") == "status"):
             # To-do asks whether a publishing connection exists when a to-do has new page wording; both are off here.
             route.fulfill(json={"configured": False})
+        elif req.method == "GET" and parts.netloc == "api.apify.com" and parts.path == "/v2/users/me":
+            # Every window with a form asks whose words it keeps.
+            route.fulfill(json={"data": {"username": "fixture"}})
         elif signed_in and req.method == "GET" and parts.netloc == "api.apify.com" and parts.path in {
             "/v2/users/me", "/v2/users/me/limits", "/v2/actor-runs"
         }:
@@ -371,7 +374,7 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
     page = ctx.new_page()
     page.set_default_timeout(6000)
     page.set_default_navigation_timeout(30_000)
-    page.on("pageerror", lambda err: errors.append(f"Page exception on {page.url}: {err}"))
+    page.on("pageerror", lambda err: None if unanswered(err) else errors.append(f"Page exception on {page.url}: {err}"))
     page.on("response", lambda res: errors.append(f"HTTP {res.status} {res.url}") if res.status >= 400 else None)
 
     def console(message):
@@ -836,6 +839,9 @@ def main():
             go("schedules")
             planning()
             btn("Plan a check").click()
+            # The choices of the plan that was cancelled above are still there. This one starts from new.
+            expect(page.get_by_text("Your unsaved text is back.")).to_be_visible()
+            btn("Throw it away").click()
             label("Frequency").select_option("weekly")
             label("Day of the week").select_option("4")
             label("Local start time").fill("15:45")

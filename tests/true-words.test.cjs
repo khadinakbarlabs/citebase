@@ -59,7 +59,7 @@ test('the privacy page names every app the dashboard can connect, with what stay
   const connected = readdirSync(join(__dirname, '../site/api')).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3)).filter(f => !service.includes(f)).sort();
   assert.deepEqual(connected, Object.keys(named));
   for (const name of [...Object.values(named), 'IndexNow']) assert(privacy.includes(name), name);
-  assert.match(privacy, /Last updated: 24 December 2026/);
+  assert.match(privacy, /Last updated: 25 December 2026/);
   assert.match(privacy, /Limited Use requirements/);
 });
 

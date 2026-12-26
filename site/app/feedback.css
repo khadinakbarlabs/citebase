@@ -29,6 +29,8 @@
 button[aria-busy="true"]{cursor:progress;position:relative;opacity:1}
 button[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;
   animation:sp .7s linear infinite;flex:none;opacity:.85;display:inline-block;margin-right:.15rem;vertical-align:-2px}
+.account-menu button[aria-busy="true"]::before{margin-right:8px}
+button[aria-busy="true"]>.ic:first-child{display:none}
 .btn:disabled:not([aria-busy="true"]){opacity:.55;cursor:not-allowed;transform:none}
 .btn.is-done{background:var(--good);border-color:var(--good);color:var(--on-status)}
 .btn.is-done .fb-icon{animation:pop-check .35s cubic-bezier(.34,1.56,.64,1)}
@@ -134,3 +136,27 @@ p.empty{margin:0}
 .dlg-need .fb-icon{flex:none;margin-top:2px;color:var(--muted)}
 .dlg-need b{display:block;font-size:var(--fs-lg);font-weight:600}
 .dlg-need p{margin:.25rem 0 .9rem;color:var(--ink-2)}
+
+/* Unsaved words: the question before a window closes, the line that says they are back (typed.js), a slow save, and
+   somebody else who saved the same record first (work.js). */
+.dlg-ask{flex:1 1 100%;display:grid;gap:12px}
+.dlg-ask p{margin:0;color:var(--ink-2);font-size:var(--fs-md);line-height:1.45}
+.dlg-ask b{color:var(--ink);font-weight:600}
+.dlg-ask-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.dlg-ask-row .btn:first-child{margin-right:auto}
+.dlg-wait{flex:1 1 100%;margin:0;color:var(--ink-2);font-size:var(--fs-md);line-height:1.45}
+.typed-back{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 16px;padding:8px 12px;border-radius:var(--r-md);background:var(--info-soft);color:var(--ink);font-size:var(--fs-md);line-height:1.45}
+.typed-back span{flex:1 1 120px}
+.clash{display:grid;gap:8px;justify-items:start;padding:12px;border-radius:var(--r-md);background:var(--warn-soft);color:var(--ink);font-size:var(--fs-md);line-height:1.45}
+.clash p{margin:0}
+.clash b{font-weight:600}
+.other-version{display:grid;gap:8px;width:100%}
+.other-version[hidden]{display:none}
+.other-version dd{white-space:pre-wrap;overflow-wrap:anywhere}
+dialog.dlg:focus-visible{outline:none} /* the window itself gets the focus while its button waits */
+@media (max-width:600px){
+  body :is(.dlg-foot,.typed-back,.clash) .btn{min-height:44px!important} /* over the 40px of full.css */
+  .dlg-ask-row{display:grid;grid-template-columns:1fr 1fr}
+  .dlg-ask-row .btn,.dlg-ask-row .btn:first-child{justify-content:center;margin:0}
+  .dlg-ask-row .btn:last-child{grid-column:1/-1;order:-1}
+}

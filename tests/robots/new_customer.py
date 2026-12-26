@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import json
 import os
@@ -30,7 +31,7 @@ from apify_client import ApifyClient
 ROOT = Path(__file__).resolve().parents[2]
 LIVE = "Me1rsyfKhb634kVYr"  # the public Citebase Actor: never a target
 SENT = (".actor/", ".claude-plugin/plugin.json", "connector/", "references/", "scripts/", "skills/")
-NAMES = re.compile(r"citebase-(projects|prospect-reports|private-answers|work-revisions-v1|schedule-ledger|lock-|mcp-results-)")
+NAMES = re.compile(r"citebase-(projects|prospect-reports|private-answers|work-revisions-v1|schedule-ledger|turns|lock-|mcp-results-)")
 VERSION = "0.5"
 QUESTIONS = ["Which plant shop is best?", "Where can I buy large house plants?", "Who delivers plants the next day?"]
 PROJECT = "first-shop"
@@ -175,7 +176,8 @@ def read_back(me):
 def one_of_each(me):
     kinds = me.storage()
     names = [i.name[len(me.stem) + 1:] for i in [*kinds["store"], *kinds["queue"]]]
-    expect(sorted(names) == ["private-answers", "projects", "work-revisions-v1"], f"Expected one store of each kind, found {names}.")
+    turns = "turns-v2-" + me.actor.id.lower()  # who saves next: one queue of the engine's own
+    expect(sorted(names) == ["private-answers", "projects", turns, "work-revisions-v1"], f"Expected one store of each kind, found {names}.")
     expect(all(i.general_access == "RESTRICTED" for i in kinds["store"]), "A store is not private.")
 
 
@@ -211,6 +213,36 @@ def without_sign_in(me):
     one_of_each(me)
 
 
+def side_by_side(me):
+    """The dashboard saves without a break while two other runs save too: each in a process of its own, all in the
+    project's main record. Every change must be in it afterwards."""
+    def change(who, n):
+        return {"project": PROJECT, "experiments": [{"date": "2026-12-01", "action": f"{who} change {n}", "mechanism": "side by side"}]}
+
+    def other_run(n):
+        return me.client.actor(me.actor.id).call(run_input={"tool": "save_results", "arguments": change("run", n)}, memory_mbytes=512,
+                                                 run_timeout=dt.timedelta(seconds=180), logger=None).status
+
+    sent = []
+    with ThreadPoolExecutor(4) as pool:
+        runs = [pool.submit(other_run, n) for n in (1, 2)]
+
+        def dashboard(tab):
+            while not all(run.done() for run in runs):
+                n = len(sent)
+                sent.append(f"tab {tab} change {n}")
+                me.ask("save_results", **change(f"tab {tab}", n))
+        tabs = [pool.submit(dashboard, tab) for tab in (1, 2)]
+        for tab in tabs:
+            tab.result()
+        states = [run.result() for run in runs]
+    expect(states == ["SUCCEEDED", "SUCCEEDED"], f"A run could not save: {states}")
+    kept = {row["action"] for row in me.ask("get_history", project=PROJECT)["experiments"]}
+    lost = [name for name in ["run change 1", "run change 2", *sent] if name not in kept]
+    expect(not lost, f"{len(lost)} of {len(sent) + 2} saves are gone: {lost[:5]}")
+    print(f"                {len(sent) + 2} saves, three processes, none lost", flush=True)
+
+
 def delete(me):
     reply = me.work("project_delete", confirm=PROJECT)
     expect(reply["deleted"] and me.projects() == [], "The project is still listed after a delete.")
@@ -229,7 +261,8 @@ def again(me):
 STEPS = [("Looks around an empty account", first_look), ("Saves the first project and still has it", save),
          ("Fills in what they sell, a goal, a to-do and a contact", fill), ("There is one private store of each kind", one_of_each),
          ("The website finds the same store for connections", website_agrees), ("Everything is there the next day", tomorrow),
-         ("A normal run sees the same project", without_sign_in), ("Delete for good leaves nothing", delete),
+         ("A normal run sees the same project", without_sign_in), ("Saves at the same moment are all kept", side_by_side),
+         ("Delete for good leaves nothing", delete),
          ("The same name starts clean", again)]
 
 

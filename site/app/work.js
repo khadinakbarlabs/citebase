@@ -94,17 +94,21 @@
       controls[key] = control;
       nodes.push(type === 'checkbox' ? h('label', {class: 'check'}, control, label) : field(label, control));
     });
-    return {nodes, controls, data() {
+    // now(): what stands in the form. data(): the same, once every field is filled in right.
+    function now() {
       const out = {};
-      spec.forEach(([key, label, type]) => {
+      spec.forEach(([key, , type]) => {
         const input = controls[key];
-        if (!input.reportValidity()) throw new Error('Please check “' + label + '”.');
         if (type === 'checkbox') out[key] = input.checked;
         else if (type === 'lines') out[key] = lines(input.value);
         else if (type === 'number') out[key] = Number(input.value);
         else out[key] = input.value.trim();
       });
       return out;
+    }
+    return {nodes, controls, spec, now, data() {
+      spec.forEach(([key, label]) => { if (!controls[key].reportValidity()) throw new Error('Please check “' + label + '”.'); });
+      return now();
     }};
   }
   function storageRecovery(project) {
@@ -146,41 +150,68 @@
     });
     controls.append(review);return box;
   }
-  function formDialog(title, nodes, saveLabel, submit, onSaved, recoveryProject) {
-    const session = CB.sessionId();
-    let submitting = false;
-    const error = h('div', {class: 'form-err', role: 'alert'});
-    const dialog = F.dialog(title, h('div', {class: 'form'}, nodes, error), [
+  // The window of a form. submit: what the main button does, or the record it saves (see record-save.js).
+  // opts.typed: the name of the record for typed.js, so nothing typed is lost. opts.goesOn: another window still has to
+  // confirm, so the words stay kept until that is done. opts.recovery(error): a node that helps with this error, or null.
+  function formDialog(title, nodes, saveLabel, submit, onSaved, opts) {
+    opts = opts || {};
+    const session = CB.sessionId(), page = F.pagePath && F.pagePath();
+    const error = h('div', {class: 'form-err', role: 'alert'}), clash = h('div', {role: 'alert'});
+    const record = typeof submit === 'function' ? null : submit;
+    const saver = record && CB.recordSave(record, () => dialog.typed);
+    const dialog = F.dialog(title, h('div', {class: 'form'}, nodes, error, clash), [
       {label: 'Cancel', ghost: true},
       {label: saveLabel, async onclick(close, btn) {
-        if (submitting || btn.disabled) return;
-        submitting = true;
-        btn.disabled = true;
-        error.textContent = '';
+        error.textContent = ''; CB.clear(clash);
         try {
-          const result = await submit();
+          const result = await dialog.hold(btn, opts.busy || 'Saving…', record ? saver.save : submit);
           if (session !== CB.sessionId()) return;
+          if (dialog.typed && !opts.goesOn) dialog.typed.saved();
+          // Left while it was saved, by Back for example: the good news follows the person, the next page does not.
+          if (!dialog.el.open && record) CB.toast('“' + title + '” is saved.');
+          if (!dialog.el.open && (opts.goesOn || page !== (F.pagePath && F.pagePath()))) return;
           close();
           if (onSaved) onSaved(result);
         } catch (e) {
-          if (session === CB.sessionId()) {
-            const refused = CB.usage.errorDetails(e);
-            if (refused) CB.clear(error).appendChild(refused);
-            else if (recoveryProject && /needs a Restricted project store/i.test(e.message)) CB.clear(error).appendChild(storageRecovery(recoveryProject));
-            else error.textContent = e.message;
-          }
-        } finally {
-          submitting = false;
-          btn.disabled = false;
+          if (session !== CB.sessionId()) return;
+          const help = CB.usage.errorDetails(e) || opts.recovery && opts.recovery(e);
+          if (e.theirs) { otherVersion(clash, saver, e); btn.textContent = 'Save mine'; }
+          else if (help) CB.clear(error).appendChild(help);
+          else error.textContent = e.message;
         }
       }}
-    ], {wide: true});
+    ], {wide: true, typed: opts.typed});
     // Enter inside a one-line field does the same as the save button.
     if (dialog.el && dialog.el.addEventListener) dialog.el.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.isComposing || !e.target.matches || !e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=button])')) return;
       e.preventDefault(); dialog.foot.lastElementChild.click();
     });
+    if (record && !record.base.revision && CB.typed && opts.typed) CB.typed.ready().then(saver.wasSaved).then(saved => {
+      if (!saved || !dialog.el.open) return;
+      if (record.many) dialog.typed.discard();
+      else {
+        saver.goOnFrom(saved); dialog.typed.saved();
+        if (record.redraw) record.redraw();
+      }
+      // At the top, where the line about unsaved text stood.
+      error.parentNode.prepend(h('p', {class: 'muted', role: 'status', text: 'Your last text was saved after all. ' + (record.many ? 'This window is ready for a new one.' : 'You can go on from here.')}));
+    });
     return dialog;
+  }
+  // Somebody else saved this record first. Nothing goes over their version before the person says so.
+  function otherVersion(host, saver, e) {
+    const differs = saver.differences(e.theirs);
+    const other = h('section', {class: 'other-version', 'aria-label': 'The other version', hidden: true},
+      details(differs.map(one => [one.label, one.text])), note('“Save mine” keeps what you changed here. The rest stays as it is in the other version.'));
+    const look = button('See the other version', () => {
+      other.hidden = !other.hidden;
+      look.textContent = other.hidden ? 'See the other version' : 'Hide the other version';
+      look.setAttribute('aria-expanded', String(!other.hidden));
+      if (!other.hidden) other.scrollIntoView({block: 'nearest'});
+    });
+    look.classList.add('ghost'); look.setAttribute('aria-expanded', 'false');
+    saver.over(e.theirs);
+    host.append(h('div', {class: 'clash'}, h('p', {}, h('b', {text: e.message}), ' Your text is still here.'), look, other));
   }
   // A failed section can retry independently. Ignore late results after a newer filter request.
   function reader(section, load, render) {
@@ -204,7 +235,10 @@
   }
   const get = (project, operation, data) => CB.work(project, operation, data || {});
   function write(project, operation, data) {
-    if (CB.demo) throw new Error('Sign in with Apify to save changes to your own project. The sample is read-only.');
+    if (CB.demo) {
+      const said = 'Sign in with Apify to save changes to your own project. The sample is read-only.';
+      throw Object.assign(new Error(said), {raw: said});
+    }
     return get(project, operation, data);
   }
   // Shared building blocks for the pages drawn in other files (google-docs.js, linkedin-people.js, outreach-page.js).
@@ -219,8 +253,9 @@
       ['editorial_rules','Editorial rules','textarea'], ['buyer_vocabulary','Terms your customers use','textarea'],
       ['confirmed_facts','Confirmed facts, one per line','lines'], ['inferred_facts','Facts still to confirm, one per line','lines']
     ], brief);
-    formDialog('Edit project brief', form.nodes, 'Save brief', () =>
-      write(project, 'brief_save', {...form.data(), expected_revision: brief.revision}), refresh);
+    formDialog('Edit project brief', form.nodes, 'Save brief', {forms: [form], base: brief, name: 'brief', redraw: refresh,
+      find: async () => (await get(project, 'brief_get')).brief,
+      send: (values, over) => write(project, 'brief_save', {...values, expected_revision: over.revision || 0})}, refresh, {typed: project + '/brief'});
   }
   UI.brief = function (project) {
     const box = card('Project brief');
@@ -236,7 +271,8 @@
   };
   const states = [['open','Open'], ['in_progress','In progress'], ['approved','Approved'], ['done','Change recorded'], ['skipped','Dismissed']];
   function actionEditor(project, action, refresh, windowTitle) {
-    const origin = action.finding_id || (!action.id ? 'manual/' + crypto.randomUUID() : undefined);
+    // A new to-do is saved once under its origin, however often it is sent.
+    const mark = action.id ? {} : {finding_id: action.finding_id || 'manual/' + crypto.randomUUID()};
     const main = fields([
       ['title','Action'], ['page_url','Affected page URL','url'], ['question','Target customer question'],
       ['evidence','Finding or factual basis','textarea'], ['evidence_url','Source URL','url'],
@@ -298,8 +334,15 @@
     more.open = !!action.finding_id;
     formDialog(action.id ? 'Review to-do' : windowTitle || 'New to-do', [...main.nodes.slice(0,2),actions(inspect),inspected,
       ...(action.id ? rest : [more])],
-      'Save to-do', () => write(project, 'action_save', {...main.data(), ...page.data(), id: action.id || undefined,
-        finding_id: origin, expected_revision: action.revision || 0}), refresh);
+      // A finding has one to-do. Without a finding every save is another one.
+      'Save to-do', {forms: [main, page], base: action, name: 'action', many: !action.finding_id, mark, handsBack: true, already: 'This is already on your list.',
+        find: async (values, mine, tries) => {
+          const origins = [mark, ...tries].map(one => one.finding_id);
+          return (await get(project, 'actions_list')).actions.find(one => action.id ? one.id === action.id : origins.includes(one.finding_id)) || null;
+        },
+        send: (values, over, tries) => write(project, 'action_save', {...values, id: over.id || undefined, expected_revision: over.revision || 0,
+          finding_id: over.id ? over.finding_id || undefined : (tries[0] || mark).finding_id})},
+      refresh, {typed: project + '/todo/' + (action.id || action.finding_id || (windowTitle ? 'page' : 'new'))});
   }
   UI.pageReview = function (project, website) {
     return card('Page check',actions(button('Review a page',()=>actionEditor(project,{page_url:website || ''},
@@ -369,7 +412,7 @@
       extra.push(button('Recheck page', () => formDialog('Recheck page', [
         note('Read the current HTML at this URL and compare it with the saved expectations.'),
         source(item.page_url), details([['Expected title',item.after_title],['Expected description',item.after_description], ['Check',words(item.technical_check)], ['Expected value',item.expected_value]])],
-        'Check this page', () => write(project, 'action_recheck', {id:item.id, expected_revision:item.revision}), refresh)));
+        'Check this page', () => write(project, 'action_recheck', {id:item.id, expected_revision:item.revision}), refresh, {busy:'Checking…'})));
     }
     if (item.status === 'done' && item.page_url && CB.indexNow && !CB.demo) buttons.appendChild(CB.indexNow.tellButton(project, [item.page_url]));
     if (extra.length) buttons.appendChild(moreMenu(extra));
@@ -386,7 +429,7 @@
     const meta = [item.owner ? h('span',{text:'Owner · '+item.owner}) : null, item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null].filter(Boolean);
     const canPublish = who === 'web' && !item._unsure && (item.after_title || item.after_description) && item.page_url;
     return row(h('div',{class:'c4-fix-head'},
-        h('h4',{},h('span',{class:'todo-dot is-' + (item.status || 'open'), title:status, 'aria-hidden':'true'}),item.title),
+        h('h4',{},h('span',{class:'todo-dot is-' + (item.status || 'open'), title:status, 'aria-hidden':'true'}),String(item.title || '').trim() || 'To-do without a title'),
         h('span',{class:'sr-only',text:'Status: ' + status})),
       meta.length ? h('div',{class:'record-meta'},...meta) : null,
       tags ? actionTagLine(tags, who) : null,
@@ -413,7 +456,7 @@
       onclick:() => { const open = searchRow.hidden; searchRow.hidden = !open; searchBtn.setAttribute('aria-expanded',String(open)); if (open) search.focus(); }},CB.icon('search'));
     const progress = h('div',{class:'todo-progress'}), chips = h('div',{class:'todo-chips'});
     const moreFilters = h('details',{class:'todo-more'},h('summary',{text:'More filters'}));
-    let items = [], refresh, enter = true, kind = 'all', who = 'all';
+    let items = [], refresh, enter = true, kind = 'all', who = 'all', missing = '';
     const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count sr-only'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
     // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
@@ -473,6 +516,8 @@
       // A failed read must not look like an empty list: the card says so and offers "Try again".
       const [list, found] = await Promise.all([get(project,'actions_list').catch(() => { throw new Error('Couldn’t load your to-dos.'); }),
         Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[]}))]);
+      missing = [list.left_out ? (list.left_out === 1 ? 'One to-do' : list.left_out + ' to-dos') + ' could not be read. Nothing was deleted.' : '',
+        list.not_listed ? 'The ' + list.not_listed + ' oldest finished to-dos are not in this list. The project download holds them.' : ''].filter(Boolean).join(' ');
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
       const today = new Date().toISOString().slice(0, 10);
       const targets = await publishTargets(project, list.actions || []);
@@ -485,7 +530,7 @@
       button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See findings'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
     search.oninput = draw;
-    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(tally, progress, chips, moreFilters, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(...(missing ? [note(missing)] : []), tally, progress, chips, moreFilters, results); draw();});
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
@@ -552,7 +597,7 @@
   function scheduleSelection(title, defaultLabel, options, initial) {
     const fixed = new Set(initial || []);
     const picked = options.map(([id,label]) => {
-      const input = h('input',{type:'checkbox',checked:fixed.has(id)});
+      const input = h('input',{type:'checkbox',checked:fixed.has(id),'data-typed':title+'/'+id});
       return {id,input,node:h('label',{class:'check'},input,label)};
     });
     const mode = select([['default',defaultLabel],['custom','Choose '+title.toLowerCase()]],fixed.size ? 'custom' : 'default');
@@ -694,6 +739,7 @@
       h('div',{class:'record-form-pair'},form.nodes[3],form.nodes[4]),heading('What to check'),...form.nodes.slice(5,8),
       aiFields,heading('Track over time'),...tracking.track,
       heading('Limits'),lost,counts,kept,form.nodes[9]];
+    const typed = project + '/schedule/' + (turnOn || targetPage || 'plan');
     const editor = formDialog(TURN_ON_TITLES[turnOn] || (current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
       const data = form.data();
       for (const name of ['stop_date','url','monthly_allowance']) if (!controls[name].value.trim()) delete data[name];
@@ -716,9 +762,9 @@
       return preview;
     }, plan => {
       confirmSchedule('Confirm schedule', current ? 'Apply revised schedule' : 'Enable this schedule', plan,
-        () => write(project,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}), () => {CB.toast('Schedule saved'); if (done) done();},questions,
+        () => write(project,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}), () => {if (CB.typed) CB.typed.drop(typed); CB.toast('Schedule saved'); if (done) done();},questions,
         hadLimit && plan.monthly_budget_usd == null ? limitLost() : null);
-    },project);
+    },{typed, goesOn:true, busy:'Preparing…', recovery:e => /needs a Restricted project store/i.test(e.message) ? storageRecovery(project) : null});
     addAbout(editor);
   }
   // The same two confirmation windows are used by the schedule details and by Settings › Automatic checks.
@@ -781,7 +827,7 @@
         const objectURL = URL.createObjectURL(new Blob([text],{type:'text/calendar;charset=utf-8'}));
         const anchor = h('a',{href:objectURL,download:project+'-review.ics'});
         document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(objectURL),1000);
-      });
+      },null,{typed:project + '/reminder'});
   }
   function changeAlert(project, alert) {
     if (!alert || !alert.message) return null;
@@ -1140,12 +1186,19 @@
     const parts = isNew ? [form.nodes[1],form.nodes[2],form.nodes[3],group('More details',form.nodes[0],guidance,form.nodes[4],form.nodes[5],form.nodes[6],form.nodes[7],form.nodes[8])]
       : [form.nodes[0],guidance,...form.nodes.slice(1)];
     formDialog(p.id ? 'Update site to contact' : 'Add a site to contact', parts,
-      'Save site',() => write(project,'prospect_save',{...form.data(),id:p.id || undefined,expected_revision:p.revision || 0}),refresh);
+      'Save site',{forms:[form], base:p, name:'prospect', many:true, ignore:['lastContact'], already:'This site is already on your list.',
+        tidy:values => ({...values, email:values.email.toLowerCase()}),
+        find:async values => (await get(project,'prospects_list')).prospects.find(one => p.id ? one.id === p.id : one.email === values.email) || null,
+        send:(values,over) => write(project,'prospect_save',{...values,id:over.id || undefined,expected_revision:over.revision || 0})},
+      refresh,{typed:project + '/contact/' + (p.id || 'new/' + (p.sourceUrl || ''))});
   }
   function draftEditor(project,p,refresh) {
     const f = fields([['subject','Subject'],['body','Exact message','textarea']],p.draft || {});
     formDialog('Edit outreach draft',[details([['Recipient',p.email]]),...f.nodes],
-      'Save draft',() => write(project,'draft_save',{prospectId:p.id,expected_revision:p.draft ? p.draft.revision : 0,...f.data()}),refresh);
+      'Save draft',{forms:[f], base:p.draft || {}, name:'draft', redraw:refresh,
+        find:async () => ((await get(project,'prospects_list')).prospects.find(one => one.id === p.id) || {}).draft || null,
+        send:(values,over) => write(project,'draft_save',{prospectId:p.id,expected_revision:over.revision || 0,...values})},
+      refresh,{typed:project + '/outreach-draft/' + p.id});
   }
   // Records the person's yes for this exact draft version. Sending stays a separate step.
   const approveDraft = (project,p) => write(project,'draft_approve',{prospectId:p.id,version:p.draft.version,expected_revision:p.draft.revision});
@@ -1164,7 +1217,7 @@
       F.dialog('Prepared email copies', h('div',{},note('Copy each message to your own email account for delivery.'),
         handoff.messages.map(m=>row(heading(m.to), note(m.subject), h('p',{class:'work-preview',text:m.body}),
           button('Copy message',e=>F.copy(m.subject+'\n\n'+m.body,e.currentTarget))))), [{label:'Close',ghost:true}],{wide:true});
-    });
+    }, {busy:'Preparing…'});
     return group(issue.periodStart+' – '+issue.periodEnd, clientPreview(v),
       issue.status === 'muted' ? note('Muted this week.') : (result.enabled && recipients.length && issue.version ? button('Prepare email copies',prepare) : null));
   }
@@ -1178,7 +1231,9 @@
         actions(button('Summary settings',()=>{
           const form = fields([['enabled','Enable the weekly summary','checkbox'],['recipients','Recipient emails, one per line','lines'],
             ['muteUnchanged','Mute unchanged weeks','checkbox']],result);
-          formDialog('Summary settings',[...form.nodes,note(result.handoff)],'Save settings',()=>write(project,'digest_save',{...form.data(),expected_revision:result.revision || 0}),refresh);
+          formDialog('Summary settings',[...form.nodes,note(result.handoff)],'Save settings',{forms:[form], base:result, redraw:refresh, find:() => get(project,'digest_get'),
+              tidy:values => ({...values, recipients:values.recipients.map(one => one.toLowerCase())}),
+              send:(values,over) => write(project,'digest_save',{...values,expected_revision:over.revision || 0})},refresh,{typed:project + '/digest'});
         }),button('Copy client preview', e=>F.copy([v.whatChanged,v.needsDecision,v.nextCheck].filter(Boolean).join('\n'),e.currentTarget)),
         sectionLink(project,'evidence','Review the signed-in evidence')),
         (result.archive || []).length ? h('div',{},heading('Weekly archive'),result.archive.map(issue=>issueRow(project,issue,result))) : null));

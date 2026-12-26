@@ -242,6 +242,8 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
         hosting["redirects"] = [*hosting["redirects"], sign_in_service()]
         write("mcp-resource.json", json.dumps(resource, indent=1) + "\n")
         hosting["functions"] = {name: {"maxDuration": 300} for name in ("api/mcp.js", "api/actor.js", "api/google.js", "api/microsoft.js", "api/bing.js", "api/slack.js", "api/webflow.js", "api/github.js", "api/shopify.js", "api/wordpress.js")}
+        # Longer than the sign-in waits for Apify's answer to a renewal (GRANT_WAIT_MS): a lost answer ends the sign-in.
+        hosting["functions"]["api/session.js"] = {"maxDuration": 60}
     else:
         for name in ("api/mcp.js", "mcp-resource.json", "api/actor.js", "api/google.js", "api/microsoft.js", "api/_lib/balance.js", "api/_lib/settings.js", "api/_lib/google-reporting.js",
                      "api/_lib/google-indexing.js", "api/_lib/google-mail.js", "api/_lib/google-months.js", "api/_lib/google-sheets.js", "api/_lib/google-docs.js", "api/_lib/google-business.js", "api/_lib/outlook-mail.js", "api/_lib/connect-return.js", "api/bing.js", "api/_lib/bing-webmaster.js", "api/_lib/slack-alerts.js", "api/slack.js",

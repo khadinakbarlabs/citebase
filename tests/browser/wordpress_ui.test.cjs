@@ -44,7 +44,7 @@ test('only approved title or description fixes get a WordPress button',()=>{
 test('Connect asks for the site address, prefilled with the project website, then opens WordPress',async()=>{
  const seen={};
  const el=(tag,attrs,...kids)=>({tag,attrs:attrs||{},kids,get value(){return this.attrs.value;}});
- const ctx={CB:{...PLAIN_WORDS, h:el,sessionId:()=>'s1',token:'t',flows:{dialog:(title,body,buttons)=>{seen.title=title;seen.body=body;seen.buttons=buttons;}}},
+ const ctx={CB:{...PLAIN_WORDS, h:el,sessionId:()=>'s1',token:'t',flows:{dialog:(title,body,buttons)=>{seen.title=title;seen.body=body;seen.buttons=buttons;return {hold:(btn,word,work)=>work()};}}},
   location:{assign:u=>{seen.went=u;}},
   fetch:async(url,o)=>{seen.request=JSON.parse(o.body);return {ok:true,json:async()=>({url:'https://www.example.com/wp-admin/authorize-application.php?app_name=Citebase'})};}};
  ctx.window=ctx;
@@ -68,7 +68,7 @@ function fakeUI(replies){
   get value(){return this.attrs.value??'';},set value(v){this.attrs.value=v;},
   append(...k){this.kids.push(...k);},replaceChildren(){this.kids=[];},addEventListener(){}});
  const ctx={CB:{...PLAIN_WORDS, h:el,sessionId:()=>'s1',token:'t',safeUrl:u=>u,day:d=>d,host:u=>u,
-  flows:{dialog:(title,body,buttons)=>{const d={title,body,buttons,closed:false,close(){d.closed=true;}};seen.dialogs.push(d);return d;}}},
+  flows:{dialog:(title,body,buttons)=>{const d={title,body,buttons,closed:false,close(){d.closed=true;},hold:(btn,word,work)=>work()};seen.dialogs.push(d);return d;}}},
   location:{assign:u=>{seen.went=u;},reload:()=>{seen.reloaded=true;}},
   fetch:async(url,o)=>{const body=JSON.parse(o.body);seen.requests.push({url,method:o.method,body});
    return {ok:true,json:async()=>replies[body.action]};}};

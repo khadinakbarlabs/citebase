@@ -287,6 +287,10 @@ class CallerBackend(storage.ApifyBackend):
             await reserve_queue(self, name, item, self.read_only)
         return resource
 
+    async def turns_queue_id(self):
+        name = storage.actor_owned_store_name(storage.TURNS_QUEUE) or storage.TURNS_QUEUE
+        return self.selection.owned(await self.selection.runtime.request_queues().get_or_create(name=name)).id
+
     async def get(self, key):
         if self.resource is None:
             return None

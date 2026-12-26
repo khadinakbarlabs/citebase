@@ -135,10 +135,27 @@
       container.append(card);
     }
   };
+  // The service's own limits (connector/work_onboarding.py): 20 competitors or search terms, each up to 160 characters.
+  const MAX_CHOICES = 20, MAX_CHOICE = 160;
+  // What a step sends: the ticked rows and the typed lines, each once.
+  function chosen(ticked, typed) {
+    const seen = new Set();
+    return ticked.concat(typed.split(/\n/).map(v => v.trim()).filter(Boolean)).filter(v => {
+      const key = v.toLowerCase();
+      return !seen.has(key) && seen.add(key);
+    });
+  }
+  function tooMuch(names) {
+    const over = names.length - MAX_CHOICES, long = names.find(n => n.length > MAX_CHOICE);
+    if (over > 0) return names.length+' chosen. Citebase keeps up to '+MAX_CHOICES+'. Take out '+over+' to save.';
+    return long ? 'Keep each one under '+MAX_CHOICE+' characters: “'+long.slice(0, 40)+'…”.' : '';
+  }
+  CB.setupChoices = {chosen, tooMuch, MAX: MAX_CHOICES};
   CB.onboarding = function (body, project, slug, reload) {
     const root = h('section', {class:'setup-work'}), status = h('p',{role:'status'}), content = h('div',{class:'setup-work'});
     body.appendChild(root);
-    let state, step, sequence = 0, practice=false;
+    let state, step, sequence = 0, practice=false, words=null;
+    const stale = e => /revision has changed/i.test(String(e && (e.raw || e.message) || ''));
     const stages = ['competitors','terms','research'];
     const names = ['Competitors','Search terms','Questions and plan'];
     // The inner tab lives in the address (…/settings/setup?step=terms), so reload, Back and shared links keep it.
@@ -188,6 +205,10 @@
       stages.forEach((s,i)=>{const b=button(names[i],()=>{step=s;draw();});if(step===s)b.setAttribute('aria-current','page');nav.append(b);});
       const panel=h('section',{class:'setup-card',tabindex:'-1'});
       content.replaceChildren(nav,panel);
+      // What is typed or ticked here and not saved yet is kept per step (typed.js) and comes back when the step is drawn again.
+      if(words)words.stop();
+      words=null;
+      const keep=()=>{words=CB.addBox.guard(panel,slug+'/setup/'+(state.stage==='website'?'website':step));};
       if(CB.demo){
         // A switch, not a tab: it unlocks the boxes below so a visitor can try choosing rivals. Nothing is saved.
         const sw=h('input',{type:'checkbox',role:'switch'});sw.checked=practice;
@@ -204,15 +225,16 @@
           const b=e.currentTarget;b.disabled=true;
           try{const url=CB.flows.projectWebsite(site.value);
             await CB.tool('save_results',{project:slug,brand:{...project.brand,site:url.href,domain:url.hostname,name:project.brand?.name || slug}});
+            words.saved();
             state=await work('onboarding_get');if(!state.website)throw Error('The saved website could not be confirmed.');
             state=await work('onboarding_suggest',{revision:state.revision});step='competitors';draw();
           }catch(err){error(err);}finally{b.disabled=false;}
-        }));return;}
+        }));keep();return;}
       if(!terms && state.competitor_help)panel.append(h('p',{text:state.competitor_help}));
       const inputs=[],domains=new Map();
       for(const row of state[key] || []) {
         const value=terms?row.term:row.name || row.domain;
-        const input=h('input',{type:'checkbox',value});input.checked=row.selected!==false;inputs.push(input);
+        const input=h('input',{type:'checkbox',value,'data-typed':'pick '+value});input.checked=row.selected!==false;inputs.push(input);
         // A rival gets a letter tile. In the sample, the reason is the row's hover text and is read out with it, not printed.
         const why=row.reason && CB.demo ? 'why-'+inputs.length : '';
         panel.append(h('label',{title:why?row.reason:null,'aria-describedby':why||null,class:terms?'':'rival-row'},input,terms || !CB.journey?null:CB.journey.badge(value,'sm'),
@@ -226,25 +248,43 @@
         return;
       }
       const custom=h('textarea',{id:'setup-custom',name:key});
-      panel.append(h('label',{for:'setup-custom',text:terms?'Additional search terms (one per line)':'Additional competitors (one per line)'}),custom);
+      const total=h('p',{id:'setup-total',class:'setup-total','aria-live':'polite'});
+      custom.setAttribute('aria-describedby','setup-total');
+      panel.append(h('label',{for:'setup-custom',text:terms?'Additional search terms (one per line)':'Additional competitors (one per line)'}),custom,total);
+      const choices=()=>chosen(inputs.filter(i=>i.checked).map(i=>i.value),custom.value);
+      const count=()=>{const all=choices(),problem=tooMuch(all);total.textContent=problem || all.length+' of '+MAX_CHOICES+' chosen';total.classList.toggle('is-over',!!problem);return problem;};
+      panel.addEventListener('input',count);
+      count();
       async function save(defaults) {
         const payload={revision:state.revision,step:key};
         if(defaults)payload.use_recommended=true;
-        else payload[key]=Array.from(new Set(inputs.filter(i=>i.checked).map(i=>i.value).concat(custom.value.split(/\n/).map(v=>v.trim()).filter(Boolean))));
+        else payload[key]=choices();
         if(practice){if(payload[key])state[key]=payload[key].map(v=>terms?{term:v,selected:true}:{name:v,selected:true});step=state.stage=terms?'research':'terms';draw();return;}
         if(!terms){const selected=payload[key] || [];payload.competitor_domains=Object.fromEntries([...domains].filter(([v,f])=>selected.includes(v)&&f.value.trim()).map(([v,f])=>[v,f.value.trim()]));}
-        await work('onboarding_save',payload);state=await work('onboarding_get');step=terms?'research':'terms';draw();
+        const own=custom.value;
+        await work('onboarding_save',payload);
+        words.saved();
+        // The recommended terms were saved, not the ones typed here: those wait for the next visit to this step.
+        if(defaults && own.trim() && CB.typed)CB.typed.keep(slug+'/setup/'+key,{[key]:{now:own,was:''}});
+        state=await work('onboarding_get');step=terms?'research':'terms';draw();
       }
-      function action(text, fn, primary) {
+      // Changed in another tab or by an assistant: the step is drawn from what is saved now, and the typed words are filled in again.
+      async function changedElsewhere(e) {
+        try{state=await work('onboarding_get');draw();}catch(_){error(e);return;}
+        status.textContent='This project changed somewhere else. It is up to date now, and your text is still here. Save again.';
+      }
+      function action(text, fn, primary, problem) {
         const b=button(text,async()=>{
+          if(problem && problem()){error(Error(problem()));custom.focus();return;}
           const buttons=Array.from(content.querySelectorAll('button:not(:disabled)'));
-          buttons.forEach(x=>x.disabled=true);
-          try{await fn();}catch(e){error(e);}finally{buttons.forEach(x=>x.disabled=false);}
+          buttons.forEach(x=>x.disabled=true);panel.inert=true; // Nothing can be typed that this save would not hold.
+          try{await fn();}catch(e){if(stale(e))await changedElsewhere(e);else error(e);}finally{buttons.forEach(x=>x.disabled=false);panel.inert=false;}
         });
         if(primary)b.classList.remove('ghost');
         panel.append(b);
       }
-      action('Save and continue',()=>save(false),true);
+      keep();
+      action('Save and continue',()=>save(false),true,count);
       if(terms && state.terms.some(row=>row.selected))action('Use recommended terms',()=>save(true));
       if(!CB.demo && !terms && CB.researchCollection && state.pages_checked!==undefined){
         const holder=h('details',{},h('summary',{text:'Optional competitor search check'})); panel.append(holder);
@@ -266,6 +306,18 @@
       }
       if(!CB.demo && !terms)action('Analyze website for suggestions',async()=>{status.textContent='Reading website pages and saved project evidence…';state=await work('onboarding_suggest',{revision:state.revision});draw();status.textContent=(state.pages_checked || 0)+' website pages reviewed.';});
     }
+    // The answers per AI tool and the links they cite grow with every AI check, so they come in parts, newest first.
+    // An engine from before this sends both lists whole and does not know the question, hence the second call.
+    const longLists=['ai','citations'];
+    async function readResearch() {
+      if(CB.demo)return work('research_get');
+      try { return await work('research_get',{lists:longLists}); }
+      catch(e) {
+        const whole=await work('research_get');
+        if(whole.long_lists)throw e; // it does know the question, so the first answer failed for another reason
+        return whole;
+      }
+    }
     async function research(panel,token) {
       panel.append(h('h3',{text:'Questions, plan and research'}));
       if(CB.demo)panel.append(h('p',{text:'Fictional sample research. Sign in to collect evidence for your own project.'}));
@@ -278,7 +330,7 @@
         panel.append(google);
       }
       try {
-        const [data,plan]=await Promise.all([work('research_get'),work('research_plan')]);
+        const [data,plan]=await Promise.all([readResearch(),work('research_plan')]);
         if(token!==sequence)return;
         if(CB.researchCollection)panel.append(CB.researchCollection.panel(slug,plan,draw));
         CB.renderGoogleReports(content,data.first_party);
@@ -289,20 +341,44 @@
           ai:['AI rank by AI tool','Run an AI check to measure answers for your tracked questions.'],
           citations:['Citations and outreach','Import a measured citation or run an AI check with source links.']
         };
+        const long=data.long_lists || {}, totalOf=key=>long[key]?.total ?? (data[key] || []).length;
         const coverage=h('section',{class:'setup-card'},h('h3',{text:'Research coverage'}),h('div',{class:'setup-metrics'},
-          Object.entries(sections).map(([key,[title]])=>h('div',{},h('b',{text:String((data[key] || []).length)}),h('small',{text:title})))));
+          Object.entries(sections).map(([key,[title]])=>h('div',{},h('b',{text:totalOf(key).toLocaleString()}),h('small',{text:title})))));
         content.append(coverage);
+        // The end of a long list: how much of it is on the page, and the next part on a press.
+        const nextPart=(key,total,from,shown,add)=>{
+          let next=from;
+          const count=h('p',{role:'status'}),row=h('div',{class:'setup-next'},count);
+          const say=()=>{count.textContent=next==null?'All '+total.toLocaleString()+' are shown.':
+            'Showing the newest '+shown().toLocaleString()+' of '+total.toLocaleString()+'. The project download Everything (JSON) holds all saved answers.';};
+          const press=button('Show more',async()=>{
+            press.disabled=true;
+            try {
+              const part=await work('research_get',{lists:[key],offset:next});
+              if(token!==sequence)return;
+              if(part.long_lists[key].total!==total){draw();return;} // a new check came in meanwhile: start again from the newest
+              const list=row.parentNode;
+              add(part[key]);list.append(row);next=part.long_lists[key].next;
+              say();if(next==null)press.remove();
+            } catch(e){count.textContent=e.message;}
+            finally{press.disabled=false;}
+          });
+          say();row.append(press);
+          return row;
+        };
         for(const [key,[title,emptyHelp]] of Object.entries(sections)){
           const list=data[key] || [],group=h('section',{class:'setup-card'},h('h3',{text:title}));
           if(key==='ai'){
-            const missing=['ChatGPT','Claude','Gemini'].filter(engine=>!list.some(row=>row.engine===engine));
+            const missing=['ChatGPT','Claude','Gemini'].filter(engine=>long.ai?.tools?!long.ai.tools.includes(engine):!list.some(row=>row.engine===engine));
             if(missing.length)group.append(h('p',{text:'No saved answers from '+missing.join(', ')+'.'}));
           }
-          if(!list.length)group.append(h('p',{text:emptyHelp}), key==='ai'||key==='citations'?
+          const total=totalOf(key);
+          if(!total)group.append(h('p',{text:emptyHelp}), key==='ai'||key==='citations'?
             h('a',{href:'#/p/'+encodeURIComponent(slug)+'/answers',text:'Open AI answers'}):
             button('View collection options',()=>{panel.scrollIntoView();panel.focus();}));
-          const more=list.length>6?h('details',{},h('summary',{text:'Show '+(list.length-6)+' more records'})):null;
-          for(const [index,row] of list.entries()){
+          const more=total>6?h('details',{},h('summary',{text:'Show '+(total-6).toLocaleString()+' more records'})):null;
+          let shown=0;
+          const addRecords=rows=>rows.forEach(row=>{
             const record=h('article',{class:'setup-record'}),metrics=h('dl',{});
             record.append(h('h4',{text:row.term || row.name || row.domain}));
             if(key==='keywords'){
@@ -312,7 +388,7 @@
             if(key==='competitors')metrics.append(metric('Domain',row.domain || 'Unknown'),metric('Estimated organic visits',number(row.estimated_organic_traffic)));
             if(key==='pages')metrics.append(metric('Search position',number(row.position)),metric('Estimated page visits',number(row.estimated_traffic)));
             if(key==='ai')metrics.append(metric('AI engine',row.engine),metric('Brand',row.brand || state.brand),metric('Observed rank',number(row.position)),metric('Mentioned in',row.answers==null?(row.mentions==null?'Unknown':number(row.mentions)+' observed mentions')+' · total answers unknown':number(row.mentions)+' of '+number(row.answers)+' answers'),
-              metric('Cited pages',String((data.citations || []).filter(c=>c.term===row.term && c.engine===row.engine && (!row.snapshot || c.snapshot===row.snapshot)).length)));
+              metric('Cited pages',String(row.cited_pages ?? (data.citations || []).filter(c=>c.term===row.term && c.engine===row.engine && (!row.snapshot || c.snapshot===row.snapshot)).length)));
             if(key==='ai' && row.position_samples!=null)metrics.append(metric('Ranked answers',number(row.position_samples)));
             if(row.position_evidence?.length)record.append(h('details',{},h('summary',{text:'View ranking evidence'}),h('ul',{},row.position_evidence.map(line=>h('li',{text:line})))));
             if(key==='citations')metrics.append(metric('AI engine',row.engine));
@@ -322,9 +398,11 @@
             [row.observed_at,row.country || row.market || (row.location_code===2840?'United States':row.location_code),row.language].filter(Boolean).forEach(v=>source.append(' · '+v));
             record.append(source);
             if(key==='citations' && CB.citationOutreach)record.append(button('Review author and outreach',()=>CB.citationOutreach.open(slug,{url:row.url,term:row.term})));
-            (index>=6 && more?more:group).append(record);
-          }
+            (shown++>=6 && more?more:group).append(record);
+          });
+          addRecords(list);
           if(more)group.append(more);
+          if(long[key]?.next!=null)more.append(nextPart(key,total,long[key].next,()=>shown,addRecords));
           content.append(group);
         }
       } catch(e){if(token===sequence){error(e);panel.append(button('Retry research',draw));}}

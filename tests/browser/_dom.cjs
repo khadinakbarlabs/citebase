@@ -69,6 +69,14 @@ function add(el, kid) {
 }
 // The page's own h(tag, attributes, ...children).
 const h = (tag, attrs, ...kids) => { const el = new El(tag); setAttrs(el, attrs); kids.forEach(k => add(el, k)); return el; };
+// A window of flows.js: what its files ask of it, without a page to draw it on.
+function standInWindow(title, body, buttons) {
+  const win = {title, body, buttons: buttons || [], el: h('dialog', {}), foot: h('div', {}), typed: null, busy() {}, leave(then) { then(); }, watch() { return null; },
+    close() { this.closed = true; this.el.open = false; },
+    async hold(btn, word, work) { btn.disabled = true; btn.textContent = word; try { return await work(); } finally { btn.disabled = false; } }};
+  win.el.open = true;
+  return win;
+}
 const clear = el => { el.children.slice().forEach(c => el.removeChild(c)); el._text = ''; return el; };
 
-module.exports = {El, text, all, byText, byLabel, settle, h, clear};
+module.exports = {El, text, all, byText, byLabel, settle, h, clear, standInWindow};

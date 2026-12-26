@@ -33,6 +33,7 @@ from urllib.parse import unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "connector"))
 
 import tools  # noqa: E402, F401  (first: it puts scripts/ on the path for the others)
+import turns  # noqa: E402
 import history  # noqa: E402
 import scheduled_import  # noqa: E402
 import scheduled_tracking  # noqa: E402
@@ -57,6 +58,11 @@ class Refused(Exception):
 class Taken(Exception):
     """Apify's answer when a name is already in use."""
     status_code = 409
+
+
+class Missing(LookupError):
+    """Apify's answer when a store or queue is not there any more."""
+    status_code = 404
 
 
 class CutOff(BaseException):
@@ -201,6 +207,10 @@ class Account:
             memory.clear()
         for queue in self.queues.values():
             queue.lock = None  # Apify frees a lock by itself, long before
+            if storage.TURNS_QUEUE in (queue.name or ""):  # and the turn of a save that was cut off has run out
+                for receipt in queue.records.values():
+                    receipt.user_data.at = (dt.datetime.fromisoformat(receipt.user_data.at) - dt.timedelta(days=1)).isoformat()
+        turns._process = turns.Process()
 
     @contextmanager
     def run(self, granted=()):
@@ -392,7 +402,7 @@ class Handle:
     def need(self, action: str, key: str = "") -> Row:
         found = self.find()
         if found is None:
-            raise LookupError(f"No such {self.kind}: {self.ref}")
+            raise Missing(f"No such {self.kind}: {self.ref}")
         if self.client.account.before:
             self.client.account.before(self.client.who, action, found, key)
         return found

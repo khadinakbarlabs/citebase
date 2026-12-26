@@ -396,6 +396,29 @@ test('a check saved somewhere else since this page opened never gets the same na
   assert.equal(offline.recordedAtStart.round, 'baseline', 'without an answer the list of this page counts');
 });
 
+test('a full project is told so before anything is planned, and again before anything starts', async () => {
+  const many = n => Array.from({length: n}, (_, i) => ({snapshot: 'round-' + i}));
+  const world = account(), full = tab(world);
+  full.flows.aiCheck('coffee', {snapshots: many(160)});
+  for (let i = 0; i < 6; i++) await turn();
+  assert.match(text(full.dialogs.at(-1).body), /This project is full\. It holds 160 AI checks.*Nothing was started\. Make a new project/);
+  assert.deepEqual([full.calls, full.buttons.has('Start the AI check')], [[], false]);
+
+  const near = tab(account());
+  near.flows.aiCheck('coffee', {snapshots: many(150)});
+  for (let i = 0; i < 6; i++) await turn();
+  assert.match(text(near.dialogs.at(-1).body), /nearly full: 150 of 160 AI checks/);
+  assert.ok(near.buttons.get('Start the AI check'));
+  assert.equal(tab(account()).flows.room(149), null);
+
+  // Filled by a schedule or another tab while this window was open.
+  const later = account(), open = tab(later), go = await open.open();
+  later.savedElsewhere = many(160);
+  await go.listeners.click();
+  assert.match(text(open.dialogs.at(-1).body), /This project is full/);
+  assert.deepEqual([later.started, open.count('check_job_save')], [[], 0]);
+});
+
 test('a second check is saved on its own, never added to an earlier one', async () => {
   const world = account(), one = tab(world);
   one.flows.aiCheck('coffee', {snapshots: [{snapshot: 'baseline'}, {snapshot: '2026-12'}, {snapshot: '2026-12-22'}]});

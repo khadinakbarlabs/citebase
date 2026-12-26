@@ -103,23 +103,35 @@
       const form = kit.fields([['type', 'Type', 'select', TYPES], ['title', 'Title'], ['target_search', 'Search it should answer (optional)'],
         ['page_url', 'Page on your site (optional)'], ['body', 'Draft text', 'textarea']], draft || {type: 'answer_article'});
       form.controls.body.rows = 14;
-      kit.formDialog(draft ? 'Edit content draft' : 'New content draft', form.nodes, 'Save draft', () =>
-        kit.write(project, 'content_draft_save', Object.assign(form.data(), draft ? {id: draft.id, expected_revision: draft.revision} : {})), refresh);
+      kit.formDialog(draft ? 'Edit content draft' : 'New content draft', form.nodes, 'Save draft', {forms: [form], base: draft || {}, name: 'draft', many: true,
+        find: async (values, mine) => {
+          const saved = (await kit.get(project, 'content_drafts_list')).drafts.find(one => draft ? one.id === draft.id : mine(one));
+          return saved ? whole(saved) : null;
+        },
+        send: (values, over) => kit.write(project, 'content_draft_save', Object.assign({}, values, over.id ? {id: over.id, expected_revision: over.revision} : {}))},
+      refresh, {typed: project + '/content-draft/' + (draft ? draft.id : 'new')});
+    }
+    // The oldest of very many long drafts are listed without their text: it is read before anything is changed.
+    async function whole(d) {
+      if (d.body !== undefined) return d;
+      return {...d, ...(await kit.get(project, 'doc_draft_get', {kind: 'content', id: d.id})).draft};
     }
     function row(d, refresh) {
       const facts = kit.details([['Type', d.label], ['Status', STATUS[d.status] || d.status],
         ['Edited in', d.edited_in === 'google_docs' ? 'Google Docs' : null], ['Search', d.target_search],
         ['Checks', d.checks ? checksText(d.checks) : null]]);
-      const own = kit.actions(kit.button('Edit', () => editor(d, refresh)),
+      const own = kit.actions(kit.button('Edit', () => whole(d).then(full => editor(full, refresh), err => CB.toast(err.message, true))),
         d.status !== 'approved' ? kit.button('Check and approve', async e => {
           const b = e.currentTarget; b.disabled = true;
-          try { await kit.write(project, 'content_draft_save', {id: d.id, status: 'approved', expected_revision: d.revision}); refresh(); }
+          try { await kit.write(project, 'content_draft_save', {id: d.id, status: 'approved', expected_revision: (await whole(d)).revision}); refresh(); }
           catch (err) { CB.toast(err.message, true); } finally { b.disabled = false; }
         }) : null);
       return kit.row(kit.heading(d.title), facts, own, buttons(project, 'content', d.id, d.google_doc, refresh));
     }
     kit.reader(box, () => kit.get(project, 'content_drafts_list'), (el, data, refresh) => {
       el.appendChild(kit.button('New content draft', () => editor(null, refresh), true));
+      if (data.left_out) el.appendChild(kit.note((data.left_out === 1 ? 'One draft' : data.left_out + ' drafts')
+        + ' could not be read. It may not have been saved completely. Your other drafts are below.'));
       if (!data.drafts.length) el.appendChild(kit.note('No content drafts yet.'));
       data.drafts.forEach(d => el.appendChild(row(d, refresh)));
     });
