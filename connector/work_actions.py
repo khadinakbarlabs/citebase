@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import fact_checks
 import history
 from kept_records import kept, pooled
+import open_todos
 import saved_records
 import storage
 import tools
@@ -589,12 +590,13 @@ async def action_operation(be, slug, store, key, op, data, meta):
     if op == "actions_list":
         valid_keys(data, ())
         records, unsaved, left_out = await listed(store, key, legacy)
-        if unsaved:
+        if unsaved or records and open_todos.of(records.values()) != meta.get(open_todos.FIELD):
             async def keep():
-                fresh = legacy_actions(saved_records.meta(await be.get(storage.key(slug, "meta")), slug)[0], key)
-                records, unsaved, left_out = await listed(store, key, fresh)
+                raw = await be.get(storage.key(slug, "meta"))
+                records, unsaved, left_out = await listed(store, key, legacy_actions(saved_records.meta(raw, slug)[0], key))
                 for ident, item in unsaved.items():
                     records[ident] = await store.set(key + "." + ident, item)
+                await open_todos.keep(be, slug, raw, list(records.values()))
                 return records, left_out
             done, kept = await history.in_passing(be, slug, keep)
             if done:
@@ -703,4 +705,7 @@ async def execute(project, operation, data):
         base = prefix(be, slug)
         if operation.startswith("brief_"):
             return await brief_operation(store, base + ".brief", operation, data, meta)
-        return await action_operation(be, slug, store, base + ".action", operation, data, meta)
+        result = await action_operation(be, slug, store, base + ".action", operation, data, meta)
+        if operation != "actions_list":
+            await open_todos.after_save(be, slug, store, base + ".action")
+        return result

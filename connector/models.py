@@ -251,7 +251,7 @@ class ProjectSummary(BaseModel):
     last_site_check: Optional[str] = Field(None, description="Date of the newest site check, YYYY-MM-DD, or null.")
     health_score: Optional[int] = Field(None, description="Health score of the newest site check, 0-100, or null when unknown.")
     pages_checked: Optional[int] = Field(None, description="Pages that site check read. Say it with the score; null for older checks.")
-    open_todos: int = Field(0, description="To-do items still open.")
+    open_todos: Optional[int] = Field(0, description="To-dos still open, saved ones included. Null when they could not be read just now.")
     updated: Optional[str] = Field(None, description="Date the project last changed, YYYY-MM-DD.")
     due: list[str] = Field(default_factory=list, description="Checks that are due now, in plain words. Empty when nothing is due.")
     unreadable: Optional[str] = Field(None, description="Why this project cannot be opened, in plain words, or null. Tell the user; it can still be deleted.")

@@ -25,6 +25,7 @@ import engine_report
 import fact_checks
 import insights
 import like_for_like
+import open_todos
 import rescore
 import same_business
 import saved_records
@@ -1165,11 +1166,15 @@ async def overview() -> dict:
     keys = await be.keys(stg.KEY_PREFIX)
     names = project_names(keys)
     metas = await asyncio.gather(*[be.get(stg.key(n, "meta")) for n in names])
-    projects = []
+    projects, read = [], {}
     for name, meta in zip(names, metas):
         try:
-            meta, _ = saved_records.meta(meta, name) if meta is not None else ({}, [])
-        except saved_records.Unreadable as err:  # it stays on the list under its own name, so it can be deleted
+            read[name] = None, saved_records.meta(meta, name)[0] if meta is not None else {}
+        except saved_records.Unreadable as err:
+            read[name] = err, {}
+    todos = await open_todos.counted(be, {name: meta for name, (err, meta) in read.items() if not err})
+    for name, (err, meta) in read.items():
+        if err:  # it stays on the list under its own name, so it can be deleted
             projects.append({"project": name, "site": None, "brand": None, "label": None, "rounds": 0, "updated": None,
                              "due": [], "imported_dataset_ids": [], "attributed_runs": {}, "last_round_saved": None,
                              "last_site_check": None, "health_score": None, "pages_checked": None, "open_todos": 0,
@@ -1190,7 +1195,7 @@ async def overview() -> dict:
                          "last_round_saved": max(rounds.values()) if any(rounds.values()) else None,
                          "last_site_check": last_audit.get("date"), "health_score": last_audit.get("health_score"),
                          "pages_checked": last_audit.get("pages_checked"),
-                         "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") in ("open", "in_progress", "approved")),
+                         "open_todos": todos[name],
                          "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta),
                          "scheduled": stg.key(name, "schedule") in keys})  # its automatic checks are worth a question to Apify
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)

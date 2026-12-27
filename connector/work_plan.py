@@ -43,10 +43,10 @@ PRIORITY = {"fail": "high", "warn": "medium"}
 
 
 def _item(slug, bucket, title, why, how, *, source, observed_on=None, pages=None, url=None, priority="medium",
-          next_step=None, ident=None):
-    return {"id": ident or work_insights._id(slug, "plan", bucket, title, *(pages or [])), "title": title, "why": why,
+          next_step=None, ident=None, **same_job):
+    return {"id": ident or work_insights.plan_id(slug, bucket, title, *(pages or [])), "title": title, "why": why,
             "how": how, "source": source, "observed_on": observed_on, "pages": pages or [], "evidence_url": url,
-            "priority": priority, "next_step": next_step}
+            "priority": priority, "next_step": next_step, **same_job}
 
 
 def _audit_items(slug, audit):
@@ -79,7 +79,8 @@ def _answer_items(slug, data, label):
             f"AI answers cited this site {count} time{'s' if count != 1 else ''} for competitors but not for you.",
             "Open the cited article, confirm it fits your product, find the author or editor, then review a short pitch.",
             source="Cited domains", observed_on=observed, url=url, priority="high" if count >= 3 else "medium",
-            next_step="citation_contact"))
+            next_step="citation_contact", site=site["site"],
+            finding_id=work_insights._id(slug, "off_page", "Review coverage on " + site["site"], None, None)))
     for q in insights.question_breakdown(data["runs"], data["panel"], label):
         judged = q["answers"] - q["unjudged"]
         if q["type"] in insights.BUYING and judged and not q["recommended"]:
@@ -88,7 +89,8 @@ def _answer_items(slug, data, label):
                 slug, "on_page", "Answer: " + q["question"],
                 f"No assistant recommended you in {judged} saved answer{'s' if judged != 1 else ''}.",
                 "Point one page at this question. State who it is for, prices and limits, with sources an assistant can cite.",
-                source="AI answers", observed_on=observed, url=url, priority="medium", next_step="action_save"))
+                source="AI answers", observed_on=observed, url=url, priority="medium", next_step="action_save",
+                prompt_id=q["prompt_id"], finding_id=work_insights._id(slug, "answers", "Review a buyer question", None, q["question"])))
     return on_page, off_page
 
 
@@ -128,7 +130,8 @@ def build(slug, data, demand, gsc=None, index=None, rollout=None):
             ("Add these exact words to the opening lines or a heading of the page that ranks for it, or build a "
              "page for it if that page is about something else. Change the title, H1 and first lines together, "
              "never the title alone."),
-            source="Search Console", observed_on=demand.get("date"), priority="medium", next_step="action_save"))
+            source="Search Console", observed_on=demand.get("date"), priority="medium", next_step="action_save",
+            finding_id=work_insights._id(slug, "search", "Review a low-click search", None, gap["query"])))
     brand = data["meta"].get("brand") or {}
     site = brand.get("site") or brand.get("domain") or ""
     kmap = keyword_map.build((gsc or {}).get("page_queries") or [], data["panel"], set(insights.BUYING),

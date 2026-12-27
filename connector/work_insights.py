@@ -221,17 +221,22 @@ def site_finding_id(slug, check, page):
     return _id(slug, "technical", check, page, None)
 
 
+def plan_id(slug, area, title, *pages):
+    """The id of a plan item. To-dos are saved under it too, so a finding names the plan item that is the same job."""
+    return _id(slug, "plan", area, title, *pages)
+
+
 def _opportunities(data, demand, filters):
     since = _filter_date(filters.get("since"))
     findings = []
 
     def add(channel, title, source, when, coverage, action, manual, *, page=None, question=None, url=None,
-            identity=None, severity=None, observations=None, snapshot=None):
+            identity=None, severity=None, observations=None, snapshot=None, **same_job):
         findings.append({"id": _id(data["slug"], channel, identity or title, page, question),
                          "title": title, "channel": channel, "source": source, "observed_on": when,
                          "coverage": coverage, "suggested_action": action, "manual_alternative": manual,
                          "page": page, "question": question, "evidence_url": url,
-                         "severity": severity, "observations": observations})
+                         "severity": severity, "observations": observations, **same_job})
         if snapshot:
             findings[-1]["snapshot"] = snapshot
 
@@ -262,7 +267,8 @@ def _opportunities(data, demand, filters):
                 f"{site['answers_for_rivals_without_you']} rival answers cited this domain",
                 "Find the actual article and confirm its relevance before creating a prospect.",
                 "Read the saved answers and locate the original source.", url=url,
-                observations=site["answers_for_rivals_without_you"], snapshot=label)
+                observations=site["answers_for_rivals_without_you"], snapshot=label, site=site["site"],
+                plan_id=plan_id(data["slug"], "off_page", "Get included on " + site["site"]))
         for q in insights.question_breakdown(data["runs"], data["panel"], label):
             judged = q["answers"] - q["unjudged"]
             if q["type"] in insights.BUYING and judged and not q["recommended"]:
@@ -272,13 +278,15 @@ def _opportunities(data, demand, filters):
                     f"on {len(q['engines'])} engine{'s' if len(q['engines']) != 1 else ''}",
                     "Check whether a relevant page answers this question with verifiable facts.",
                     "Read the saved answers alongside the existing page.", question=q["question"], url=url,
-                    observations=judged, snapshot=label)
+                    observations=judged, snapshot=label, prompt_id=q["prompt_id"],
+                    plan_id=plan_id(data["slug"], "on_page", "Answer: " + q["question"]))
     for gap in (demand or {}).get("gaps") or []:
         if not (isinstance(gap, dict) and saved_records.words(gap.get("query")) and isinstance(gap.get("impressions"), (int, float))):
             continue
         add("search", "Review a low-click search", "Search Console export", demand["date"],
             f"{int(gap['impressions'])} impressions in the export", "Review the title and page intent for the query.",
-            "Inspect the existing Search Console export.", question=gap["query"], observations=int(gap["impressions"]))
+            "Inspect the existing Search Console export.", question=gap["query"], observations=int(gap["impressions"]),
+            plan_id=plan_id(data["slug"], "on_page", "Improve the result for “" + gap["query"] + "”"))
     for field in ("channel", "page", "question"):
         if filters.get(field):
             value = str(filters[field]).casefold()
