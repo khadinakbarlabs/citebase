@@ -67,14 +67,14 @@ a.p-tile:hover { background: var(--card-2); }
 .p-fold > summary { width: fit-content; font: 500 var(--fs-md)/20px var(--sans); color: var(--ink-2); cursor: pointer; }
 .p-fold > summary:hover { color: var(--ink); }
 .p-fold-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 12px; }
-.p-field { display: grid; align-content: start; gap: 4px; min-width: 0; font: 500 var(--fs-xs)/16px var(--sans); color: var(--muted); }
-.p-field :is(input, select) { width: 100%; min-width: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font: 400 var(--fs-md)/20px var(--sans); }
+.p-label { display: grid; align-content: start; gap: 4px; min-width: 0; font: 500 var(--fs-xs)/16px var(--sans); color: var(--muted); }
 
 .p-table { width: 100%; border-collapse: collapse; font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
 .p-table th { padding: 8px 16px 8px 0; text-align: left; font: 500 var(--fs-xs)/16px var(--sans); color: var(--muted); }
 .p-table td { height: 48px; padding: 12px 16px 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .p-table :is(th, td).is-number { text-align: right; }
-.p-table :is(th, td):last-child { padding-right: 0; }
+.p-table :is(th, td):last-child { padding-right: 8px; }
+.p-table :is(th, td):first-child { padding-left: 8px; }
 .p-page .p-table tbody th { padding: 12px 16px 12px 0; border: solid var(--line); border-width: 1px 0 0; white-space: normal; background: none; font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); overflow-wrap: anywhere; }
 .p-page .p-table tr.is-you :is(td, th) { background: var(--brand-soft); font-weight: 500; }
 .p-cell-name { display: none; }
@@ -95,6 +95,7 @@ a.p-tile:hover { background: var(--card-2); }
 /* Fields, the chosen one of a few buttons, a row that is a button, a folded part, lines of a chart. */
 .p-page .p-field { width: 100%; min-width: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background-color: var(--card); color: var(--ink); font: 400 var(--fs-md)/20px var(--sans); }
 .p-page select.p-field { width: auto; padding-right: 32px; }
+.p-page .p-label .p-field { width: 100%; }
 .p-btn.is-quiet[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand-soft); color: var(--brand); }
 .p-page .lt.sm { width: 24px; height: 24px; border-radius: var(--r-sm); }
 .p-row-btn { width: 100%; min-height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: 400 var(--fs-md)/20px var(--sans); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
@@ -127,7 +128,7 @@ a.p-tile:hover { background: var(--card-2); }
   .p-tile:nth-child(odd) { border-left: 0; }
   .p-tile:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .p-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .p-btn, .p-btn.is-small, .p-row-btn, .p-check, .p-more > summary, .p-field :is(input, select) { min-height: 44px; }
+  .p-btn, .p-btn.is-small, .p-row-btn, .p-check, .p-more > summary, .p-page .p-field { min-height: 44px; }
   .p-step { display: grid; gap: 16px; }
   .p-step-go { justify-items: stretch; }
   .p-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
