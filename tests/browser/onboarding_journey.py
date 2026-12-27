@@ -10,7 +10,7 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/days.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/icons.js'))
-    for name in ('usage', 'feedback', 'retry', 'redraw', 'add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
+    for name in ('nav-map', 'usage', 'feedback', 'retry', 'redraw', 'add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
         page.add_script_tag(path=str(ROOT / f'site/app/{name}.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/onboarding.js'))
     page.evaluate("""() => {
