@@ -107,7 +107,13 @@
       return out;
     }
     return {nodes, controls, spec, now, data() {
-      spec.forEach(([key, label]) => { if (!controls[key].reportValidity()) throw new Error('Please check “' + label + '”.'); });
+      spec.forEach(([key, label]) => {
+        const control = controls[key];
+        if (control.checkValidity && control.checkValidity()) return;
+        // A box in a closed group cannot be seen or filled in: open the group first.
+        for (let at = control.parentElement; at; at = at.parentElement) if (at.tagName === 'DETAILS') at.open = true;
+        if (!control.reportValidity()) throw new Error(control.required && !control.value.trim() ? '“' + label + '” is needed.' : 'Please check “' + label + '”.');
+      });
       return now();
     }};
   }
@@ -1163,10 +1169,10 @@
     const update = () => {guidance.textContent = (options.guidance || {})[form.controls.recipientType.value] || ''; guidance.hidden = !guidance.textContent;};
     form.controls.recipientType.onchange = update; update();
     // A new site needs three things: the contact, the page, and why it fits. The rest can wait.
-    const parts = isNew ? [form.nodes[1],form.nodes[2],form.nodes[3],group('More details',form.nodes[0],guidance,form.nodes[4],form.nodes[5],form.nodes[6],form.nodes[7],form.nodes[8])]
+    const parts = isNew ? [note('The first three boxes are needed. The rest can wait.'),form.nodes[1],form.nodes[2],form.nodes[3],group('More details',form.nodes[0],guidance,form.nodes[4],form.nodes[5],form.nodes[6],form.nodes[7],form.nodes[8])]
       : [form.nodes[0],guidance,...form.nodes.slice(1)];
     formDialog(p.id ? 'Update site to contact' : 'Add a site to contact', parts,
-      'Save site',{forms:[form], base:p, name:'prospect', many:true, ignore:['lastContact'], already:'This site is already on your list.',
+      'Save site',{forms:[form], base:p, name:'prospect', many:true, filled:['lastContact'], already:'This site is already on your list.',
         tidy:values => ({...values, email:values.email.toLowerCase()}),
         find:async values => (await get(project,'prospects_list')).prospects.find(one => p.id ? one.id === p.id : one.email === values.email) || null,
         send:(values,over) => write(project,'prospect_save',{...values,id:over.id || undefined,expected_revision:over.revision || 0})},
@@ -1178,7 +1184,14 @@
       'Save draft',{forms:[f], base:p.draft || {}, name:'draft', redraw:refresh,
         find:async () => ((await get(project,'prospects_list')).prospects.find(one => one.id === p.id) || {}).draft || null,
         send:(values,over) => write(project,'draft_save',{prospectId:p.id,expected_revision:over.revision || 0,...values})},
-      refresh,{typed:project + '/outreach-draft/' + p.id});
+      saved => { if (refresh) refresh(); draftGaps(project,p,saved,refresh); },{typed:project + '/outreach-draft/' + p.id});
+  }
+  // What still stands between a saved draft and your yes, said now and not only at Approve.
+  function draftGaps(project,p,saved,refresh) {
+    const problems = saved && saved.checks && !saved.checks.ready ? saved.checks.problems || [] : [];
+    if (!problems.length) return;
+    F.dialog('Saved, but not ready to send',h('ul',{},problems.map(one => h('li',{text:one}))),[{label:'Later',ghost:true},
+      {label:'Edit draft',onclick:close => { close(); draftEditor(project,{...p,draft:saved.draft},refresh); }}]);
   }
   // Records the person's yes for this exact draft version. Sending stays a separate step.
   const approveDraft = (project,p) => write(project,'draft_approve',{prospectId:p.id,version:p.draft.version,expected_revision:p.draft.revision});

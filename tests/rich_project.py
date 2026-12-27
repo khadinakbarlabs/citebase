@@ -98,7 +98,8 @@ async def fill(test, *, big=False):
             await save("action_save", id=old["id"], expected_revision=old["revision"], status="in_progress", owner="Ali", due_date=ago(-5))
     draft = (await save("content_draft_save", type="answer_article", title="Best plant shop", body="Plants need light.\n\nWater them weekly."))
     draft = draft.get("draft") or draft
-    await save("doc_link_save", kind="content", id=draft["id"], doc_id="d" * 44, exported_revision=draft["revision"])
+    await save("doc_link_save", kind="content", id=draft["id"], doc_id="d" * 44, exported_revision=draft["revision"], doc_format=2,
+               doc_revision="ALm37BW_x-1", doc_print="a" * 64, replaced_title="Best plant shops", replaced_text="As it was in the doc.")
     await save("research_import", expected_revision=0, source="Sheet", observed_at=ago(4),
                keywords=[{"term": "plant shop", "search_volume": 900, "country": "us", "language": "en"}],
                pages=[{"term": "plant shop", "domain": "list.example.org", "url": "https://list.example.org/best", "position": 2, "country": "us", "language": "en"}])
@@ -146,9 +147,11 @@ READS = ("project_focus", "business_get", "onboarding_get", "seo_plan", "brief_g
 
 async def seen(test, slug="shop"):
     """Everything the pages read about a project."""
-    async def one(operation):
-        return (await test.ask("project_work", {"project": slug, "operation": operation, "data": {}}))["result"]
+    async def one(operation, **data):
+        return (await test.ask("project_work", {"project": slug, "operation": operation, "data": data}))["result"]
     shown = {operation: await one(operation) for operation in READS}
+    for draft in shown["content_drafts_list"]["drafts"]:  # with its Google Doc and its earlier version
+        shown["draft " + draft["id"]] = await one("doc_draft_get", kind="content", id=draft["id"])
     shown["project"] = await test.ask("get_history", {"project": slug})
     for label in ("first", "third"):
         shown["answers " + label] = (await test.ask("get_history", {"project": slug, "answer_review": {"snapshot": label}}))["answer_review"]

@@ -6,6 +6,7 @@ address that should be a page of the project's own website is left out when it i
 from __future__ import annotations
 
 import re
+from difflib import get_close_matches
 from urllib.parse import urlsplit
 
 import business_country as bc
@@ -170,8 +171,10 @@ def clean(sent, hosts: set[str], source: str) -> dict:
     """The facts in one save, checked. Raises ValueError with a plain message for anything that cannot be stored."""
     if not isinstance(sent, dict):
         raise ValueError("Send the business facts as an object, for example {\"name\": \"Maple Lane Bakery\"}.")
-    if set(sent) - set(RULES) - READING:
-        raise ValueError(f"Use only the supported business fields: {', '.join(RULES)}.")
+    if unknown := sorted(str(field)[:40] for field in set(sent) - set(RULES) - READING):
+        close = get_close_matches(unknown[0], RULES, n=1)
+        raise ValueError(f"There is no business field '{unknown[0]}'." + (f" Did you mean '{close[0]}'?" if close else "")
+                         + f" Use only the supported business fields: {', '.join(RULES)}.")
     facts = {field: RULES[field](sent[field], hosts, source) for field in RULES if field in sent}
     if not facts:
         raise ValueError(f"Send at least one business field: {', '.join(RULES)}.")

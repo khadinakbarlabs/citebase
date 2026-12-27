@@ -127,6 +127,8 @@
     var draft = p.draft, outcome = p.outcome || 'new';
     if (outcome === 'placement_verified' || text(p.proofUrl)) return 'won';
     if (p.suppressed || STOPPED[outcome]) return 'stopped';
+    // Handed to a mailbox without a clear answer: not ready to send, and not known as sent. Also after an earlier reply.
+    if (draft && draft.handoff) return 'unsure';
     if (humanReply(p) || REPLIED[outcome]) return 'replied';
     if (SENT[outcome] || (draft && p.closedDraftVersion === draft.version)) return 'sent';
     if (draft && draft.approved) return 'approved';
@@ -142,6 +144,7 @@
   function stageLabel(key) {
     if (key === 'stopped') return 'Do not contact';
     if (key === 'none') return 'No draft yet';
+    if (key === 'unsure') return 'Did it go out?';
     var s = STAGES.find(function (x) { return x[0] === key; });
     return s ? s[2] : '';
   }
@@ -150,6 +153,8 @@
   // The one main button of a row. The button only opens a screen; it never approves or sends by itself.
   function mainAction(p) {
     var stage = stageOf(p);
+    if (p && p.hold && stage !== 'stopped') return { key: 'panel', label: 'Answer this first' };
+    if (stage === 'unsure') return { key: 'review', label: 'Check this email' };
     if (stage === 'waiting') return { key: 'panel', label: 'Read and approve' };
     if (stage === 'approved') return { key: 'panel', label: 'Review and send' };
     if (stage === 'none') return { key: 'write', label: 'Write draft' };
@@ -164,13 +169,26 @@
     if (!draft) return { state: 'none', label: 'Send from Gmail', reason: 'Write a draft first.' };
     if (stage === 'stopped') return { state: 'stopped', label: 'Send from Gmail', reason: 'This site is on your do-not-contact list, so nothing can be sent.' };
     if (stage === 'sent' || stage === 'replied' || stage === 'won') return { state: 'done', label: '', reason: '' };
+    if (stage === 'unsure') return { state: 'unsure', label: 'Check this email', reason: 'Citebase does not know if this email went out.' };
     if (!draft.approved) return { state: 'locked', label: 'Send from ' + (from || 'Gmail'), reason: 'Approve the draft first.' };
-    if (!p.citationVerified) return { state: 'by-hand', label: 'Copy the email',
-      reason: 'This site was added by hand, so Citebase cannot send it for you. Copy the email and send it from your own mail app.' };
+    if (!p.citationVerified) return { state: 'confirm', label: 'Yes, this address is right',
+      reason: 'This address was added by hand. Read it once more: ' + (draft.to || p.email) };
     // A check that failed does not mean "not connected": never ask someone to connect what may be connected.
     if (!from && mail.failed) return { state: 'unread', label: 'Send from Gmail', reason: 'Citebase couldn\u2019t check your email connection just now.' };
     if (!from) return { state: 'connect', label: 'Send from Gmail', reason: 'Connect Gmail or Outlook first, then you can send it from here.' };
     return { state: 'ready', label: 'Send from ' + from, from: from, reason: 'You see the exact email once more before it goes out.' };
+  }
+  // What needs the person comes first, what is finished comes last. Inside a group the saved order stays.
+  var ORDER = { ask: 0, unsure: 1, waiting: 2, approved: 3, replied: 4, none: 5, sent: 6, won: 7, stopped: 8 };
+  function inOrder(prospects) {
+    var rank = function (p) { return ORDER[p.hold && stageOf(p) !== 'stopped' ? 'ask' : stageOf(p)]; };
+    return list(prospects).filter(Boolean).map(function (p, i) { return [rank(p), i, p]; })
+      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+  }
+  // How many emails went out today. One limit holds for every project of the account.
+  function sentToday(limits) {
+    if (!limits || !finite(limits.sent_today) || !finite(limits.cap_today)) return '';
+    return limits.sent_today + ' of ' + limits.cap_today + ' emails sent today, all your projects together.' + (limits.sent_today >= limits.cap_today ? ' You can send more tomorrow.' : '');
   }
   // Follow-ups the saved queue says are due, joined to their site.
   function followUps(queue, prospects) {
@@ -267,7 +285,7 @@
   }
 
   CB.pageModels = { RULES: PAGE_RULES, VERDICTS: VERDICTS, STAGES: STAGES, WHO: WHO, ordinal: ordinal, lead: lead, toolBars: toolBars, place: place,
-    answerPanel: answerPanel, countedAs: countedAs, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep, lastYes: LAST_YES,
+    answerPanel: answerPanel, countedAs: countedAs, stageOf: stageOf, pipeline: pipeline, stageLabel: stageLabel, mainAction: mainAction, sendStep: sendStep, inOrder: inOrder, sentToday: sentToday, lastYes: LAST_YES,
     followUps: followUps, doNotContact: doNotContact, whoCanDo: whoCanDo, whoGroups: whoGroups, whoLabel: whoLabel, fixAction: fixAction, openTodoCount: openTodoCount, todoTally: todoTally, queueSplit: queueSplit,
     reportSummary: reportSummary, scheduleGlance: scheduleGlance };
 })();

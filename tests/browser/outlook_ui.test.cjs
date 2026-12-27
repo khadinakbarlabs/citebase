@@ -62,3 +62,11 @@ test('Outreach review offers to connect Outlook when it is switched on but not c
   assert(nodes(body).some(n => n.text === 'Connect Outlook for this project'));
   assert(!nodes(body).some(n => n.text?.startsWith('Send from Outlook')));
 });
+
+test('what a look for replies found is said in full, also when some are still unread', () => {
+  const said = load('outlook.js', {...PLAIN_WORDS, h: element}).outlookUI.checkedWords;
+  assert.equal(said({checked: 3, left: 0, added: 0}), 'No new replies.');
+  assert.equal(said({checked: 0, left: 0, added: 0}), 'No emails sent from Outlook yet.');
+  assert.equal(said({checked: 5, left: 7, added: 0, busy: true}), 'Outlook stopped answering. 7 conversations are not read yet. Check again to go on.');
+  assert.equal(said({checked: 9, left: 0, added: 2, stopped: 1, to_read: 1}), '2 new replies saved. 1 person will get no more emails. 1 reply may ask you to stop. Read it before you write again.');
+});

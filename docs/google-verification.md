@@ -29,7 +29,7 @@ The goal is to move the app to **In production** and pass Google's check for its
 > Citebase helps users ask websites that AI assistants cite to mention their business. The user can review and edit each outreach email in Citebase. Citebase sends that single approved email only when the user presses Send, from the user's own Gmail. Citebase cannot read, search or delete mail. Send-only is the narrowest scope that lets the email come from the user's own address.
 
 **`https://www.googleapis.com/auth/drive.file`** (Export to Google Sheets and Google Docs; **non-sensitive**, no review needed)
-> Citebase copies the user's own project report (searches, AI visits, rankings, AI answers, link prospects and action plan) into one Google Sheet it creates in their Drive, and updates that same sheet on later exports. It can only open files it created, never anything else in the user's Drive.
+> Citebase copies the user's own project report (searches, AI visits, rankings, AI answers, link prospects and action plan) into one Google Sheet it creates in their Drive, and updates that same sheet on later exports. Email addresses of contacts are left out unless the user ticks a box for that export. It also copies a draft the user chooses into a Google Doc it creates, and reads that same doc back when the user asks for it. It can only open files it created, never anything else in the user's Drive.
 > When the user clicks Open in Google Docs on one of their drafts, Citebase creates a Google Doc with that draft, and later reads that same doc back when they click Bring back edits; it cannot see or open any other file in their Drive.
 
 **`https://www.googleapis.com/auth/business.manage`** (Google Business Profile, for local businesses)

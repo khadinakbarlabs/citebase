@@ -22,10 +22,12 @@ from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.server.transport_security import TransportSecuritySettings  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
-from pydantic import Field, StrictBool  # noqa: E402
+from pydantic import Field, StrictBool, ValidationError  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from starlette.responses import JSONResponse, PlainTextResponse  # noqa: E402
 
+import correct_shapes  # noqa: E402
+import customer_files  # noqa: E402
 import history as hist  # noqa: E402
 import models as m  # noqa: E402
 import project_api
@@ -36,7 +38,7 @@ import runner  # noqa: E402
 import site_address  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.20"
+VERSION = "0.5.21"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -126,16 +128,17 @@ TOOL_TEXT = {
         "Project pages, briefs and actions",
         "Work on pages and to-dos for a saved project: actions_list, action_save, action_recheck, brief_get, "
         "brief_save, page_inspect, content_drafts_list, content_draft_save, doc_draft_get, doc_link_save, "
-        "doc_import_save, offers_list, offer_dismiss and offer_measure_record. Use when fixing or writing a page. "
+        "doc_import_save, doc_put_back, offers_list, offer_dismiss and offer_measure_record. Use when fixing or writing a page. "
         "Not a publisher: nothing goes live without the user's yes. Returns the project, operation and result. "
         "No Citebase fee."),
     "project_outreach": (
         "Project links, mentions and outreach",
         "Off-page work for a saved project: sources_list, outreach_queue (each session), outreach_settings, "
         "link_check, dnc_save, citation_contact, citation_prospect_save, prospects_list, prospect_save, draft_save, "
-        "draft_approve, outreach_prepare, outreach_claim, outreach_finish, outreach_status, replies_to_check, "
-        "replies_import, outlook_replies_save. Use for links and mentions. Not a sender: the user's mail app sends "
-        "after a yes. Returns the project, operation and result. No Citebase fee."),
+        "draft_approve, contact_confirm, outreach_prepare, claim, finish, status, release (it did not go out) and "
+        "undo, replies_to_check, replies_import, reply_decide, outlook_replies_save. Use for links. "
+        "Not a sender: the user's mail app sends after a yes. Returns the project, operation and result. "
+        "No Citebase fee."),
     "get_playbook": (
         "Read guidelines",
         "Read Citebase's step-by-step guidelines for getting a brand recommended by AI assistants: workflows (start, "
@@ -234,6 +237,11 @@ def setup_logging() -> None:
     log.propagate = False
 
 
+def given(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The arguments that were sent: the ones left out arrive empty."""
+    return {name: value for name, value in arguments.items() if value is not None}
+
+
 def friendly(fn):
     """Shows the user-facing message of expected problems to the AI, and logs one safe line per call.
 
@@ -257,9 +265,10 @@ def friendly(fn):
                     result = await fn(*args, **kwargs)
                 ok = True
                 return result
-            except ValueError as err:
-                kind = "bad_input"
-                raise ToolError(str(err)) from err
+            except (ValueError, *correct_shapes.FAULTS) as err:
+                kind = "bad_input" if isinstance(err, ValueError) else type(err).__name__
+                said = correct_shapes.explain(name, given(kwargs), err) if correct_shapes.is_fault(err) else str(err)
+                raise ToolError(said) from err
             except Exception as err:
                 kind = type(err).__name__
                 raise
@@ -273,9 +282,10 @@ def friendly(fn):
                 result = fn(*args, **kwargs)
                 ok = True
                 return result
-            except ValueError as err:
-                kind = "bad_input"
-                raise ToolError(str(err)) from err
+            except (ValueError, *correct_shapes.FAULTS) as err:
+                kind = "bad_input" if isinstance(err, ValueError) else type(err).__name__
+                said = correct_shapes.explain(name, given(kwargs), err) if correct_shapes.is_fault(err) else str(err)
+                raise ToolError(said) from err
             except Exception as err:
                 kind = type(err).__name__
                 raise
@@ -288,8 +298,21 @@ def dump(items, *, exclude_none: bool = True) -> list[dict[str, Any]] | None:
     return None if items is None else [i.model_dump(exclude_none=exclude_none) for i in items]
 
 
+class PlainServer(MCPServer):
+    """Says what is wrong with a call in plain words, where the library would print its own check of the arguments."""
+
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as err:
+            if not isinstance(err.__cause__, ValidationError):
+                raise
+            errors = err.__cause__.errors(include_url=False)
+            raise ToolError(correct_shapes.explain_arguments(name, arguments, errors)) from None
+
+
 def build_server() -> MCPServer:
-    mcp = MCPServer("citebase", title="Citebase: get cited by AI", version=VERSION, instructions=INSTRUCTIONS,
+    mcp = PlainServer("citebase", title="Citebase: get cited by AI", version=VERSION, instructions=INSTRUCTIONS,
                     website_url="https://apify.com/khadinakbar/citebase")
 
     def tool(name: str, annotations: ToolAnnotations):
@@ -463,10 +486,10 @@ def build_server() -> MCPServer:
                 "Lines pasted from the website's own access log (combined format, a few days is enough), to see "
                 "which AI bots read the site and whether any are refused. Only counts are kept: no addresses, no "
                 "raw lines. Defaults to none. NOT a file path or a URL."))] = None,
-            traffic: Annotated[Optional[list[dict[str, Any]]], Field(max_length=5000, description=(
+            traffic: Annotated[Optional[list[dict[str, Any]]], Field(max_length=customer_files.MAX_ROWS, description=(
                 "Rows from the user's analytics export, each with a source and a visit count, for example "
                 "[{\"Session source\": \"chatgpt.com\", \"Sessions\": 40, \"Date\": \"20261101\"}]. Shows "
-                "the visits AI assistants sent. Up to 5,000 rows. Defaults to none."))] = None,
+                "the visits AI assistants sent. Up to 100,000 rows. Defaults to none."))] = None,
             traffic_csv: Annotated[Optional[str], Field(max_length=1_500_000, description=(
                 "The same analytics export pasted as CSV text with its header row, instead of traffic rows. "
                 "Defaults to none. NOT a file path or a URL."))] = None,
@@ -479,6 +502,10 @@ def build_server() -> MCPServer:
                 "row. Shows which questions people search, where the site is seen but rarely clicked, and which "
                 "searches to test in AI assistants. Only short summaries are kept. Defaults to none. NOT a file path "
                 "or a URL."))] = None,
+            file_style: Annotated[Optional[m.FileStyle], Field(description=(
+                "Only after save_results asked how a file writes its numbers or dates: the user's answer, for example "
+                "{\"decimal\": \"comma\"} or {\"dates\": \"day first\"}. Send it with the same file. Defaults to none: "
+                "Citebase works it out. NOT a guess."))] = None,
             fact_checks: Annotated[Optional[m.FactChecks], Field(description=(
                 "Save source-backed claim reviews as a separate update, for example with snapshot 'baseline'. "
                 "Read answer_review first and verify each claim using reliable sources. Defaults to none."))] = None,
@@ -494,7 +521,8 @@ def build_server() -> MCPServer:
         return m.SaveResult(**await runner.save(project, dump(runs), dump(panel), dump(experiments), brand_dict, audit,
                                                 replace, append, settings_dict, dump(todo), server_log, traffic,
                                                 traffic_csv, dump(ranks, exclude_none=False), check_only, gsc_csv,
-                                                fact_checks.model_dump() if fact_checks else None, create_only))
+                                                fact_checks.model_dump() if fact_checks else None, create_only,
+                                                file_style.model_dump(exclude_none=True) if file_style else None))
 
     @tool("get_history", READ_ONLY)
     @friendly

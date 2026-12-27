@@ -36,12 +36,6 @@ test('errors need action and point to Reconnect Shopify; loading is Checking', (
   assert.equal(ui.status(null).tone, 'checking');
 });
 
-test('send result notes are plain and honest about the activity record', () => {
-  assert.equal(ui.sentNote({already: true}), 'Already sent earlier. Nothing changed.');
-  assert.match(ui.sentNote({kind: 'product', handle: 'blue-shirt'}), /^Sent\. Product “blue-shirt”/);
-  assert.match(ui.sentNote({kind: 'page', handle: 'about', activity_saved: false}), /mark it done in To-do/);
-});
-
 test('the Connections page has a Shopify card in Live connections', () => {
   const page = readFileSync(join(__dirname, '../../site/app/connections.js'), 'utf8');
   assert.match(page, /key: 'shopify', name: 'Shopify'/);

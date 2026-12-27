@@ -159,6 +159,12 @@ CANNOT_READ_DATASET = ("Citebase could not read the results '{id}' from your Api
                        "id from the finished run, or pass the result items themselves as `items` instead.")
 
 
+def why_not(err: Exception) -> str:
+    status = getattr(err, "status_code", None)
+    return ("no such dataset" if status == 404 else "this sign-in may not read it" if status in (401, 403)
+            else "Apify did not hand it over, so try again in a minute")
+
+
 def clean_dataset_id(value: Any) -> str:
     """A dataset id as Apify prints it, for example 'aBcD1234efGh5678'. Raises ValueError for anything else,
     so text from a web page can never be turned into a request path."""
@@ -342,7 +348,7 @@ class ApifyBackend:
         try:
             page = await self.client.dataset(dataset_id).list_items(limit=limit, clean=True)
         except Exception as err:  # not found, no permission, network: all need the same advice
-            raise ValueError(CANNOT_READ_DATASET.format(id=dataset_id, why=type(err).__name__)) from err
+            raise ValueError(CANNOT_READ_DATASET.format(id=dataset_id, why=why_not(err))) from err
         if page is None:
             raise ValueError(CANNOT_READ_DATASET.format(id=dataset_id, why="no such dataset"))
         return list(page.items)

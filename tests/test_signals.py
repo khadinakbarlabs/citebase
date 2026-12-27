@@ -209,9 +209,9 @@ class TrafficTests(unittest.TestCase):
                 signals.parse_traffic_csv(bad)
 
     def test_months_are_read_from_the_usual_date_shapes(self):
-        for value in ("2026-11-03", "20261103", "2026-11", "202611", "Nov 2026", "November 2026", "11/03/2026"):
-            self.assertEqual(signals._month(value), "2026-11", value)
-        self.assertEqual(signals._month("soon"), "")
+        for value in ("2026-11-03", "20261103", "2026-11", "202611", "Nov 2026", "November 2026", "11/13/2026"):
+            rows = [{"source": "chatgpt.com", "sessions": 1, "date": value}, {"source": "google", "sessions": 1, "date": "soon"}]
+            self.assertEqual([m["month"] for m in signals.summarise_traffic(rows)["by_month"]], ["2026-11"], value)
 
 
 # ---------------------------------------------------------------- saved with a project

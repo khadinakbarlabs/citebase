@@ -651,6 +651,8 @@ async def execute(project, operation, data, *, links=False):
     slug = storage.clean_slug(project)
     be = await storage.get_backend()
     write = operation == "research_import"
+    if write:
+        work.valid_keys(data, (*FIELDS, "source", "observed_at", "run_id", "expected_revision"))
     async with history.alone(be, slug) if write else contextlib.nullcontext():  # reading waits for no save
         content = await history.load_project(slug)
         # A save operation (for example plays_import or link_check) may read research on its writable connection.

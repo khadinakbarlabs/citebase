@@ -44,11 +44,25 @@ function approvedFixes(actions,website){
   revision:a.revision,approval_revision:a.approval_revision,before_title:a.before_title||'',after_title:a.after_title||'',
   before_description:a.before_description||'',after_description:a.after_description||''}));
 }
-function pageSettings(fix){
- const seo={},openGraph={};
- if(fix.after_title){seo.title=fix.after_title;openGraph.title=fix.after_title;openGraph.titleCopied=false;}
- if(fix.after_description){seo.description=fix.after_description;openGraph.description=fix.after_description;openGraph.descriptionCopied=false;}
- return {seo,openGraph};
+const PAGE_FIELDS=[
+ {key:'search_title',kind:'title',part:'seo',name:'title',label:'Search title'},
+ {key:'shared_title',kind:'title',part:'openGraph',name:'title',label:'Title when the page is shared',optional:true},
+ {key:'search_description',kind:'description',part:'seo',name:'description',label:'Search description'},
+ {key:'shared_description',kind:'description',part:'openGraph',name:'description',label:'Description when the page is shared',optional:true}];
+const pageWords=(page,f)=>{const {part,name}=PAGE_FIELDS.find(p=>p.key===f.key);const text=page?.[part]?.[name];return typeof text==='string'?text:'';};
+// What an approved fix would write. Words for sharing follow the search words by themselves, unless the page has its own.
+function pageFields(fix,page){
+ return PAGE_FIELDS.filter(f=>fix['after_'+f.kind]&&!(f.optional&&(page.openGraph?.[f.name+'Copied']!==false||!pageWords(page,f))))
+  .map(({key,kind,label,optional})=>({key,kind,label,...(optional?{optional}:{}),now:pageWords(page,{key}),next:fix['after_'+kind]}));
+}
+// The settings to save: only the words that change.
+function pageSettings(fields){
+ const body={};
+ for(const f of fields){
+  const {part,name}=PAGE_FIELDS.find(p=>p.key===f.key);
+  body[part]={...body[part],[name]:f.next,...(part==='openGraph'?{[name+'Copied']:false}:{})};
+ }
+ return body;
 }
 
 /* ---------- articles ---------- */
@@ -130,4 +144,4 @@ function blogCollections(collections){
   .map(c=>({id:c.id,label:String(c.displayName||c.slug||c.id).slice(0,120)}));
 }
 
-module.exports={hostOf,matchSites,pagePath,findPage,approvedFixes,pageSettings,slugify,cleanArticle,versionOf,markdownToHtml,mapFields,blogCollections};
+module.exports={hostOf,matchSites,pagePath,findPage,approvedFixes,pageWords,pageFields,pageSettings,slugify,cleanArticle,versionOf,markdownToHtml,mapFields,blogCollections};

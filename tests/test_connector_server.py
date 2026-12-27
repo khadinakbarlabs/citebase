@@ -193,7 +193,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200, res.text)
         res = self.post_run({"tool": "save_results", "arguments": {"project": "flag-test", "runs": runs, "replace": "false"}})
         self.assertEqual(res.status_code, 400)
-        self.assertIn("real boolean", res.json()["error"])
+        self.assertEqual(res.json()["error"], "'replace' must be true or false, but it is text. Example: {\"replace\": true}")
 
     def test_run_endpoint_refuses_private_audit(self):
         res = self.post_run({"tool": "audit_site", "arguments": {"url": "http://127.0.0.1:9/"}})

@@ -1,10 +1,13 @@
 'use strict';
 // Shopify Admin GraphQL calls Citebase makes: find a page by its public address, set its SEO
 // title and meta description, list blogs, create a hidden article draft, publish an article.
+const {htmlOf} = require('./draft-text');
 const VERSION = '2026-10';
 const HANDLE = /^[a-z0-9][a-z0-9_-]{0,254}$/i;
 
-class ShopifyRefusal extends Error {}
+// status 409 to 429: Shopify said no and changed nothing. 503: nobody knows.
+class ShopifyRefusal extends Error { constructor(message, status = 409) { super(message); this.status = status; } }
+const BUSY = 'Shopify is not answering. Nothing was changed. Try again in a minute.';
 
 /** One GraphQL caller bound to a store and a short-lived access token. */
 function client(shop, token, request) {
@@ -12,7 +15,9 @@ function client(shop, token, request) {
     const reply = await request('https://' + shop + '/admin/api/' + VERSION + '/graphql.json', {method: 'POST',
       headers: {'X-Shopify-Access-Token': token, 'Content-Type': 'application/json', Accept: 'application/json'},
       body: JSON.stringify({query, variables})});
-    if (!reply || reply.errors || !reply.data) throw new ShopifyRefusal('Shopify could not answer this request. Try again in a minute.');
+    const code = [].concat(reply?.errors || [])[0]?.extensions?.code;
+    if (code === 'ACCESS_DENIED') throw new ShopifyRefusal('Shopify refused access. Choose Reconnect Shopify.');
+    if (!reply || reply.errors || !reply.data) throw new ShopifyRefusal(BUSY, code === 'THROTTLED' ? 429 : 503);
     return reply.data;
   };
 }
@@ -63,28 +68,38 @@ function seoMetafields(ownerId, {title, description}) {
   return fields;
 }
 
-/** Sets only the values the approved fix gives. Returns the values Shopify now holds. */
+const SEO_LIMITS = {title: 255, description: 320};
+/** The words as Shopify keeps them: one line, and no longer than its fields. */
+const seoWords = (name, text) => oneLine(text).slice(0, SEO_LIMITS[name]);
+/** Sets only the values that are given; an empty one removes the store's own words. Returns the values Shopify now holds. */
 async function updateSeo(gql, found, change) {
   const seo = {};
-  if (oneLine(change.title)) seo.title = oneLine(change.title).slice(0, 255);
-  if (oneLine(change.description)) seo.description = oneLine(change.description).slice(0, 320);
-  if (!seo.title && !seo.description) throw new ShopifyRefusal('This fix has no new title or description to send.');
+  for (const name of ['title', 'description']) if (typeof change[name] === 'string') seo[name] = seoWords(name, change[name]);
+  const saved = values => ({title: values?.title || '', description: values?.description || ''});
   if (found.kind === 'product') {
     const data = await gql('mutation($product: ProductUpdateInput!) { productUpdate(product: $product) { product { id seo { title description } } userErrors { field message } } }',
       {product: {id: found.id, seo}});
-    return refused(data.productUpdate).product.seo;
+    return saved(refused(data.productUpdate).product.seo);
   }
   if (found.kind === 'collection') {
     const data = await gql('mutation($collection: CollectionUpdateInput!) { collectionUpdate(collection: $collection) { collection { id seo { title description } } userErrors { field message } } }',
       {collection: {id: found.id, seo}});
-    return refused(data.collectionUpdate).collection.seo;
+    return saved(refused(data.collectionUpdate).collection.seo);
   }
-  // Pages keep their search title and description in the "global" metafields Shopify's admin edits.
-  const data = await gql('mutation($fields: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $fields) { metafields { key value } userErrors { field message } } }',
-    {fields: seoMetafields(found.id, seo)});
-  const saved = refused(data.metafieldsSet).metafields || [];
-  const value = key => (saved.find(m => m.key === key) || {}).value;
-  return {title: value('title_tag') || found.seo.title, description: value('description_tag') || found.seo.description};
+  // Pages keep their search title and description in the "global" metafields Shopify's admin edits. A metafield cannot be empty.
+  const now = {...found.seo}, fields = seoMetafields(found.id, seo);
+  if (fields.length) {
+    const data = await gql('mutation($fields: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $fields) { metafields { key value } userErrors { field message } } }', {fields});
+    for (const field of refused(data.metafieldsSet).metafields || []) now[field.key === 'title_tag' ? 'title' : 'description'] = field.value;
+  }
+  const emptied = ['title', 'description'].filter(name => seo[name] === '');
+  if (emptied.length) {
+    const data = await gql('mutation($fields: [MetafieldIdentifierInput!]!) { metafieldsDelete(metafields: $fields) { deletedMetafields { key } userErrors { field message } } }',
+      {fields: emptied.map(name => ({ownerId: found.id, namespace: 'global', key: name + '_tag'}))});
+    refused(data.metafieldsDelete);
+    for (const name of emptied) now[name] = '';
+  }
+  return saved(now);
 }
 
 async function blogs(gql) {
@@ -92,35 +107,8 @@ async function blogs(gql) {
   return (data.blogs.nodes || []).map(b => ({id: b.id, title: b.title, handle: b.handle}));
 }
 
-const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-function inline(text) {
-  return escape(text)
-    .replace(/\*\*([^*]+)\*\*/g, (_, bold) => '<strong>' + bold + '</strong>')
-    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)"]+)\)/g, (_, label, href) => '<a href="' + href + '">' + label + '</a>');
-}
-/** Plain text or simple Markdown → safe HTML. Any HTML typed in is shown as text, never run. */
-function toHtml(text) {
-  const out = [];
-  let list = null, para = [];
-  const flushPara = () => { if (para.length) out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; };
-  const flushList = () => { if (list) out.push('<' + list.tag + '>' + list.items.map(i => '<li>' + inline(i) + '</li>').join('') + '</' + list.tag + '>'); list = null; };
-  for (const raw of String(text).replace(/\r\n?/g, '\n').split('\n')) {
-    const line = raw.trim();
-    const heading = /^(#{1,4})\s+(.+)$/.exec(line), bullet = /^[-*]\s+(.+)$/.exec(line), numbered = /^\d+[.)]\s+(.+)$/.exec(line);
-    if (!line) { flushPara(); flushList(); continue; }
-    if (heading) { flushPara(); flushList(); const level = Math.min(heading[1].length + 1, 4); out.push('<h' + level + '>' + inline(heading[2]) + '</h' + level + '>'); continue; }
-    if (bullet || numbered) {
-      flushPara();
-      const tag = bullet ? 'ul' : 'ol';
-      if (!list || list.tag !== tag) { flushList(); list = {tag, items: []}; }
-      list.items.push((bullet || numbered)[1]);
-      continue;
-    }
-    flushList(); para.push(line);
-  }
-  flushPara(); flushList();
-  return out.join('\n');
-}
+/** Plain text or simple Markdown → safe HTML, the same way a draft goes to Google Docs. Any HTML typed in is shown as text, never run. */
+const toHtml = text => htmlOf(String(text));
 
 /** Creates the article hidden from shoppers. Publishing is a separate, approved step. */
 async function createDraft(gql, draft) {
@@ -134,10 +122,20 @@ async function createDraft(gql, draft) {
   return refused(data.articleCreate).article;
 }
 
+const ARTICLE_NOW = 'id handle title isPublished createdAt blog { id title handle }';
+/** The article as the store holds it now, or null when it is gone. */
+async function article(gql, id) {
+  return (await gql('query($id: ID!) { article(id: $id) { ' + ARTICLE_NOW + ' } }', {id})).article || null;
+}
+/** The newest articles of the store, to find one whose answer got lost. */
+async function newestArticles(gql) {
+  return (await gql('{ articles(first: 20, sortKey: UPDATED_AT, reverse: true) { nodes { ' + ARTICLE_NOW + ' body } } }')).articles.nodes || [];
+}
+
 async function publish(gql, id) {
   const data = await gql('mutation($id: ID!, $article: ArticleUpdateInput!) { articleUpdate(id: $id, article: $article) { article { id handle isPublished blog { handle } } userErrors { field message } } }',
     {id, article: {isPublished: true}});
   return refused(data.articleUpdate).article;
 }
 
-module.exports = {VERSION, ShopifyRefusal, client, target, resolve, updateSeo, blogs, toHtml, createDraft, publish};
+module.exports = {VERSION, ShopifyRefusal, client, target, resolve, updateSeo, seoWords, blogs, toHtml, createDraft, article, newestArticles, publish};

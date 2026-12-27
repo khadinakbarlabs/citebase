@@ -161,7 +161,7 @@ class RoundTrip(Backup):
         self.assertEqual((await self.ask("get_history", {"project": "shop"}))["snapshots"][-1]["snapshot"], "fourth")
         state = await self.work("onboarding_get")
         await self.work("onboarding_save", step="terms", revision=state["revision"], terms=["plant shop"], manage=True)
-        with self.assertRaisesRegex(ValueError, "already has a mail handoff"):  # never the same email twice
+        with self.assertRaisesRegex(ValueError, "handed to your mail before"):  # never the same email twice
             await self.work("outreach_claim", prospectId=people["sam"]["id"], confirm=True, **versions["sam"])
         with self.assertRaisesRegex(ValueError, "approve"):
             await self.work("outreach_claim", prospectId=people["ned"]["id"], confirm=True, **versions["ned"])

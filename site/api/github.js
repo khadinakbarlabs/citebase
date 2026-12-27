@@ -8,6 +8,7 @@ const auth = require('./_lib/github-auth');
 const changes = require('./_lib/github-changes');
 const repoSteps = require('./_lib/github-publish');
 const signIn = require('./_lib/connect-return');
+const outside = require('./_lib/live-page');
 
 const MAX_BODY = 1536 * 1024;
 const RUN = 'https://khadinakbar--citebase.apify.actor/run';
@@ -23,11 +24,11 @@ function bodyOf(req) {
 }
 
 /** Plain summary of a plan for the review dialog. */
-function review(plan, text) {
+function review(plan, text, waiting) {
   return {plan: plan.digest, repo: plan.repo.full_name, branch: plan.branch, root: plan.root,
     files: plan.files.map(f => ({path: f.path, change: f.change, kind: f.kind || 'fix', note: f.note, bytes: Buffer.byteLength(f.content)})),
     applied: plan.applied.map(({action_id, title, page_url, field, path, before, after}) => ({action_id, title, page_url, field, path, before, after})),
-    skipped: plan.skipped, errors: plan.errors, title: text.title, body: text.body};
+    skipped: plan.skipped, waiting, errors: plan.errors, title: text.title, body: text.body};
 }
 
 module.exports = async function githubHandler(req, res) {
@@ -60,7 +61,7 @@ module.exports = async function githubHandler(req, res) {
     if (!site) return stop('failed', 409, {error: 'Save the project website first.'});
     const binding = store.id + '|' + project + '|github';
     const record = base + 'oauth.github.' + project + '.repo';
-    const prIndex = base + 'p.' + project + '.github-prs';
+    const book = repoSteps.ledger(api, base, project);
     const load = async () => { const stored = await api(record); try { return stored?.ciphertext ? auth.crypt(cfg.key, binding, stored.ciphertext, true) : null; } catch { return null; } };
     const save = value => api(record, {method: 'PUT', body: {ciphertext: auth.crypt(cfg.key, binding, value)}});
 
@@ -83,7 +84,7 @@ module.exports = async function githubHandler(req, res) {
     }
     const conn = await load();
     if (body.action === 'status') {
-      const pulls = (await api(prIndex))?.items || [];
+      const pulls = (await book.read()).items;
       return json(200, {configured: true, connected: Boolean(conn?.access), login: conn?.login || null,
         repo: conn?.repo?.full_name || null, pulls: pulls.slice(0, 5)});
     }
@@ -100,7 +101,7 @@ module.exports = async function githubHandler(req, res) {
       const found = await repoSteps.listRepos(gh, cfg.appId);
       let installUrl = null;
       try { installUrl = 'https://github.com/apps/' + await auth.appSlug(cfg) + '/installations/new'; } catch { installUrl = null; }
-      return json(200, {installed: found.installed, install_url: installUrl, suggested: repoSteps.suggest(found.repos, site),
+      return json(200, {installed: found.installed, not_shown: found.not_shown, install_url: installUrl, suggested: repoSteps.suggest(found.repos, site),
         selected: live.conn.repo?.id || null, repos: found.repos.map(({id, full_name, private: hidden, can_write}) => ({id, full_name, private: hidden, can_write}))});
     }
     if (body.action === 'select') {
@@ -112,12 +113,7 @@ module.exports = async function githubHandler(req, res) {
       return json(200, {repo: repo.full_name});
     }
     if (body.action === 'pulls') {
-      const items = (await api(prIndex))?.items || [];
-      const fresh = await Promise.all(items.slice(0, 5).map(async item => item.status !== 'open' ? item :
-        {...item, status: await repoSteps.pullState(gh, item.repo, item.number).catch(() => item.status)}));
-      const next = [...fresh, ...items.slice(5)];
-      if (JSON.stringify(next) !== JSON.stringify(items)) await api(prIndex, {method: 'PUT', body: {items: next}});
-      return json(200, {pulls: fresh});
+      return json(200, {pulls: (await repoSteps.refresh(gh, book, (_, i) => i < 5)).slice(0, 5)});
     }
     if (!['preview', 'publish'].includes(body.action)) return json(400, {error: 'Unknown action.'});
     if (!live.conn.repo) return json(409, {error: 'Choose the repository that holds your website first.'});
@@ -125,46 +121,57 @@ module.exports = async function githubHandler(req, res) {
     const credential = 'Bearer ' + access;
     const work = async (operation, data) => {
       const reply = await auth.request(RUN, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Apify-Authorization': credential,
-        'X-Citebase-Authorization': credential}, body: JSON.stringify({tool: 'project_work', arguments: {project, operation, data}})});
+        'X-Citebase-Authorization': credential}, body: JSON.stringify({tool: 'project_work', arguments: {project, operation, data}})})
+        .catch(() => { throw outside.busy('Citebase'); });
       if (reply?.ok !== true || !reply.result?.result) throw new repoSteps.PlanError('Citebase could not read this project’s approved fixes.', 502);
       return reply.result.result;
     };
-    const {actions} = await work('actions_list', {});
-    const plan = await repoSteps.buildPlan(gh, {repo: live.conn.repo, site, actions, files: body.files});
+    // Saves an opened pull request and notes it on each fixed action. The outcome field keeps the action approved.
+    const keep = async (entry, actions) => {
+      let saved = await outside.after(() => book.add(entry));
+      for (const id of entry.actions) {
+        const item = actions.find(a => a.id === id), note = 'Pull request opened on GitHub: ' + entry.url;
+        if (!item || String(item.outcome || '').includes(note)) continue;
+        saved = await outside.after(() => work('action_save', {id, expected_revision: item.revision, outcome: ((item.outcome ? item.outcome + '\n' : '') + note).slice(-2000)})) && saved;
+      }
+      return saved;
+    };
+    let {actions} = await work('actions_list', {});
+    const {sending} = await book.read(), arrived = sending && await repoSteps.settle(gh, book, sending);
+    if (arrived) { await keep(arrived, actions); ({actions} = await work('actions_list', {})); }
+    // A fix that waits in an open pull request is not sent a second time. A merged or closed one may go again.
+    const waiting = repoSteps.waitingIn(await repoSteps.refresh(gh, book, item => item.repo === live.conn.repo.full_name), live.conn.repo.full_name, actions, site);
+    const left = actions.filter(a => !waiting.some(w => w.action_id === a.id));
+    const plan = await repoSteps.buildPlan(gh, {repo: live.conn.repo, site, actions: left, files: body.files});
     const day = new Date().toISOString().slice(0, 10);
     const text = changes.prText(plan, {login: live.conn.login, site, day});
-    if (body.action === 'preview') return json(200, review(plan, text));
+    if (body.action === 'preview') return json(200, {...review(plan, text, waiting), ...(arrived ? {arrived: {number: arrived.number, url: arrived.url}} : {})});
 
     // Publishing needs an explicit yes for the exact plan the person reviewed.
     if (body.confirm !== true || body.plan !== plan.digest) {
-      return json(409, {error: 'Something changed since you reviewed this. Review the changes again before publishing.', review: review(plan, text)});
+      return json(409, {error: 'Something changed since you reviewed this. Review the changes again before publishing.', review: review(plan, text, waiting)});
     }
     if (plan.errors.length || !plan.files.length) return json(409, {error: plan.files.length ? 'Fix the listed problems first.' : 'There is nothing new to publish.'});
     const branchName = 'citebase/seo-' + day.replace(/-/g, '') + '-' + crypto.randomBytes(3).toString('hex');
     if (branchName === plan.branch) throw new repoSteps.PlanError('Branch clash');
-    const pr = await repoSteps.publish(gh, plan, {...text, branchName});
-    const entry = {number: pr.number, url: pr.url, repo: plan.repo.full_name, branch: branchName, opened_at: new Date().toISOString(),
+    const entry = {number: null, url: null, repo: plan.repo.full_name, branch: branchName, opened_at: new Date().toISOString(),
       files: plan.files.map(f => f.path).slice(0, 25), actions: [...new Set(plan.applied.map(a => a.action_id))], status: 'open', plan: plan.digest};
-    let saved = true;
-    try {
-      await api(base + 'p.' + project + '.github-pr.' + branchName.split('/')[1], {method: 'PUT', body: entry});
-      const prior = (await api(prIndex))?.items || [];
-      await api(prIndex, {method: 'PUT', body: {items: [entry, ...prior].slice(0, 20)}});
-    } catch { saved = false; }
-    // Note the pull request on each fixed action. The outcome field keeps the action approved.
-    for (const id of entry.actions) {
-      const item = actions.find(a => a.id === id);
-      const note = 'Pull request opened on GitHub: ' + pr.url;
-      await work('action_save', {id, expected_revision: item.revision, outcome: ((item.outcome ? item.outcome + '\n' : '') + note).slice(-2000)})
-        .catch(() => { saved = false; });
-    }
+    // Noted before it is handed over, so one without an answer is looked for before anything is sent again.
+    const pr = await repoSteps.publish(gh, plan, {...text, branchName, note: () => book.note(entry)}).catch(async error => {
+      await outside.after(() => book.note(error.more?.lost ? {...entry, lost: true} : null));
+      throw error;
+    });
+    const saved = await keep({...entry, number: pr.number, url: pr.url}, actions);
     return json(200, {status: 'opened', url: pr.url, number: pr.number, branch: branchName, saved});
   } catch (error) {
     if (callback) return visit.fail(error);
     if (error?.store) return json(error.status, {error: error.message, store: error.store});
-    if (error instanceof auth.GitHubError && error.status === 401) return json(401, {error: 'Reconnect GitHub to continue.', reconnect: true});
+    if (error instanceof auth.GitHubError && error.status === 401) return json(401, {error: 'Your GitHub sign-in ended. Sign in to GitHub again: choose Reconnect GitHub in Connections.', reconnect: true});
     if (error instanceof repoSteps.PlanError) return json(error.status, {error: error.message});
     if (error instanceof SyntaxError) return json(400, {error: 'Send the request as JSON.'});
-    return json(400, {error: 'Could not confirm this GitHub step. Check your repository on GitHub before trying again.'});
+    if (error instanceof outside.Halt) return json(error.status, {error: error.message, ...error.more});
+    if (error instanceof auth.GitHubError && outside.refused(error) && error.status !== 429) return json(409, {error: 'GitHub did not accept this. Nothing was changed.'});
+    const busy = outside.busy('GitHub');
+    return json(busy.status, {error: busy.message});
   }
 };

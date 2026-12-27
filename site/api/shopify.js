@@ -6,11 +6,14 @@ const {projectStorage, apifyStorage, NOT_RESTRICTED} = require('./actor');
 const auth = require('./_lib/shopify-auth');
 const admin = require('./_lib/shopify-admin');
 const signIn = require('./_lib/connect-return');
+const live = require('./_lib/live-page');
+const {createHash} = require('node:crypto');
 
 const ACTOR = 'https://khadinakbar--citebase.apify.actor/run';
 const PROJECT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 const ACTION_ID = /^(?:act|legacy)-[0-9a-f]{32}$/;
 const ARTICLE = /^shopify-article\/(\d{1,20})$/;
+const ARTICLE_ID = /^gid:\/\/shopify\/Article\/(\d{1,20})$/;
 const MAX_BODY = 262144;
 
 class Refusal extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -66,7 +69,7 @@ async function projectContext(access, project, env) {
   const base = 'key-value-stores/' + store.id + '/records/';
   const binding = store.id + '|' + project + '|shopify';
   const record = base + 'oauth.shopify.' + project + '.store';
-  return {api, base, binding, project,
+  return {api, base, binding, project, sends: live.records(api, base, project, 'shopify'),
     save: value => api(record, {method: 'PUT', body: {ciphertext: auth.crypt(env.key, binding, value)}}),
     load: async () => { const s = await api(record); try { return s?.ciphertext ? auth.crypt(env.key, binding, s.ciphertext, true) : null; } catch { return null; } }};
 }
@@ -125,7 +128,8 @@ function projectWork(access, project) {
   return async (operation, data) => {
     const credential = 'Bearer ' + access;
     const reply = await request(ACTOR, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Apify-Authorization': credential,
-      'X-Citebase-Authorization': credential}, body: JSON.stringify({tool: 'project_work', arguments: {project, operation, data}})});
+      'X-Citebase-Authorization': credential}, body: JSON.stringify({tool: 'project_work', arguments: {project, operation, data}})})
+      .catch(() => { throw live.busy('Citebase'); });
     if (reply.ok !== true || !reply.result?.result) throw new Refusal(409, 'Could not read this project’s actions. Reload and try again.');
     return reply.result.result;
   };
@@ -144,69 +148,119 @@ function sorted(actions) {
   return {fixes: fixes.filter(f => f.kind), other_fixes: fixes.filter(f => !f.kind).length, articles};
 }
 
+function allowed(action) {
+  if (!action || !approved(action)) throw new Refusal(409, 'Approve this item in To-do first. Citebase sends only what you approve.');
+  return action;
+}
 function findAction(actions, body) {
   if (!ACTION_ID.test(body.action_id || '') || !Number.isInteger(body.revision)) throw new Refusal(400, 'Choose an item from the list.');
   const action = (actions || []).find(a => a.id === body.action_id);
   if (!action || action.revision !== body.revision) throw new Refusal(409, 'This item changed since you opened the list. Review it again.');
-  if (!approved(action)) throw new Refusal(409, 'Approve this item in Actions first. Citebase sends only what you approve.');
-  return action;
+  return allowed(action);
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = live.today;
 function field(value, max, required) {
   if (value == null || value === '') { if (required) throw new Refusal(400, 'Fill in the title and the article text.'); return ''; }
   if (typeof value !== 'string' || value.length > max) throw new Refusal(400, 'One of the fields is too long.');
   return value.trim();
 }
 
-async function sendFix(ctx, shop, gql, work, body) {
-  const action = findAction((await work('actions_list', {})).actions, body);
-  const where = admin.target(action.page_url);
-  if (!where) throw new Refusal(400, 'Citebase can update product, collection and page addresses only.');
-  const receiptKey = ctx.base + 'p.' + ctx.project + '.shopify.fix.' + action.id + '.' + action.revision;
-  if (await ctx.api(receiptKey)) return {sent: true, already: true, kind: where.kind, handle: where.handle};
-  const found = await admin.resolve(gql, where);
-  if (!found) throw new Refusal(404, 'Your Shopify store has no ' + where.kind + ' called “' + where.handle + '”. Check the page address in this action.');
-  const now = await admin.updateSeo(gql, found, {title: action.after_title, description: action.after_description});
-  await ctx.api(receiptKey, {method: 'PUT', body: {provider: 'shopify', shop, action_id: action.id, revision: action.revision,
-    kind: found.kind, handle: found.handle, resource: found.id, before: found.seo, after: now, sent_at: new Date().toISOString()}});
-  const outcome = 'Sent to Shopify (' + shop + ') on ' + today() + ': new search title and description for ' + found.kind + ' “' + found.handle + '”.';
-  let activitySaved = true;
-  try { await work('action_save', {id: action.id, expected_revision: action.revision, status: 'done', outcome}); } catch { activitySaved = false; }
-  return {sent: true, kind: found.kind, handle: found.handle, now, activity_saved: activitySaved};
+const LABEL = {search_title: 'Search title', search_description: 'Search description'};
+const nameOf = key => key === 'search_title' ? 'title' : 'description';
+const seoNow = found => ({search_title: found.seo.title, search_description: found.seo.description});
+function shared(ctx, gql, work) {
+  // Writes only the fields that change and answers with what the store holds then.
+  const write = found => async fields => seoNow({seo: await admin.updateSeo(gql, found, Object.fromEntries(fields.map(f => [nameOf(f.key), f.next])))});
+  return {base: {app: 'Shopify', records: ctx.sends, work}, write};
+}
+async function fixStep(ctx, shop, gql, work, body, send) {
+  if (!ACTION_ID.test(body.action_id || '')) throw new Refusal(400, 'Choose an item from the list.');
+  const item = allowed(((await work('actions_list', {})).actions || []).find(a => a.id === body.action_id));
+  const where = admin.target(item.page_url);
+  if (!where || !(item.after_title || item.after_description)) throw new Refusal(400, 'Citebase can update product, collection and page addresses only.');
+  const [found, receipt] = await Promise.all([admin.resolve(gql, where), ctx.sends.receipt(item.id)]);
+  if (!found) throw new Refusal(404, 'Your Shopify store has no ' + where.kind + ' called “' + where.handle + '”. Check the page address in this to-do.');
+  const now = seoNow(found), {base, write} = shared(ctx, gql, work);
+  const fields = Object.keys(LABEL).filter(key => item['after_' + nameOf(key)]).map(key => ({key, kind: nameOf(key), label: LABEL[key], now: now[key], next: admin.seoWords(nameOf(key), item['after_' + nameOf(key)])}));
+  // A product without a search title of its own shows its name there.
+  return live.fix({...base, item, receipt, fields, old: now, live: true, shown: {title: found.seo.title || found.title, description: found.seo.description || undefined}, write: write(found),
+    extra: {provider: 'shopify', shop, title: item.title, target: where, shown: {item: found.kind, handle: found.handle}}}, body, send);
+}
+async function undoStep(ctx, shop, gql, work, body, send) {
+  if (!ACTION_ID.test(body.action_id || '')) throw new Refusal(400, 'Choose an item from the list.');
+  const receipt = await ctx.sends.receipt(body.action_id);
+  live.canUndo('Shopify', receipt);
+  if (receipt.shop !== shop) throw new Refusal(409, 'This change was made in ' + receipt.shop + '. Connect that store to undo it.');
+  const found = await admin.resolve(gql, receipt.target), {base, write} = shared(ctx, gql, work);
+  return live.undo({...base, receipt, page: found && {live: true, now: seoNow(found)}, write: found && write(found)}, body, send);
+}
+/** Sent fixes whose old words Citebase can put back, for the list in Send to Shopify. */
+async function undoable(ctx) {
+  const log = await ctx.sends.log(), open = live.undoable(log);
+  return log.filter(e => e.kind === 'fix' && open[e.action_id]?.at === e.at).map(({action_id, title, item, handle, at}) => ({action_id, title, kind: item, handle, at}));
 }
 
-async function draftArticle(ctx, shop, gql, work, body) {
+async function articleStep(ctx, shop, gql, work, body, send) {
   if (!/^gid:\/\/shopify\/Blog\/\d{1,20}$/.test(body.blog_id || '')) throw new Refusal(400, 'Choose one of your Shopify blogs.');
   const draft = {blogId: body.blog_id, title: field(body.title, 255, true), body: field(body.body, 100000, true),
     summary: field(body.summary, 2000), seoTitle: field(body.seo_title, 255), seoDescription: field(body.seo_description, 320), author: field(body.author, 120)};
-  const article = await admin.createDraft(gql, draft);
-  const number = /^gid:\/\/shopify\/Article\/(\d{1,20})$/.exec(article?.id || '');
-  if (!number) throw new Refusal(502, 'Shopify did not confirm the draft. Check your Shopify blog before trying again.');
-  await ctx.api(ctx.base + 'p.' + ctx.project + '.shopify.article.' + number[1], {method: 'PUT', body: {provider: 'shopify', shop,
-    article: article.id, blog: article.blog && article.blog.handle, handle: article.handle, title: article.title, published: false, created_at: new Date().toISOString()}});
-  let activitySaved = true;
-  try {
-    await work('action_save', {title: ('Publish blog article: ' + article.title).slice(0, 200), finding_id: 'shopify-article/' + number[1],
-      evidence: 'Hidden draft created in Shopify (' + shop + ') on ' + today() + '. Read it in Shopify, then approve this action to publish it.', owner: 'you', status: 'open'});
-  } catch { activitySaved = false; }
-  return {created: true, article: article.id, handle: article.handle, blog: article.blog && article.blog.title, published: false, activity_saved: activitySaved};
+  const noteKey = ctx.base + 'p.' + ctx.project + '.shopify.article-draft.' + createHash('sha256').update(JSON.stringify([shop, draft])).digest('hex').slice(0, 32);
+  const note = value => ctx.api(noteKey, {method: 'PUT', body: value}), prior = await ctx.api(noteKey);
+  const view = article => ({article: article.id, handle: article.handle, title: article.title, blog: article.blog && article.blog.title, published: article.isPublished === true,
+    url: 'https://' + shop + '/admin/articles/' + ARTICLE_ID.exec(article.id)[1]});
+  // The receipt, and the to-do that lets the person approve publishing.
+  const keep = async article => {
+    const number = ARTICLE_ID.exec(article.id)[1];
+    await live.after(() => note({article: article.id}));
+    await live.after(() => ctx.api(ctx.base + 'p.' + ctx.project + '.shopify.article.' + number, {method: 'PUT', body: {provider: 'shopify', shop,
+      article: article.id, blog: article.blog && article.blog.handle, handle: article.handle, title: article.title, published: false, created_at: new Date().toISOString()}}));
+    const activity_saved = await live.after(() => work('action_save', {title: ('Publish blog article: ' + article.title).slice(0, 200), finding_id: 'shopify-article/' + number,
+      evidence: 'Hidden draft created in Shopify (' + shop + ') on ' + today() + '. Read it in Shopify, then approve this action to publish it.', owner: 'you', status: 'open'}));
+    return {...view(article), activity_saved};
+  };
+  const text = live.words(admin.toHtml(draft.body));
+  const {first, found, made} = await live.once({app: 'Shopify', prior, done: Boolean(prior?.article), send, again: body.again === true, note,
+    exists: () => admin.article(gql, prior.article),
+    search: async since => (await admin.newestArticles(gql)).find(a => ARTICLE_ID.test(a?.id || '') && a.blog?.id === draft.blogId && live.same(a.title, draft.title) &&
+      live.words(a.body) === text && !(Date.parse(a.createdAt) < since)),
+    make: async () => {
+      const article = await admin.createDraft(gql, draft);
+      if (!ARTICLE_ID.test(article?.id || '')) throw Error('Missing article');
+      return article;
+    }});
+  if (first) return {...view(first), duplicate: true, found: true};
+  if (found) return {...await keep(found), duplicate: true, found: true};
+  return made ? {created: true, ...await keep(made)} : {found: false};
 }
 
+function articleOf(action) {
+  const number = ARTICLE.exec(action?.finding_id || '');
+  if (!number) throw new Refusal(400, 'This to-do is not a Shopify article.');
+  return number[1];
+}
+/** Whether an article is live now: the look after a publish without an answer. */
+async function articleStatus(ctx, shop, gql, work, body) {
+  const action = ((await work('actions_list', {})).actions || []).find(a => a.id === body.action_id);
+  const article = await admin.article(gql, 'gid://shopify/Article/' + articleOf(action));
+  return {published: article?.isPublished === true, gone: !article};
+}
 async function publishArticle(ctx, shop, gql, work, body) {
-  const action = findAction((await work('actions_list', {})).actions, body);
-  const number = ARTICLE.exec(action.finding_id || '');
-  if (!number) throw new Refusal(400, 'This action is not a Shopify article.');
-  const receiptKey = ctx.base + 'p.' + ctx.project + '.shopify.article.' + number[1];
+  const action = findAction((await work('actions_list', {})).actions, body), number = articleOf(action);
+  const receiptKey = ctx.base + 'p.' + ctx.project + '.shopify.article.' + number;
   const receipt = await ctx.api(receiptKey);
   if (!receipt || receipt.shop !== shop) throw new Refusal(409, 'This article was not created by Citebase in the connected store.');
-  const article = await admin.publish(gql, 'gid://shopify/Article/' + number[1]);
-  if (!article || article.isPublished !== true) throw new Refusal(502, 'Shopify did not confirm publishing. Check the article in Shopify.');
-  await ctx.api(receiptKey, {method: 'PUT', body: {...receipt, published: true, published_at: new Date().toISOString()}});
-  let activitySaved = true;
-  try { await work('action_save', {id: action.id, expected_revision: action.revision, status: 'done', outcome: 'Published in Shopify (' + shop + ') on ' + today() + '.'}); }
-  catch { activitySaved = false; }
-  return {published: true, handle: article.handle, blog: article.blog && article.blog.handle, activity_saved: activitySaved};
+  const id = 'gid://shopify/Article/' + number, now = await admin.article(gql, id);
+  if (!now) throw new Refusal(409, 'This article is no longer in Shopify. Nothing was published.');
+  // One that is live already, for example after an answer got lost, only needs its to-do finished.
+  const article = now.isPublished === true ? now : await live.handOver('Shopify', async () => {
+    const done = await admin.publish(gql, id);
+    if (done?.isPublished !== true) throw Error('Not published');
+    return done;
+  });
+  await live.after(() => ctx.api(receiptKey, {method: 'PUT', body: {...receipt, published: true, published_at: new Date().toISOString()}}));
+  const activity_saved = await live.after(() => work('action_save', {id: action.id, expected_revision: action.revision, status: 'done', outcome: 'Published in Shopify (' + shop + ') on ' + today() + '.'}));
+  return {published: true, handle: article.handle, blog: article.blog && article.blog.handle, activity_saved};
 }
 
 async function readRequest(req) {
@@ -235,13 +289,15 @@ async function dashboard(req, res, env, send) {
   const gql = admin.client(conn.shop, await liveToken(ctx, env, conn), request);
   const work = projectWork(access, ctx.project);
   if (body.action === 'items') {
-    const [list, blogs] = await Promise.all([work('actions_list', {}), admin.blogs(gql)]);
-    return send(200, {shop: conn.shop, ...sorted(list.actions || []), blogs});
+    const [list, blogs, sent] = await Promise.all([work('actions_list', {}), admin.blogs(gql), undoable(ctx)]);
+    return send(200, {shop: conn.shop, ...sorted(list.actions || []), blogs, sent});
   }
-  const run = {send_fix: sendFix, article_draft: draftArticle, article_publish: publishArticle}[body.action];
-  if (!run) return send(400, {error: 'Unknown action.'});
-  if (body.confirm !== true) return send(400, {error: 'Confirm this change first.'});
-  return send(200, await run(ctx, conn.shop, gql, work, body));
+  // [step, does it change something]. The looks need no yes; a fix and its Undo ask for theirs next to what they show.
+  const step = {fix_look: [fixStep, false], send_fix: [fixStep, true], undo_look: [undoStep, false], undo: [undoStep, true],
+    article_find: [articleStep, false], article_draft: [articleStep, true], article_status: [articleStatus, false], article_publish: [publishArticle, true]}[body.action];
+  if (!step) return send(400, {error: 'Unknown action.'});
+  if (['article_draft', 'article_publish'].includes(body.action) && body.confirm !== true) return send(400, {error: 'Confirm this change first.'});
+  return send(200, await step[0](ctx, conn.shop, gql, work, body, step[1]));
 }
 
 module.exports = async function shopifyHandler(req, res) {
@@ -259,8 +315,11 @@ module.exports = async function shopifyHandler(req, res) {
   } catch (error) {
     if (visit) return visit.fail(error);
     if (error?.store) return send(error.status, {error: error.message, store: error.store});
+    if (error instanceof live.Halt) return send(error.status, {error: error.message, ...error.more});
     if (error instanceof Refusal || error instanceof admin.ShopifyRefusal) return send(error.status || 409, {error: error.message});
     if (error?.shopify && (error.status === 401 || error.status === 403)) return send(409, {error: 'Shopify refused access. Choose Reconnect Shopify.'});
-    return send(400, {error: 'Could not confirm this Shopify change. Check your store and the project’s Actions before trying again.'});
+    if (error?.shopify && live.refused(error) && error.status !== 429) return send(409, {error: 'Shopify did not accept this. Nothing was changed.'});
+    const busy = live.busy('Shopify');
+    return send(busy.status, {error: busy.message});
   }
 };

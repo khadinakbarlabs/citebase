@@ -12,6 +12,7 @@ import re
 from urllib.parse import urlsplit
 
 import history
+import send_log
 import storage
 import tools
 import brand_scope  # in scripts/, which `tools` above puts on the path
@@ -54,8 +55,9 @@ RAMP_DAYS = 7          # first-week ramp protects a fresh mailbox's reputation
 RAMP_START, RAMP_STEP = 5, 3
 CAP_CEILING = 50       # hard ceiling even if a user asks for more
 FOLLOW_UP_GAPS = (4, 5)  # day 4 after the first email, then 5 days after the first follow-up
-SAME_DOMAIN_DAYS = 30
-COUNT_LOST = "Citebase cannot read how many emails went out today, so it sends no more today. Send the rest tomorrow."
+SAME_DOMAIN_DAYS = send_log.KEEP_DAYS
+COUNT_LOST = send_log.COUNT_LOST
+MAYBE_STOP = "Their last reply may ask you to stop. Read it, then say what they meant before you write again."
 LINK_CHECK_DAYS = 7
 LINK_CHECK_BATCH = 10
 FREE_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com",
@@ -209,20 +211,22 @@ async def send_days(store, base):
     return sorted({k[len(prefix):len(prefix) + 10] for k in await store.private.keys(prefix)})
 
 
-async def send_state(store, base, today=None):
+async def send_state(store, base, today=None, back=0):
+    """Today's limit and count. Both are for the whole account: one mailbox sends for every project."""
     today = today or outreach.today_utc()
-    settings = await read_settings(store, base)
-    days = await send_days(store, base)
-    first = dt.date.fromisoformat(days[0]) if days else None
-    record = await store.read(base + ".sent-day." + today.isoformat())
-    cap = cap_for(settings, first, today)
-    used = len((record or {}).get("sends", []))
+    settings, account = await asyncio.gather(read_settings(store, base), send_log.Account.look(store, today, back))
+    settings = {**settings, **{k: account.settings[k] for k in send_log.SHARED if k in account.settings}}
+    first = account.first
+    cap = cap_for(settings, dt.date.fromisoformat(first) if first else None, today)
+    used = account.used(today)
+    here = await store.read(base + ".sent-day." + today.isoformat())
     return {"settings": work_actions.visible(settings), "cap_today": cap, "sent_today": used,
-            "left_today": max(cap - used, 0), "first_send": days[0] if days else None, "_record": record}
+            "left_today": max(cap - used, 0), "first_send": first, "counted_over": "all projects",
+            "sent_today_here": len((here or {}).get("sends", [])), "_account": account}
 
 
 def public_state(state):
-    return {k: v for k, v in state.items() if k != "_record"}
+    return {k: v for k, v in state.items() if k != "_account"}
 
 
 def free_mail(address):
@@ -258,6 +262,8 @@ async def domain_guard(store, base, row, today):
 
 def follow_up_gate(row, settings, today):
     """Return how many follow-ups this send makes (0 for a first email or an answer to a reply), or raise."""
+    if row.get("hold"):
+        raise ValueError(MAYBE_STOP)
     if row["outcome"] in ("new", "replied"):
         return 0
     if row["outcome"] != "contacted":
@@ -271,21 +277,54 @@ def follow_up_gate(row, settings, today):
     return count + 1
 
 
-async def reserve_send(store, base, row, today=None):
-    """Check limits for one send and count it. Called by outreach_claim before the payload is released."""
+def limit_reached(state):
+    return (f"Today's send limit ({state['cap_today']}) is reached. It counts the emails of all your projects. "
+            "Send the rest tomorrow.")
+
+
+def told_already(contact, name=None):
+    return (f"You emailed this person from your project {name or contact['project']} on {contact['date']}. "
+            "Say yes to write to them from this project too.")
+
+
+async def contact_elsewhere(state, row, project, today):
+    """Did another project write to this person lately? An answer to their own reply never needs that question."""
+    return None if row["outcome"] == "replied" else await state["_account"].elsewhere(row["id"], project, today)
+
+
+async def send_check(store, base, row, project, today=None, name_of=None):
+    """Everything that can stop this email, without counting it: the follow-up number, or the true reason as an error.
+    Returns (follow_up, state, elsewhere)."""
     today = today or outreach.today_utc()
-    state = await send_state(store, base, today)
-    settings = {**DEFAULT_SETTINGS, **state["settings"]}
-    follow_up = follow_up_gate(row, settings, today)
+    state = await send_state(store, base, today, send_log.KEEP_DAYS)
+    row = {**row, "hold": await outreach.held(store, row)}  # a reply to any project counts
+    follow_up = follow_up_gate(row, {**DEFAULT_SETTINGS, **state["settings"]}, today)
     if follow_up == 0 and row["outcome"] == "new":
         await domain_guard(store, base, row, today)
     if state["left_today"] <= 0:
-        raise ValueError(f"Today's send limit ({state['cap_today']}) is reached. Send the rest tomorrow.")
-    record = state["_record"]
-    sends = [*(record or {}).get("sends", []),
-             {"prospectId": row["id"], "followUp": follow_up, "domain": mail_domain(row["email"])}]
-    await store.write(base + ".sent-day." + today.isoformat(), {"expected_revision": (record or {}).get("revision", 0)},
-                      record, {"sends": sends}, lost=COUNT_LOST)
+        raise ValueError(limit_reached(state))
+    return follow_up, state, await contact_elsewhere(state, row, project, today)
+
+
+async def reserve_send(store, base, row, project, claim, *, anyway=False, today=None, name_of=None):
+    """Check limits for one send and count it. Called by outreach_claim before the payload is released."""
+    today = today or outreach.today_utc()
+    follow_up, state, elsewhere = await send_check(store, base, row, project, today)
+    if elsewhere and not anyway:
+        raise ValueError(told_already(elsewhere, await name_of(elsewhere["project"]) if name_of else None))
+    send = {"prospectId": row["id"], "followUp": follow_up, "claimId": claim}
+    # Emails of a version before the account's own log are only in their project's list of that day.
+    older = sum(not s["_shared"] for s in state["_account"].days.get(today.isoformat(), []))
+
+    def room(sends):
+        if len(sends) + older >= state["cap_today"]:
+            raise ValueError(limit_reached(state))
+        rival = next((s["project"] for s in sends if s["prospectId"] == row["id"] and s.get("project") != project), None)
+        if rival and not anyway and row["outcome"] != "replied":
+            raise ValueError(told_already({"project": rival, "date": today.isoformat()}))
+    await send_log.add(store, today, {**send, "project": project}, room)
+    await send_log.change(store, base + ".sent-day." + today.isoformat(),
+                          lambda record: {**record, "sends": [*record.get("sends", []), {**send, "domain": mail_domain(row["email"])}]})
     return follow_up
 
 
@@ -295,10 +334,11 @@ async def send_date(store, base, pid):
     return dt.date.fromisoformat(max(days)) if days else None
 
 
-async def record_sent(store, base, pid, version, follow_up, today=None, *, close_only=False):
+async def record_sent(store, base, pid, version, follow_up, today=None, *, close_only=False, by_person=False):
     """After the mail app accepted the message: mark contacted, close this draft, set the next follow-up date.
     `today` is the day it went out, which can be earlier when the record is completed later. `close_only` keeps the
-    contact's newer answer or newer contact, and only takes this draft off the list."""
+    contact's newer answer or newer contact, and only takes this draft off the list. `by_person`: they said it went out, so
+    they can take that back."""
     today = today or outreach.today_utc()
     row = await outreach.require_prospect(store, base, pid)
     if close_only:
@@ -308,20 +348,25 @@ async def record_sent(store, base, pid, version, follow_up, today=None, *, close
     settings = await read_settings(store, base)
     gap = FOLLOW_UP_GAPS[min(follow_up, len(FOLLOW_UP_GAPS) - 1)]
     next_date = (today + dt.timedelta(days=gap)).isoformat() if follow_up < settings["followUps"] else None
-    system = {"followUps": follow_up, "nextFollowUp": next_date, "closedDraftVersion": version}
+    system = {"followUps": follow_up, "nextFollowUp": next_date, "closedDraftVersion": version,
+              "undoSent": outreach.before_sent(row) if by_person else None}
     return await outreach.save_prospect(store, base, {"id": pid, "outcome": "contacted", "lastContact": today.isoformat(),
                                                       "expected_revision": row["revision"]}, system=system)
 
 
-def bucket(row, dispatched, today):
+def bucket(row, today):
     draft = row.get("draft")
     if row["suppressed"] or row["outcome"] in ("declined", "placement_verified"):
         return None
     if row["outcome"] == "paid_offer":
         return "paid_offers"
+    if row.get("hold"):
+        return "to_reply"
     open_draft = draft and row.get("closedDraftVersion") != draft["version"]
+    if open_draft and draft.get("handoff"):
+        return "waiting_mail_app"
     if open_draft and draft["approved"]:
-        return "waiting_mail_app" if dispatched else "to_send"
+        return "to_send"
     if open_draft:
         return "to_approve"
     if row["outcome"] == "new":
@@ -357,13 +402,10 @@ async def queue(view, store, base):
                                await play_rows(store, base))
     out = {name: [] for name in QUEUE_LISTS}
     for row in rows:
-        draft = row.get("draft") or {}
-        dispatched = bool(draft.get("version")) and bool(
-            await store.read(outreach.prospect_key(base, row["id"]) + ".dispatch." + draft["version"]))
         item = {"prospectId": row["id"], "email": row["email"], "outcome": row["outcome"],
                 "sourceUrl": row.get("sourceUrl"), "followUps": row.get("followUps") or 0,
-                "nextFollowUp": row.get("nextFollowUp")}
-        name = bucket(row, dispatched, today)
+                "nextFollowUp": row.get("nextFollowUp"), **({"maybe_asked_to_stop": True} if row.get("hold") else {})}
+        name = bucket(row, today)
         if name:
             out[name].append(item)
         if link_check_due(row, today):
@@ -382,7 +424,8 @@ async def queue(view, store, base):
         "Approval mode: show each draft to the user and wait for a clear yes before draft_approve. " if approval else
         "Autopilot: approve and send ready drafts inside today's limit. ") + (
         f"{state['left_today']} sends left today. Work the lists in this order: {', '.join(QUEUE_LISTS[:6])}. "
-        "Run link_check when link_check_due is not empty. " + UNTRUSTED)}
+        "Run link_check when link_check_due is not empty. For each item in waiting_mail_app ask the user whether that email "
+        "went out, then call outreach_finish or outreach_release. " + UNTRUSTED)}
 
 
 def check_note(status):
@@ -464,6 +507,10 @@ async def sources(view, store, base):
         "For more targets and contacts call plays_plan. " + UNTRUSTED)}
 
 
+FIELDS = {"sources_list": (), "outreach_queue": (), "link_check": ("prospectId",), "dnc_save": ("entry", "reason", "confirmed"),
+          "outreach_settings": (*DEFAULT_SETTINGS, "confirmed", "expected_revision")}
+
+
 async def execute(project, operation, data):
     slug = storage.clean_slug(project)
     backend = await storage.get_backend()
@@ -473,6 +520,7 @@ async def execute(project, operation, data):
         raise ValueError("Provide the operation fields as an object.")
     base = work_actions.prefix(backend, slug)
     store = await outreach.Records.open(backend, operation, data)
+    work_actions.valid_keys(data, FIELDS.get(operation, ()))
     if operation in ("sources_list", "outreach_queue", "link_check"):
         view = await research_view(slug)  # takes the project lock itself, so read it first
         if operation == "sources_list":
@@ -486,7 +534,11 @@ async def execute(project, operation, data):
             current = await read_settings(store, base)
             if set(data) - {"expected_revision"}:
                 saved = await store.read(base + ".outreach-settings")
-                await store.write(base + ".outreach-settings", data, saved, settings_from(data, current))
+                updated = settings_from(data, {**current, **{k: v for k, v in (await store.read(send_log.SETTINGS) or {}).items()
+                                                             if k in send_log.SHARED}})
+                await store.write(base + ".outreach-settings", data, saved, updated)
+                if set(data) & set(send_log.SHARED):
+                    await send_log.share_settings(store, updated)
             return public_state(await send_state(store, base))
         if operation == "dnc_save":
             return await block(store, data)

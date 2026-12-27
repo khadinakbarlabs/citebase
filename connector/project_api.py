@@ -41,6 +41,10 @@ ROUTES = (
     ("POST", "people/plan", "people_plan", None), ("GET", "people", "people_list", None),
     ("POST", "people/messages", "people_message", None),
     ("POST", "outreach-drafts/{item}/finish", "outreach_finish", "prospectId"),
+    ("POST", "outreach-drafts/{item}/release", "outreach_release", "prospectId"),
+    ("POST", "outreach-drafts/{item}/undo", "outreach_undo", "prospectId"),
+    ("POST", "prospects/{item}/confirm", "contact_confirm", "prospectId"),
+    ("POST", "prospects/{item}/reply", "reply_decide", "prospectId"),
     ("GET", "alerts", "alerts_list", None), ("POST", "assistant-tasks", "assistant_tasks", None),
     ("GET", "drop-diagnosis", "drop_diagnosis", None),
     ("GET", "speed", "speed_get", None), ("POST", "speed/plan", "speed_plan", None),
@@ -51,7 +55,7 @@ ROUTES = (
     ("GET", "content-drafts", "content_drafts_list", None), ("POST", "content-drafts", "content_draft_save", None),
     ("PATCH", "content-drafts/{item}", "content_draft_save", "id"),
     ("GET", "google-docs/source", "doc_draft_get", None), ("POST", "google-docs/links", "doc_link_save", None),
-    ("POST", "google-docs/imports", "doc_import_save", None),
+    ("POST", "google-docs/imports", "doc_import_save", None), ("POST", "google-docs/put-back", "doc_put_back", None),
 )
 
 

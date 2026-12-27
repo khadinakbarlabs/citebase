@@ -27,7 +27,7 @@ def seed(call):
             for s, hits in (("baseline", 1), ("2026-12", 3)) for n in (1, 2, 3)]
     call("save_results", {"project": "desk", "runs": rows, "brand": {"name": "Mail Otter", "domain": "mailotter.example"},
                           "panel": [{"prompt_id": "q1", "prompt": QUESTION, "type": "consideration"}],
-                          "experiments": [{"action": "Rewrote the pricing page"}],
+                          "experiments": [{"action": "Rewrote the pricing page for ali@reviews.example, 0171 5551234"}],
                           "ranks": [{"keyword": "shared inbox software", "engine": "google", "position": 4}],
                           "audit": {"site": "https://mailotter.example", "health_score": 70, "pages_checked": 5, "status": "ok",
                                     "problems": [{"check": "Missing sitemap", "detail": "none found", "level": "fail"}]}})
@@ -88,6 +88,9 @@ def walk(page, base, call, ops):
     each_width("1-share-window")
     window.get_by_role("switch", name=re.compile("^Search positions")).click()
     expect(preview.get_by_role("heading", name="Search positions")).to_be_visible()
+    window.get_by_role("switch", name=re.compile("^Changes")).click()
+    expect(preview).to_contain_text("Rewrote the pricing page for (email address hidden), (phone number hidden)")
+    window.get_by_role("switch", name=re.compile("^Changes")).click()
     window.get_by_role("switch", name=re.compile("^AI results")).click()
     window.get_by_role("switch", name=re.compile("^Search positions")).click()
     expect(preview).to_contain_text("Nothing is switched on")
@@ -130,8 +133,18 @@ def walk(page, base, call, ops):
     window.get_by_role("button", name="Close", exact=True).first.click()
     page.get_by_role("button", name="Make a report", exact=True).click()
     prospect = page.get_by_role("dialog", name="Report for a prospect")
+    seen = prospect.get_by_role("region", name="Preview of the public page")
+    expect(seen.get_by_role("heading", name="How AI sees Mail Otter")).to_be_visible()
+    words = seen.locator("main").inner_text().split()
+    each_width("3-prospect-window")
+    others = lambda: {k: v for row in dashboard.account.stores.values() for k, v in row.records.items() if k.startswith("prospect-")}
+    assert others() == {}, "nothing is public before the button"
     prospect.get_by_role("button", name="Create public link").click()
     expect(prospect).to_contain_text("Your public link is ready.")
+    (html,), visitor = others().values(), page.context.browser.new_page()
+    visitor.set_content(html)
+    assert visitor.locator("main").inner_text().split() == words, "the public page is not what the window showed"
+    visitor.close()
     prospect.get_by_role("button", name="Close", exact=True).first.click()
     expect(links.locator(".share-link")).to_have_count(2)
     expect(links).to_contain_text("Shows: AI results")
@@ -198,7 +211,7 @@ def walk(page, base, call, ops):
     page.evaluate("""([project, id]) => window.CB.work(project, 'prospects_list', {}).then(r =>
       window.CB.citationOutreach.review(project, r.prospects.find(p => p.id === id), () => { window.__refreshed = true; }))""", ["desk", pid])
     review = page.locator("dialog.dlg")
-    expect(review).to_contain_text("Did it go out?")
+    expect(review).to_contain_text("We don’t know if this email went out.")
     each_width("8-did-it-go-out")
     review.get_by_role("button", name="Yes, it was sent").click()
     expect(review).to_contain_text("Marked as sent. Follow up on")

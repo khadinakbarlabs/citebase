@@ -51,7 +51,10 @@ const NEXT='99999999-2222-4333-8444-555555555555';
 // A tiny self-hosted WordPress + Citebase Actor stand-in.
 function fakeWordPress(t,opts={}){
  const calls=[];
- const state={posts:new Map(),nextId:41,actionStatus:'approved',saved:[],meta:opts.meta||{},terms:[{id:5,name:'Guides'}],nextTerm:20,deleted:[],
+ const state={posts:new Map(),nextId:41,saved:[],meta:opts.meta||{},terms:[{id:5,name:'Guides'}],nextTerm:20,deleted:[],lose:null,down:false,
+  page:{id:9,status:'publish',link:'https://www.example.com/pricing/',title:{raw:'Old'},excerpt:{raw:'Old summary'},...opts.page},
+  action:{id:'act-'+'a'.repeat(32),status:'approved',approval_revision:3,revision:3,title:'Fix pricing title',page_url:'https://example.com/pricing',
+   before_title:'Old',after_title:'Pricing for dentists',after_description:'Simple payroll pricing.',...opts.action},
   passwords:opts.passwords||[{uuid:OLD,app_id:wpsite.APP_ID,name:'Citebase',created:'2026-12-16T10:00:00'}]};
  t.mock.method(global,'fetch',async(url,o={})=>{
   url=String(url);const body=typeof o.body==='string'&&o.body.startsWith('{')?JSON.parse(o.body):o.body;
@@ -60,9 +63,12 @@ function fakeWordPress(t,opts={}){
    assert.equal(o.headers['X-Citebase-Authorization'],'Bearer apify-fixture');
    assert.doesNotMatch(o.body,/abcd EFGH/);
    const {operation,data}=JSON.parse(o.body).arguments;
-   if(operation==='actions_list')return Response.json({ok:true,result:{result:{actions:[{id:'act-'+'a'.repeat(32),status:state.actionStatus,approval_revision:3,revision:3,
-    title:'Fix pricing title',page_url:'https://example.com/pricing',after_title:'Pricing for dentists',after_description:'Simple payroll pricing.'}]}}});
-   if(operation==='action_save'){state.actionSaved=data;return Response.json({ok:true,result:{result:{action:{}}}});}
+   if(operation==='actions_list')return Response.json({ok:true,result:{result:{actions:[{...state.action}]}}});
+   if(operation==='action_save'){
+    if(data.expected_revision!==state.action.revision)return Response.json({ok:false,error:'Changed elsewhere.'});
+    const {expected_revision,...change}=data;state.actionSaved=data;Object.assign(state.action,change,{revision:state.action.revision+1});
+    return Response.json({ok:true,result:{result:{action:{...state.action}}}});
+   }
   }
   // Discovery: example.com redirects to www, which serves the REST index.
   if(url==='https://example.com/wp-json/')return new Response('',{status:301,headers:{location:'https://www.example.com/wp-json/'}});
@@ -75,6 +81,7 @@ function fakeWordPress(t,opts={}){
   // The same API through index.php: https://www.example.com/?rest_route=/wp/v2/...&a=1 reads as wp/v2/...?a=1.
   const plain=url.startsWith(PLAIN);
   if(!url.startsWith(ROOT)&&!plain)throw Error('Unexpected call '+url);
+  if(state.down)return new Response('<h1>Service unavailable</h1>',{status:503});
   // WordPress checks Basic auth: a missing header reads as not logged in, else it names the wrong part.
   const sent=/^Basic (.+)$/.exec(o.headers?.Authorization||'');
   const [login,...rest]=sent?Buffer.from(sent[1],'base64').toString().split(':'):[];
@@ -93,19 +100,38 @@ function fakeWordPress(t,opts={}){
   if(m){const q=new URLSearchParams(m[2].slice(1)).get('search');return Response.json(state.terms.filter(x=>x.name.toLowerCase().includes(q.toLowerCase())));}
   m=/^wp\/v2\/(posts|pages)(?:\/(\d+))?(\?.*)?$/.exec(path);
   if(m&&!m[2]&&o.method==='POST'){
-   const id=state.nextId++;state.posts.set(id,{...body,id,type:m[1],modified_gmt:'2026-12-15T10:00:00'});
-   return Response.json({id,status:body.status,link:'https://www.example.com/?p='+id,modified_gmt:'2026-12-15T10:00:00'},{status:201});
+   const reset=()=>{throw Object.assign(Error('socket hang up'),{code:'ECONNRESET'});};
+   if(state.lose==='before')reset();
+   if(state.lose==='refused')return Response.json({code:'rest_invalid_param'},{status:400});
+   const id=state.nextId++;state.posts.set(id,{...body,id,type:m[1],modified_gmt:new Date(Date.now()).toISOString().slice(0,19)});
+   if(state.lose==='after')reset();
+   return Response.json({id,status:body.status,link:'https://www.example.com/?p='+id,modified_gmt:state.posts.get(id).modified_gmt},{status:201});
   }
-  if(m&&m[2]&&m[1]==='pages'&&m[2]==='9'){state.saved.push(body);return Response.json({id:9,link:'https://www.example.com/pricing/'});}
+  if(m&&m[2]&&m[1]==='pages'&&m[2]==='9'){
+   if(!state.page)return Response.json({code:'rest_post_invalid_id'},{status:404});
+   if(o.method==='POST'){
+    if(state.lose==='before')throw Object.assign(Error('socket hang up'),{code:'ECONNRESET'});
+    if(state.lose==='refused')return Response.json({code:'rest_invalid_param'},{status:400});
+    state.saved.push(body);
+    if(body.title!==undefined)state.page.title={raw:body.title};
+    if(body.excerpt!==undefined)state.page.excerpt={raw:body.excerpt};
+    if(body.meta&&['partly','blind'].includes(state.lose)){state.down=state.lose==='blind';return Response.json({code:'rest_cannot_update'},{status:403});}
+    if(!opts.ignoresMeta)Object.assign(state.meta,body.meta);
+    if(state.lose==='after')throw Object.assign(Error('socket hang up'),{code:'ECONNRESET'});
+   }
+   return Response.json({...state.page,meta:{...state.meta}});
+  }
   if(m&&m[2]){
    const p=state.posts.get(Number(m[2]));
    if(!p||p.type!==m[1])return Response.json({code:'rest_post_invalid_id'},{status:404});
-   if(o.method==='POST'){p.status=body.status;return Response.json({id:p.id,status:p.status,link:'https://www.example.com/'+(p.slug||'post')+'/'});}
+   if(o.method==='POST'){p.status=body.status;if(state.lose==='after')throw Object.assign(Error('socket hang up'),{code:'ECONNRESET'});return Response.json({id:p.id,status:p.status,link:'https://www.example.com/'+(p.slug||'post')+'/'});}
    return Response.json({id:p.id,status:p.status,modified_gmt:p.modified_gmt,title:{raw:p.title},link:'https://www.example.com/?p='+p.id});
   }
   if(m){
    assert.match(url,/context=edit/);
-   return Response.json(m[1]==='pages'&&url.includes('slug=pricing')?[{id:9,link:'https://www.example.com/pricing/',title:{raw:'Old'},meta:state.meta}]:[]);
+   if(!url.includes('slug='))return Response.json([...state.posts.values()].filter(p=>p.type===m[1]).map(p=>({id:p.id,status:p.status,modified_gmt:p.modified_gmt,
+    title:{raw:p.title},content:{raw:p.content},link:'https://www.example.com/?p='+p.id})));
+   return Response.json(m[1]==='pages'&&url.includes('slug=pricing')&&state.page?[{...state.page,meta:{...state.meta}}]:[]);
   }
   throw Error('Unexpected call '+url);
  });
@@ -263,23 +289,242 @@ test('connects, stores the password encrypted, sends a draft once and publishes 
  assert.ok(fake.calls.some(c=>c.method==='POST'&&c.url===ROOT+'wp/v2/pages'));
 });
 
-test('an approved fix updates the page and its exposed SEO field, then marks the fix done',async t=>{
- const fake=fakeWordPress(t,{meta:{rank_math_description:'',rank_math_title:''}});
- const id='act-'+'a'.repeat(32);
- const confirm={action_id:id,approval_revision:3,after_title:'Pricing for dentists',after_description:'Simple payroll pricing.',confirm:true};
- assert.equal((await post('fix',{...confirm,after_title:'Something else'})).statusCode,409,'must match what was reviewed');
- assert.equal((await post('fix',{...confirm,confirm:false})).statusCode,409);
- fake.state.actionStatus='open';
- const notApproved=await post('fix',confirm);
- assert.equal(notApproved.statusCode,409);assert.match(notApproved.data.error,/Approve/);
- assert.equal(fake.state.saved.length,0);
- fake.state.actionStatus='approved';
- const r=await post('fix',confirm);
- assert.equal(r.statusCode,200);
- assert.deepEqual(fake.state.saved,[{title:'Pricing for dentists',meta:{rank_math_title:'Pricing for dentists',rank_math_description:'Simple payroll pricing.'}}]);
- assert.equal(r.data.action_recorded,true);
- assert.equal(fake.state.actionSaved.status,'done');assert.equal(fake.state.actionSaved.expected_revision,3);
+const FIX_ID='act-'+'a'.repeat(32);
+const SEO={rank_math_title:'Old search title',rank_math_description:'Old description'};
+const looked=async()=>{const r=await post('fix_look',{action_id:FIX_ID});assert.equal(r.statusCode,200,JSON.stringify(r.data));return r.data;};
+const send=async(more={})=>post('fix',{action_id:FIX_ID,seen:(await looked()).seen,confirm:true,...more});
+const facts=view=>view.fields.map(f=>[f.key,f.now,f.new,Boolean(f.optional),f.same]);
+
+test('the look shows the words on the page now next to the new ones, and changes nothing',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO},page:{title:{raw:'Tips &amp; prices'}}});
+ const look=await looked();
+ assert.deepEqual(facts(look),[
+  ['search_title','Old search title','Pricing for dentists',false,false],
+  ['headline','Tips & prices','Pricing for dentists',true,false],
+  ['search_description','Old description','Simple payroll pricing.',false,false],
+  ['summary','Old summary','Simple payroll pricing.',true,false]]);
+ assert.equal(look.already,false);assert.equal(look.live,true);assert.equal(look.page_url,'https://example.com/pricing');
+ assert.match(look.seen,/^[0-9a-f]{32}$/);
+ assert.match(look.changed,/title.*since you approved/i,'the approved fix said Old');
+ assert.equal(state.saved.length,0);assert.equal(state.actionSaved,undefined);
+ Object.assign(state.action,{before_title:'Old search title – Example'});
+ assert.equal((await looked()).changed,'','a site name after the old title is not a change');
+});
+
+test('a fix changes only what search engines show; the headline and the summary change only when ticked',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ const r=await send();
+ assert.equal(r.statusCode,200,JSON.stringify(r.data));
+ assert.deepEqual(state.saved,[{meta:{rank_math_title:'Pricing for dentists',rank_math_description:'Simple payroll pricing.'}}]);
+ assert.equal(state.page.title.raw,'Old');assert.equal(state.page.excerpt.raw,'Old summary');
+ assert.equal(r.data.action_recorded,true);assert.equal(state.action.status,'done');assert.equal(state.actionSaved.expected_revision,3);
  assert.equal((await post('status')).data.recent[0].kind,'fix');
+ Object.assign(state.action,{status:'approved'});Object.assign(state.meta,SEO);state.saved.length=0;
+ await send({headline:true,summary:true});
+ assert.deepEqual(state.saved,[{title:'Pricing for dentists',excerpt:'Simple payroll pricing.',meta:{rank_math_title:'Pricing for dentists',rank_math_description:'Simple payroll pricing.'}}]);
+});
+
+test('a page changed after the look stops the send with a fresh look, and nothing is written',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ const {seen}=await looked();
+ state.meta.rank_math_title='Typed by hand today';
+ const r=await post('fix',{action_id:FIX_ID,seen,confirm:true});
+ assert.equal(r.statusCode,409);assert.match(r.data.error,/changed since you opened this window\. Nothing was sent/);
+ assert.equal(r.data.look.fields[0].now,'Typed by hand today');assert.equal(state.saved.length,0);
+ assert.equal((await post('fix',{action_id:FIX_ID,seen:r.data.look.seen,confirm:true})).statusCode,200,'the fresh look can be sent');
+ const old=await post('fix',{action_id:FIX_ID,approval_revision:3,after_title:'Pricing for dentists',after_description:'Simple payroll pricing.',confirm:true});
+ assert.equal(old.statusCode,409,'a page from before this release never writes unseen');assert.equal(state.saved.length,1);
+});
+
+test('a fix edited in another tab after the look is not sent, and only an approved fix can be',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ const {seen}=await looked();
+ state.action.after_title='Something else';
+ assert.equal((await post('fix',{action_id:FIX_ID,seen,confirm:true})).statusCode,409);
+ assert.equal((await post('fix',{action_id:FIX_ID,seen:(await looked()).seen})).statusCode,400,'needs a yes');
+ state.action.status='open';
+ for(const action of ['fix_look','fix']){const r=await post(action,{action_id:FIX_ID,seen,confirm:true});assert.equal(r.statusCode,409);assert.match(r.data.error,/Approve/);}
+ assert.equal(state.saved.length,0);
+});
+
+test('a site without search fields says so, and changes only what is ticked',async t=>{
+ const {state}=fakeWordPress(t);
+ const look=await looked();
+ assert.deepEqual(facts(look),[['headline','Old','Pricing for dentists',true,false],['summary','Old summary','Simple payroll pricing.',true,false]]);
+ assert.match(look.notes.join(' '),/does not let apps change the search title.*does not let apps change the search description/);
+ const none=await post('fix',{action_id:FIX_ID,seen:look.seen,confirm:true});
+ assert.equal(none.statusCode,400);assert.match(none.data.error,/Tick/);assert.equal(state.saved.length,0);
+ const r=await send({headline:true});
+ assert.deepEqual(state.saved,[{title:'Pricing for dentists'}]);
+ assert.equal(r.data.action_recorded,false,'the description is not on the page yet');assert.deepEqual(r.data.left,['description']);assert.equal(state.action.status,'approved');
+ assert.equal((await send({done:true})).data.action_recorded,true,'done by hand');assert.equal(state.action.status,'done');assert.equal(state.saved.length,1);
+});
+
+test('new words that are on the page already are not sent: the to-do can be marked done',async t=>{
+ const {state}=fakeWordPress(t,{meta:{rank_math_title:'Pricing for dentists',rank_math_description:'Simple payroll pricing.'}});
+ assert.equal((await looked()).already,true);
+ const r=await send();
+ assert.equal(r.data.already,true);assert.equal(state.saved.length,0);assert.equal(state.action.status,'done');assert.match(state.action.outcome,/already on the page/);
+});
+
+test('a site that ignores a field is said, and the to-do stays open',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO},ignoresMeta:true});
+ const r=await send();
+ assert.deepEqual(r.data.ignored,['Search title','Search description']);assert.equal(r.data.action_recorded,false);assert.equal(state.action.status,'approved');
+});
+
+test('Undo puts the old words back after its own look, and the to-do is open again with a note',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO,rank_math_description:''},page:{title:{raw:'Old &amp; dear'}}});
+ await send({headline:true});
+ assert.deepEqual(Object.keys((await post('status')).data.undo),[FIX_ID]);
+ const look=(await post('undo_look',{action_id:FIX_ID})).data;
+ assert.deepEqual(look.fields.map(f=>[f.key,f.now,f.new]),[['search_title','Pricing for dentists','Old search title'],['headline','Pricing for dentists','Old & dear'],['search_description','Simple payroll pricing.','']]);
+ assert.equal(look.changed,'');
+ assert.equal((await post('undo',{action_id:FIX_ID,seen:look.seen})).statusCode,400,'needs a yes');
+ const r=await post('undo',{action_id:FIX_ID,seen:look.seen,confirm:true});
+ assert.equal(r.statusCode,200,JSON.stringify(r.data));assert.equal(r.data.action_recorded,true);
+ assert.deepEqual(state.saved.at(-1),{title:'Old &amp; dear',meta:{rank_math_title:'Old search title',rank_math_description:''}},'exactly the old words');
+ assert.equal(state.action.status,'open');assert.match(state.action.outcome,/Sent to WordPress on .*\n.*old words.*back/i);
+ const s=(await post('status')).data;assert.deepEqual(s.undo,{});assert.equal(s.recent[0].kind,'undo');
+ for(const action of ['undo_look','undo']){const again=await post(action,{action_id:FIX_ID,seen:look.seen,confirm:true});
+  assert.equal(again.statusCode,409);assert.match(again.data.error,/already put back/);}
+ assert.equal(state.saved.length,2);
+});
+
+test('Undo after the page was changed by hand shows that first, and never overwrites unseen words',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ await send();
+ const first=(await post('undo_look',{action_id:FIX_ID})).data;
+ state.meta.rank_math_title='Typed by hand';
+ const stopped=await post('undo',{action_id:FIX_ID,seen:first.seen,confirm:true});
+ assert.equal(stopped.statusCode,409);assert.match(stopped.data.look.changed,/changed after Citebase/);assert.equal(state.saved.length,1);
+ assert.equal((await post('undo',{action_id:FIX_ID,seen:stopped.data.look.seen,confirm:true})).statusCode,200);
+ assert.equal(state.meta.rank_math_title,SEO.rank_math_title);
+});
+
+test('Undo of a page that is gone, and of a fix sent before this release',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ assert.match((await post('undo_look',{action_id:'act-'+'b'.repeat(32)})).data.error,/did not keep the old words/);
+ records.set('key-value-stores/store1/records/p.site-one.wordpress.log',{items:[{kind:'fix',action_id:'act-'+'b'.repeat(32),title:'T',at:'2026-12-01T00:00:00Z'}]});
+ assert.deepEqual((await post('status')).data.undo,{},'an old receipt has no Undo');
+ await send();state.page=null;
+ const r=await post('undo_look',{action_id:FIX_ID});
+ assert.equal(r.statusCode,409);assert.match(r.data.error,/no longer in WordPress/);
+ const look=await post('fix_look',{action_id:FIX_ID});assert.equal(look.statusCode,409);
+});
+
+test('a second fix on the same words keeps the first old words for Undo',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ await send();
+ Object.assign(state.action,{status:'approved'});
+ await send({headline:true});
+ const look=(await post('undo_look',{action_id:FIX_ID})).data;
+ assert.deepEqual(look.fields.map(f=>[f.key,f.new]),[['headline','Old'],['search_title','Old search title'],['search_description','Old description']]);
+});
+
+test('a fix whose answer got lost: we say we do not know, and the look tells whether it arrived',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ const errors=t.mock.method(console,'error',()=>{});
+ state.lose='after';
+ let r=await send();
+ assert.equal(r.statusCode,409);assert.equal(r.data.lost,true);assert.match(r.data.error,/^We don’t know if it arrived/);assert.equal(errors.mock.callCount(),1);
+ state.lose=null;
+ const look=await looked();assert.equal(look.already,true);assert.equal(look.arrived,true);
+ r=await send();assert.equal(r.data.already,true);assert.equal(state.saved.length,1);assert.equal(state.action.status,'done');
+ assert.deepEqual(Object.keys((await post('status')).data.undo),[FIX_ID],'it can be undone');
+ const undo=(await post('undo_look',{action_id:FIX_ID})).data;assert.equal(undo.fields[0].new,'Old search title');
+ state.lose='after';
+ r=await post('undo',{action_id:FIX_ID,seen:undo.seen,confirm:true});assert.equal(r.data.lost,true);
+ state.lose=null;
+ const back=(await post('undo_look',{action_id:FIX_ID})).data;assert.equal(back.already,true);
+ r=await post('undo',{action_id:FIX_ID,seen:back.seen,confirm:true});assert.equal(r.statusCode,200);assert.equal(state.saved.length,2);assert.equal(state.action.status,'open');
+});
+
+test('a fix WordPress refuses or cannot answer says nothing was changed',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ t.mock.method(console,'error',()=>{});
+ state.lose='refused';
+ let r=await send();
+ assert.match(r.data.error,/WordPress did not accept this\. Nothing was changed/);assert.equal(r.data.lost,undefined);
+ state.lose=null;state.down=true;
+ r=await post('fix_look',{action_id:FIX_ID});
+ assert.equal(r.statusCode,503);assert.equal(r.data.error,'WordPress is not answering. Nothing was changed. Try again in a minute.');
+});
+
+test('WordPress saves the headline and then refuses the search title: what changed is said and can be undone',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ t.mock.method(console,'error',()=>{});
+ state.lose='partly';
+ let r=await send({headline:true});
+ assert.equal(r.statusCode,200,JSON.stringify(r.data));assert.deepEqual(r.data.ignored,['Search title','Search description']);assert.equal(r.data.action_recorded,false);
+ assert.equal(state.page.title.raw,'Pricing for dentists');assert.equal(state.action.status,'approved','the to-do stays');
+ const undo=(await post('undo_look',{action_id:FIX_ID})).data; // WordPress still refuses the search title
+ assert.deepEqual(undo.fields.map(f=>[f.key,f.new]),[['headline','Old']]);
+ r=await post('undo',{action_id:FIX_ID,seen:undo.seen,confirm:true});assert.equal(r.data.undone,true);assert.equal(state.page.title.raw,'Old');
+ state.action.status='approved';state.lose='blind'; // it says no, and then nothing: nobody knows what was saved
+ r=await send({headline:true});assert.equal(r.data.lost,true);
+});
+
+test('Undo that WordPress does only half says which words are still there, and can be pressed again',async t=>{
+ const {state}=fakeWordPress(t,{meta:{...SEO}});
+ t.mock.method(console,'error',()=>{});
+ await send({headline:true});
+ const undo=async()=>post('undo',{action_id:FIX_ID,seen:(await post('undo_look',{action_id:FIX_ID})).data.seen,confirm:true});
+ state.lose='partly';
+ let r=await undo();
+ assert.equal(r.statusCode,200,JSON.stringify(r.data));assert.equal(r.data.undone,false);assert.deepEqual(r.data.ignored,['Search title','Search description']);assert.equal(state.page.title.raw,'Old');
+ r=await undo();assert.equal(r.statusCode,409);assert.match(r.data.error,/refused/);
+ state.lose=null;
+ assert.equal((await undo()).data.undone,true);assert.equal(state.meta.rank_math_title,'Old search title');
+});
+
+test('a draft whose answer got lost is looked for on the site before another one is made',async t=>{
+ records.clear();
+ const {fake}=await connect(t),{state}=fake,draft={title:'Payroll & cafés',content:'<p>What it costs</p>'};
+ t.mock.method(console,'error',()=>{});
+ state.lose='after';
+ let r=await post('draft',{draft,confirm:true});
+ assert.equal(r.data.lost,true);assert.match(r.data.error,/^We don’t know if it arrived/);
+ state.lose=null;
+ r=await post('draft_find',{draft});assert.equal(r.data.found,true);assert.equal(r.data.post_id,41);assert.match(r.data.edit_url,/post=41/);
+ r=await post('draft',{draft,confirm:true});assert.equal(r.data.duplicate,true);assert.equal(state.posts.size,1);
+ // This one never arrived: the look says so, and sending again makes the first one.
+ const other={title:'Another one',content:'<p>Text</p>'};
+ state.lose='before';assert.equal((await post('draft',{draft:other,confirm:true})).data.lost,true);
+ state.lose=null;assert.equal((await post('draft_find',{draft:other})).data.found,false);
+ r=await post('draft',{draft:other,confirm:true});assert.equal(r.data.duplicate,undefined);assert.equal(state.posts.size,2);
+});
+
+test('the very same draft again asks first and links the first one; a deleted first one does not count',async t=>{
+ records.clear();
+ const {fake}=await connect(t),{state}=fake,draft={title:'Payroll for dentists',content:'<p>Hi</p>'};
+ await post('draft',{draft,confirm:true});
+ let r=await post('draft',{draft,confirm:true});
+ assert.equal(r.data.duplicate,true);assert.match(r.data.edit_url,/post=41/);assert.equal(state.posts.size,1);
+ r=await post('draft',{draft,confirm:true,again:true});assert.equal(r.data.post_id,42);assert.equal(r.data.duplicate,undefined);
+ state.posts.get(42).status='trash';
+ r=await post('draft',{draft,confirm:true});assert.equal(r.data.post_id,43);
+});
+
+test('a second press while the first one is on its way waits for the first answer',async t=>{
+ records.clear();
+ const {fake}=await connect(t),draft={title:'Twice',content:'<p>Hi</p>'},before=new Set(records.keys());
+ await post('draft',{draft,confirm:true});
+ const receipt=[...records.keys()].find(k=>!before.has(k)&&k.includes('.wordpress.draft.'));
+ records.set(receipt,{attempt:new Date().toISOString()});
+ const r=await post('draft',{draft,confirm:true});
+ assert.equal(r.statusCode,409);assert.match(r.data.error,/being sent right now/);assert.equal(fake.state.posts.size,1);
+});
+
+test('publishing whose answer got lost: the draft status tells whether it is live',async t=>{
+ records.clear();
+ const {fake}=await connect(t),{state}=fake;
+ t.mock.method(console,'error',()=>{});
+ await post('draft',{draft:{title:'Live soon',content:'<p>Hi</p>'},confirm:true});
+ const {modified}=(await post('draft_status',{post_id:41})).data;
+ state.lose='after';
+ const r=await post('publish',{post_id:41,modified,confirm:true});
+ assert.equal(r.data.lost,true);assert.equal((await post('draft_status',{post_id:41})).data.status,'publish');
 });
 
 test('WordPress refusing the password asks to reconnect',async t=>{
@@ -489,7 +734,7 @@ test('copy code: the pasted code is never logged',async t=>{
  for(const level of ['error','log','warn','info','debug'])t.mock.method(console,level,(...a)=>lines.push(a.join(' ')));
  t.mock.method(global,'fetch',async()=>{throw Object.assign(new Error('boom '+PASSWORD),{code:'ECONNRESET'});});
  const r=await finish(cookie,'editor',PASSWORD);
- assert.equal(r.statusCode,400);
+ assert.equal(r.statusCode,503);
  assert.deepEqual(lines,['wordpress: ECONNRESET']);
  assert.doesNotMatch(JSON.stringify(r.data),/abcd/i);
 });
@@ -548,8 +793,8 @@ test('helpers: site addresses, REST routes, draft checks and SEO fallbacks',()=>
  assert.deepEqual(body,{status:'draft',title:'A',content:'B',categories:[1]});
  assert.equal(wp.restType('page'),'pages');assert.equal(wp.restType('post'),'posts');
  const action={after_title:'T',after_description:'D'};
- assert.deepEqual(wp.fixRequest(action,{excerpt:{raw:''},meta:{}}).body,{title:'T',excerpt:'D'});
- const none=wp.fixRequest(action,{meta:[]});
- assert.deepEqual(none.body,{title:'T'});assert.match(none.notes[0],/by hand/);
- assert.deepEqual(wp.fixRequest(action,{meta:{_yoast_wpseo_metadesc:''}}).body.meta,{_yoast_wpseo_metadesc:'D'});
+ const none=wp.fixFields(action,{title:{raw:'Now'},meta:[]});
+ assert.deepEqual(none.fields.map(f=>f.key),['headline']);assert.match(none.notes[1],/by hand/);
+ assert.equal(wp.fixFields(action,{title:{raw:'Now'},meta:{_yoast_wpseo_metadesc:''}}).fields[1].meta,'_yoast_wpseo_metadesc');
+ assert.deepEqual(wp.fixBody([{key:'summary',next:'D'},{key:'search_title',meta:'rank_math_title',next:'T'}]),{excerpt:'D',meta:{rank_math_title:'T'}});
 });

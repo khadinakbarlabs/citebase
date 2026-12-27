@@ -95,7 +95,7 @@ async def _project(first, used, slug) -> int:
 
 def private_records(project_store):
     """The copy for private records. Only what belongs to a saved project comes along, and of a record with versions only
-    the one its receipt names. A do-not-contact entry always does."""
+    the one its receipt names. What a person asked of the whole account (never write again, or a reply to read first) always does."""
     async def copy(first, used) -> int:
         import work_actions
         ours = set(await used.keys())
@@ -109,7 +109,7 @@ def private_records(project_store):
         changed = first.changed_on
 
         async def belongs(key) -> bool:
-            if key.startswith("suppressed."):
+            if key.startswith(("suppressed.", "hold.")):
                 return True
             slug = key.split(".")[1] if key.startswith(storage.KEY_PREFIX) else ""
             meta = metas.get(slug)

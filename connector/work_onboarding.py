@@ -396,11 +396,14 @@ def reworded(questions, edit, remove):
 
 
 MAX_RETIRED = 400
+QUESTION_FIELDS = ("revision", "add", "remove", "edit")
+# Every field some step of the setup takes. choose() then refuses the ones that do not belong to the step that is sent.
+SAVE_FIELDS = ("revision", "step", "competitors", "terms", "use_recommended", "remove", "competitor_domains", "rename", "manage")
 
 
 def edit_questions(questions, data):
     """Add, remove or reword tracked questions. Reports compare only the questions both rounds share, so this stays fair."""
-    work.valid_keys(data, ("revision", "add", "remove", "edit"))
+    work.valid_keys(data, QUESTION_FIELDS)
     add, remove, edit = data.get("add", []), data.get("remove", []), data.get("edit", [])
     if (not isinstance(add, list) or not isinstance(remove, list) or not (add or remove or edit)
             or len(add) > 20 or len(remove) > MAX_QUESTIONS):
@@ -611,7 +614,9 @@ async def _execute(project, operation, data):
         work.valid_keys(data, ())
     elif operation == "onboarding_suggest":
         work.valid_keys(data, ("revision", "terms", "competitors"))
-    elif operation not in ("onboarding_save", "questions_update"):
+    elif operation in ("onboarding_save", "questions_update"):
+        work.valid_keys(data, SAVE_FIELDS if operation == "onboarding_save" else QUESTION_FIELDS)
+    else:
         raise ValueError("Unknown setup operation.")
     be = await storage.get_backend()
     suggesting = operation == "onboarding_suggest"  # reads the website first, and no other process has to wait for that

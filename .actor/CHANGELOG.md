@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.21
+- Your live page is never replaced unseen. Before a title or description goes to WordPress, Shopify or Webflow, the window shows the words that are on the page now next to the new ones. Only the search title and description change unless you tick more, a page that changed in the meantime is shown again, and "Put the old words back" undoes it.
+- A lost answer makes no second copy. A WordPress, Shopify or Webflow draft, a Google Doc and a GitHub change are looked for first, and only then made.
+- "Bring back edits" from Google Docs compares both texts when both changed and asks which one to keep. The other one stays as an earlier version. Bold words, links, lists, tables and pictures come along, and what a Google Doc or a shop cannot hold is named before sending.
+- One contact list and one daily limit for all projects. Someone you emailed from another project is named before you send, and nobody gets two emails without your yes.
+- "Stop" counts at once and in every project: in many languages, for a bounced address, and for a colleague who answers instead. A reply that may ask to stop holds every next email until you read it (`reply_decide`).
+- The true reason when an email cannot go out: the daily limit, a missing approval, a changed draft or a refusal by your mail service. A refused email keeps its draft and costs no send.
+- When nobody knows if an email went out, it has its own state and one question. A wrong "Email sent" can be taken back (`outreach_undo`), and an address typed in by hand can be sent to once you confirm it (`contact_confirm`).
+- Visits and search exports are read as they are written: 8,3 and 8.3, 1.234,56 and 1,234.56, days first or months first, in several languages. When a column can be read in two ways, `save_results` asks and takes the answer in `file_style`. A preview says how the file was read and what was left out. Up to 100,000 rows.
+- Email addresses and phone numbers are taken out of a public report, and the text is shown before the link is made. The Google Sheet leaves contact addresses out unless you ask, and says when a list was cut.
+- A field that does not exist is named, with the fields that do. Nothing is saved then.
+- Dashboard: contacts come 25 at a time, what needs your yes first. The mailbox that sends is named, and a typed contact date is saved.
+
 ## 0.5.20
 - `audit_site` puts a disaster first: a site that is hidden from search engines, names another website as the original, or whose pages do not open. Such a site never scores above 40.
 - The health score weighs each problem by how many pages it is on. A fault on one page costs less than the same fault everywhere, and things that are fine no longer lift the score. The total always lies between the scores of its areas. Speed is told and not counted, because it is measured from one place. New field `score_version`: scores counted in the two ways are never compared, so the first new check shows no change.

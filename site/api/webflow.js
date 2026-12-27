@@ -7,6 +7,7 @@ const {trustedPost,actorCredential,googleCallbackCredential}=require('./session'
 const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const content=require('./_lib/webflow-content');
 const signIn=require('./_lib/connect-return');
+const live=require('./_lib/live-page');
 
 const SCOPES='sites:read pages:read pages:write cms:read cms:write';
 const AUTHORIZE='https://webflow.com/oauth/authorize';
@@ -18,7 +19,9 @@ const ID=/^[a-f0-9]{24}$/;
 
 class Plain extends Error{constructor(status,message){super(message);this.status=status;}}
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
-const today=()=>new Date().toISOString().slice(0,10);
+const today=live.today;
+const PUBLISH_NEXT='Publish your site in Webflow to make it live.';
+const SENDING_MS=60*1000,CLOCK_MS=10*60*1000;
 
 function crypt(key,binding,value,open=false){
  if(open){
@@ -122,19 +125,23 @@ async function loadConnection(ctx){
 function webflowClient(token){
  return async(path,method='GET',payload)=>{
   const r=await request(API+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/json',
-   ...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});
-  // These refusals mean nothing changed in Webflow, so a later retry is safe (upstream marks that).
-  if(r.status===401||r.status===403){const e=new Plain(409,'Webflow no longer allows this. Choose Reconnect Webflow.');e.upstream=r.status;throw e;}
-  if(r.status===429){const e=new Plain(429,'Webflow is busy. Wait a minute and try again.');e.upstream=r.status;throw e;}
-  if(r.status<200||r.status>=300){const e=new Plain(502,'Webflow could not do this right now. Try again later.');e.upstream=r.status;throw e;}
+   ...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined})
+   .catch(cause=>{throw Object.assign(live.busy('Webflow'),{cause});});
+  // A clear refusal (status under 500) means nothing changed in Webflow. After anything else nobody knows.
+  if(r.status===401||r.status===403)throw new Plain(409,'Webflow no longer allows this. Choose Reconnect Webflow.');
+  if(r.status===429||r.status===408||r.status>=500)throw Object.assign(live.busy('Webflow'),{status:r.status});
+  if(r.status<200||r.status>=300)throw Object.assign(new Plain(409,'Webflow did not accept this. Nothing was changed.'),{upstream:r.status});
   return r.data||{};
  };
 }
+async function readLog(ctx){const r=await ctx.api(ctx.paths.log);return Array.isArray(r?.entries)?r.entries:[];}
 async function addLog(ctx,entry){
- const old=await ctx.api(ctx.paths.log);
- const entries=[{...entry,on:new Date().toISOString()},...(Array.isArray(old?.entries)?old.entries:[])].slice(0,LOG_SIZE);
- await ctx.api(ctx.paths.log,{method:'PUT',body:{entries}});
+ await ctx.api(ctx.paths.log,{method:'PUT',body:{entries:[{...entry,on:new Date().toISOString()},...await readLog(ctx)].slice(0,LOG_SIZE)}});
 }
+// The receipts of page fixes, with the old words. Their list is the one that also holds the articles.
+const fixRecords=ctx=>live.records(ctx.api,ctx.base,ctx.project,'webflow',{
+ log:async()=>(await readLog(ctx)).map(e=>({...e,at:e.on})),
+ remember:entry=>addLog(ctx,{...entry,text:(entry.kind==='undo'?'Put the old words back on ':'Changed the search words of ')+entry.page_url})});
 
 const matchingSites=async(ctx,webflow)=>content.matchSites((await webflow('sites')).sites,ctx.website);
 async function requireSite(ctx,state,webflow){
@@ -160,7 +167,7 @@ function actorWork(access,project){
  const credential='Bearer '+access;
  return async(operation,data)=>{
   const r=await request(ACTOR,{method:'POST',headers:{'Content-Type':'application/json','X-Apify-Authorization':credential,'X-Citebase-Authorization':credential},
-   body:JSON.stringify({tool:'project_work',arguments:{project,operation,data}})});
+   body:JSON.stringify({tool:'project_work',arguments:{project,operation,data}})}).catch(()=>{throw live.busy('Citebase');});
   if(r.status!==200||r.data?.ok!==true||!r.data.result?.result)throw new Plain(409,'Citebase could not read this project’s approved fixes. Try again.');
   return r.data.result.result;
  };
@@ -168,47 +175,52 @@ function actorWork(access,project){
 async function listFixes(ctx,webflow,site,work){
  const fixes=content.approvedFixes((await work('actions_list',{})).actions,ctx.website);
  const pages=fixes.length?await allPages(webflow,site.id):[];
- return Promise.all(fixes.map(async f=>{
-  const sent=await ctx.api(ctx.paths.receipt('fix',f.id,f.approval_revision));
-  return {...f,page_found:!!content.findPage(pages,f.page_url,ctx.website),sent:sent?{status:sent.status,on:sent.on}:null};
- }));
+ const log=await fixRecords(ctx).log(),open=live.undoable(log);
+ return {fixes:fixes.map(f=>({...f,page_found:!!content.findPage(pages,f.page_url,ctx.website)})),
+  sent:log.filter(e=>e.kind==='fix'&&open[e.action_id]?.at===e.at).map(({action_id,title,page_url,at})=>({action_id,title,page_url,at}))};
 }
-// Writes a claim first so a lost reply can never send the same approval twice.
+const writeWords=(webflow,id)=>async fields=>{
+ const saved=await webflow('pages/'+id,'PUT',content.pageSettings(fields));
+ return saved.seo||saved.openGraph?Object.fromEntries(fields.map(f=>[f.key,content.pageWords(saved,f)])):{};
+};
+const needsId=body=>{if(typeof body.action_id!=='string'||!/^(?:act|legacy)-[0-9a-f]{32}$/.test(body.action_id))throw new Plain(400,'Choose an approved fix.');};
+// The look at an approved fix next to the page as it is now, and with send the change itself.
+async function fixStep(ctx,body,webflow,site,work,send){
+ needsId(body);
+ const fix=content.approvedFixes((await work('actions_list',{})).actions,ctx.website).find(f=>f.id===body.action_id);
+ if(!fix)throw new Plain(409,'This fix changed or is no longer approved. Review it again.');
+ const records=fixRecords(ctx),[pages,receipt]=await Promise.all([allPages(webflow,site.id),records.receipt(fix.id)]);
+ const page=content.findPage(pages,fix.page_url,ctx.website);
+ if(!page||!ID.test(String(page.id)))throw new Plain(409,'Citebase could not find this page in your Webflow site. Check the page address.');
+ return live.fix({app:'Webflow',item:fix,receipt,records,work,next:PUBLISH_NEXT,live:true,fields:content.pageFields(fix,page),
+  shown:{title:page.seo?.title||page.title,description:page.seo?.description||undefined},
+  old:Object.fromEntries((receipt?.fields||[]).map(f=>[f.key,content.pageWords(page,f)])),write:writeWords(webflow,page.id),
+  extra:{page_id:page.id,site:site.id,title:fix.title,shown:{page_url:fix.page_url}}},body,send);
+}
+async function undoStep(ctx,body,webflow,site,work,send){
+ needsId(body);
+ const records=fixRecords(ctx),receipt=await records.receipt(body.action_id);
+ live.canUndo('Webflow',receipt);
+ if(receipt.site!==site.id)throw new Plain(409,'This change was made in another Webflow site. Choose that site to undo it.');
+ const page=(await allPages(webflow,site.id)).find(p=>p?.id===receipt.page_id&&!p.archived);
+ return live.undo({app:'Webflow',receipt,records,work,next:PUBLISH_NEXT,write:writeWords(webflow,receipt.page_id),
+  page:page?{live:true,now:Object.fromEntries(receipt.fields.map(f=>[f.key,content.pageWords(page,f)]))}:null},body,send);
+}
+
+/* ---------- articles ---------- */
+// Writes a claim first so a lost reply can never send the same version twice.
 // The store has no compare-and-set, so a random claim is re-read: of two racing sends only the last writer continues.
 async function claimed(ctx,receiptKey,receipt,send,refused){
  const claim=nonce();
  await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'sending',claim}});
- if((await ctx.api(receiptKey))?.claim!==claim)throw new Plain(409,'This is already being sent. Check Recent sends.');
- try{return await send();}
+ if((await ctx.api(receiptKey))?.claim!==claim)throw new Plain(409,'This is being sent right now. Look again in a minute.');
+ try{return await live.handOver('Webflow',send);}
  catch(error){
-  if(error.upstream&&error.upstream<500){
-   await ctx.api(receiptKey,{method:'DELETE'}).catch(()=>{});
-   throw new Plain(error.status===429?429:409,error.upstream===400||error.upstream===409||error.upstream===422?refused:error.message);
-  }
-  await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'outcome_unknown'}});
-  throw new Plain(409,'Webflow did not confirm this. Check it in Webflow before trying again.');
+  if(error.more?.lost)await live.after(()=>ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'outcome_unknown'}}));
+  else await live.after(()=>ctx.api(receiptKey,{method:'DELETE'}));
+  throw error.upstream?new Plain(409,refused):error;
  }
 }
-async function sendFix(ctx,body,webflow,site,work){
- if(body.confirm!==true||typeof body.action_id!=='string'||!/^(?:act|legacy)-[0-9a-f]{32}$/.test(body.action_id)||!Number.isInteger(body.approval_revision))
-  throw new Plain(400,'Confirm the exact approved fix to send.');
- const fix=content.approvedFixes((await work('actions_list',{})).actions,ctx.website).find(f=>f.id===body.action_id);
- if(!fix||fix.approval_revision!==body.approval_revision)throw new Plain(409,'This fix changed or is no longer approved. Review it again.');
- const receiptKey=ctx.paths.receipt('fix',fix.id,fix.approval_revision);
- if(await ctx.api(receiptKey))throw new Plain(409,'This approved fix was already sent. Check Recent sends.');
- const page=content.findPage(await allPages(webflow,site.id),fix.page_url,ctx.website);
- if(!page||!ID.test(String(page.id)))throw new Plain(409,'Citebase could not find this page in your Webflow site. Check the page address.');
- const receipt={kind:'fix',action_id:fix.id,approval_revision:fix.approval_revision,page_id:page.id,page_url:fix.page_url,site:site.id,on:new Date().toISOString()};
- await claimed(ctx,receiptKey,receipt,()=>webflow('pages/'+page.id,'PUT',content.pageSettings(fix)),'Webflow refused this change. Check the page in Webflow.');
- await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'saved_in_webflow'}});
- await addLog(ctx,{kind:'fix',text:'Sent page title and description for '+fix.page_url});
- let actionUpdated=true;
- try{await work('action_save',{id:fix.id,expected_revision:fix.revision,status:'done',outcome:'Sent to Webflow on '+today()+'. Publish your site in Webflow to make it live.'});}
- catch{actionUpdated=false;}
- return {status:'saved_in_webflow',page_id:page.id,actionUpdated,next:'Saved in Webflow. Publish your site in Webflow to make it live.'};
-}
-
-/* ---------- articles ---------- */
 async function articleIndex(ctx){const r=await ctx.api(ctx.paths.articles);return Array.isArray(r?.articles)?r.articles:[];}
 const summary=a=>({id:a.id,title:a.title,slug:a.slug,version:a.version,approved:a.approved_version===a.version,updated:a.updated});
 async function saveArticle(ctx,record){
@@ -230,36 +242,69 @@ async function chosenCollection(ctx,state,webflow){
   throw new Plain(409,'This collection is no longer in your Webflow site. Choose it again.');
  return {site,collection:await webflow('collections/'+id),id};
 }
+const LOOK_FIRST='Citebase does not know yet if this article arrived. Choose Look in Webflow first.';
 async function sendArticle(ctx,body,webflow,state){
  const a=await loadArticle(ctx,body.id);
  if(body.confirm!==true||body.version!==a.version)throw new Plain(409,'This article changed. Review it again.');
  if(a.approved_version!==a.version)throw new Plain(409,'Approve this article before sending it to Webflow.');
  const receiptKey=ctx.paths.receipt('article',a.id,a.version);
- if(await ctx.api(receiptKey))throw new Plain(409,'This version was already sent to Webflow. Check Recent sends.');
+ const before=await ctx.api(receiptKey);
+ if(before)throw new Plain(409,['sending','outcome_unknown'].includes(before.status)?LOOK_FIRST:'This version is already in Webflow.');
  const {site,collection,id}=await chosenCollection(ctx,state,webflow);
  const mapped=content.mapFields(collection,a);
  if(mapped.error)throw new Plain(409,mapped.error);
  const receipt={kind:'article',article_id:a.id,version:a.version,site:site.id,collection:id,on:new Date().toISOString()};
  // Always a draft: isDraft true keeps it off the live site until a separate publish.
- const item=await claimed(ctx,receiptKey,receipt,()=>webflow('collections/'+id+'/items','POST',{isArchived:false,isDraft:true,fieldData:mapped.fieldData}),
-  'Webflow refused this article. Check that its web address (slug) is not already used.');
- if(!ID.test(String(item?.id))){await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'outcome_unknown'}});throw new Plain(409,'Webflow did not confirm the draft. Check your collection in Webflow.');}
- await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'draft_in_webflow',item_id:item.id}});
- await addLog(ctx,{kind:'article',text:'Created a draft post: '+a.title});
+ const item=await claimed(ctx,receiptKey,receipt,async()=>{
+  const made=await webflow('collections/'+id+'/items','POST',{isArchived:false,isDraft:true,fieldData:mapped.fieldData});
+  if(!ID.test(String(made?.id)))throw Error('Missing item');
+  return made;
+ },'Webflow refused this article. Check that its web address (slug) is not already used.');
+ await live.after(()=>ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'draft_in_webflow',item_id:item.id}}));
+ await live.after(()=>addLog(ctx,{kind:'article',text:'Created a draft post: '+a.title}));
  return {status:'draft_in_webflow',item_id:item.id,next:'Saved as a draft in Webflow. It is not live.'};
+}
+async function published(ctx,receiptKey,receipt,a){
+ await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'published',published_on:new Date().toISOString()}});
+ await addLog(ctx,{kind:'publish',text:'Published: '+a.title});
+}
+// After an answer that got lost: looks for this very article in the collection, or whether it is live. Changes nothing in Webflow.
+async function findArticle(ctx,body,webflow){
+ const a=await loadArticle(ctx,body.id);
+ if(body.version!==a.version)throw new Plain(409,'This article changed. Review it again.');
+ const receiptKey=ctx.paths.receipt('article',a.id,a.version),receipt=await ctx.api(receiptKey);
+ if(!receipt)return {found:false};
+ if(receipt.status==='publish_unknown'){
+  const item=await webflow('collections/'+receipt.collection+'/items/'+receipt.item_id);
+  if(item.lastPublished){await published(ctx,receiptKey,receipt,a);return {found:true,status:'published'};}
+  await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'draft_in_webflow'}});
+  return {found:true,status:'draft_in_webflow'};
+ }
+ if(!['sending','outcome_unknown'].includes(receipt.status))return {found:true,status:receipt.status};
+ const since=Date.parse(receipt.on);
+ if(receipt.status==='sending'&&Date.now()-since<SENDING_MS)throw new Plain(409,'This is being sent right now. Look again in a minute.');
+ const items=(await webflow('collections/'+receipt.collection+'/items?slug='+encodeURIComponent(a.slug)+'&limit=10')).items;
+ const item=(Array.isArray(items)?items:[]).find(i=>ID.test(String(i?.id))&&i.fieldData?.slug===a.slug&&live.same(i.fieldData?.name,a.title)&&!(Date.parse(i.createdOn)<since-CLOCK_MS));
+ if(!item){await ctx.api(receiptKey,{method:'DELETE'});return {found:false};}
+ const {claim,...kept}=receipt;
+ await ctx.api(receiptKey,{method:'PUT',body:{...kept,status:'draft_in_webflow',item_id:item.id}});
+ await live.after(()=>addLog(ctx,{kind:'article',text:'Created a draft post: '+a.title}));
+ return {found:true,status:'draft_in_webflow'};
 }
 async function publishArticle(ctx,body,webflow,state){
  const a=await loadArticle(ctx,body.id);
  if(body.confirm!==true||body.publish_live!==true||body.version!==a.version)throw new Plain(400,'Confirm that you want this article live on your website.');
  const receiptKey=ctx.paths.receipt('article',a.id,a.version);
  const receipt=await ctx.api(receiptKey);
+ if(receipt?.status==='publish_unknown')throw new Plain(409,'Citebase does not know yet if this article is live. Choose Look in Webflow first.');
  if(receipt?.status!=='draft_in_webflow'||!ID.test(String(receipt.item_id))||!ID.test(String(receipt.collection)))throw new Plain(409,'Send this approved article to Webflow as a draft first.');
  if(receipt.collection!==state.choice.collection||receipt.site!==state.choice.site)throw new Plain(409,'The Webflow site or blog collection changed. Check the draft in Webflow.');
  await requireSite(ctx,state,webflow);
- const r=await webflow('collections/'+receipt.collection+'/items/publish','POST',{itemIds:[receipt.item_id]});
- if(!Array.isArray(r.publishedItemIds)||!r.publishedItemIds.includes(receipt.item_id))throw new Plain(409,'Webflow did not confirm publishing. Check the post in Webflow.');
- await ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'published',published_on:new Date().toISOString()}});
- await addLog(ctx,{kind:'publish',text:'Published: '+a.title});
+ let r;
+ try{r=await live.handOver('Webflow',()=>webflow('collections/'+receipt.collection+'/items/publish','POST',{itemIds:[receipt.item_id]}));}
+ catch(error){if(error.more?.lost)await live.after(()=>ctx.api(receiptKey,{method:'PUT',body:{...receipt,status:'publish_unknown'}}));throw error;}
+ if(!Array.isArray(r.publishedItemIds)||!r.publishedItemIds.includes(receipt.item_id))throw new Plain(409,'Webflow did not publish this article. Open it in Webflow to see why.');
+ await live.after(()=>published(ctx,receiptKey,receipt,a));
  return {status:'published'};
 }
 async function articleAction(ctx,body,state){
@@ -288,9 +333,10 @@ async function articleAction(ctx,body,state){
   await saveArticle(ctx,record);
   return {article:summary(record)};
  }
- if(!['article_send','article_publish'].includes(body.action))return null;
+ if(!['article_send','article_publish','article_find'].includes(body.action))return null;
  if(!state.conn)throw new Plain(409,'Connect your Webflow account first.');
  const webflow=webflowClient(state.conn.token);
+ if(body.action==='article_find')return findArticle(ctx,body,webflow);
  return body.action==='article_send'?sendArticle(ctx,body,webflow,state):publishArticle(ctx,body,webflow,state);
 }
 
@@ -317,8 +363,9 @@ async function siteAction(ctx,body,state,access){
   return {collection:match.label};
  }
  const work=actorWork(access,ctx.project);
- if(body.action==='fixes')return {fixes:await listFixes(ctx,webflow,site,work)};
- if(body.action==='send_fix')return sendFix(ctx,body,webflow,site,work);
+ if(body.action==='fixes')return listFixes(ctx,webflow,site,work);
+ if(['fix_look','send_fix'].includes(body.action))return fixStep(ctx,body,webflow,site,work,body.action==='send_fix');
+ if(['undo_look','undo'].includes(body.action))return undoStep(ctx,body,webflow,site,work,body.action==='undo');
  throw new Plain(400,'Unknown request.');
 }
 async function handle(req,res,cfg,access){
@@ -327,8 +374,8 @@ async function handle(req,res,cfg,access){
  if(body.action==='connect')return connect(req,res,ctx);
  const state=await loadConnection(ctx);
  if(body.action==='status'){
-  const log=state.conn?(await ctx.api(ctx.paths.log))?.entries||[]:[];
-  return {configured:true,connected:!!state.conn,site:state.choice.site_label||null,collection:state.choice.collection_label||null,log:log.slice(0,10)};
+  const log=state.conn?await fixRecords(ctx).log():[];
+  return {configured:true,connected:!!state.conn,site:state.choice.site_label||null,collection:state.choice.collection_label||null,log:log.slice(0,10),undo:live.undoable(log)};
  }
  if(body.action==='disconnect'){await ctx.api(ctx.record,{method:'PUT',body:{}});return {disconnected:true,webflowPermissionRevoked:false};}
  const articles=await articleAction(ctx,body,state);
@@ -359,7 +406,9 @@ module.exports=async function webflowHandler(req,res){
   if(visit)return visit.fail(error);
   if(error?.store)return json(error.status,{error:error.message,store:error.store});
   if(error instanceof Plain)return json(error.status,{error:error.message});
-  return json(400,{error:'Could not confirm this Webflow request. Check Recent sends before trying again, or reconnect Webflow.'});
+  if(error instanceof live.Halt)return json([408,429].includes(error.status)?503:error.status,{error:error.message,...error.more});
+  const busy=live.busy('Citebase');
+  return json(busy.status,{error:busy.message});
  }
 };
 module.exports.SCOPES=SCOPES;

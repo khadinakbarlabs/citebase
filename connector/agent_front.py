@@ -28,10 +28,10 @@ STAGES: dict[str, tuple[str, ...]] = {
                          "check_job_get", "check_job_save", "check_job_clear", "share_get", "share_stop"),
     "project_content": ("actions_list", "action_save", "action_recheck", "brief_get", "brief_save", "page_inspect",
                         "content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save",
-                        "doc_import_save", "offers_list", "offer_dismiss", "offer_measure_record"),
+                        "doc_import_save", "doc_put_back", "offers_list", "offer_dismiss", "offer_measure_record"),
     "project_outreach": ("sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save",
                          "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim",
-                         "outreach_finish", "outreach_status", "prospects_list", "prospect_save", "draft_save",
+                         "outreach_finish", "outreach_status", "outreach_release", "outreach_undo", "contact_confirm", "reply_decide", "prospects_list", "prospect_save", "draft_save",
                          "draft_approve", "replies_to_check", "replies_import", "outlook_replies_save",
                          "people_plan", "people_list", "people_message"),
 }

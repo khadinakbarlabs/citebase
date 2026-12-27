@@ -92,14 +92,33 @@ test('article text becomes safe HTML: typed HTML is shown, never run', () => {
   assert.doesNotMatch(html, /href="javascript/);
 });
 
+test('tables, pictures and slanted text in an article become real HTML, and only safe HTML', () => {
+  const html = admin.toHtml('## Plans\n\n| Plan | Seats |\n| --- | --- |\n| **Small** | 5 <b>x</b> |\n\n![A "blue" chart](https://acme.io/chart.png)\n\nThis is *new*.\n\n- one\n  - deeper');
+  assert.match(html, /<h3>Plans<\/h3>/);
+  assert.match(html, /<table><thead><tr><th>Plan<\/th><th>Seats<\/th><\/tr><\/thead><tbody><tr><td><strong>Small<\/strong><\/td><td>5 &lt;b&gt;x&lt;\/b&gt;<\/td><\/tr><\/tbody><\/table>/);
+  assert.match(html, /<img src="https:\/\/acme\.io\/chart\.png" alt="A &quot;blue&quot; chart">/);
+  assert.match(html, /<em>new<\/em>/);
+  assert.match(html, /<ul><li>one<ul><li>deeper<\/li><\/ul><\/li><\/ul>/);
+});
+
+test('an article picture that is not a safe https address is never loaded, and nothing typed becomes an attribute', () => {
+  const bad = ['![a](http://acme.io/a.png)', '![a](javascript:alert(1))', '![a](data:image/svg+xml,<svg onload=alert(1)>)', '![x" onerror="alert(1)](https://acme.io/a.png)',
+    '![a](https://acme.io/a.png"onerror="alert(1))', '| <img src=x onerror=alert(1)> |\n| --- |\n| <script>alert(1)</script> |', '[a](https://acme.io/"onclick="alert(1))'];
+  for (const text of bad) {
+    const tags = admin.toHtml(text).match(/<[^>]*>/g) || [];
+    for (const tag of tags) assert.match(tag, /^<\/?(p|table|thead|tbody|tr|th|td)>$|^<\/a>$|^<a href="https?:\/\/[^"\s]*">$|^<img src="https:\/\/[^"\s]*" alt="[^"]*">$/, text);
+  }
+  assert.doesNotMatch(admin.toHtml(bad[0]), /<img/);
+  assert.match(admin.toHtml(bad[0]), /href="http:\/\/acme\.io\/a\.png"/, 'it is a link instead of being dropped');
+});
+
 test('page SEO uses the global title_tag and description_tag metafields', async () => {
   let sent;
   const gql = async (query, variables) => { sent = {query, variables}; return {metafieldsSet: {metafields: [{key: 'title_tag', value: 'New'}], userErrors: []}}; };
-  const now = await admin.updateSeo(gql, {kind: 'page', id: 'gid://shopify/Page/1', seo: {title: 'Old', description: 'Old d'}}, {title: ' New ', description: ''});
+  const now = await admin.updateSeo(gql, {kind: 'page', id: 'gid://shopify/Page/1', seo: {title: 'Old', description: 'Old d'}}, {title: ' New '});
   assert.match(sent.query, /metafieldsSet/);
   assert.deepEqual(sent.variables.fields, [{ownerId: 'gid://shopify/Page/1', namespace: 'global', key: 'title_tag', type: 'single_line_text_field', value: 'New'}]);
   assert.deepEqual(now, {title: 'New', description: 'Old d'});
-  await assert.rejects(admin.updateSeo(gql, {kind: 'page', id: 'x', seo: {}}, {}), /no new title/);
   const refusing = async () => ({productUpdate: {product: null, userErrors: [{message: 'Title is too long'}]}});
   await assert.rejects(admin.updateSeo(refusing, {kind: 'product', id: 'p'}, {title: 'x'}), /did not accept the change: Title is too long/);
 });
@@ -162,6 +181,7 @@ function shopifyFixture(state) {
       if (query.includes('productByIdentifier')) return Response.json({data: {item: {id: 'gid://shopify/Product/9', handle: variables.handle, title: 'Shirt', seo: {title: 'Old', description: 'Old d'}}}});
       if (query.includes('productUpdate')) return Response.json({data: {productUpdate: {product: {id: 'gid://shopify/Product/9', seo: variables.product.seo}, userErrors: []}}});
       if (query.includes('articleCreate')) return Response.json({data: {articleCreate: {article: {id: 'gid://shopify/Article/55', handle: 'post', title: variables.article.title, isPublished: false, blog: {id: 'gid://shopify/Blog/7', title: 'News', handle: 'news'}}, userErrors: []}}});
+      if (query.includes('article(')) return Response.json({data: {article: {id: variables.id, handle: 'post', isPublished: false, blog: {handle: 'news'}}}});
       if (query.includes('articleUpdate')) return Response.json({data: {articleUpdate: {article: {id: variables.id, handle: 'post', isPublished: true, blog: {handle: 'news'}}, userErrors: []}}});
     }
     throw new Error('Unexpected call ' + url);
@@ -221,7 +241,7 @@ test('connect, callback, send an approved fix, draft and publish an approved art
   let items = await post('items');
   assert.equal(items.data.fixes.length, 0);
   assert.deepEqual(items.data.blogs, [{id: 'gid://shopify/Blog/7', title: 'News', handle: 'news'}]);
-  assert.equal((await post('send_fix', {action_id: ID, revision: 3, confirm: true})).statusCode, 409);
+  assert.equal((await post('fix_look', {action_id: ID})).statusCode, 409);
   assert.equal(state.gql.some(c => c.query.includes('productUpdate')), false);
 
   state.actions = [fix(), fix({id: 'act-' + 'c'.repeat(32), page_url: 'https://shop.example/blogs/news/x'})];
@@ -229,22 +249,20 @@ test('connect, callback, send an approved fix, draft and publish an approved art
   assert.equal(items.data.fixes.length, 1);
   assert.equal(items.data.other_fixes, 1);
   assert.equal(items.data.fixes[0].kind, 'product');
-  assert.equal((await post('send_fix', {action_id: ID, revision: 3})).statusCode, 400, 'needs an explicit confirm');
-  assert.equal((await post('send_fix', {action_id: ID, revision: 2, confirm: true})).statusCode, 409, 'stale revision');
-  const sent = await post('send_fix', {action_id: ID, revision: 3, confirm: true});
+  const {seen} = (await post('fix_look', {action_id: ID})).data;
+  assert.equal((await post('send_fix', {action_id: ID, seen})).statusCode, 400, 'needs an explicit confirm');
+  assert.equal((await post('send_fix', {action_id: ID, seen: 'old', confirm: true})).statusCode, 409, 'never without the last look');
+  const sent = await post('send_fix', {action_id: ID, seen, confirm: true});
   assert.equal(sent.statusCode, 200);
   assert.equal(sent.data.handle, 'blue-shirt');
   const update = state.gql.find(c => c.query.includes('productUpdate'));
   assert.deepEqual(update.variables.product, {id: 'gid://shopify/Product/9', seo: {title: 'Blue shirt | Shop', description: 'Soft cotton shirt.'}});
-  const receipt = records.get('key-value-stores/store1/records/p.site-one.shopify.fix.' + ID + '.3');
-  assert.deepEqual(receipt.before, {title: 'Old', description: 'Old d'});
+  const receipt = records.get('key-value-stores/store1/records/p.site-one.shopify.fix.' + ID);
+  assert.deepEqual(receipt.fields.map(f => f.before), ['Old', 'Old d']);
   const saved = state.work.find(w => w.operation === 'action_save');
   assert.equal(saved.data.status, 'done');
   assert.equal(saved.data.expected_revision, 3);
-  assert.match(saved.data.outcome, /Sent to Shopify \(my-store.myshopify.com\)/);
-  const again = await post('send_fix', {action_id: ID, revision: 3, confirm: true});
-  assert.equal(again.data.already, true);
-  assert.equal(state.gql.filter(c => c.query.includes('productUpdate')).length, 1, 'never sent twice');
+  assert.match(saved.data.outcome, /^Sent to Shopify on /);
 
   // Article: hidden draft first, then publishing only after approval in Actions.
   const draft = await post('article_draft', {blog_id: 'gid://shopify/Blog/7', title: 'How to wash cotton', body: 'Hello <b>x</b>', seo_title: 'Wash cotton', confirm: true});

@@ -30,7 +30,7 @@ EMAIL = dict(subject="Survey for your review", body="We have survey data for you
 
 class NodeSuites(unittest.TestCase):
     def test_node_suites(self):
-        for suite in ("api/google_docs.test.cjs", "browser/google_docs_ui.test.cjs"):
+        for suite in ("api/google_docs.test.cjs", "api/doc_round_trip.test.cjs", "browser/google_docs_ui.test.cjs"):
             result = subprocess.run(["node", "--test", str(ROOT / "tests" / suite)], capture_output=True, text=True,
                                     timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -38,16 +38,19 @@ class NodeSuites(unittest.TestCase):
 
 class Contract(unittest.TestCase):
     def test_operations_are_dispatched_routed_and_reads_are_read_only(self):
-        ops = {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save"}
+        ops = {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save",
+               "doc_put_back"}
         self.assertTrue(ops <= set(get_args(project_work.Operation)))
         self.assertEqual(project_work.MODULES["work_docs"], ops)
         self.assertTrue(ops <= {op for _, _, op, _ in project_api.ROUTES})
         self.assertTrue({"content_drafts_list", "doc_draft_get"} <= project_work.READ_ONLY)
-        self.assertTrue({"content_draft_save", "doc_link_save", "doc_import_save"}.isdisjoint(project_work.READ_ONLY))
+        self.assertTrue({"content_draft_save", "doc_link_save", "doc_import_save", "doc_put_back"}.isdisjoint(project_work.READ_ONLY))
 
     def test_permission_reason_and_build_ship_the_docs_helper(self):
         self.assertIn("auth/drive.file", (ROOT / "docs/google-verification.md").read_text())
-        self.assertIn("api/_lib/google-docs.js", (ROOT / "scripts/build_site.py").read_text())
+        build = (ROOT / "scripts/build_site.py").read_text()
+        for name in ("google-docs", "google-doc-text", "google-busy", "draft-text"):
+            self.assertEqual(build.count(f'"api/_lib/{name}.js"'), 1, f"{name}: in FUNCTIONS, the one list")
         self.assertIn('src="google-docs.js"', (ROOT / "site/app/index.html").read_text())
 
 
@@ -131,6 +134,132 @@ class DocsRecords(unittest.IsolatedAsyncioTestCase):
                                  text=body, expected_revision=approved["revision"])
         self.assertEqual((result["draft"]["body"], result["draft"]["approved"], result["edited_in"]),
                          (body, False, "google_docs"))
+
+    async def linked(self, draft, **stamp):
+        """The draft copied into a doc, as the dashboard notes it."""
+        return (await self.call("doc_link_save", kind="content", id=draft["id"], doc_id=DOC,
+                                exported_revision=draft["revision"], **stamp))["google_doc"]
+
+    async def edit(self, draft, body):
+        return (await self.call("content_draft_save", id=draft["id"], body=body, expected_revision=draft["revision"]))["draft"]
+
+    async def bring_back(self, draft, text, **extra):
+        return await self.call("doc_import_save", kind="content", id=draft["id"], doc_id=DOC, text=text,
+                               title=draft["title"], expected_revision=draft["revision"], **extra)
+
+    async def source(self, draft):
+        return await self.call("doc_draft_get", kind="content", id=draft["id"])
+
+    async def test_an_edit_in_citebase_after_the_copy_is_never_replaced_without_a_choice(self):
+        draft = await self.new_draft()
+        await self.linked(draft)
+        self.assertFalse((await self.source(draft))["draft_changed"])
+        edited = await self.edit(draft, PLAIN + " Edited in Citebase.")
+        self.assertTrue((await self.source(draft))["draft_changed"])
+        with self.assertRaisesRegex(ValueError, "Nothing was saved. .*which one to keep") as refused:
+            await self.bring_back(edited, PLAIN + " Edited in the doc.")
+        self.assertLess(len(str(refused.exception)), 300)  # the dashboard shows longer ones as "could not finish"
+        for wrong in ("both", True, None):
+            with self.assertRaises(ValueError):
+                await self.bring_back(edited, "x", keep=wrong)
+        with self.assertRaises(ValueError):  # a choice about an older text than the present one
+            await self.bring_back(draft, PLAIN + " Edited in the doc.", keep="google_doc")
+        now = await self.source(draft)
+        self.assertEqual((now["draft"]["body"], now["draft"]["revision"], now["earlier"]), (edited["body"], edited["revision"], None))
+
+    async def test_the_text_that_loses_is_kept_and_can_be_put_back(self):
+        draft = await self.new_draft()
+        await self.linked(draft)
+        edited = await self.edit(draft, PLAIN + " Edited in Citebase.")
+        saved = (await self.bring_back(edited, PLAIN + " Edited in the doc.", keep="google_doc"))["draft"]
+        self.assertEqual(saved["body"], PLAIN + " Edited in the doc.")
+        self.assertIsNotNone(saved["google_doc"]["earlier_at"])
+        earlier = (await self.source(draft))["earlier"]
+        self.assertEqual((earlier["title"], earlier["body"]), (edited["title"], edited["body"]))
+        with self.assertRaises(ValueError):
+            await self.call("doc_put_back", kind="content", id=draft["id"], expected_revision=edited["revision"])
+        back = (await self.call("doc_put_back", kind="content", id=draft["id"], expected_revision=saved["revision"]))["draft"]
+        self.assertEqual((back["body"], back["status"], back["revision"]), (edited["body"], "in_progress", saved["revision"] + 1))
+        now = await self.source(draft)
+        self.assertEqual((now["earlier"]["body"], now["draft_changed"]), (saved["body"], True))  # and back again
+        again = (await self.call("doc_put_back", kind="content", id=draft["id"], expected_revision=back["revision"]))["draft"]
+        self.assertEqual(again["body"], saved["body"])
+        self.assertFalse((await self.source(draft))["draft_changed"])
+
+    async def test_keeping_the_draft_keeps_the_doc_text_as_the_earlier_version(self):
+        draft = await self.new_draft()
+        await self.linked(draft)
+        edited = await self.edit(draft, PLAIN + " Edited in Citebase.")
+        result = await self.bring_back(edited, "From the doc.", keep="draft", doc_format=2, doc_revision="rev-2", doc_print="a" * 64)
+        self.assertEqual((result["draft"]["body"], result["draft"]["revision"]), (edited["body"], edited["revision"]))
+        now = await self.source(draft)
+        self.assertEqual((now["earlier"]["body"], now["google_doc"]["doc_revision"], now["draft_changed"]), ("From the doc.", "rev-2", True))
+
+    async def test_an_approval_alone_is_no_edit(self):
+        draft = await self.new_draft()
+        await self.linked(draft)
+        approved = (await self.call("content_draft_save", id=draft["id"], status="approved", expected_revision=1))["draft"]
+        self.assertFalse((await self.source(draft))["draft_changed"])
+        self.assertEqual((await self.bring_back(approved, PLAIN))["draft"]["status"], "approved")  # the same text saves nothing
+        self.assertEqual((await self.source(draft))["draft"]["revision"], approved["revision"])
+        saved = (await self.bring_back(approved, PLAIN + " One more line."))["draft"]
+        self.assertEqual((saved["status"], saved["revision"]), ("in_progress", approved["revision"] + 1))
+
+    async def test_a_link_from_before_this_release_goes_by_the_revision(self):
+        draft = await self.new_draft()
+        await self.linked(draft)
+        store = await self.backend.private_store()
+        key = next(k for k in store.data if ".gdoc.content." in k)
+        store.data[key] = {k: store.data[key][k] for k in ("doc_id", "url", "exported_at", "exported_revision", "imported_at")}
+        self.assertFalse((await self.source(draft))["draft_changed"])
+        edited = await self.edit(draft, PLAIN + " More.")
+        self.assertTrue((await self.source(draft))["draft_changed"])
+        with self.assertRaisesRegex(ValueError, "which one to keep"):
+            await self.bring_back(edited, "x")
+
+    async def test_the_doc_text_an_update_replaces_is_kept(self):
+        draft = await self.new_draft()
+        stamp = {"doc_format": 2, "doc_revision": "ALm37BW_x-1", "doc_print": "b" * 64}
+        link = await self.linked(draft, **stamp)
+        self.assertEqual({k: link[k] for k in stamp}, stamp)
+        link = await self.linked(draft, replaced_title="Doc title", replaced_text="Doc text.")
+        self.assertNotIn("doc_revision", link)  # nobody knows what the doc looks like now
+        now = await self.source(draft)
+        self.assertEqual((now["earlier"]["title"], now["earlier"]["body"]), ("Doc title", "Doc text."))
+        self.assertIsNotNone((await self.linked(draft, **stamp))["earlier_at"])
+        for bad in ({"doc_format": 9}, {"doc_revision": "a b"}, {"doc_revision": "x" * 500}, {"doc_print": "zz"}):
+            with self.assertRaises(ValueError):
+                await self.linked(draft, **bad)
+
+    async def test_nothing_earlier_says_so(self):
+        draft = await self.new_draft()
+        with self.assertRaisesRegex(ValueError, "no earlier version"):
+            await self.call("doc_put_back", kind="content", id=draft["id"], expected_revision=1)
+
+    async def test_an_email_keeps_its_earlier_version_too(self):
+        pid = (await work_outreach.execute("alpha", "prospect_save", PROSPECT))["prospect"]["id"]
+        first = (await work_outreach.execute("alpha", "draft_save", {"prospectId": pid, **EMAIL}))["draft"]
+        await self.call("doc_link_save", kind="outreach", id=pid, doc_id=DOC, exported_revision=first["revision"])
+        mine = (await work_outreach.execute("alpha", "draft_save", {"prospectId": pid, "subject": EMAIL["subject"], "body": EMAIL["body"] + " PS",
+                                                                    "expected_revision": first["revision"]}))["draft"]
+        send = {"kind": "outreach", "id": pid, "doc_id": DOC, "title": EMAIL["subject"], "text": EMAIL["body"] + " Doc", "expected_revision": mine["revision"]}
+        with self.assertRaisesRegex(ValueError, "which one to keep"):
+            await self.call("doc_import_save", **send)
+        with patch.object(work_outreach, "execute", side_effect=self.closed(work_outreach.execute)), self.assertRaisesRegex(ValueError, "closed"):
+            await self.call("doc_import_save", **send, keep="google_doc")
+        self.assertIsNone((await self.call("doc_draft_get", kind="outreach", id=pid))["earlier"])  # nothing was replaced
+        saved = (await self.call("doc_import_save", **send, keep="google_doc"))["draft"]
+        back = await self.call("doc_put_back", kind="outreach", id=pid, expected_revision=saved["revision"])
+        self.assertEqual((back["draft"]["body"], back["draft"]["approved"]), (mine["body"], False))
+        self.assertEqual((await self.call("doc_draft_get", kind="outreach", id=pid))["earlier"]["body"], send["text"])
+
+    @staticmethod
+    def closed(real):
+        async def execute(slug, operation, data):
+            if operation == "draft_save":
+                raise ValueError("This draft is closed.")
+            return await real(slug, operation, data)
+        return execute
 
     async def test_bad_targets_are_refused(self):
         for data in ({"kind": "other", "id": "x"}, {"kind": "content", "id": "act-123"},

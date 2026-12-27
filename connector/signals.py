@@ -6,19 +6,18 @@ query strings are never kept, so nothing personal is saved with a project.
 """
 from __future__ import annotations
 
-import csv
 import datetime as dt
-import io
 import re
 from collections import Counter, defaultdict
 from typing import Any
 
+import customer_files
+import file_headings as headings
+
 MAX_LOG_CHARS = 1_500_000
 MAX_LOG_LINES = 200_000
-MAX_TRAFFIC_ROWS = 5000
 TOP_PAGES = 5
 MAX_LINE_CHARS = 8000
-MAX_COUNT = 1e12
 SAFE_SEGMENT = re.compile(r"^[a-z][a-z-]{0,39}$")
 
 # (name in the user-agent, who runs it, what it does). "answer" bots fetch pages to answer a live question or to
@@ -55,12 +54,6 @@ AI_REFERRERS = {
 }
 BARE_NAMES = {"chatgpt": "ChatGPT", "perplexity": "Perplexity", "claude": "Claude", "gemini": "Gemini",
               "copilot": "Copilot", "grok": "Grok", "deepseek": "DeepSeek"}
-SOURCE_KEYS = ("source", "session source", "session source / medium", "session source/medium", "referrer",
-               "page referrer", "source / medium", "source/medium", "first user source", "channel", "referring site")
-SESSION_KEYS = ("sessions", "visits", "users", "total users", "active users", "clicks", "engaged sessions", "views")
-CONVERSION_KEYS = ("conversions", "key events", "purchases", "goal completions", "leads", "signups", "sign-ups")
-REVENUE_KEYS = ("revenue", "total revenue", "purchase revenue")
-DATE_KEYS = ("date", "month", "day", "week", "period", "year month", "yearmonth")
 
 
 def identify_bot(agent: str) -> tuple[str, str, str] | None:
@@ -211,107 +204,76 @@ def return_source(value: Any) -> str | None:
     return None
 
 
-def _number(value: Any) -> float:
-    """A count or amount from an export cell ('1,204', '3.5', '', None) as a number; 0 when it is not one."""
-    if isinstance(value, bool):
-        return 0.0
-    if isinstance(value, int):
-        return float(value) if abs(value) < MAX_COUNT else 0.0
-    if isinstance(value, float):
-        return value if value == value and abs(value) < MAX_COUNT else 0.0
-    text = str(value or "").strip()
-    if re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d+)?", text):  # 1.204,5: dots group thousands, comma is the decimal
-        text = text.replace(".", "").replace(",", ".")
-    text = re.sub(r"[^\d.\-]", "", text.replace(",", ""))
-    try:
-        number = float(text) if text not in ("", "-", ".") else 0.0
-    except ValueError:
-        return 0.0
-    return number if abs(number) < MAX_COUNT else 0.0
-
-
-def _pick(row: dict, keys: tuple[str, ...]) -> Any:
-    lowered = {str(k).strip().lower(): v for k, v in row.items()}
-    for key in keys:
-        if key in lowered and lowered[key] not in (None, ""):
-            return lowered[key]
-    return None
-
-
-def _month(value: Any) -> str:
-    """'2026-11-03', '20261103', '2026-11', 'Nov 2026', '202611' -> '2026-11'; '' when it cannot be read."""
-    text = str(value or "").strip()
-    for pattern, fmt in ((r"^\d{4}-\d{2}-\d{2}", "%Y-%m-%d"), (r"^\d{8}$", "%Y%m%d"), (r"^\d{4}-\d{2}$", "%Y-%m"),
-                         (r"^\d{6}$", "%Y%m"), (r"^[A-Za-z]{3} \d{4}$", "%b %Y"), (r"^[A-Za-z]+ \d{4}$", "%B %Y"),
-                         (r"^\d{1,2}/\d{1,2}/\d{4}$", "%m/%d/%Y")):
-        hit = re.match(pattern, text)
-        if hit:
-            try:
-                return dt.datetime.strptime(hit.group(0), fmt).strftime("%Y-%m")
-            except ValueError:
-                continue
-    return ""
-
-
 def parse_traffic_csv(text: str) -> list[dict]:
-    """Rows from a pasted analytics export (CSV or tab-separated). Comment lines and blank lines are skipped."""
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("Paste the analytics export as text (CSV), with a header row.")
-    if len(text) > MAX_LOG_CHARS:
-        raise ValueError(f"That export is too long (limit {MAX_LOG_CHARS:,} characters). Export fewer rows.")
-    lines = [ln for ln in text.lstrip("\ufeff").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-    if len(lines) < 2:
-        raise ValueError("The export needs a header row and at least one row of data.")
-    delimiter = max(("\t", ",", ";"), key=lambda d: lines[0].count(d))
-    try:
-        return list(csv.DictReader(io.StringIO("\n".join(lines)), delimiter=delimiter))[:MAX_TRAFFIC_ROWS]
-    except (csv.Error, OverflowError) as exc:
-        raise ValueError("That export could not be read as a table. A cell may be far too long, or the quoting is "
-                         f"broken ({type(exc).__name__}). Export it again as plain CSV.") from None
+    """Rows from a pasted analytics export (CSV, semicolons or tabs)."""
+    return customer_files.read_table(text, "analytics export")
 
 
-def summarise_traffic(rows: list[dict]) -> dict:
+NO_SOURCE_OR_COUNT = ("No row had both a source and a visit count. The export needs a column such as 'Session "
+                      "source' or 'Referrer' and one such as 'Sessions' or 'Users'. In Google Analytics: Reports, "
+                      "Acquisition, Traffic acquisition, set the first column to 'Session source', then export.")
+
+
+def summarise_traffic(rows: list[dict], file_style: dict | None = None) -> dict:
     """Visits that AI assistants sent, from analytics rows that each name a source and a visit count.
 
     Returns per assistant: visits, conversions and revenue (when the export has them), and per month the AI visits
-    and their share of all visits in the export. Raises ValueError when no row has a source and a count."""
+    and their share of all visits in the export. `read_as` says how the file was read and what was left out; it holds a
+    few rows, so it is shown once and never saved. Raises ValueError when no row has a source and a count, and when a
+    column can be read in two ways."""
     if not isinstance(rows, list) or not rows:
         raise ValueError("Send the analytics rows: each needs a source (or referrer) and a number of sessions.")
-    if len(rows) > MAX_TRAFFIC_ROWS:
-        raise ValueError(f"Send at most {MAX_TRAFFIC_ROWS:,} rows. Export by month instead of by day.")
+    told = customer_files.style_of(file_style)
+    table = customer_files.Table(rows)
+    columns = {name: table.column(wanted) for name, wanted in (
+        ("source", headings.SOURCE), ("visits", headings.VISITS), ("conversions", headings.CONVERSIONS),
+        ("revenue", headings.REVENUE), ("date", headings.DATE))}
+    if not columns["source"].heading or not columns["visits"].heading:
+        raise ValueError(NO_SOURCE_OR_COUNT)
+    kinds = {"visits": customer_files.COUNT, "conversions": customer_files.AMOUNT, "revenue": customer_files.AMOUNT}
+    numbers = customer_files.read_all({name: columns[name] for name in kinds}, kinds, told.get("decimal"))
+    dates = customer_files.read_dates(columns["date"], told.get("dates"))
+    left_out: Counter = Counter()
     by_ai: dict[str, dict[str, float]] = defaultdict(lambda: {"visits": 0.0, "conversions": 0.0, "revenue": 0.0})
     months: dict[str, dict[str, float]] = defaultdict(lambda: {"ai_visits": 0.0, "all_visits": 0.0})
     usable = 0
     total = ai_total = 0.0
     has_conversions = has_revenue = False
-    for row in rows:
-        if not isinstance(row, dict):
+    first_rows: list[dict] = []
+    for at, cell in enumerate(columns["source"].cells):
+        source, count, month = str(cell if cell is not None else "").strip(), numbers["visits"].values[at], dates.months[at]
+        if headings.plain(source) in headings.TOTALS:
+            left_out["totals_line"] += 1
             continue
-        source, visits = _pick(row, SOURCE_KEYS), _pick(row, SESSION_KEYS)
-        if source is None or visits is None:
+        if not source or count is None or count < 0:
+            left_out["no_source" if not source else "no_count"] += 1
             continue
         usable += 1
-        count = max(_number(visits), 0.0)
-        month = _month(_pick(row, DATE_KEYS))
+        conversions, revenue = numbers["conversions"].values[at], numbers["revenue"].values[at]
+        if len(first_rows) < customer_files.PREVIEW_ROWS:
+            first_rows.append({"source": source[:120], "visits": count, "month": month or None, "conversions": conversions,
+                               "revenue": revenue})
         total += count
         if month:
             months[month]["all_visits"] += count
+        elif columns["date"].heading:
+            left_out["dates"] += 1
         name = ai_source(source)
         if not name:
             continue
-        conversions, revenue = _pick(row, CONVERSION_KEYS), _pick(row, REVENUE_KEYS)
         has_conversions = has_conversions or conversions is not None
         has_revenue = has_revenue or revenue is not None
         by_ai[name]["visits"] += count
-        by_ai[name]["conversions"] += max(_number(conversions), 0.0)
-        by_ai[name]["revenue"] += max(_number(revenue), 0.0)
+        by_ai[name]["conversions"] += conversions or 0.0
+        by_ai[name]["revenue"] += revenue or 0.0
         ai_total += count
         if month:
             months[month]["ai_visits"] += count
     if not usable:
-        raise ValueError("No row had both a source and a visit count. The export needs a column such as 'Session "
-                         "source' or 'Referrer' and one such as 'Sessions' or 'Users'. In Google Analytics: Reports, "
-                         "Acquisition, Traffic acquisition, set the first column to 'Session source', then export.")
+        odd = numbers["visits"].unreadable
+        raise ValueError(f'Citebase cannot read the numbers in the column "{columns["visits"].heading}", for example "{odd}". '
+                         "Send whole counts, for example 1204." if odd else NO_SOURCE_OR_COUNT)
+    left_out.update({name: numbers[name].unread for name in ("conversions", "revenue")})
     assistants = [{"assistant": name, "visits": round(v["visits"]),
                    "conversions": round(v["conversions"], 2) if has_conversions else None,
                    "revenue": round(v["revenue"], 2) if has_revenue else None}
@@ -320,8 +282,11 @@ def summarise_traffic(rows: list[dict]) -> dict:
                  "ai_share": round(v["ai_visits"] / v["all_visits"], 4) if v["all_visits"] else None}
                 for m, v in sorted(months.items())]
     share = round(ai_total / total, 4) if total else None
+    read_as = customer_files.preview(table, columns, numbers, dates, left_out, usable, first_rows,
+                                     {"visits": round(total), "ai_visits": round(ai_total)})
     return {"rows_read": usable, "ai_visits": round(ai_total), "all_visits": round(total), "ai_share": share,
-            "assistants": assistants, "by_month": by_month, "findings": _traffic_findings(ai_total, total, assistants)}
+            "assistants": assistants, "by_month": by_month, "findings": _traffic_findings(ai_total, total, assistants),
+            "read_as": read_as}
 
 
 def _traffic_findings(ai_total: float, total: float, assistants: list[dict]) -> list[str]:

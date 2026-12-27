@@ -26,7 +26,7 @@ class GoogleSheetsTests(unittest.TestCase):
 
     def test_shipped_and_documented(self) -> None:
         build = (ROOT / "scripts/build_site.py").read_text()
-        self.assertEqual(len(re.findall(r'"api/_lib/google-sheets\.js"', build)), 2, "copied on deploy, removed otherwise")
+        self.assertEqual(len(re.findall(r'"api/_lib/google-sheets\.js"', build)), 1, "in FUNCTIONS, the one list that is copied or removed")
         self.assertIn('<script src="sheets.js"></script>', (ROOT / "site/app/index.html").read_text())
         self.assertFalse(list((ROOT / "site/api").glob("*sheet*.js")), "Sheets adds no serverless function of its own")
         doc = (ROOT / "docs/google-verification.md").read_text()

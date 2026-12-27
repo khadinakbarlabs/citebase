@@ -11,6 +11,7 @@ import uuid
 import fact_checks
 import history
 import saved_records
+import send_log
 import storage
 import tools
 import work_actions
@@ -28,7 +29,16 @@ SUPPRESS = {"opted_out", "hard_bounce", "complaint"}
 OUTCOMES = ("new", "contacted", "declined", "replied", "later", "paid_offer", "opted_out", "hard_bounce",
             "complaint", "placement_verified")
 # Written only by Citebase (sends, follow-ups, link checks and imported replies), never by a prospect_save caller.
-SYSTEM_FIELDS = ("followUps", "nextFollowUp", "linkCheck", "lastReply")
+# hold: a reply that may ask to stop, until the person has read it. undoSent: what stood here before they said "it was sent".
+SYSTEM_FIELDS = ("followUps", "nextFollowUp", "linkCheck", "lastReply", "hold", "undoSent")
+PROSPECT_FIELDS = ("email", "recipientType", "outcome", "sourceUrl", "proofUrl", "lastContact", "readerFit", "asset",
+                   "contactProvenance", "replyNote", "id", "expected_revision")
+# What prospects_list also shows. A caller that sends a whole contact back may include these; they change nothing.
+SHOWN_FIELDS = (*SYSTEM_FIELDS, "outcomeDate", "updated", "outcomeHistory", "closedDraftVersion", "revision", "suppressed",
+                "citationVerified", "draft")
+WENT_OUT = ("Citebase does not know whether the last email to this person went out. Look in your Sent folder and answer "
+            "that first, so nobody gets it twice.")
+OPEN_HANDOFF = "claimed"  # handed over to the mail service, and no answer came back
 DEFAULT_DIGEST = {"revision": 0, "enabled": False, "recipients": [], "muteUnchanged": True}
 HANDOFF = ("Read your weekly issue here. To share it, review the exact client copy and recipients, "
            "then prepare separate messages for your own mail app. Email delivery requires your approval there.")
@@ -118,12 +128,36 @@ async def require_prospect(store, slug, pid):
     return row
 
 
+async def open_handoff(store, key, row, draft):
+    """The version of an earlier email nobody answered for yet, or None. Before 0.5.21 a draft could be changed while its
+    email was still unconfirmed, so the question can belong to another text than the one that stands here now."""
+    prefix = key + ".dispatch."
+    known = (row.get("closedDraftVersion"), (draft or {}).get("version"))
+    versions = sorted({name[len(prefix):].split(".v.", 1)[0] for name in await store.private.keys(prefix)} - set(known))
+    slots = await asyncio.gather(*(store.read(prefix + version) for version in versions))
+    waiting = [(slot.get("sentAt") or "", version) for version, slot in zip(versions, slots)
+               if slot and slot.get("status") == OPEN_HANDOFF]
+    last = row.get("lastContact") or ""  # an email that somebody noted later has answered the question
+    return max((pair for pair in waiting if pair[0] >= last), default=(None, None))[1]
+
+
+async def handoff_of(store, key, row, draft):
+    """'unconfirmed' while nobody knows whether this version went out, 'unrecorded' when it did and that is not saved yet."""
+    if not draft or row.get("closedDraftVersion") == draft.get("version"):
+        return None
+    slot = await store.read(f"{key}.dispatch.{draft['version']}")
+    if not slot or slot.get("status") == "released":
+        return None
+    return "unconfirmed" if slot.get("status") == OPEN_HANDOFF else "unrecorded"
+
+
 async def view(store, slug, row):
     key = prospect_key(slug, row["id"])
     host = row["email"].rsplit("@", 1)[1].lower().split(".")
     parents = [".".join(host[i:]) for i in range(len(host) - 1)]  # a block on example.com covers mail.example.com
-    blocked, draft, citation, *domain_blocked = await asyncio.gather(
-        store.private.get("suppressed." + row["id"]), store.read(key + ".draft"), store.private.get(key + ".citation"),
+    blocked, asked, draft, citation, *domain_blocked = await asyncio.gather(
+        store.private.get("suppressed." + row["id"]), held(store, row), store.read(key + ".draft"),
+        store.private.get(key + ".citation"),
         *(store.private.get(domain_block_key(d)) for d in parents))
     blocked = blocked or next((b for b in domain_blocked if b), None)
     if draft:
@@ -132,9 +166,12 @@ async def view(store, slug, row):
                       and approval["expiresAt"] > dt.datetime.now(dt.timezone.utc).isoformat()
                       and row.get("closedDraftVersion") != draft["version"]
                       and not blocked and row["outcome"] != "declined")
-        draft = {**work_actions.visible(draft), "approved": usable}
+        handoff = await handoff_of(store, key, row, draft)
+        draft = {**work_actions.visible(draft), "approved": usable, **({"handoff": handoff} if handoff else {})}
         draft.pop("approval", None)
-    return {**work_actions.visible(row), "suppressed": bool(blocked), "citationVerified": bool(isinstance(citation, dict) and citation.get("email") == row["email"]), "draft": draft}
+    waits = {"hold": asked} if asked and not blocked and row["outcome"] != "declined" else {}
+    return {**{k: v for k, v in work_actions.visible(row).items() if k != "hold"}, **waits, "suppressed": bool(blocked),
+            "citationVerified": bool(isinstance(citation, dict) and citation.get("email") == row["email"]), "draft": draft}
 
 
 def readable(row):
@@ -145,6 +182,7 @@ def readable(row):
 async def rows_for(store, slug, left_out=None):
     """Every saved contact. One that is half saved or damaged is skipped and its key goes into `left_out`."""
     prefix = slug + ".prospect."
+    store = await send_log.listed(store, prefix)
     keys = await store.prospect_keys(prefix)
     results = []
     for start in range(0, len(keys), 12):
@@ -153,6 +191,86 @@ async def rows_for(store, slug, left_out=None):
             left_out.extend(key for key, row in zip(keys[start:start + 12], rows) if not readable(row))
         results.extend(await asyncio.gather(*(view(store, slug, row) for row in rows if readable(row))))
     return results
+
+
+MAX_ASKED = 20
+
+
+def hold_key(pid):
+    """A reply that may ask to stop holds the emails of every project, like the do-not-contact list."""
+    return "hold." + pid
+
+
+async def held(store, row):
+    """The reply somebody has to read before anything more goes to this person, or None. The contact's own note only
+    counts while the account has none: after a backup came back in another account."""
+    note = await store.private.get(hold_key(row["id"]))
+    if isinstance(note, dict) and note:
+        return note if note.get("reason") else None
+    return row.get("hold")
+
+
+async def hold(store, pid, reply):
+    """Nothing more goes to this person until somebody read their reply. `reply` None: it was read."""
+    await store.private.set(hold_key(pid), reply or {"read": today_utc().isoformat()})
+
+
+async def ask(store, row, sender, reason, day, reply):
+    """A reply that may ask to stop: it holds the emails to this contact and to whoever wrote it. `reply` tells replies
+    apart, so an answer about one never clears another that nobody has read. Gives the contact's own note."""
+    noted = {"reason": reason, "date": day, "reply": reply}
+    waiting = await held(store, row) or {}
+    people = list(dict.fromkeys([row["id"], prospect_id(sender), *waiting.get("people", [])]))[:MAX_ASKED]
+    for pid in people:
+        note = await store.private.get(hold_key(pid)) if pid != row["id"] else None
+        if isinstance(note, dict) and note.get("reason") and note.get("reply") not in (reply, waiting.get("reply")):
+            continue  # a question of their own, that has to be answered where it was asked
+        await hold(store, pid, {**noted, "people": people})
+    return {**noted, "people": people}
+
+
+async def answered(store, pid, question):
+    """The person said what this reply meant. A newer one that came in meanwhile keeps waiting."""
+    for one in dict.fromkeys([pid, *question.get("people", [])]):
+        note = await store.private.get(hold_key(one))
+        waiting = isinstance(note, dict) and note.get("reason")
+        if (waiting and note.get("reply") == question.get("reply")) or (one == pid and not note):
+            await hold(store, one, None)
+
+
+async def suppress(store, pid, reason):
+    """Never write to this person again, from any project."""
+    await store.private.set("suppressed." + pid, {"reason": reason, "date": today_utc().isoformat()})
+
+
+def before_sent(row):
+    """What a contact looked like before the person said "it was sent", so they can take that back."""
+    kept = ("outcome", "outcomeDate", "lastContact", "followUps", "nextFollowUp", "closedDraftVersion")
+    return {name: row.get(name) for name in kept}
+
+
+async def sent_by_citebase(store, slug, row):
+    """The day Citebase itself handed an email for this person to a mail service, or None."""
+    key, version = prospect_key(slug, row["id"]), row.get("closedDraftVersion")
+    slot = await store.read(f"{key}.dispatch.{version}") if version else None
+    if slot and slot.get("status") != "released" and row.get("lastContact"):
+        return row["lastContact"]
+    recent = await send_log.Account.look(store, today_utc(), send_log.KEEP_DAYS)
+    return max((day for day, project in recent.sends_to(row["id"]) if project == send_log.project_of(slug)), default=None)
+
+
+async def contact_day(store, slug, old, data):
+    """The last contact as typed. A day before an email that Citebase sent is refused: the limits count from that email."""
+    saved, typed = (old or {}).get("lastContact") or "", data.get("lastContact")
+    if typed is None or typed == saved:
+        return saved
+    if typed == "":  # emptied: that is only true for somebody nobody wrote to yet
+        return "" if data.get("outcome", old["outcome"]) == "new" and not await sent_by_citebase(store, slug, old) else saved
+    typed = date(typed)
+    sent = await sent_by_citebase(store, slug, old) if old else None
+    if sent and typed < sent:
+        raise ValueError(f"Citebase sent this person an email on {sent}, so the last contact cannot be earlier than that.")
+    return typed
 
 
 async def save_prospect(store, slug, data, system=None):
@@ -175,10 +293,7 @@ async def save_prospect(store, slug, data, system=None):
     if old and old["outcome"] != "new" and outcome == "new":
         raise ValueError("A contacted prospect cannot go back to new. Record what happened instead.")
     today = today_utc().isoformat()
-    # Once saved, lastContact only moves when Citebase records a send, so it cannot be backdated to dodge limits.
-    last = (old or {}).get("lastContact", "") if old else fields.get("lastContact", "")
-    if system is not None and "lastContact" in data:
-        last = data["lastContact"]
+    last = data["lastContact"] if system is not None and "lastContact" in data else await contact_day(store, slug, old, data)
     row = {"id": pid, "email": address, "recipientType": kind, "outcome": outcome,
            "sourceUrl": fact_checks.clean_source(text(fields, "sourceUrl", 1500)), "proofUrl": proof,
            "lastContact": date(last) if last else "", "outcomeDate": today, "updated": today,
@@ -198,7 +313,16 @@ async def save_prospect(store, slug, data, system=None):
         draft = await store.read(prospect_key(slug, pid) + ".draft")
         if draft:
             row["closedDraftVersion"] = draft["version"]
+    if (old or {}).get("outcome") != outcome:
+        row.pop("undoSent", None)
+        if outcome == "contacted" and system is None:
+            row["undoSent"] = before_sent(old or {"outcome": "new"})
+        if outcome in SUPPRESS or outcome == "declined":
+            row.pop("hold", None)  # they were read, and the answer is to stop
     row.update(system or {})
+    for name in ("hold", "undoSent"):
+        if row.get(name) is None:
+            row.pop(name, None)
     if outcome != "contacted":
         row["nextFollowUp"] = None  # a reply, a "later" or a stop ends automatic follow-ups
     if old and old["outcome"] == outcome:
@@ -209,7 +333,7 @@ async def save_prospect(store, slug, data, system=None):
             raise ValueError("This project already has the maximum number of saved prospects.")
     if outcome in SUPPRESS:
         # Write first so a partial failure can never leave someone contactable after an opt-out.
-        await store.private.set("suppressed." + pid, {"reason": outcome, "date": today})
+        await suppress(store, pid, outcome)
     if outcome == "contacted" and not row["lastContact"]:
         row["lastContact"] = today
     comparable = {k: v for k, v in (old or {}).items() if k not in {"revision", "_mutation"}}
@@ -225,11 +349,24 @@ async def save_prospect(store, slug, data, system=None):
     return {"prospect": await view(store, slug, row)}
 
 
+async def draft_checks(store, slug, pid, draft):
+    """What still stands between this draft and the person's yes. Shown when it is saved, and enforced when it is approved."""
+    # Every pitch must differ: compare with the drafts saved for the other people in this project.
+    listed = await send_log.listed(store, slug + ".prospect.")
+    others = [key for key in await listed.prospect_keys(slug + ".prospect.") if not key.endswith(pid)]
+    drafts = await send_log.together([lambda key=key: listed.read(key + ".draft") for key in others])
+    checked = tools.check_outreach_draft(draft["to"], draft["subject"], draft["body"],
+                                         others=[d["body"] for d in drafts if d and isinstance(d.get("body"), str)])
+    return {name: checked[name] for name in ("ready", "problems", "warnings")}
+
+
 async def edit_draft(store, slug, operation, data):
     pid = data.get("prospectId")
     row = await view(store, slug, await require_prospect(store, slug, pid))
     if row["suppressed"] or row["outcome"] == "declined":
         raise ValueError("Contact has stopped for this recipient.")
+    if (row["draft"] or {}).get("handoff"):
+        raise ValueError(WENT_OUT)
     key = prospect_key(slug, pid)
     draft_key = key + ".draft"
     saved = await store.read(draft_key)
@@ -238,20 +375,18 @@ async def edit_draft(store, slug, operation, data):
         if "\n" in subject or "\r" in subject:
             raise ValueError("The subject must fit on one line.")
         if row["draft"] and (subject, body) == (row["draft"]["subject"], row["draft"]["body"]):
-            return {"draft": row["draft"]}
+            return {"draft": row["draft"], "checks": await draft_checks(store, slug, pid, row["draft"])}
         updated = {"to": row["email"], "subject": subject, "body": body, "version": uuid.uuid4().hex,
                    "updated": today_utc().isoformat(), "approval": None}
         stored = await store.write(draft_key, data, saved, updated)
         return {"draft": {k: v for k, v in {**work_actions.visible(stored), "approved": False}.items()
-                          if k != "approval"}}
+                          if k != "approval"}, "checks": await draft_checks(store, slug, pid, stored)}
     draft = row["draft"]
     if not draft or not saved or saved["version"] != draft["version"] or draft["version"] != data.get("version"):
         raise ValueError("Review the latest saved draft before approving.")
     if row.get("closedDraftVersion") == draft["version"]:
         raise ValueError("This draft is closed. Write and review a new draft to follow up.")
-    # Every pitch must differ: compare with the drafts saved for the other people in this project.
-    others = [r["draft"]["body"] for r in await rows_for(store, slug) if r["id"] != pid and r.get("draft")]
-    checked = tools.check_outreach_draft(draft["to"], draft["subject"], draft["body"], others=others)
+    checked = await draft_checks(store, slug, pid, draft)
     if not checked["ready"]:
         raise ValueError(" ".join(checked["problems"]))
     expires = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=48)
@@ -385,6 +520,25 @@ async def prepare_handoff(store, base, data):
             "messages": [{"to": address, "subject": subject, "body": body} for address in addresses]}
 
 
+async def only_shown(store, slug, data):
+    """Citebase keeps some fields itself. Sent back unchanged they are fine; a change to one is not saved in silence."""
+    kept = [name for name in SYSTEM_FIELDS if name in data]
+    if not kept:
+        return
+    pid = data.get("id") or prospect_id(email(data.get("email")))
+    old = await store.read(prospect_key(slug, pid)) or {}
+    for name in kept:
+        if data[name] != old.get(name):
+            raise ValueError(f"Citebase keeps '{name}' itself, so it cannot be changed here. Leave it out and save again.")
+
+
+FIELDS = {"prospects_list": (), "digest_get": (), "prospect_save": (*PROSPECT_FIELDS, *SHOWN_FIELDS),
+          "draft_save": ("prospectId", "subject", "body", "expected_revision"),
+          "draft_approve": ("prospectId", "version", "expected_revision", "confirmed"),
+          "digest_save": ("enabled", "recipients", "muteUnchanged", "expected_revision"),
+          "digest_handoff": ("week", "version", "recipients", "confirmed")}
+
+
 async def execute(project, operation, data):
     slug = storage.clean_slug(project)
     backend = await storage.get_backend()
@@ -395,6 +549,7 @@ async def execute(project, operation, data):
     base = work_actions.prefix(backend, slug)
     if not isinstance(data, dict):
         raise ValueError("Provide the operation fields as an object.")
+    work_actions.valid_keys(data, FIELDS.get(operation, tuple(data)))
     store = await Records.open(backend, operation, data)
     if operation in {"digest_get", "digest_save"}:
         actions = (await work_actions.execute(slug, "actions_list", {}))["actions"]
@@ -423,7 +578,8 @@ async def execute(project, operation, data):
             return {"prospects": await rows_for(store, base, left_out), "recipientTypes": list(GUIDANCE),
                     "outcomes": list(OUTCOMES), "guidance": GUIDANCE, **({"left_out": len(left_out)} if left_out else {})}
         if operation == "prospect_save":
-            return await save_prospect(store, base, data)
+            await only_shown(store, base, data)
+            return await save_prospect(store, base, {k: v for k, v in data.items() if k in PROSPECT_FIELDS})
         if operation in {"draft_save", "draft_approve"}:
             return await edit_draft(store, base, operation, data)
     raise ValueError("Select a supported outreach operation.")

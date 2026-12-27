@@ -5,6 +5,7 @@ from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
+import correct_shapes
 import storage
 import tools
 import work_auth
@@ -13,6 +14,7 @@ Operation = Literal[
     "project_focus", "business_get", "business_save",
     "onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update", "seo_plan", "research_get", "research_plan", "research_import",
     "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim", "outreach_finish", "outreach_status",
+    "outreach_release", "outreach_undo", "contact_confirm", "reply_decide",
     "sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save", "plays_plan", "plays_import",
     "people_plan", "people_list", "people_message",
     "brief_get", "brief_save", "page_inspect", "actions_list", "action_save", "action_recheck",
@@ -22,7 +24,7 @@ Operation = Literal[
     "alerts_list", "assistant_tasks", "drop_diagnosis", "speed_plan", "speed_import", "speed_get",
     "replies_to_check", "replies_import",
     "indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit",
-    "content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save",
+    "content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save", "doc_put_back",
     "outlook_replies_save",
     "check_job_get", "check_job_save", "check_job_clear",
     "project_rename", "project_delete", "names_preview",
@@ -33,8 +35,9 @@ MODULES = {
     "work_business": {"business_get", "business_save"},
     "work_plan": {"seo_plan"},
     "work_research": {"research_get", "research_plan", "research_import"},
+    "work_contact_steps": {"contact_confirm", "outreach_undo", "reply_decide"},
     "work_citation_outreach": {"citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim",
-                               "outreach_finish", "outreach_status"},
+                               "outreach_finish", "outreach_status", "outreach_release"},
     "work_offpage": {"sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save"},
     "work_plays": {"plays_plan", "plays_import"},
     "work_people": {"people_plan", "people_list", "people_message"},
@@ -47,7 +50,8 @@ MODULES = {
     "work_speed": {"speed_plan", "speed_import", "speed_get"},
     "work_replies": {"replies_to_check", "replies_import"},
     "work_indexnow": {"indexnow_status", "indexnow_setup", "indexnow_verify", "indexnow_submit"},
-    "work_docs": {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save"},
+    "work_docs": {"content_drafts_list", "content_draft_save", "doc_draft_get", "doc_link_save", "doc_import_save",
+                  "doc_put_back"},
     "work_outlook_replies": {"outlook_replies_save"},
     "work_check_jobs": {"check_job_get", "check_job_save", "check_job_clear"},
     "work_project": {"project_rename", "project_delete", "names_preview"},
@@ -92,6 +96,12 @@ async def execute(project, operation, data=None, *, read_only=False):
         if operation in names:
             from work_storage import for_caller
             async with for_caller(client, read_only=read_only or reads_saved_proposal or operation in READ_ONLY):
-                result = await import_module(module).execute(project, operation, data)
+                try:
+                    result = await import_module(module).execute(project, operation, data)
+                except (*correct_shapes.FAULTS, ValueError) as err:
+                    # A fault with nothing wrong in the fields is ours: it stays one, so nobody reads it as "nothing was saved".
+                    if not correct_shapes.is_fault(err) or not correct_shapes.sender_can_fix(operation, data, err):
+                        raise
+                    raise ValueError(correct_shapes.explain(operation, data, err)) from err
             return {"project": project, "operation": operation, "result": result}
     raise ValueError("Unknown project work operation.")
