@@ -12,6 +12,7 @@ import storage as stg
 import wording
 
 PAGE_SIZE = 8
+MAX_FILTER = 120  # letters of a prompt_id or the key of an AI tool
 MAX_CLAIMS = 100
 VERDICTS = ("true", "false", "unverified")
 REVIEW_NOTE = ("These verdicts come from your review or your assistant's review of the cited evidence. "
@@ -135,12 +136,16 @@ def _because(text: dict, ref: str, row: dict, brand: dict | None) -> str:
     return row.get("in_full") and text.get(quote_ref(ref)) or wording.read(text[ref], brand)["quote"]
 
 
-async def review_page(be, data: dict, snapshot: str, offset: int) -> dict:
+async def review_page(be, data: dict, snapshot: str, offset: int, question: str | None = None, engine: str | None = None) -> dict:
+    """One page of a round's saved answers. question (a prompt_id) and engine keep only the answers to it or from it."""
     if snapshot not in data["meta"]["snapshots"]:
         raise ValueError("Choose a saved round to review.")
     if type(offset) is not int or offset < 0:
         raise ValueError("Send the next_offset from the previous answer page, or 0 to start.")
-    rows = [r for r in data["runs"] if r["snapshot"] == snapshot]
+    if any(v is not None and not (isinstance(v, str) and len(v) <= MAX_FILTER) for v in (question, engine)):
+        raise ValueError("Send question as the prompt_id of a saved question, and engine as the key of an AI tool.")
+    rows = [r for r in data["runs"] if r["snapshot"] == snapshot and (not question or r["prompt_id"] == question)
+            and (not engine or r["platform"] == engine)]
     answers = text_answers(rows)
     page = dict(list(answers.items())[offset:offset + PAGE_SIZE])
     text = await load_text(be, page)

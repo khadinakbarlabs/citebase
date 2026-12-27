@@ -1118,7 +1118,8 @@ def _by_engine(runs: list[dict], panel: dict, label: str, engines: list[str]) ->
 def question_view(data: dict, snaps: list[dict]) -> list[dict]:
     """Each test question in the latest round, with how many answers recommended the brand there and in the round
     before. Lets a page show which questions were won, lost or never won. `before` counts only the AI tools both rounds
-    asked, with the matching numbers of the latest round as now_answers and now_recommended."""
+    asked, with the matching numbers of the latest round as now_answers and now_recommended. `without_you` says which
+    tools name a rival there and not the brand."""
     if not snaps:
         return []
     latest = snaps[-1]["snapshot"]
@@ -1129,10 +1130,11 @@ def question_view(data: dict, snaps: list[dict]) -> list[dict]:
     old, new = ([r for r in rows if not cl.not_judged(r)] for rows in (old, new))
     before, again = ({q["prompt_id"]: q for q in insights.question_breakdown(rows, data["panel"], label)}
                      for rows, label in ((old, previous), (new, latest)))
+    missed = insights.without_you(data["runs"], data["panel"], data["meta"].get("brand"), latest)
     out = []
     for q in now[:MAX_QUESTION_VIEW]:
         prev, same = before.get(q["prompt_id"]), again.get(q["prompt_id"])
-        out.append({**q, "before": {"answers": prev["answers"], "recommended": prev["recommended"],
+        out.append({**q, "without_you": missed.get(q["prompt_id"]), "before": {"answers": prev["answers"], "recommended": prev["recommended"],
                                     "now_answers": same["answers"], "now_recommended": same["recommended"]}
                     if prev and same else None})
     return out
@@ -1232,7 +1234,8 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         if not isinstance(answer_review, dict):
             raise ValueError("Send answer_review with a snapshot and optional offset.")
         snapshot = stg.clean_part(answer_review.get("snapshot"))
-        review = await fact_checks.review_page(be, data, snapshot, answer_review.get("offset", 0))
+        review = await fact_checks.review_page(be, data, snapshot, answer_review.get("offset", 0),
+                                               answer_review.get("question"), answer_review.get("engine"))
     snaps = await shared_reads.trend(data, snapshot_trend)
     rounds = data["meta"]["snapshots"]
     latest_round = sorted(rounds, key=rounds.get)[-1] if rounds else None
