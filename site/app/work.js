@@ -692,7 +692,9 @@
   // Which check "Turn on" was pressed for: the window opens with that check ticked and says what is being turned on.
   const TURN_ON_TITLES = {ai:'Turn on AI check',positions:'Turn on search positions',links:'Turn on backlinks',rivals:'Turn on rival snapshot'};
   function scheduleEditor(project, done, current, questions, targetPage, turnOn) {
-    const initial = current || {};
+    const initial = {...(current || {})}, told = CB.settingsModels.health(current), gone = !!told && told.state === 'gone';
+    // A last day that has passed would stop the new plan before it starts.
+    if (initial.stop_date && initial.stop_date < new Date().toISOString().slice(0,10)) initial.stop_date = '';
     const form = fields([
       ['frequency','Frequency','select',[['monthly','Monthly'],['weekly','Weekly'],['daily','Daily']]],
       ['weekday','Day of the week','select',weekdays.map((day,i)=>[String(i),day])],
@@ -742,12 +744,13 @@
     const showLimit = () => { counts.hidden = keepsLimit(); kept.hidden = !counts.hidden; lost.hidden = !hadLimit || counts.hidden; };
     [controls.include_ai,...tracking.boxes].forEach(box => { box.addEventListener('change',showLimit); }); showLimit();
     const parts = [current && targetPage ? note('This project already has a schedule. Confirming the revision changes its starting page and coverage.') : null,
+      gone ? note('It was deleted in Apify. Check your old choices, then turn it on again. The deleted one is forgotten.') : null,
       heading('When to run'),form.nodes[0],dayFields.weekday,dayFields.month_day,
       h('div',{class:'record-form-pair'},form.nodes[3],form.nodes[4]),heading('What to check'),...form.nodes.slice(5,8),
       aiFields,heading('Track over time'),...tracking.track,
       heading('Limits'),lost,counts,kept,form.nodes[9]];
     const typed = project + '/schedule/' + (turnOn || targetPage || 'plan');
-    const editor = formDialog(TURN_ON_TITLES[turnOn] || (current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
+    const editor = formDialog(TURN_ON_TITLES[turnOn] || (gone ? 'Turn on again' : current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
       const data = form.data();
       for (const name of ['stop_date','url','monthly_allowance']) if (!controls[name].value.trim()) delete data[name];
       Object.assign(data, tracking.data());
@@ -768,15 +771,17 @@
       }
       return preview;
     }, plan => {
-      confirmSchedule('Confirm schedule', current ? 'Apply revised schedule' : 'Enable this schedule', plan,
+      confirmSchedule('Confirm schedule', current && !gone ? 'Apply revised schedule' : 'Enable this schedule', plan,
         () => write(project,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}), () => {if (CB.typed) CB.typed.drop(typed); CB.toast('Schedule saved'); if (done) done();},questions,
-        hadLimit && plan.monthly_budget_usd == null ? limitLost() : null);
+        [plan.changed_in_apify ? note(CB.plainText(plan.changed_in_apify)+' Your new plan replaces that.') : null, hadLimit && plan.monthly_budget_usd == null ? limitLost() : null]);
     },{typed, goesOn:true, busy:'Preparing…', recovery:e => /needs a Restricted project store/i.test(e.message) ? storageRecovery(project) : null});
     addAbout(editor);
   }
   // The same two confirmation windows are used by the schedule details and by Settings › Automatic checks.
-  function pauseSchedule(project, entry, refresh, questions) {
-    return formDialog('Pause schedule?', [note('Pausing stops future starts. A check already in progress can finish.'),planFacts(entry,questions)], 'Pause schedule', () =>
+  // off: "Turn off" on a schedule that was changed in Apify. What Citebase planned is not what runs there, so only the change is named.
+  function pauseSchedule(project, entry, refresh, questions, off) {
+    return formDialog(off ? 'Turn off automatic checks?' : 'Pause schedule?', [note((off ? 'This stops' : 'Pausing stops')+' future starts. A check already in progress can finish.'),
+      off ? note(CB.settingsModels.health(entry).reason) : planFacts(entry,questions)], off ? 'Turn off' : 'Pause schedule', () =>
       write(project,'schedule_pause',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh);
   }
   function resumeSchedule(project, entry, refresh, questions) {
@@ -784,21 +789,21 @@
       write(project,'schedule_resume',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh,questions);
   }
   function scheduleRow(project, entry, refresh, questions) {
-    const label = entry.enabled ? 'Pause' : 'Resume';
-    const statuses = {active:'Active',paused:'Paused',ended:'End date reached',allowance_reached:'Used up this month',
-      allowance_unverified:'Needs a look'};
+    const label = entry.enabled ? 'Pause' : 'Resume', told = CB.settingsModels.health(entry);
+    // Nothing to pause or resume here: these three have their own button.
+    const own = ['gone','changed','unknown'].includes(told.state);
     const checkStatus = entry.check_status || (entry.enabled ? 'active' : 'paused');
     const last = entry.last_occurrence;
     const check = entry.planned_next_check || (!entry.check_status ? entry.next_run : null);
     const next = check ? timestamp(check,entry.timezone)+' · '+entry.timezone :
-      checkStatus === 'paused' ? 'Paused' : checkStatus === 'ended' ? 'End date reached' :
+      own || checkStatus === 'paused' || checkStatus === 'ended' ? told.label :
       checkStatus === 'allowance_unverified' ? 'Citebase could not count this month’s checks' :
       'No eligible check date reported';
     const checks = entry.checks_remaining == null ? null : CB.num(entry.checks_remaining)+' of '+amountLabel(entry.monthly_allowance,'check')+' remaining'+
       (checkStatus === 'allowance_reached' && entry.checks_remaining > 0 ? '. One set needs '+CB.num(entry.checks_per_occurrence) : '');
     const runHistory = h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=runs',text:'Open project run history'});
-    return row(heading(entry.enabled ? 'Scheduled checks' : 'Paused checks'),
-      h('div',{class:'record-meta'},h('strong',{class:'record-state',text:statuses[checkStatus] || words(checkStatus)}),
+    return row(heading(entry.enabled || own ? 'Scheduled checks' : 'Paused checks'),
+      h('div',{class:'record-meta'},h('strong',{class:'record-state',text:told.label}),
         h('span',{text:calendarRule(entry)+' · '+entry.timezone})), details([
       ['Next eligible check',next], ['Next Apify trigger',entry.enabled && entry.next_run && (entry.next_run !== check || checkStatus !== 'active') ?
         timestamp(entry.next_run,entry.timezone)+' · '+entry.timezone : null],
@@ -807,7 +812,7 @@
       ['This UTC month',checks], ['Starts again',checkStatus === 'allowance_reached' && entry.allowance_resets_at ?
         timestamp(entry.allowance_resets_at,'UTC')+' UTC' : null],
       ['Last check',last ? timestamp(last.scheduled_at,entry.timezone)+' · '+CB.settingsModels.resultWord(last.status) : CB.settingsModels.resultWord(entry.last_outcome) || 'No recorded check'],
-      ['Why',last && CB.plainText(last.reason) || null],
+      ['Why',told.reason || last && CB.plainText(last.reason) || null],
       ['AI answers saved',last && last.snapshot ? (last.expected_answers != null ?
         (last.matched_answers == null ? last.saved_answers : last.matched_answers)+' of '+last.expected_answers+' planned' : last.saved_answers) : null],
       ['AI datasets with matching answers',last && last.expected_datasets != null ? last.saved_datasets+' of '+last.expected_datasets : null]
@@ -816,6 +821,7 @@
       group('What runs, and how often',planFacts(entry,questions)),actions(runHistory,
         last && last.run_id ? source('https://console.apify.com/view/runs/'+encodeURIComponent(last.run_id),'View last run in Apify') : null),
       CB.demo ? note('This is a sample schedule. Sign in to manage checks for your website.') :
+      own ? actions(...CB.scheduleHealth.buttons(project,entry,{questions,reload:refresh,ghost:true}),told.state === 'changed' ? button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions)) : null) :
       actions((entry.enabled || checkStatus !== 'ended') ? button(label+' schedule', () =>
       entry.enabled ? pauseSchedule(project,entry,refresh,questions) : resumeSchedule(project,entry,refresh,questions)) : null,
       button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions))));
@@ -931,7 +937,7 @@
   }
   // For Settings › Automatic checks: the existing schedule list, editor and confirmation windows. Nothing new is scheduled here.
   UI.scheduleTools = {list: project => get(project,'schedule_list'), digest: project => get(project,'digest_get'),
-    editor: scheduleEditor, pause: pauseSchedule, resume: resumeSchedule};
+    editor: scheduleEditor, pause: pauseSchedule, resume: resumeSchedule, confirm: confirmSchedule, write};
   UI.schedule = function (project, done) {
     const session = CB.sessionId();
     CB.history(project).then(d => {

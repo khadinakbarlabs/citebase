@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import history
 import saved_records
+import schedule_health
 import scheduled_import as si
 import site_address
 import storage
@@ -593,7 +594,7 @@ def settled(event):
     over = dt.datetime.fromisoformat(event["scheduled_at"]) + dt.timedelta(minutes=30) < dt.datetime.now(dt.timezone.utc)
     if event.get("status") != "running" or not over:
         return event
-    return {**event, "status": "failed" if event.get("site_health_score") is None else "partial", "reason": CUT_SHORT}
+    return {**event, "status": "failed" if event.get("site_health_score") is None else "partial", "reason": CUT_SHORT, "unfinished": True}
 
 
 async def reserved_this_month(be, project, plan, month, recent):
@@ -636,24 +637,32 @@ async def chosen(be, project, plan):
             **{name: options.get(name) or None for name in ("rank_terms", "rival_domains")}}
 
 
-async def schedule_status(be, project, pid, plan, remote):
+async def schedule_status(be, project, pid, plan, remote, binding, *, answered=True):
+    """One row of schedule_list. remote: the schedule in Apify, None when it is gone there or when Apify did not answer."""
     summary = plan["summary"]
     now = dt.datetime.now(dt.timezone.utc)
     month = now.strftime("%Y-%m")
     reset = (now.replace(day=28) + dt.timedelta(days=4)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     recent = await events(be, project, limit=12)
-    last = next((e for e in recent if e.get("schedule_id") == remote.id), None)
+    ident = binding["schedule_id"]
+    mine = [e for e in recent if e.get("schedule_id") == ident]
+    last = mine[0] if mine else None
     try:
         reserved = await reserved_this_month(be, project, plan, month, recent)
     except Exception:
         # A bearer unable to read the allowance still needs the live pause control. Checks always use the ledger.
         reserved = None
     remaining = None if reserved is None else max(0, summary["monthly_allowance"] - reserved)
-    enabled = remote.is_enabled
+    enabled = remote.is_enabled if remote else (False if answered else None)
     upcoming = getattr(remote, "next_run_at", None) if enabled else None
-    paused = bool(await be.get(storage.key(project, "schedule-paused", remote.id)))
+    paused = bool(await be.get(storage.key(project, "schedule-paused", ident)))
     expired = past_cutoff(summary)
-    if expired:
+    found = [] if remote is None or matches(remote, action(plan, pid), plan) else schedule_health.differences(remote, action(plan, pid), plan)
+    if remote is None:
+        status = "gone" if answered else "unknown"
+    elif found and enabled:
+        status = "changed"
+    elif expired:
         status = "ended"
     elif not enabled or paused:
         status = "paused"
@@ -672,7 +681,8 @@ async def schedule_status(be, project, pid, plan, remote):
                 planned.astimezone(ZoneInfo(summary["timezone"])).date().isoformat() > summary["stop_date"]):
             planned = None
     return {
-        **summary, "plan_id": pid, "schedule_id": remote.id, "enabled": enabled, "cadence": cadence(summary),
+        **summary, "plan_id": pid, "schedule_id": ident, "enabled": enabled, "cadence": cadence(summary),
+        "health": schedule_health.judge(plan, pid, binding, mine, status=status, remote=remote, found=found, resets=reset, now=now),
         "chosen": await chosen(be, project, plan),
         "check_status": status, "needs_manual_pause": bool(enabled and (expired or paused)),
         "last_outcome": last.get("status") if last else None, "last_occurrence": last,
@@ -698,8 +708,7 @@ def matches(resource, expected, plan):
     return (
         item.get("type") == expected["type"]
         and item.get("actorId") == expected["actorId"]
-        and json.loads((item.get("runInput") or {}).get("body") or "{}")
-        == json.loads(expected["runInput"]["body"])
+        and schedule_health.sent(item) == json.loads(expected["runInput"]["body"])
         and all((item.get("runOptions") or {}).get(k) == v for k, v in expected["runOptions"].items())
     )
 
@@ -840,6 +849,16 @@ async def execute(project, operation, data):
         return await manage(project, operation, data, client, owner, actor, be, binding_key)
 
 
+def link(pid, resource):
+    """The saved note of which plan runs as which schedule. The time tells a check that is still to come from a missed one."""
+    return {"plan_id": pid, "schedule_id": resource.id, "confirmed_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+
+
+def as_confirmed(plan, expected):
+    """Everything of an Apify schedule that the person confirmed. Whether it is on is a yes of its own."""
+    return {"actions": [expected], "timezone": plan["summary"]["timezone"], "cron_expression": plan["cron"], "is_exclusive": True}
+
+
 async def caught_up(be, project, client, binding):
     """The saved link. A change the person confirmed counts as soon as Apify has it, also when its answer was lost."""
     sent = await be.get(storage.key(project, "schedule-revision", binding["plan_id"]))
@@ -847,7 +866,7 @@ async def caught_up(be, project, client, binding):
     resource = await client.schedule(binding["schedule_id"]).get() if plan else None
     if resource is None or not matches(resource, action(plan, sent), plan):
         return binding
-    binding = {"plan_id": sent, "schedule_id": resource.id}
+    binding = link(sent, resource)
     if not storage._read_only.get():
         await history.note(be, project, storage.key(project, "schedule"), binding)
     return binding
@@ -867,7 +886,7 @@ async def first_schedule(be, project, client, pid, plan, expected):
             if declined <= earlier.get("create_attempt", 0):
                 prior = await recover_creation(client, name, action(earlier, pending), earlier)
                 if prior:
-                    await be.set(binding_key, {"plan_id": pending, "schedule_id": prior.id})
+                    await be.set(binding_key, link(pending, prior))
                     await be.delete(intent_key)
                     raise ValueError("The previously confirmed schedule was found. Refresh and preview a revision.")
         await be.set(intent_key, pid)
@@ -875,23 +894,38 @@ async def first_schedule(be, project, client, pid, plan, expected):
         if resource is None:
             try:
                 resource = await client.schedules().create(
-                    name=name, title="Citebase: " + project, cron_expression=plan["cron"],
-                    timezone=plan["summary"]["timezone"], is_enabled=True, is_exclusive=True, actions=[expected],
+                    name=name, title="Citebase: " + project, is_enabled=True, **as_confirmed(plan, expected),
                 )
             except Exception as err:
                 if getattr(err, "status_code", None) in DEFINITE_CREATE_REJECTIONS:
                     await be.set(rejection_key(project, plan), plan.get("create_attempt", 0) + 1)
                     await be.delete(intent_key)
                 raise
-        await be.set(binding_key, {"plan_id": pid, "schedule_id": resource.id})
+        binding = link(pid, resource)
+        await be.set(binding_key, binding)
         await be.delete(intent_key)
-        return resource
+        return resource, binding
+
+
+async def starts_again(be, binding_key, binding):
+    """Checks that were due while it was paused or changed in Apify were not missed."""
+    binding = {**binding, "resumed_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+    await be.set(binding_key, binding)
+    return binding
 
 
 async def manage(project, operation, data, client, owner, actor, be, binding_key, allow_expiry=True):
-    binding = await be.get(binding_key) or {}
+    binding, resource, answered = await be.get(binding_key) or {}, None, True
     if binding:
-        binding = await caught_up(be, project, client, binding)
+        try:
+            binding = await caught_up(be, project, client, binding)
+            resource = await client.schedule(binding["schedule_id"]).get()
+        except ValueError:
+            raise
+        except Exception:
+            if operation not in ("schedule_list", "schedule_preview"):
+                raise  # a change is never made on a guess
+            answered = False
     if operation == "schedule_preview":
         if set(data) == {"plan_id"}:
             pid = data["plan_id"]
@@ -905,16 +939,21 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
                 await history.note(be, project, key, plan)
         summary = plan["summary"]
         upcoming = next_occurrence(summary, dt.datetime.now(dt.timezone.utc))
-        return {**summary, "plan_id": pid, "cadence": cadence(summary), "revises_existing": bool(plan.get("replaces")),
+        prior = None
+        with suppress(ValueError):  # a damaged old plan must not stand in the way of a new one
+            prior = await load_plan(be, project, binding["plan_id"]) if resource else None
+        edited = schedule_health.differences(resource, action(prior, binding["plan_id"]), prior) if prior else []
+        return {**summary, "plan_id": pid, "cadence": cadence(summary), "revises_existing": bool(plan.get("replaces") and (resource or not answered)),
+                **({"changed_in_apify": schedule_health.changed_words(edited)} if edited else {}),
                 "review_url": f"{site_address.SITE}/app/#/schedules?project={project}&plan={pid}",
                 "planned_next_check": upcoming.isoformat() if upcoming else None}
-    resource = await client.schedule(binding["schedule_id"]).get() if binding else None
-    if resource is None:
-        binding = {}  # removed in Apify: it is gone here too, and can be made again
+    lost = binding if resource is None else {}
+    if lost:
+        binding = {}  # removed in Apify: only the person's next yes makes a new one, and that forgets this one
     if operation == "schedule_list":
-        if not binding:
+        if not binding and not lost:
             return {"schedules": []}
-        pid = binding["plan_id"]
+        pid = (binding or lost)["plan_id"]
     else:
         allowed = {"plan_id", "confirmed"} | ({"schedule_id"} if operation != "schedule_apply" else set())
         if set(data) != allowed or data.get("confirmed") is not True:
@@ -941,6 +980,8 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
             raise ValueError("The project changed. Preview and confirm the new schedule.")
         if past_cutoff(plan["summary"]) or not has_remaining_occurrence(plan["summary"]):
             raise ValueError("No scheduled check remains before the last check date.")
+    if operation == "schedule_list" and lost:
+        return {"schedules": [await schedule_status(be, project, pid, plan, None, lost, answered=answered)]}
     if (new_revision or operation == "schedule_resume") and plan["input"].get("project_store_id"):
         from work_storage import require_private_project_store
         await require_private_project_store(be)
@@ -964,24 +1005,28 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
             raise ValueError("Select this project's saved schedule.")
         prior = await load_plan(be, project, binding["plan_id"]) if revise else plan
         remote_already_revised = revise and matches(resource, expected, plan)
-        if not remote_already_revised and not matches(resource, action(prior, binding["plan_id"]), prior):
-            raise ValueError("This schedule was changed in Apify. Delete it in Apify Console, then set it up again here.")
+        # Edited in Apify: it is shown as it is, a pause still stops it, and only a yes to a whole plan writes that plan back.
+        changed = not remote_already_revised and (not prior or not matches(resource, action(prior, binding["plan_id"]), prior))
         if revise:
             intent_key = storage.key(project, "schedule-revision", binding["plan_id"])
             if not remote_already_revised:
                 await be.set(intent_key, pid)
                 try:
-                    resource = await client.schedule(resource.id).update(
-                        actions=[expected], timezone=plan["summary"]["timezone"], cron_expression=plan["cron"]
-                    )
+                    resource = await client.schedule(resource.id).update(**as_confirmed(plan, expected))
                 except Exception as err:
                     if getattr(err, "status_code", None) in (400, 401, 403, 404, 409, 422):
                         await be.delete(intent_key)
                     raise
             if not matches(resource, expected, plan):
                 raise ValueError("Apify has not confirmed the revised schedule. Retry this exact plan.")
-            await be.set(binding_key, {"plan_id": pid, "schedule_id": resource.id})
+            binding = link(pid, resource)
+            await be.set(binding_key, binding)
             await be.delete(intent_key)
+        elif changed and operation == "schedule_apply":  # the plan they confirmed before, and never on when they paused it
+            resource = await client.schedule(resource.id).update(**as_confirmed(plan, expected))
+            if not matches(resource, expected, plan):
+                raise ValueError("Apify has not confirmed the schedule. Try again.")
+            binding = await starts_again(be, binding_key, binding)
         if (
             operation == "schedule_list"
             and allow_expiry
@@ -999,15 +1044,23 @@ async def manage(project, operation, data, client, owner, actor, be, binding_key
             gate = storage.key(project, "schedule-paused", resource.id)
             if not enabled:
                 await be.set(gate, True)
-            if resource.is_enabled != enabled:
-                resource = await client.schedule(resource.id).update(is_enabled=enabled)
+            was_on = resource.is_enabled
+            if was_on != enabled or (enabled and changed):
+                resource = await client.schedule(resource.id).update(
+                    is_enabled=enabled, **(as_confirmed(plan, expected) if enabled and changed else {}))
             if enabled:
+                if not matches(resource, expected, plan):
+                    raise ValueError("Apify has not confirmed the schedule. Try again.")
+                if not was_on or changed or await be.get(gate):
+                    binding = await starts_again(be, binding_key, binding)
                 await be.delete(gate)
     elif operation == "schedule_apply":
-        resource = await first_schedule(be, project, client, pid, plan, expected)
+        resource, binding = await first_schedule(be, project, client, pid, plan, expected)
+    elif lost:
+        raise ValueError("This schedule was deleted in Apify. Turn it on again first.")
     else:
         raise ValueError("This project has no matching saved schedule.")
-    row = await schedule_status(be, project, pid, plan, resource)
+    row = await schedule_status(be, project, pid, plan, resource, binding)
     return {"schedules": [row]} if operation == "schedule_list" else row
 
 

@@ -175,9 +175,9 @@
       var ticket = ++shown;
       CB.work(picker.value, 'schedule_list', {}).then(function (r) {
         if (ticket !== shown || !glance.isConnected) return;
-        var entry = ((r && r.schedules) || [])[0], g = CB.pageModels.scheduleGlance(entry), header = CB.settingsModels.scheduleHeader(entry);
+        var entry = ((r && r.schedules) || [])[0], g = CB.pageModels.scheduleGlance(entry);
         CB.clear(glance);
-        more.open = !g || g.tone === 'action' || !!header.problem; // why the last check went wrong is written inside
+        more.open = !g || g.open; // everything about a check that went wrong is written inside
         if (!g) return;
         var next = g.next ? new Date(g.next) : null, nextText = next && !isNaN(next) ? CB.short(g.next, g.zone) : '';
         glance.appendChild(h('div', { class: 'sched-glance', 'data-tone': g.tone, 'aria-label': 'Schedule at a glance' },
@@ -187,6 +187,10 @@
           g.text ? h('span', { class: 'sched-left' },
             h('span', { class: 'sched-pips', 'aria-hidden': 'true' }, Array.from({ length: Math.min(g.total, 12) }, function (_, i) { return h('span', { class: 'sched-pip' + (i < g.left ? ' on' : '') }); })),
             h('span', { text: g.text })) : null));
+        if (g.reason) glance.appendChild(h('p', { class: 'sched-why', text: g.reason }));
+        // The details below are read again together with this line, so the two never disagree.
+        var fix = CB.scheduleHealth.buttons(picker.value, entry, { reload: function () { if (glance.isConnected) picker.dispatchEvent(new Event('change')); } });
+        if (fix.length) glance.appendChild(h('div', { class: 'sched-acts' }, fix));
       }, function () { if (ticket === shown && glance.isConnected) more.open = true; });
     }
     picker.addEventListener('change', draw);

@@ -246,7 +246,7 @@
   /* ---------- reads that failed ---------- */
   // Every read behind the queue and the next steps, in the order they are named, with the words used on screen.
   var READS = { outreach_queue: 'outreach emails', prospects_list: 'email details', actions_list: 'to-dos', research_get: 'Google numbers',
-    project_focus: 'suggested steps', alerts_list: 'alerts' };
+    project_focus: 'suggested steps', alerts_list: 'alerts', schedule_list: 'automatic checks' };
   var MOST_NAMED = 3; // more than this and the list says less than "your saved work"
   function unreadText(missed) {
     var names = Object.keys(READS).filter(function (op) { return list(missed).indexOf(op) >= 0; }).map(function (op) { return READS[op]; });

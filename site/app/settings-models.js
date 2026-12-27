@@ -8,6 +8,8 @@
   var WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   var RULES = { askCount: 4 };
   var STATE_WORDS = { active: 'On', paused: 'Paused', ended: 'Ended', allowance_reached: 'Used up this month', allowance_unverified: 'Needs a look' };
+  // The one button that puts it right, by the `fix` that schedule_list names.
+  var FIXES = { confirm: 'Confirm the schedule again', turn_on: 'Turn on again', restore: 'Use Citebase\u2019s plan', resume: 'Resume automatic checks', retry: 'Try again' };
 
   function finite(v) { return typeof v === 'number' && Number.isFinite(v); }
   function list(v) { return Array.isArray(v) ? v : []; }
@@ -20,13 +22,30 @@
       : entry.frequency === 'monthly' ? 'Day ' + (entry.month_day || 1) + ' of every month' : 'Every day';
     return day + ' at ' + (entry.local_time || '08:00');
   }
-  // on / paused / ended / off, from the saved schedule. A check that is not in the schedule is "off".
-  function stateOf(entry, included) {
-    if (!entry || !included) return { key: 'off', label: 'Off' };
-    var status = entry.check_status || (entry.enabled ? 'active' : 'paused');
-    var key = status === 'active' ? 'on' : status === 'paused' ? 'paused' : 'stopped';
-    return { key: key, label: STATE_WORDS[status] || 'Paused' };
+  /* What every page says about a saved schedule: {state, tone, label, reason, trouble, fix, button}, or null without one.
+     The state is read from `health` in schedule_list and nowhere else. tone: on (green, only when it runs), paused or stopped.
+     Answers of an older engine and the sample have no health: they keep the few words that can be known from the rest. */
+  function health(entry) {
+    if (!entry) return null;
+    var told = entry.health && entry.health.state ? entry.health : olderHealth(entry), runs = told.state === 'ok' || told.state === 'waiting';
+    var fix = FIXES[told.fix] ? told.fix : null, plain = CB.plainText || String;
+    return { state: told.state, tone: runs ? 'on' : told.state === 'paused' && told.label === 'Paused' ? 'paused' : 'stopped', label: told.label || STATE_WORDS.paused,
+      reason: told.reason ? plain(told.reason) : '', trouble: !runs && told.state !== 'paused', fix: fix, button: fix ? FIXES[fix] : '' };
   }
+  function olderHealth(entry) {
+    var status = entry.check_status || (entry.enabled ? 'active' : 'paused'), last = entry.last_occurrence || {};
+    // A schedule confirmed since then has not run yet, so an older problem is not its own.
+    var wrong = /^(blocked|failed|partial)$/.test(last.status) && last.plan_id === entry.plan_id && last.reason;
+    return { state: status === 'active' ? 'ok' : 'paused', label: STATE_WORDS[status] || STATE_WORDS.paused, reason: wrong || '',
+      fix: status === 'paused' ? 'resume' : wrong && last.fix === 'confirm' ? 'confirm' : null };
+  }
+  // A check that is not in the schedule is "off".
+  function stateOf(entry, included) {
+    var told = included ? health(entry) : null;
+    return told ? { key: told.tone, label: told.label } : { key: 'off', label: 'Off' };
+  }
+  // The next planned check. Citebase sends none for a schedule that is gone, changed or not known.
+  function nextOf(entry, told) { return told.tone === 'on' ? entry.planned_next_check || entry.next_run || '' : told.trouble ? entry.planned_next_check || '' : ''; }
 
   // How the last check ended.
   var RESULT_WORDS = { completed: 'Finished', partial: 'Partly finished', failed: 'Failed', blocked: 'Did not run', running: 'Running' };
@@ -76,7 +95,7 @@
         // dates are not known separately, so it shows only its own timing instead of the whole schedule's.
         card.how = k.key === 'rivals' ? 'First check of each month' : when(entry);
         if (k.key !== 'rivals') {
-          card.next = st.key === 'on' ? entry.planned_next_check || entry.next_run || '' : '';
+          card.next = nextOf(entry, health(entry));
           card.last = (entry.last_occurrence && entry.last_occurrence.scheduled_at) || '';
           card.lastStatus = resultWord(entry.last_occurrence && entry.last_occurrence.status);
         }
@@ -89,12 +108,11 @@
   /* The top line for the whole schedule: its status and when it runs. null when there is no schedule. */
   function scheduleHeader(entry) {
     if (!entry) return null;
-    var st = stateOf(entry, true), last = entry.last_occurrence || {};
-    // A schedule confirmed since then has not run yet, so an older problem is not its own.
-    var trouble = /^(blocked|failed|partial)$/.test(last.status) && last.plan_id === entry.plan_id && !!last.reason;
-    return { state: st.key, stateLabel: st.label, how: when(entry), next: st.key === 'on' ? entry.planned_next_check || entry.next_run || '' : '',
-      last: last.scheduled_at || '', zone: entry.timezone || '', problem: trouble ? last.reason : '', confirmAgain: trouble && last.fix === 'confirm',
-      action: entry.enabled ? 'pause' : (entry.check_status === 'ended' ? null : 'resume') };
+    var told = health(entry), last = entry.last_occurrence || {};
+    // Changed in Apify has its own "Turn off", and there is nothing to pause when it is gone or not known.
+    var own = told.state === 'gone' || told.state === 'changed' || told.state === 'unknown';
+    return { state: told.tone, stateLabel: told.label, how: when(entry), next: nextOf(entry, told), last: last.scheduled_at || '', zone: entry.timezone || '',
+      problem: told.reason, confirmAgain: told.fix === 'confirm', action: own ? null : entry.enabled ? 'pause' : (entry.check_status === 'ended' ? null : 'resume') };
   }
 
   /* ---------- AI assistants: things to ask ---------- */
@@ -139,6 +157,6 @@
       'Opening a project starts Citebase in your Apify account for a few seconds. An AI check starts only when you press start.'];
   }
 
-  CB.settingsModels = { checkCards: checkCards, scheduleHeader: scheduleHeader, asks: asks,
+  CB.settingsModels = { health: health, checkCards: checkCards, scheduleHeader: scheduleHeader, asks: asks,
     assistantCards: assistantCards, landing: landing, signInAllows: signInAllows, when: when, resultWord: resultWord, RULES: RULES };
 })();

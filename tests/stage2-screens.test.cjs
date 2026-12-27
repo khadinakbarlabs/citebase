@@ -549,7 +549,7 @@ test('why the last automatic check went wrong is in view on both pages, with the
     for (const [last, shown] of [[wrong, true], [{...wrong, fix: undefined}, false], [{...wrong, plan_id: 'older'}, false], [{status: 'completed', plan_id: 'p0'}, false]]) {
       const {CB, dialogs} = load(op => op === 'schedule_list' ? {schedules: [entry(last)]} : {});
       Object.assign(CB, {hasProjectWork: true, icon: () => new El('svg'), short: d => String(d)});
-      for (const file of ['settings-ui.js', 'pages.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window: {CB}, location: {hash: ''}, URLSearchParams, Intl});
+      for (const file of ['schedule-health.js', 'settings-ui.js', 'pages.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window: {CB}, location: {hash: ''}, URLSearchParams, Intl});
       const settings = new El('div'), page = new El('main');
       CB.settingsUI.automatic(settings, {questions: []}, 'acme', () => {});
       CB.pages.schedules(page, [{project: 'acme'}]);

@@ -107,7 +107,7 @@ class TheConfirmedSchedule(GoesOn):
         for options in ({}, {"monthly_allowance": 60}, {"monthly_allowance": 60}):
             with self.subTest(options=options):
                 self.account.schedules.clear()  # in Apify Console, where the dashboard links to
-                self.assertEqual((await self.work("schedule_list"))["schedules"], [])
+                self.assertEqual((await self.shown())["health"]["state"], "gone")
                 await self.confirm(**CHATGPT, **options)
                 self.assertEqual(len(self.account.schedules), 1)
         await self.works_again(monthly_allowance=90)
@@ -187,8 +187,9 @@ class TheConfirmedSchedule(GoesOn):
     async def test_a_schedule_changed_by_hand_says_the_way_out(self):
         schedule, _ = await self.confirmed(**CHATGPT)
         schedule.cron_expression = "0 9 * * *"
-        with self.assertRaisesRegex(ValueError, "Delete it in Apify Console"):
-            await self.work("schedule_list")
+        health = (await self.shown())["health"]
+        self.assertEqual((health["state"], health["fix"]), ("changed", "restore"))
+        self.assertIn("Every day at 09:00", health["reason"])
         self.account.schedules.clear()
         await self.works_again(monthly_allowance=90)
 

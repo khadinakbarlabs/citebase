@@ -379,7 +379,7 @@
     // The projects list (already loaded for the project switcher) says which runs belong to this project.
     var row = CB.history().then(function (r) { return (r.projects || []).find(function (p) { return p.project === slug; }) || null; }, function () { return null; });
     return Promise.all([loadQueue(slug, d), extra[0], extra[1], runs(), row, schedules(slug)]).then(function (r) {
-      var missed = r[0].missed.concat(!CB.hasProjectWork ? [] : (r[1] ? [] : ['project_focus']).concat(r[2] ? [] : ['alerts_list']));
+      var missed = r[0].missed.concat(!CB.hasProjectWork ? [] : (r[1] ? [] : ['project_focus']).concat(r[2] ? [] : ['alerts_list']).concat(r[5] ? [] : ['schedule_list']));
       return Object.assign({}, r[0], { focus: r[1], alerts: r[2], runs: r[3], project: r[4], schedules: r[5],
         missed: Object.keys(HQ.READS).filter(function (op) { return missed.indexOf(op) >= 0; }) });
     });
@@ -426,7 +426,7 @@
       h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story),
       h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return scoreCard(sc, slug, d); })), rivalsCard(d, slug), weekSlot),
       h('div', { class: 'home-main home-rest' }, next)));
-    var fallsEl = null;
+    var fallsEl = null, checksEl = null;
     // Above everything else. The falls in the project's own numbers show at once; Google clicks join when the saved report is read.
     function showFalls(falls) {
       if (fallsEl) fallsEl.remove();
@@ -436,12 +436,17 @@
     showFalls(HD.bigFalls(d, null));
     // again: "Try again" was pressed. Its button is gone after the redraw, so the keyboard stays in this card.
     function show(src, again) {
-      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc), drops = HD.drops(d, src.gsc, src.alerts);
+      var rows = HQ.week(d, src, today(d)), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc), checks = CB.scheduleHealth && CB.scheduleHealth.trouble(src.schedules), drops = HD.drops(d, src.gsc, src.alerts);
+      // Trouble with the automatic checks leads the page like a big fall does, so "All done" never stands beside it.
+      var leads = checks ? falls.concat({ key: 'schedule' }) : falls;
       state.queue = HQ.queue(d, src);
-      state.next = HD.nextSteps(d, Object.assign({}, src, { falls: falls, queued: true, queuedRecords: state.queue.records }));
+      state.next = HD.nextSteps(d, Object.assign({}, src, { falls: leads, queued: true, queuedRecords: state.queue.records }));
       ctx.next = state.next;
       showFalls(falls);
-      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls, drops: drops,
+      if (checksEl) checksEl.remove();
+      checksEl = checks ? CB.scheduleHealth.homeCard(slug, src.schedules, { questions: d.questions || [], ghost: falls.length > 0, reload: function () { read(true).then(drawMore); } }) : null;
+      if (checksEl) layout.before(checksEl);
+      fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: leads, drops: drops,
         retry: function () { read(true).then(drawMore); } });
       if (again && (document.activeElement === document.body || queueEl.contains(document.activeElement))) { queueEl.tabIndex = -1; queueEl.focus({ preventScroll: true }); }
       next.fill(state.next);
@@ -451,7 +456,7 @@
       if (ctx.badges) ctx.badges(state.queue.counts);
       var card = ctx.week ? ctx.week(src) : null;
       if (card) firstWeek.appendChild(card);
-      return falls.concat(drops);
+      return leads.concat(drops);
     }
     function read(again) {
       var falls = load(slug, d).then(function (src) { return queueEl.isConnected ? show(src, again) : []; });

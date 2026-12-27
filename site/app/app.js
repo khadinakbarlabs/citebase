@@ -194,16 +194,17 @@
     health: function (a, b) { return (projectHealth(a) ?? 101) - (projectHealth(b) ?? 101); },
     name: projectNameOrder
   };
-  function projectRow(p) {
+  function projectRow(p, watch) {
     var name = p.label || p.brand || p.project, due = p.due || [], score = projectHealth(p);
     function section(tab, label) { return h('a', { href: projectUrl(p.project, tab), text: label }); }
     function cell(label, content) {
       return h('td', {}, h('span', { class: 'portfolio-cell-label', 'aria-hidden': 'true', text: label }), content);
     }
-    return h('tr', {},
-      h('th', { scope: 'row' }, section('overview', name),
+    var head = h('th', { scope: 'row' }, section('overview', name),
         h('span', { class: 'portfolio-domain', text: p.site ? CB.host(p.site) : p.project }),
-        due.length ? h('span', { class: 'portfolio-due', title: due.join(' '), text: due.length + (due.length === 1 ? ' check due' : ' checks due') }) : null),
+        due.length ? h('span', { class: 'portfolio-due', title: due.join(' '), text: due.length + (due.length === 1 ? ' check due' : ' checks due') }) : null);
+    if (watch) watch(p, head, name);
+    return h('tr', {}, head,
       cell('Site health', score === null ? h('span', { class: 'portfolio-missing', text: hasSiteAudit(p) ? 'Unavailable' : 'Not audited' }) :
         h('span', { class: 'portfolio-score' }, h('b', { text: String(score) }), h('span', { text: '/100' }),
           Number.isInteger(p.pages_checked) ? h('small', { class: 'portfolio-pages', text: CB.pagesRead(p.pages_checked) }) : null,
@@ -244,13 +245,14 @@
       h('thead', {}, h('tr', {}, ['Project', 'Site health', 'Last site audit', 'AI checks', 'Open section'].map(function (label) {
         return h('th', { scope: 'col', text: label });
       }))), body);
+    var watch = CB.hasProjectWork && !CB.demo ? CB.scheduleHealth.directory() : null; // one reader for this page, kept while it is sorted and searched
     function draw() {
       var term = state.search.trim().toLowerCase(), match = portfolioFilters.find(function (item) { return item[0] === state.filter; })[2];
       var rows = list.filter(function (p) {
         return match(p) && [p.project, p.label, p.brand, p.site].join(' ').toLowerCase().includes(term);
       }).sort(function (a, b) { return portfolioOrders[state.sort](a, b) || projectNameOrder(a, b); });
-      CB.clear(body); rows.forEach(function (p) { body.appendChild(projectRow(p)); });
-      CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : function () { openNew(); }, CB.demo || !CB.hasProjectWork ? null : cardTools));
+      CB.clear(body); rows.forEach(function (p) { body.appendChild(projectRow(p, watch)); });
+      CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : function () { openNew(); }, CB.demo || !CB.hasProjectWork ? null : cardTools, watch));
       table.hidden = !rows.length || layout !== 'table'; grid.hidden = !rows.length || layout !== 'cards'; none.hidden = !!rows.length;
       layoutButtons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(['cards', 'table'][i] === layout)); });
       count.textContent = rows.length === list.length ? rows.length + (rows.length === 1 ? ' project' : ' projects') : rows.length + ' of ' + list.length + ' projects';
