@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from functools import lru_cache
 import re
 from urllib.parse import urlsplit
 
@@ -69,16 +70,36 @@ QUEUE_LISTS = ("follow_up_due", "to_reply", "to_send", "to_approve", "to_write",
                "waiting_reply", "paid_offers", "link_check_due", "hand_actions")
 
 
+@lru_cache(maxsize=brand_scope.REMEMBERED)
 def host_of(url):
     return (urlsplit(url).hostname or "").lower().removeprefix("www.")
 
 
 def on_domain(host, domains):
-    return any(host == d or host.endswith("." + d) for d in domains if d)
+    names = tuple(d for d in domains if d)
+    return host in names or host.endswith(_tails(names))
 
 
+@lru_cache(maxsize=256)
+def _tails(names):
+    return tuple("." + name for name in names)
+
+
+@lru_cache(maxsize=brand_scope.REMEMBERED)
 def page_type(url):
-    host = host_of(url)
+    kind = _site_type(host_of(url))
+    if kind and kind != "news":
+        return kind
+    path = urlsplit(url).path.lower()
+    for name, shape in PATHS:
+        if shape.search(path):
+            return name
+    return kind or "article"
+
+
+@lru_cache(maxsize=4096)
+def _site_type(host):
+    """What the website alone says about a page on it, or None. 'news' still gives way to what the path says."""
     if on_domain(host, VIDEO):
         return "video"
     if on_domain(host, SOCIAL_SITES):
@@ -89,11 +110,7 @@ def page_type(url):
         return "review"
     if on_domain(host, DIRECTORY):
         return "directory"
-    path = urlsplit(url).path.lower()
-    for kind, shape in PATHS:
-        if shape.search(path):
-            return kind
-    return "news" if on_domain(host, NEWS) else "article"
+    return "news" if on_domain(host, NEWS) else None
 
 
 def priority(ai_engines, best_position):
@@ -117,7 +134,13 @@ def gather_pages(view):
 
 def is_ours(url, brand, domain):
     """The brand's website, an old address of it, or its own page on a website many businesses share."""
-    return brand_scope.is_own_link(url, brand) or bool(domain) and not brand_scope.is_shared(domain) and on_domain(host_of(url), [domain])
+    return ours_for(brand, domain)(url)
+
+
+def ours_for(brand, domain):
+    """The same question for many links of one brand."""
+    own, whole = brand_scope.own_links(brand), bool(domain) and not brand_scope.is_shared(domain)
+    return lambda url: own(url) or whole and on_domain(host_of(url), [domain])
 
 
 def add_plays(sources, rows, prospects, ours, rival_domains):
@@ -152,8 +175,7 @@ def build_sources(view, prospects, brand_domain, rival_domains, plays=None):
         by_source.setdefault(p.get("sourceUrl"), []).append(p)
     sources, own = [], 0
 
-    def ours(url):
-        return is_ours(url, view.get("brand"), brand_domain)
+    ours = ours_for(view.get("brand"), brand_domain)
     for url, entry in gather_pages(view).items():
         host = host_of(url)
         if ours(url):
@@ -397,9 +419,8 @@ def brand_site(view):
 
 async def queue(view, store, base):
     today = outreach.today_utc()
-    rows = await outreach.rows_for(store, base)
-    sources, _ = build_sources(view, rows, brand_site(view), list(view.get("rival_domains") or {}),
-                               await play_rows(store, base))
+    rows, plays, sending = await asyncio.gather(outreach.rows_for(store, base), play_rows(store, base), send_state(store, base, today))
+    sources, _ = await asyncio.to_thread(build_sources, view, rows, brand_site(view), list(view.get("rival_domains") or {}), plays)
     out = {name: [] for name in QUEUE_LISTS}
     for row in rows:
         item = {"prospectId": row["id"], "email": row["email"], "outcome": row["outcome"],
@@ -418,7 +439,7 @@ async def queue(view, store, base):
                                                               "google_terms", "plays")})
         elif s["channel"] == "hand" and len(out["hand_actions"]) < 10:
             out["hand_actions"].append({k: s[k] for k in ("url", "type", "action", "priority")})
-    state = public_state(await send_state(store, base, today))
+    state = public_state(sending)
     approval = state["settings"]["mode"] == "approval"
     return {**out, "limits": state, "next": (
         "Approval mode: show each draft to the user and wait for a clear yes before draft_approve. " if approval else

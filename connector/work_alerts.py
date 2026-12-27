@@ -10,6 +10,7 @@ import history
 import scheduled_import
 import scheduled_tracking
 import saved_records
+import shared_reads
 import storage
 import work_actions
 import work_schedules
@@ -155,7 +156,7 @@ def schedule_alert(event):
 async def alerts(slug):
     be = await storage.get_backend()
     data = await history.load_project(slug)
-    snaps = await asyncio.to_thread(history.snapshot_trend, data) if history.asked(data)[0] else []
+    snaps = await shared_reads.trend(data, history.snapshot_trend) if history.asked(data)[0] else []
     ranks = await scheduled_tracking.signal_records(slug, "ranks")
     links = await scheduled_tracking.signal_records(slug, "backlinks")
     found = []

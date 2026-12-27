@@ -6,9 +6,11 @@ network. Used by the scoring (wording.py), the import (importer.py) and the ques
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 from urllib.parse import parse_qsl, urlsplit
 
+REMEMBERED = 32768  # addresses kept in memory, so a long list of links is taken apart once
 MIN_LABEL = 4  # a shorter address word would match ordinary text
 # Hosts where one address is one business.
 SHARED_HOSTS = frozenset({
@@ -29,6 +31,8 @@ _BUILDERS = ("myshopify.com", "vercel.app", "netlify.app", "github.io", "gitlab.
              "notion.site", "substack.com", "gumroad.com", "squarespace.com", "weebly.com", "square.site", "bigcartel.com",
              "ghost.io", "tumblr.com", "hashnode.dev", "readthedocs.io", "gitbook.io", "etsy.com", "medium.com")
 _SECOND_LEVEL = {"co", "com", "org", "net", "gov", "ac", "edu", "gen", "or", "ne", "go", "gob", "web", "biz", "ltd", "plc"}
+_UNDER_SHARED = tuple("." + host for host in SHARED_HOSTS)
+_UNDER_BUILDER = tuple("." + host for host in _BUILDERS)
 # Words that say what a part of a website is, never whose it is.
 GENERAL_WORDS = frozenset(
     """www www2 web site home app apps my get go try use join hello the shop shops store stores buy checkout cart order
@@ -56,7 +60,11 @@ def key(name) -> str:
 def split_address(value) -> tuple[str, str]:
     """(host, path) of a web address, without 'www.' or a closing slash. ('', '') when it is none. The query is left out,
     except the part that names one app or page on a shared host: play.google.com/store/apps/details?id=com.your.app."""
-    text = str(value or "").strip()
+    return _split(str(value or "").strip())
+
+
+@lru_cache(maxsize=REMEMBERED)  # every report asks about the same thousands of links again
+def _split(text: str) -> tuple[str, str]:
     if not text or re.search(r"\s", text):
         return "", ""
     try:
@@ -81,13 +89,13 @@ def split_address(value) -> tuple[str, str]:
 
 
 def is_shared(host: str) -> bool:
-    return host in SHARED_HOSTS or bool(_SHARED_ANYWHERE.match(host)) or any(
-        host.endswith("." + shared) for shared in SHARED_HOSTS if _shared_front(host))
+    return host in SHARED_HOSTS or bool(_SHARED_ANYWHERE.match(host)) or (
+        host.endswith(_UNDER_SHARED) and _shared_front(host))
 
 
 def _shared_front(host: str) -> bool:
     """False where the word in front is one customer's own: northpine.etsy.com."""
-    return not any(host.endswith("." + builder) for builder in _BUILDERS)
+    return not host.endswith(_UNDER_BUILDER)
 
 
 def label(host: str) -> str:
@@ -170,12 +178,20 @@ def address_terms(brand: dict | None) -> list[str]:
 
 def is_own_link(url, brand: dict | None) -> bool:
     """True when a link leads to the brand's own website, or into its own folder on a shared one."""
-    host, folder = own(brand)
-    link_host, link_path = split_address(url)
-    if any(link_host == other or link_host.endswith("." + other) for other in other_domains(brand)):
-        return True
-    if not host or folder is None or not link_host:
-        return False
-    if folder:
-        return link_host == host and (link_path == folder or link_path.startswith(folder + "/"))
-    return link_host == host or link_host.endswith("." + host)
+    return own_links(brand)(url)
+
+
+def own_links(brand: dict | None):
+    """The same question for many links of one brand: a function that answers it for one link."""
+    (host, folder), others = own(brand), other_domains(brand)
+
+    def is_own(url) -> bool:
+        link_host, link_path = split_address(url)
+        if any(link_host == other or link_host.endswith("." + other) for other in others):
+            return True
+        if not host or folder is None or not link_host:
+            return False
+        if folder:
+            return link_host == host and (link_path == folder or link_path.startswith(folder + "/"))
+        return link_host == host or link_host.endswith("." + host)
+    return is_own

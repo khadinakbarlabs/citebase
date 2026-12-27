@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
 from typing import Any
 
 import customer_files
@@ -170,7 +171,11 @@ def _bot_findings(bots: list[dict], answer_owners: set[str]) -> list[str]:
 # ---------------------------------------------------------------- AI referral traffic
 def ai_source(value: Any) -> str | None:
     """The assistant a traffic source belongs to ('chatgpt.com / referral' -> 'ChatGPT'), else None."""
-    text = str(value or "").strip().lower()
+    return _ai_source(str(value or "").strip().lower())
+
+
+@lru_cache(maxsize=8192)  # a report repeats the same few hundred sources
+def _ai_source(text: str) -> str | None:
     text = re.sub(r"^https?://", "", text)
     text = re.sub(r"^www\.", "", text)
     if text in BARE_NAMES:

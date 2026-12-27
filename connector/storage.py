@@ -175,6 +175,24 @@ def clean_dataset_id(value: Any) -> str:
     return text
 
 
+_changes = 0
+
+
+def changes() -> int:
+    """Goes up around everything this process saves or removes, so a reading knows that it may be out of date."""
+    return _changes
+
+
+@contextmanager
+def changing():
+    global _changes
+    _changes += 1
+    try:
+        yield
+    finally:
+        _changes += 1
+
+
 class MemoryBackend:
     """In-memory store for tests and local runs."""
 
@@ -357,7 +375,8 @@ class ApifyBackend:
         return await self.kvs.get_value(k)
 
     async def set(self, k: str, value: Any, content_type: str | None = None) -> None:
-        await self.kvs.set_value(k, value, content_type=content_type)
+        with changing():
+            await self.kvs.set_value(k, value, content_type=content_type)
 
     async def keys(self, prefix: str = "") -> list[str]:
         out: list[str] = []
@@ -373,7 +392,8 @@ class ApifyBackend:
         return sorted(out)
 
     async def delete(self, k: str) -> None:
-        await self.kvs.set_value(k, None)  # setting a record to None removes it
+        with changing():
+            await self.kvs.set_value(k, None)  # setting a record to None removes it
 
     async def public_url(self, k: str) -> str | None:
         try:

@@ -28,6 +28,7 @@ import rescore
 import same_business
 import saved_records
 import scheduled_import
+import shared_reads
 import storage as stg
 import tools
 import turns
@@ -1009,6 +1010,10 @@ async def load_project(project: str) -> dict[str, Any]:
     """Everything the project's pages read. `unreadable` names the saved records that were left out."""
     be = await stg.get_backend()
     slug = stg.clean_slug(project)
+    return await shared_reads.project(be, slug, lambda: _load_project(be, slug))
+
+
+async def _load_project(be, slug: str) -> dict[str, Any]:
     meta, bad = saved_records.meta(await _saved_project(slug), slug)
     runs_prefix = stg.key(slug, "runs")
     in_meta = list(meta.get("snapshots") or {})  # save order
@@ -1217,7 +1222,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             raise ValueError("Send answer_review with a snapshot and optional offset.")
         snapshot = stg.clean_part(answer_review.get("snapshot"))
         review = await fact_checks.review_page(be, data, snapshot, answer_review.get("offset", 0))
-    snaps = await asyncio.to_thread(snapshot_trend, data)
+    snaps = await shared_reads.trend(data, snapshot_trend)
     rounds = data["meta"]["snapshots"]
     latest_round = sorted(rounds, key=rounds.get)[-1] if rounds else None
     try:

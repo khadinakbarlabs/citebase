@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from datetime import date
+from functools import lru_cache
 from itertools import chain, islice
 import re
 from urllib.parse import unquote
@@ -20,10 +21,12 @@ SEVERITY = {"fail": 0, "warn": 1}
 CHANNELS = ("technical", "answers", "off_page", "search")
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 20
+FOCUS_BATCH = 12  # to-dos in memory at one time, before each is made short
 NOT_NOW = "The saved to-dos could not be read just now. Try again."
 EMAIL = re.compile(r"[\w.+%-]+@[\w.-]+\.[\w-]+")
 PHONE = re.compile(r"(?<!\w)(?:\+?\d[ .()\-]*){9,15}\d(?!\w)")
 INLINE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
+UNSAFE_PLAIN = re.compile(r"[?#\\\x00-\x1f]")
 ENCODED = re.compile(r"%[a-fA-F0-9]{2}")
 SUMMARY_FIELDS = ("id", "title", "status", "finding_id", "page_url", "evidence_url", "due_date", "owner", "evidence",
                   "rationale", "acceptance_condition")
@@ -72,12 +75,16 @@ def excerpt(value, limit=160):
 
 
 def source_url(value):
+    return _source_url(value) if isinstance(value, str) else ""
+
+
+@lru_cache(maxsize=32768)  # the pages AI tools cite are the same ones on every open
+def _source_url(value):
     url = work_insights._url(value)
     if not url:
         return ""
     plain = decoded(url)
-    if (has_contact(plain) or ENCODED.search(plain) or any(c in plain for c in "?#\\")
-            or any(ord(c) < 32 for c in plain)):
+    if has_contact(plain) or ENCODED.search(plain) or UNSAFE_PLAIN.search(plain):
         return ""
     return url
 
@@ -186,7 +193,7 @@ async def actions(be, slug, meta, left_out):
     for candidate in candidates:
         versions[candidate.rpartition(".v.")[0]].append(candidate)
     groups = iter(versions.values())
-    while batch := list(islice(groups, 12)):
+    while batch := list(islice(groups, FOCUS_BATCH)):
         for saved_key, row in await reader.entries(chain.from_iterable(batch)):
             if row is None:  # a staged record has no effect until its revision wins
                 continue

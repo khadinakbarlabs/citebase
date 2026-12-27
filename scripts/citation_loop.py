@@ -31,7 +31,9 @@ import os
 import random
 import re
 import sys
+from array import array
 from collections import defaultdict
+from functools import lru_cache
 
 import brand_scope
 
@@ -111,6 +113,29 @@ def wilson(k: float, n: int) -> tuple[float, float, float]:
     return p, max(0.0, centre - half), min(1.0, centre + half)
 
 
+@lru_cache(maxsize=32)  # rounds of the same number of questions draw the same places
+def _places(n: int, seed: int) -> array:
+    """BOOT_N times n places out of n: exactly what random.Random(seed).choice() would pick, but drawn in one go."""
+    wanted, shift = n * BOOT_N, 32 - n.bit_length()
+    rng, picks = random.Random(seed), []
+    while len(picks) < wanted:
+        words = max(1024, int((wanted - len(picks)) * 1.05 * (1 << (32 - shift)) / n))
+        drawn = array("I", rng.getrandbits(32 * words).to_bytes(4 * words, "little"))
+        if sys.byteorder == "big":
+            drawn.byteswap()
+        picks += [pick for word in drawn if (pick := word >> shift) < n]
+    return array("I", picks[:wanted])
+
+
+@lru_cache(maxsize=4096)  # a saved round never changes, and every page asks for its range again
+def _resampled(values: tuple, seed: int) -> tuple[float, float]:
+    """The 95% range of BOOT_N resampled means. An old round keeps the range people saw before."""
+    n = len(values)
+    drawn = list(map(values.__getitem__, _places(n, seed)))
+    means = sorted(sum(drawn[i:i + n]) / n for i in range(0, n * BOOT_N, n))
+    return means[int(0.025 * BOOT_N)], means[int(0.975 * BOOT_N) - 1]
+
+
 def boot_ci(values: list[float], seed: int = 7, lo: float = 0.0, hi: float = 1.0) -> tuple[float, float, float] | None:
     """Mean and 95% percentile-bootstrap interval over the given units (prompts).
 
@@ -134,9 +159,7 @@ def boot_ci(values: list[float], seed: int = 7, lo: float = 0.0, hi: float = 1.0
         # Identical values that are not at a bound (including zero change): the bootstrap would collapse to a
         # zero-width interval, so show the same three-over-n reach on both sides.
         return mean, max(lo, mean - bound), min(hi, mean + bound)
-    rng = random.Random(seed)
-    means = sorted(sum(rng.choice(values) for _ in range(n)) / n for _ in range(BOOT_N))
-    return mean, means[int(0.025 * BOOT_N)], means[int(0.975 * BOOT_N) - 1]
+    return mean, *_resampled(tuple(values), seed)
 
 
 def parse_date(value) -> dt.date | None:

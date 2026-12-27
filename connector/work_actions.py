@@ -9,10 +9,12 @@ import json
 import re
 import uuid
 from difflib import get_close_matches
+from functools import partial
 from urllib.parse import urlsplit
 
 import fact_checks
 import history
+from kept_records import kept, pooled
 import saved_records
 import storage
 import tools
@@ -33,7 +35,8 @@ LOST_AFTER = 120  # seconds: a record saved longer ago than this that still cann
 LOOK_AGAIN = 1.0
 JUST_SAVED = "Somebody saved this a moment ago and Citebase cannot read it yet. Try again in two minutes."
 LIST_BYTES = 3_000_000  # one list of to-dos: the dashboard's relay carries 4 MB per answer
-LOST_WINDOW = 12  # the same bound the private reads use, so Apify is never sent a burst
+WIDE = 16  # records read at the same moment: half of the calls go to the queue, so a store gets under 200 a second
+LOST_WINDOW = 12
 
 
 def now():
@@ -148,16 +151,32 @@ class RevisionStore:
         """Remove one election. Only a project delete uses this, so its name can be saved again later."""
         if storage._read_only.get():
             raise ValueError("This project operation only reads saved records.")
+        kept.drop(getattr(self.store, "project_store_id", None))
         if self.queue is None:
             self.store.data.pop("vote." + slot, None)
             return
         from apify.storage_clients._apify._utils import unique_key_to_request_id
         await self.queue.delete_request(unique_key_to_request_id(slot))
 
-    async def saved(self, key, rev):
+    async def saved(self, key, rev, names=()):
         """(is this revision taken, its record). A taken revision without a record has lost it: the record went to a
-        store this account no longer uses, or somebody removed it in Apify."""
-        base = f"{key}.v.{rev:012d}"
+        store this account no longer uses, or somebody removed it in Apify. `names`: the versions of this record in a list
+        that was read a moment ago. One of them that this process knows is not fetched again (see kept_records.py)."""
+        base, home = f"{key}.v.{rev:012d}", getattr(self.store, "project_store_id", None)
+        names = [name for name in names if name.startswith(base + ".")] if home else ()
+        if not names:
+            return await self._fetched(base)
+
+        def find():
+            value = kept.find(home, names)
+            return None if value is None else (True, value)
+
+        async def load():
+            taken, value = await self._fetched(base, lambda name, value: kept.keep(home, name, value) if name in names else None)
+            return taken, value
+        return find() or await kept.together((home, base), find, load)
+
+    async def _fetched(self, base, keep=None):
         token, at = await self.receipt(tag(base))
         if token is None:
             return False, None
@@ -168,7 +187,10 @@ class RevisionStore:
             if value is None:
                 raise ValueError(JUST_SAVED)
         # A record that arrived but holds nothing usable is as good as lost: the revision before it counts again.
-        return True, value if isinstance(value, dict) and type(value.get("revision")) is int else None
+        usable = isinstance(value, dict) and type(value.get("revision")) is int
+        if usable and keep:
+            keep(base + "." + token, value)
+        return True, value if usable else None
 
     async def version(self, key, rev):
         return (await self.saved(key, rev))[1]
@@ -183,16 +205,16 @@ class RevisionStore:
                     return number, value
             rev, size = rev + size, min(size * 2, LOST_WINDOW)
 
-    async def latest(self, key, revisions):
-        for rev in sorted(revisions, reverse=True):
-            value = await self.version(key, rev)
+    async def latest(self, key, names):
+        """The newest version that can be read. `names`: every version of this record in a fresh list."""
+        for rev in sorted({int(name.rsplit(".", 2)[-2]) for name in names}, reverse=True):
+            value = (await self.saved(key, rev, names))[1]
             if value is not None:
                 return value
         return None
 
     async def get(self, key):
-        keys = await self.store.keys(key + ".v.")
-        return await self.latest(key, {int(k.rsplit(".", 2)[-2]) for k in keys})
+        return await self.latest(key, await self.store.keys(key + ".v."))
 
     async def records(self, prefix):
         return [value for _, value in await self.entries(await self.store.keys(prefix))]
@@ -203,15 +225,10 @@ class RevisionStore:
         for candidate in candidates:
             key, separator, tail = candidate.rpartition(".v.")
             if separator:
-                by_key.setdefault(key, set()).add(int(tail.split(".", 1)[0]))
-        # Batch private reads to keep both memory use and concurrent Apify requests bounded.
-        items = list(by_key.items())
-        records = []
-        for i in range(0, len(items), 12):
-            batch = items[i:i + 12]
-            values = await asyncio.gather(*(self.latest(k, versions) for k, versions in batch))
-            records.extend((key, value) for (key, _), value in zip(batch, values))
-        return records
+                by_key.setdefault(key, []).append(candidate)
+        # A bounded number at a time: Apify answers 200 record reads a second for one store.
+        values = await pooled([partial(self.latest, key, names) for key, names in by_key.items()], WIDE)
+        return list(zip(by_key, values))
 
     async def set(self, key, value, *, lost=None):
         """Save the next version. A revision whose record is lost stays taken, so the save moves on to the next number:
