@@ -284,6 +284,19 @@ const said = node => node.tag === 'option' ? '' : (node._text || '') + ' ' + nod
 const MONEY = /charge|cost|price|\bfee|paid|spend|bill|credit|usage|budget|allowance|\$/i;
 const trackingKeys = ['track_ranks', 'track_bing', 'rank_terms', 'track_backlinks', 'backlink_rows', 'track_rivals', 'rival_domains', 'rival_rows', 'monthly_budget_usd'];
 
+test('"No shared schedule" waits for the older schedules, and is not said when they could not be read', async () => {
+  for (const [answer, says] of [[async () => ({items: [], total: 0}), true], [async () => { throw new Error('Apify did not answer.'); }, false]]) {
+    const {CB} = load(op => op === 'schedule_list' ? {schedules: []} : {});
+    CB.apify = answer;
+    const page = new El('main'), seen = node => node.hidden ? '' : (node._text || '') + node.children.map(seen).join(' ');
+    CB.workUI.schedules(page, [{project: 'acme'}]);
+    await settle();
+    assert.equal(/No shared schedule/.test(seen(page)), says, seen(page));
+    assert.ok(byText(page, 'Plan a check'));
+    if (!says) assert.match(seen(page), /your earlier schedules/);
+  }
+});
+
 test('schedule form leaves tracking and limits out when unused', async () => {
   const {sent} = await planCheck(() => {});
   trackingKeys.forEach(key => assert(!(key in sent), key));

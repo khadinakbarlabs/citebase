@@ -9,7 +9,7 @@
     var has = { gsc: !!(reports && reports.gsc), ga4: !!(reports && reports.ga4) };
     if (has.gsc || has.ga4) {
       function state(key, label, mark) {
-        return h('span', { class: 'gm-state' + (has[key] ? '' : ' is-off') }, CB.journey.icon(mark, 'g-logo sm'), ' ' + label + (has[key] ? ' connected' : ': not connected'));
+        return h('span', { class: 'gm-state' + (has[key] ? '' : ' is-off') }, CB.journey.icon(mark, 'g-logo sm'), ' ' + label + (has[key] ? ' connected' : ': no numbers yet'));
       }
       var manage = h('details', { class: 'google-manage' }, h('summary', {}, h('span', { text: 'Google connections' }),
         state('gsc', 'Search Console', 'logo-gsc'), state('ga4', 'Google Analytics', 'logo-ga')));
@@ -17,13 +17,16 @@
       if (!has.gsc || !has.ga4) { manage.open = true; manage.appendChild(CB.googleUI.panel(slug)); }
       return manage;
     }
-    var panel = CB.googleUI.panel(slug);
+    var heard = {}, panel = CB.googleUI.panel(slug, { heard: function (service, state) { heard[service] = CB.googleUI.asks(state); say(); } });
     panel.classList.add('google-entry');
     var title = panel.querySelector('h3');
-    if (title) {
-      title.textContent = 'Connect Google to see your real traffic';
-      title.insertAdjacentElement('afterend', h('p', { class: 'sub', text: 'Read-only. Citebase imports the last 28 days from Search Console and Google Analytics for this website. You can disconnect any time.' }));
+    // "Connect" only after a look at both services found one that is not connected. A failed look is not that.
+    function say() {
+      var asks = [heard.gsc, heard.ga4], known = asks.every(Boolean);
+      if (title) title.textContent = known && asks.indexOf('connect') >= 0 ? 'Connect Google to see your real traffic' : 'Your real traffic from Google';
     }
+    say();
+    if (title) title.insertAdjacentElement('afterend', h('p', { class: 'sub', text: 'Read-only. Citebase imports the last 28 days from Search Console and Google Analytics for this website. You can disconnect any time.' }));
     return panel;
   }
   // tools: the shared pieces of app.js.
@@ -82,7 +85,7 @@
       slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
       var first = slot.querySelector('button, summary'); if (first) first.focus({ preventScroll: true });
     }
-    var googleAction = CB.hasProjectWork && !CB.demo ? [{ label: 'Connect Google', icon: 'logo-google', run: toGoogle }] : [];
+    var googleAction = CB.hasProjectWork && !CB.demo ? [{ label: 'Use Google’s numbers', icon: 'logo-google', run: toGoogle }] : [];
     // Each empty block gets one way forward: the matching card in Settings › Connections.
     function connectLink(item, label) { return [{ label: label, run: function () { location.hash = projectUrl(slug, 'connections') + '?item=' + item; } }]; }
     // The two things only the person has: a log and an export. Chosen here, checked, then saved (file-upload.js).
