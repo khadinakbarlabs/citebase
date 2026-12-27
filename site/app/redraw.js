@@ -26,10 +26,14 @@
     if (!began.has(field)) began.set(field, ticks(field) ? !field.checked : field.defaultValue || '');
     changed.add(field);
   }, true);
-  function typed() {
-    return Array.from(document.querySelectorAll('main ' + FIELD.split(', ').join(', main '))).some(function (field) {
-      return changed.has(field) && valueOf(field) !== began.get(field);
-    });
+  function typedInto(fields) {
+    return Array.from(fields).some(function (field) { return changed.has(field) && valueOf(field) !== began.get(field); });
+  }
+  function typed() { return typedInto(document.querySelectorAll('main ' + FIELD.split(', ').join(', main '))); }
+  // Is somebody writing inside this part of the page? Then it is not drawn again.
+  function typedIn(root) {
+    var at = document.activeElement;
+    return !!(at && at.matches && at.matches(CURSOR) && root.contains(at)) || typedInto(root.querySelectorAll(FIELD));
   }
   function busy() {
     var at = document.activeElement, picked = window.getSelection ? window.getSelection() : null;
@@ -72,5 +76,5 @@
     };
   }
 
-  CB.redraw = { busy: busy, keepPlace: keepPlace };
+  CB.redraw = { busy: busy, keepPlace: keepPlace, typedIn: typedIn };
 })();

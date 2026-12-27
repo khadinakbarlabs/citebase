@@ -127,16 +127,29 @@
     var H = o.height || 230, drawn = o.width || 460;
     var svg = s('svg', { class: 'chart', viewBox: '0 0 ' + drawn + ' ' + H, role: 'img', 'aria-label': o.aria });
     paintLineChart(svg, o, drawn, H);
-    if (typeof ResizeObserver === 'function') new ResizeObserver(function (entries) {
-      var shown = Math.round(entries[0].contentRect.width);
+    watchWidth(svg, function (shown) {
       if (shown < MIN_CHART_WIDTH || Math.abs(shown - drawn) < 8) return;
       drawn = shown;
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       svg.setAttribute('viewBox', '0 0 ' + drawn + ' ' + H);
       paintLineChart(svg, o, drawn, H);
-    }).observe(svg);
+    });
     return svg;
   };
+  // One watcher for every chart. A chart of a page that was left is let go, so long use leaves nothing behind.
+  var charts = new Map(), pagesLeft = 0, widths = typeof ResizeObserver === 'function' ? new ResizeObserver(function (entries) {
+    entries.forEach(function (entry) { var chart = charts.get(entry.target); if (chart) chart.shown(Math.round(entry.contentRect.width)); });
+  }) : null;
+  function watchWidth(svg, shown) {
+    if (!widths) return;
+    charts.set(svg, { shown: shown, madeOn: pagesLeft }); widths.observe(svg);
+  }
+  if (widths) window.addEventListener('hashchange', function () {
+    pagesLeft++;
+    setTimeout(function () {
+      charts.forEach(function (chart, svg) { if (chart.madeOn < pagesLeft && !svg.isConnected) { widths.unobserve(svg); charts.delete(svg); } });
+    }, 1500);
+  });
   var MIN_CHART_WIDTH = 220, END_LABEL_CHAR = 6.4;
   function paintLineChart(svg, o, W, H) {
     var max = o.max || 1, fmt = o.fmt || CB.pct, n = o.labels.length;
@@ -639,13 +652,24 @@
     return args.project && ((tool === 'save_results' && args.check_only !== true) || tool === 'audit_site' || tool === 'scheduled_check'
       || (tool === 'import_ai_results' && args.save === true) || (tool === 'project_work' && workWrites.has(args.operation)));
   }
-  function requestError(service, status, detail) {
+  // Work that runs on the person's own account. When Apify refuses it, the sentence is about a check, and only then.
+  function startsRun(tool) { return tool === 'audit_site' || tool === 'scheduled_check'; }
+  // What an error without words of its own says. doing: 'read', 'save' or 'start'.
+  function troubleWords(service, status, doing) {
+    var next = doing === 'read' ? 'Try again in a moment.' : 'Review the project or Activity to see whether the change went through.';
+    if (status === 429) return service + ' is busy right now. Wait a minute, then try again.';
+    if (status === 403) return 'Apify did not let Citebase do this. Wait a minute, then try again.';
+    if (status >= 500) return service + ' is not answering right now. ' + next;
+    return service + ' could not do that. ' + next;
+  }
+  function requestError(service, status, detail, doing) {
     const message = typeof detail === 'string' ? detail : detail && detail.message;
     const raw = typeof message === 'string' && message ? message : '';
     // A refusal can arrive with an error status too. It is worded for AI assistants, so the page shows the plain version.
     const plain = raw && CB.plainError ? CB.plainError(raw) : null;
-    const error = new Error(plain ? CB.plainMessage(raw) : raw || service + ' answered with an error (' + status + ').');
+    const error = new Error(plain ? CB.plainMessage(raw) : raw || troubleWords(service, status, doing));
     error.status = status;
+    error.doing = doing;
     if (raw) error.raw = raw;
     if (plain) error.plain = plain;
     if (detail && typeof detail.type === 'string') error.type = detail.type;
@@ -660,12 +684,21 @@
     var origin = location.origin;
     return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(origin) && url === origin + '/run';
   }
-  async function authenticatedJson(service, url, init, readOnly, repeatable, wanted) {
-    var wait = { on: false };
+  async function authenticatedJson(service, url, init, readOnly, repeatable, wanted, starts) {
+    var wait = { on: false, limit: null, doing: readOnly ? 'read' : starts ? 'start' : 'save' };
     if (!readOnly) writing++;
     try { return await sendSigned(service, url, init, readOnly, repeatable, wait, wanted); }
-    finally { if (!readOnly) writing--; if (wait.on) countWait(-1); }
+    finally { if (!readOnly) writing--; if (wait.on) countWait(-1); if (wait.limit) wait.limit.done(); }
   }
+  // A read that gets no answer at all ends after a while, so no page waits for ever. A change is never cut off: it may
+  // still be saved.
+  var READ_LIMIT_MS = 120000;
+  function readLimit() {
+    var stop = new AbortController(), limit = { signal: stop.signal, late: false, done: function () { clearTimeout(timer); } };
+    var timer = setTimeout(function () { limit.late = true; stop.abort(); }, READ_LIMIT_MS);
+    return limit;
+  }
+  function tooLate(service) { return Object.assign(new Error(service + ' did not answer in time. Try again.'), { late: true }); }
   // wanted(): whether somebody still waits for this answer. Once it says no, nothing is sent any more.
   async function sendSigned(service, url, init, readOnly, repeatable, waiting, wanted) {
     var actor = service === 'Citebase';
@@ -696,9 +729,14 @@
         init.headers['X-Citebase-Authorization'] = init.headers.Authorization;
       }
       let response;
+      if (readOnly && typeof AbortController === 'function') {
+        if (waiting.limit) waiting.limit.done();
+        waiting.limit = readLimit(); init.signal = waiting.limit.signal;
+      }
       try { response = await fetch(url, init); }
       catch (_) {
         requireSession(id);
+        if (waiting.limit && waiting.limit.late) throw tooLate(service);
         // Hosted: the relay and Apify both say 401 in a way the page can read, so a dropped read is only asked again.
         // Without the relay an opaque gateway 401 and a lost response look the same.
         if (dropped || attempt || !readOnly || (!hosted && !stored('cb.r'))) throw new Error('Could not reach ' + service + '. ' + advice);
@@ -712,7 +750,7 @@
       if (relay && !readOnly && response && response.status === 401 &&
           (!response.headers || response.headers.get('X-Citebase-Not-Dispatched') !== '1')) {
         // Only the relay can confirm that a rejected write never reached the Actor.
-        throw requestError(service, 401, 'Citebase could not confirm this change. ' + advice);
+        throw requestError(service, 401, 'Citebase could not confirm this change. ' + advice, waiting.doing);
       }
       if (!response || (response.status === 401 && !attempt)) {
         await renew(id, token);
@@ -729,8 +767,9 @@
       if (response.status === 204) return {response: response, json: null};
       var json = await response.json().catch(function () { return null; });
       requireSession(id);
-      if (!response.ok) throw requestError(service, response.status, json && json.error);
-      if (json === null) throw new Error(service + ' sent a reply this page could not read. ' + advice);
+      if (waiting.limit && waiting.limit.late && json === null) throw tooLate(service);
+      if (!response.ok) throw requestError(service, response.status, json && json.error, waiting.doing);
+      if (json === null) throw Object.assign(new Error(service + ' sent a reply this page could not read. ' + advice), { unread: true });
       return {response: response, json: json};
     }
   }
@@ -740,7 +779,7 @@
     var changedProject = changesProject(tool, args) ? args.project : null;
     try {
       var reply = await authenticatedJson('Citebase', API + '/run', { method: 'POST', redirect: 'error',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: tool, arguments: args }) }, safeRead(tool, args), savesNothing(tool, args), wanted);
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: tool, arguments: args }) }, safeRead(tool, args), savesNothing(tool, args), wanted, startsRun(tool));
       var json = reply.json;
       if (!json || !json.ok) {
         // The reply is worded for AI assistants; the page shows the plain version and keeps the original for support.
@@ -761,19 +800,25 @@
   }
   // wanted: optional, see sendSigned. For a call whose screen can be left while it still waits to be sent.
   CB.tool = function (tool, args, wanted) { return call(tool, args || {}, wanted); };
-  function cachedRead(project, key, fresh, load) {
+  // One answer for everybody who asks the same while it is on its way. A question without an answer for JOIN_MS is left
+  // alone, so "Try again" really asks again. keep: the answer also serves whoever asks in the next readFreshMs.
+  // fresh: something may just have changed, so only a question of the same moment is good enough.
+  var JOIN_MS = 25000, FRESH_JOIN_MS = 1000;
+  function cachedRead(project, key, fresh, keep, load) {
     var entries = projectReads.get(project);
     if (!entries) { entries = new Map(); projectReads.set(project, entries); }
     var entry = entries.get(key);
-    if (entry && (entry.pending || (!fresh && Date.now() < entry.expires))) return entry.promise;
+    var age = entry && Date.now() - entry.asked;
+    if (entry && (entry.pending ? age < (fresh ? FRESH_JOIN_MS : JOIN_MS) : !fresh && Date.now() < entry.expires)) return entry.promise;
     var id = session;
-    entry = {pending: true};
+    entry = {pending: true, asked: Date.now()};
     entries.set(key, entry);
     entry.promise = load().then(function (result) {
       requireSession(id);
       // Invalidation detaches these entries, so a late response cannot replace a newer read.
       entry.pending = false;
       entry.expires = Date.now() + readFreshMs;
+      if (!keep && entries.get(key) === entry) entries.delete(key);
       return result;
     }, function (error) {
       if (entries.get(key) === entry) entries.delete(key);
@@ -781,14 +826,16 @@
     });
     return entry.promise;
   }
-  function focusKey(data) {
-    if (typeof data !== 'object' || Array.isArray(data)) return null;
-    var fields = Object.keys(data);
-    if (!fields.every(function (key) {
-      return (key === 'limit' || key === 'priority') && (typeof data[key] === 'string' || typeof data[key] === 'number');
-    })) return null;
-    return 'focus:' + JSON.stringify(data, fields.sort());
+  // The question as a text, whatever the order of its fields. null: it holds something that is no plain text.
+  function questionKey(operation, data) {
+    try { return operation + ':' + JSON.stringify(data, function (_, value) {
+      if (value === undefined || typeof value === 'function') throw new Error('not plain');
+      return value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.keys(value).sort().reduce(function (out, key) { out[key] = value[key]; return out; }, {}) : value;
+    }); } catch (_) { return null; }
   }
+  // Everybody gets a copy: what one page does with its answer is never seen by another page.
+  function copyOf(answer) { return answer && typeof answer === 'object' ? JSON.parse(JSON.stringify(answer)) : answer; }
   CB.work = function (project, operation, data, fresh) {
     data = data || {};
     if (CB.demo) return Promise.resolve().then(function () { return CB.demoWork(project, operation, data); });
@@ -797,20 +844,22 @@
       return call('project_work', { project: project, operation: operation, data: data })
         .then(function (reply) { return reply.result; });
     }
-    var key = operation === 'project_focus' ? focusKey(data) : null;
-    return key === null ? load() : cachedRead(project, key, fresh, load);
+    // A change is always sent by itself. Only a question is shared, and only the queue of next steps is kept for a while.
+    var key = workWrites.has(operation) ? null : questionKey(operation, data);
+    return key === null ? load() : cachedRead(project, key, fresh, operation === 'project_focus', load).then(copyOf);
   };
   async function apify(method, path, body) {
     if (CB.demo) return window.CB_DEMO.apify(method, path, body);
     var init = { method: method, headers: {}, redirect: 'error' };
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
-    var reply = await authenticatedJson('Apify', 'https://api.apify.com/v2/' + path, init, method === 'GET' || method === 'HEAD');
+    var reply = await authenticatedJson('Apify', 'https://api.apify.com/v2/' + path, init, method === 'GET' || method === 'HEAD', false, null,
+      method === 'POST' && /^acts\/[^/]+\/runs\b/.test(path));
     var json = reply.json;
     return json && json.data !== undefined ? json.data : json;
   }
   CB.apify = apify;
   CB.history = function (project, fresh) {
-    return cachedRead(project || '', 'history', fresh, function () {
+    return cachedRead(project || '', 'history', fresh, true, function () {
       return call('get_history', project ? { project: project } : {});
     });
   };

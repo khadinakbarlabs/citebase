@@ -18,6 +18,7 @@ const response = (body, status = 200) => ({status, ok: status >= 200 && status <
 const toolReply = result => response({ok: true, result});
 const newTokens = () => response({access_token: 'access-2', refresh_token: 'refresh-2'});
 const offline = () => { throw new TypeError('Connection interrupted'); };
+const plainCopy = value => JSON.parse(JSON.stringify(value));
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -259,8 +260,9 @@ test('Overview reuses the exact focus queue across mounts; project, limit and pr
   assert.equal(env.requests.length, 1);
   first.resolve(toolReply({result:{sequence:1}}));
   const result = await a;
-  assert.equal(await b, result);
-  assert.equal(await queue('clinic', {limit:20, priority:'open'}), result);
+  assert.deepEqual(await b, result);
+  result.sequence = 'changed by one page';
+  assert.equal((await queue('clinic', {limit:20, priority:'open'})).sequence, 1, 'what one page does with its answer stays its own');
   assert.equal((await queue('clinic', {limit:20})).sequence, 2);
   assert.equal((await queue('clinic', {priority:'open', limit:5})).sequence, 3);
   assert.equal((await queue('other', {priority:'open', limit:20})).sequence, 4);
@@ -271,6 +273,65 @@ test('Overview reuses the exact focus queue across mounts; project, limit and pr
   await env.cb.work('clinic','changes_list',{});
   await env.cb.work('clinic','changes_list',{});
   assert.equal(env.requests.length, 9);
+});
+
+test('the same question on its way is asked once, whatever the order of its fields; a change is never shared', async () => {
+  const gate = deferred();
+  const env = await tab(async () => { await gate.promise; return toolReply({result:{rows:[1, 2]}}); });
+  const ask = (operation, data, fresh) => env.cb.work('clinic', operation, data, fresh);
+  const same = [ask('outreach_queue', {a:1, b:{c:2, d:3}}), ask('outreach_queue', {b:{d:3, c:2}, a:1}), ask('outreach_queue', {a:1, b:{c:2, d:3}}, true)];
+  assert.equal(env.requests.length, 1);
+  const more = [ask('outreach_queue', {}), ask('actions_list'), ask('actions_list', {}), env.cb.work('other', 'actions_list')];
+  assert.equal(env.requests.length, 4);
+  const saves = [ask('action_save', {title:'x'}), ask('action_save', {title:'x'})];
+  assert.equal(env.requests.length, 6);
+  gate.resolve();
+  const [one, two] = await Promise.all(same); await Promise.all([...more, ...saves]);
+  one.rows.push(3);
+  assert.deepEqual(plainCopy(two.rows), [1, 2], 'each page gets its own copy');
+  await ask('actions_list');
+  assert.equal(env.requests.length, 7, 'an answer that is there is not kept: the next question is new');
+});
+
+test('a question nobody answers is not waited for by the next one, and a change makes the next question new', async () => {
+  const answers = [];
+  const env = await tab(({body}) => { const gate = deferred(); answers.push(gate); return body.arguments.operation === 'action_save' ? toolReply({result:{}}) : gate.promise; });
+  const first = env.cb.work('clinic', 'actions_list'); await settle();
+  env.clock.now += 20_000; env.cb.work('clinic', 'actions_list').catch(() => {});
+  assert.equal(env.requests.length, 1);
+  env.cb.work('clinic', 'actions_list', {}, true).catch(() => {});
+  assert.equal(env.requests.length, 2, 'fresh does not join a question from before');
+  env.clock.now += 26_000;
+  const again = env.cb.work('clinic', 'actions_list');
+  assert.equal(env.requests.length, 3, 'Try again asks again');
+  answers[2].resolve(toolReply({result:{n:3}}));
+  assert.equal((await again).n, 3);
+  answers[0].resolve(toolReply({result:{n:1}}));
+  assert.equal((await first).n, 1, 'the first one still answers whoever waits for it');
+  env.cb.work('clinic', 'actions_list').catch(() => {});
+  await env.cb.work('clinic', 'action_save', {});
+  env.cb.work('clinic', 'actions_list').catch(() => {});
+  assert.equal(env.requests.length, 6);
+});
+
+test('no answer in time, a page that is not Citebase and a bare status are said in plain words', async () => {
+  const seen = [];
+  const words = async (reply, ask) => {
+    const env = await tab(reply); Object.assign(env.cb, require('./_plain_words.cjs'));
+    const error = await ask(env.cb).then(() => assert.fail('it should fail'), e => e);
+    seen.push(error.message);
+    return {error, kind: env.cb.explainError(error).kind, text: env.cb.readTrouble(error, 'your to-dos').text};
+  };
+  const read = cb => cb.work('clinic', 'actions_list');
+  const expected = [[() => response({}, 502), 'server', /Citebase is not answering right now/], [() => response({}, 429), 'busy', /busy right now/],
+    [() => response({}, 403), 'refused', /Apify did not let Citebase read this account/], [offline, 'offline', /there is no connection to Citebase/],
+    [() => ({ok:true, status:200, json: async () => { throw new SyntaxError('Unexpected token <'); }}), 'unread', /the answer could not be read/]];
+  for (const [reply, kind, sentence] of expected) {
+    const said = await words(reply, read);
+    assert.equal(said.kind, kind);
+    assert.match(said.text, /^Could not load your to-dos: [^.]+\.$/); assert.match(said.text, sentence);
+  }
+  for (const message of seen) assert.doesNotMatch(message, /\(\d+\)|status|fetch|token|JSON/i);
 });
 
 test('mutations invalidate every focus filter for the changed project even if the confirmation is lost', async () => {
@@ -294,7 +355,7 @@ test('mutations invalidate every focus filter for the changed project even if th
     await mutate().catch(error => assert.match(error.message, /review/i));
     assert.equal((await queue('clinic')).revision, revision);
     assert.equal((await queue('clinic','open')).revision, revision);
-    assert.equal(await queue('other'), other);
+    assert.deepEqual(await queue('other'), other);
   }
   old.resolve(toolReply({result:{revision:0}}));
   await oldRead;
@@ -718,17 +779,26 @@ test('a refusal after one child preserves the confirmed run for review with no r
 
 test('Apify’s own refusals reach every page as one plain sentence, and other limits keep their own meaning', async () => {
   const REFUSED='Apify did not start this check. Open your Apify account to see why.';
-  const env=await tab(({body})=>body?response({error:{type:'platform-feature-disabled',message:'Monthly usage hard limit exceeded.'}},403):
+  const full = {error:{type:'platform-feature-disabled',message:'Monthly usage hard limit exceeded.'}};
+  const env=await tab(({body,url})=>body||/acts\/full/.test(url)?response(full,403):
     response({error:{type:'concurrent-runs-limit-exceeded',message:'Concurrent job limit reached.'}},403));
   vm.runInContext(source('usage.js'),env.context);
-  await assert.rejects(env.cb.history(),e=>e.status===403 && e.message===REFUSED && env.cb.usage.refusal(e)===REFUSED && /hard limit/.test(e.raw));
+  // Nobody pressed Start: the word "check" does not appear.
+  const READING='Apify is not letting Citebase run right now. Your saved work is safe.';
+  const SAVING='Apify is not letting Citebase run right now. Nothing was saved. Your text is still here.';
+  await assert.rejects(env.cb.history(),e=>e.status===403 && e.message===READING && env.cb.usage.refusal(e)===READING && /hard limit/.test(e.raw));
+  await assert.rejects(env.cb.work('coffee','action_save',{title:'x'}),e=>e.message===SAVING && env.cb.usage.refusal(e)===SAVING);
+  await assert.rejects(env.cb.tool('audit_site',{url:'https://example.com'}),e=>e.message===REFUSED);
+  await assert.rejects(env.cb.apify('POST','acts/full/runs?maxTotalChargeUsd=1',{}),e=>e.message===REFUSED);
   await assert.rejects(env.cb.apify('POST', 'acts/foo/runs',{}),e=>!env.cb.usage.refusal(e) && e.message!==REFUSED);
 });
 
 test('the notice for a refusal says that nothing was started, with one link to Apify and no amounts', async () => {
   const env = await tab(({url,body}) => body ? response({},402) : usageReply(url,5,5));
   checkDialog(env);
-  const error = await env.cb.history().then(() => assert.fail('Expected a refusal'), e=>e);
+  const reading = await env.cb.history().then(() => assert.fail('Expected a refusal'), e=>e);
+  assert.doesNotMatch(JSON.stringify(env.cb.usage.errorDetails(reading)),/this check|started/);
+  const error = await env.cb.tool('audit_site',{url:'https://example.com'}).then(() => assert.fail('Expected a refusal'), e=>e);
   const contents = JSON.stringify(env.cb.usage.errorDetails(error));
   assert.match(contents,/Apify did not start this check\. Open your Apify account to see why\./);
   assert.match(contents,/Nothing was started\./);
