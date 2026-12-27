@@ -49,7 +49,7 @@ class Reading:
             self.packed = pickle.dumps(({k: v for k, v in data.items() if k not in ANSWERS}, asked), pickle.HIGHEST_PROTOCOL)
 
         def own(found):
-            return [rows.setdefault(id(row), dict(row)) for row in found]
+            return [rows.get(id(row)) or rows.setdefault(id(row), dict(row)) for row in found]
         rest, asked = pickle.loads(self.packed)
         mine = Loaded(rest)
         mine.update({key: own(data[key]) for key in ("runs", "silent") if key in data})
@@ -98,14 +98,18 @@ async def contacts(store, slug, load):
     return await project(store, slug, load, Copied)
 
 
+PIECE = 500  # answers
 KEPT_TRENDS = 24  # projects and their states whose trend stays known
 _trends: OrderedDict[bytes, bytes] = OrderedDict()
 
 
 def _trend(data, work_out):
     """The trend only depends on what is saved, so the same project gives the same one until something in it changes."""
-    parts = [data.get(name) for name in ("asked", "runs", "panel", "no_answer", "meta")]
-    mark = hashlib.sha256(pickle.dumps((work_out.__qualname__, parts), pickle.HIGHEST_PROTOCOL)).digest()
+    whole = data.get("asked") or data
+    mark = hashlib.sha256(pickle.dumps((work_out.__qualname__, whole["panel"], data.get("no_answer"), data.get("meta")), pickle.HIGHEST_PROTOCOL))
+    for start in range(0, len(whole["runs"]), PIECE):  # in pieces: a big project has more words than there is memory for twice
+        mark.update(pickle.dumps(whole["runs"][start:start + PIECE], pickle.HIGHEST_PROTOCOL))
+    mark = mark.digest()
     known = _trends.get(mark)
     if known is None:
         known = pickle.dumps(work_out(data), pickle.HIGHEST_PROTOCOL)
