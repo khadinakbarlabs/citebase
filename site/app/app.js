@@ -813,7 +813,7 @@
         .concat(measured(x.prompts) ? [num(x.prompts) + ' buying questions'] : []).concat(recommendation && x.older_metric ? ['Earlier counting method'] : []); } }));
     var rows = snaps.map(function (x, i) { var r = { round: CB.roundName(x) + (recommendation && x.older_metric ? ' (earlier method)' : ''), date: day(CB.days.saved(x.saved_on)) }; series.forEach(function (se, j) { r['s' + j] = se.vals[i]; }); return r; });
     var tbl = CB.table([{ key: 'round', label: 'AI check' }, { key: 'date', label: 'Saved' }].concat(series.map(function (se, j) {
-      return { key: 's' + j, label: se.name, num: true, render: function (r) { return pct(r['s' + j]); } }; })), rows, { plain: true });
+      return { key: 's' + j, label: se.name, num: true, render: function (r) { return pct(r['s' + j]); } }; })), rows.reverse(), { plain: true }); // newest first, as on a phone only the first rows show
     var t = tableToggle(chart, tbl);
     var sub = recommendation ? 'Average recommendation rate across buying questions.' : metric === 'mentioned_rate' ? 'Share of buying answers that name you.' : 'Share of buying answers that link your site.';
     if (recommendation && snaps.some(function (x) { return x.older_metric; })) sub += ' Earlier counting methods are excluded.';
