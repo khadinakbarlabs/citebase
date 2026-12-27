@@ -10,7 +10,7 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/days.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/icons.js'))
-    for name in ('add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
+    for name in ('usage', 'feedback', 'retry', 'redraw', 'add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
         page.add_script_tag(path=str(ROOT / f'site/app/{name}.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/onboarding.js'))
     page.evaluate("""() => {
@@ -92,9 +92,9 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     expect(ai.locator(".setup-record")).to_have_count(100)
     # The first answer was lost: never an empty list that looks like "no answers".
     page.evaluate(show, {"engine": "new", "fail": True})
-    expect(page.get_by_text("Could not reach Citebase.")).to_be_visible()
+    expect(page.get_by_text("Could not load the saved research")).to_be_visible()
     expect(ai).to_have_count(0)
-    page.get_by_role("button", name="Retry research").click()
+    page.get_by_role("button", name="Try again").click()
     expect(ai.locator(".setup-record")).to_have_count(100)
     page.evaluate(show, {"engine": "old", "fail": False})
     expect(ai.locator(".setup-record")).to_have_count(230)

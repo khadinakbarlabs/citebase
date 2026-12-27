@@ -54,13 +54,14 @@
     clearTimeout(record.timer);
     record.busy = true; record.renewed = false; record.at = Date.now(); record.step++;
     record.places = placesOf(record.el);
+    var focus = CB.redraw && CB.redraw.keepFocus ? CB.redraw.keepFocus() : function () {};
     // An answer that never comes does not keep the card from asking once more.
     function over(repaired) {
       clearTimeout(limit);
       if (!record.busy) return;
-      record.busy = false;
+      record.busy = false; focus();
       if (watched.get(record.el) !== record) return;
-      if (repaired) { before = before.filter(recent).concat({ places: record.places, step: record.step, over: Date.now() }); forget(record.el); } else if (there(record)) arm(record);
+      if (repaired) { before = before.filter(recent).concat({ el: record.el, places: record.places, step: record.step, over: Date.now() }); forget(record.el); } else if (there(record)) arm(record);
     }
     var limit = setTimeout(function () { over(false); }, STUCK_MS);
     ask(record.again).then(function () { over(!record.renewed); }, function () { over(false); });
@@ -68,10 +69,10 @@
   function placesOf(el) { var all = []; for (var at = el; at; at = at.parentElement) all.push(at); return all; }
   function recent(spot) { return Date.now() - spot.over < STUCK_MS; }
   // The page often shows the same trouble again in a new card on the same spot, sometimes a moment after it was drawn well.
-  // The clock goes on there, so it ends.
+  // The clock goes on there, so it ends. Beside a card that is still on the page is another spot.
   function stepBefore(el) {
     var step = 0;
-    function same(spot) { if (spot.places.indexOf(el) >= 0 || spot.places.indexOf(el.parentElement) >= 0) step = Math.max(step, spot.step); }
+    function same(spot) { if (spot.places.indexOf(el) >= 0 || el.parentElement === spot.el || (!spot.el.isConnected && spot.places.indexOf(el.parentElement) >= 0)) step = Math.max(step, spot.step); }
     watched.forEach(function (record) { if (record.el !== el && record.busy) same(record); });
     before.filter(recent).forEach(same);
     return step;
@@ -133,9 +134,11 @@
   /* ---------- a part of a page ---------- */
   // o.what: what is read, as in "Could not load your keywords". o.ask(again) gives the promise of the read. o.draw(answer)
   // fills the host itself. o.current(): whether the page is still the same one. o.look: what stands there while it loads.
-  // Gives refresh(): reads again and keeps what is on the page until the answer is there.
+  // o.question(): what is asked for, for a part with a choice such as a date or a filter.
+  // Gives refresh(): reads again and keeps what is on the page until the answer is there. Something was saved or chosen, so
+  // answers to what was asked before that do not count any more.
   function load(host, o) {
-    var turn = 0, answered = 0, waiting = 0, slow = { stop: function () {} }, drawn = false, seen = false;
+    var turn = 0, answered = 0, waiting = 0, since = 0, told = null, slow = { stop: function () {} }, drawn = false, seen = false;
     function left() { seen = seen || host.isConnected; return (o.current && !o.current()) || (seen && !host.isConnected); }
     function quiet() { slow.stop(); }
     function show(node) { CB.clear(host).appendChild(node); }
@@ -146,31 +149,36 @@
       show(box); slow = slowly(box, again);
     }
     function begin(isAgain, bySave) {
-      var mine = ++turn; waiting++;
+      if (bySave) { since = turn + 1; waiting = 0; }
+      var mine = ++turn, asked = question(); waiting++;
       host.setAttribute('aria-busy', 'true');
       return Promise.resolve().then(function () { seen = seen || host.isConnected; return o.ask(isAgain); }).then(function (answer) {
+        if (mine < since) return;
         settled();
         if (left()) { quiet(); forget(host); return; }
         if (mine < answered) return; // a newer answer is on the page already
         if (drawn && !bySave && half(host)) throw new Error('Somebody is typing here.');
-        answered = turn; quiet(); drawn = true; host.removeAttribute('aria-busy');
+        answered = turn; quiet(); drawn = true; told = asked; host.removeAttribute('aria-busy');
         // draw() may watch the host again, when a smaller part of the answer is missing.
         var record = watched.get(host);
         if (record) record.renewed = false;
         CB.clear(host); o.draw(answer);
         if (record && !record.renewed) forget(host);
       }, function (error) {
+        if (mine < since) return;
         settled();
         if (left() || error.message === 'signed out') { quiet(); forget(host); return; }
         if (mine < answered) return;
         if (!waiting && !(drawn && half(host))) {
           quiet();
+          if (asked !== told) drawn = false; // what is on the page answers another choice
           if (drawn) stale(error); else show(note(error, o.what, again));
           watch(host, again);
         }
         throw error;
       });
     }
+    function question() { return o.question ? o.question() : null; }
     function settled() { if (!--waiting) host.removeAttribute('aria-busy'); }
     // What was read before stays, with one line above it.
     function stale(error) {

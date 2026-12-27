@@ -332,9 +332,10 @@ class DashboardBundleTests(unittest.TestCase):
             order = [file for file in re.findall(r'<script src="([a-z0-9-]+\.js)"', listed[part]) if file not in ("config.js", "boot.js")]
             places = [bundle.index((ROOT / "site/app" / file).read_text()) for file in order]
             self.assertEqual(places, sorted(places), "scripts keep the page's order")
-            self.assertEqual(len(bundle), 2 + sum(len((ROOT / "site/app" / file).read_text()) for file in order) + 3 * (len(order) - 1) + 1, part)
+            self.assertEqual(len(bundle), 2 + sum(len((ROOT / "site/app" / file).read_text()) for file in order) + 3 * (len(order) - 1) + 1 + (len(f';CB.late.came("{part}");\n') if part else 0), part)
             self.assertNotIn("window.__CB=", bundle)
             if part:
+                self.assertTrue(bundle.endswith(f'\n;CB.late.came("{part}");\n'), "late.js waits for this last line")
                 self.assertRegex(name, rf"^bundle\.{part}\.[0-9a-f]{{12}}\.js$")
 
         styles = (out / "app" / sheets[1]).read_text()

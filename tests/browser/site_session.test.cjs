@@ -85,14 +85,28 @@ test('back from another service after the hour is over: the access is renewed fi
     const busy = reply('flow');
     await assert.rejects(handle.googleCallbackCredential(request(), busy), error => error.reason === 'apify');
     assert.equal(busy.headers['set-cookie'], 'flow');
-    // Apify refuses the key: only then the sign-in is over.
+    // Apify refuses the key: no access now, and the page finds out by itself whether the sign-in is over.
     provider(() => [400, {error:'invalid_grant'}]);
     const over = reply('flow');
     assert.equal(await handle.googleCallbackCredential(request(), over), null);
-    assert.equal(over.headers['set-cookie'][0], 'flow');
-    assert.match(over.headers['set-cookie'][1], /^__Host-cb_rejected_/);
+    assert.equal(over.headers['set-cookie'], 'flow');
     assert.doesNotMatch(lines.join(), /access-|refresh-one/);
   } finally { console.log = quiet; }
+});
+
+test('a return visit that comes too late for the key ends nothing: the tab that renewed first stays signed in', async () => {
+  const tab = browser();
+  await login(tab, {access_token:'access-one', refresh_token:'refresh-one', expires_in:3});
+  const headers = {cookie:[...tab.cookies].map(([k, v]) => k + '=' + v).join('; ')};
+  await at(3700, async () => {
+    provider(() => [200, {access_token:'access-two', refresh_token:'refresh-two', expires_in:3600}]);
+    assert.equal((await tab.request('restore')).json.accessToken, 'access-two');
+    provider(() => [400, {error:'invalid_grant'}]);
+    const res = reply('__Host-cbflow_bing_x=; Max-Age=0');
+    assert.equal(await handle.googleCallbackCredential({headers}, res), null);
+    assert.equal([].concat(res.headers['set-cookie']).length, 1, 'only the used flow cookie goes');
+    assert.equal((await tab.request('restore')).json.accessToken, 'access-two');
+  });
 });
 
 test('every way back waits for the renewal and hands it the answer to put the new key on', () => {

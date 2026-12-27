@@ -66,14 +66,14 @@ async function scan(api, site, {search} = {}) {
   const every = await everyProperty(api), host = bareHost(siteUrl(site));
   const list = likely(search ? named(every, search) : every, host);
   const choices = [], others = new Set(), rest = [], until = Date.now() + ENOUGH_MS;
-  let checked = 0, trouble = null, at = 0;
+  let checked = 0, closed = 0, trouble = null, at = 0;
   for (; at < list.length && Date.now() < until; at += AT_ONCE) {
     const batch = list.slice(at, at + AT_ONCE);
     const looks = await Promise.all(batch.map(p => streamsOf(api, site, p.id).catch(error => ({error}))));
     looks.forEach((look, i) => {
       const p = batch[i];
-      // One that Google keeps closed is skipped. Google not answering is another thing: then nobody knows what it holds.
-      if (look.error) { if (passing(look.error) || look.error.status === 401) trouble ||= look.error; return; }
+      // One that Google keeps closed is skipped and counts as not seen. Google not answering is another thing: then it stops.
+      if (look.error) { if (passing(look.error) || look.error.status === 401) trouble ||= look.error; else closed++; return; }
       checked++;
       for (const uri of look.others) if (!look.own.length && others.size < MAX_OTHERS) others.add(uri);
       if (look.own.length) choices.push({id: p.id, label: labelOf(p), streams: look.own});
@@ -84,7 +84,7 @@ async function scan(api, site, {search} = {}) {
   }
   // Asked too often: what was seen so far counts, and `checked` says that it was not everything.
   if (trouble && !choices.length && !(trouble.status === 429 && checked)) throw trouble;
-  return {website: website(site), checked, total: every.length, unseen: Math.max(0, list.length - at), choices, unverified: [], others: [...others], rest};
+  return {website: website(site), checked, total: every.length, unseen: Math.max(0, list.length - at) + closed, choices, unverified: [], others: [...others], rest};
 }
 /** One property, asked for by itself: a choice for this website, or null. */
 async function find(api, site, id) {

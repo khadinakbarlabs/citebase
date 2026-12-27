@@ -190,7 +190,7 @@
         about.seed(state.profile);
         step = stepRequest() || (stages.includes(state.stage) ? state.stage : 'competitors');
         draw();
-      CB.retry.forget(content);
+        CB.retry.forget(content);
       } catch(e) {status.textContent=''; content.replaceChildren(CB.retry.note(e,'the setup of this project',load)); CB.retry.watch(content,load);}
     }
     const ideaBox=h('div',{});

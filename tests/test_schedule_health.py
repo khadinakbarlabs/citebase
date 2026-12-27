@@ -199,6 +199,19 @@ class StateTests(HealthCase):
         with patch.object(ws, "past_cutoff", return_value=True):
             self.assert_state(await self.health(), "paused", "Ended")
 
+    async def test_after_the_last_check_it_is_ended_also_before_the_last_day(self):
+        now = dt.datetime.now(UTC)
+        first = now + dt.timedelta(days=2)
+        await self.turn_on(frequency="weekly", weekday=first.weekday(), local_time="08:00", stop_date=(now + dt.timedelta(days=6)).date().isoformat())
+        self.assert_state(await self.health(), "waiting", "On")
+        with patch.object(ws, "next_occurrence", return_value=None):  # the only check has been
+            for enabled in (True, False):
+                self.item.is_enabled = enabled
+                row = await self.shown()
+                self.assert_state(row["health"], "paused", "Ended")
+                self.assertEqual((row["check_status"], row["planned_next_check"]), ("ended", None))
+                self.assertIn("No more checks are planned", row["health"]["reason"])
+
     async def test_a_month_that_is_used_up_waits_for_the_next_one(self):
         await self.turn_on(9, monthly_allowance=1)
         await ws.reserve(self.be, "acme", self.row["schedule_id"], self.planned(), 1, 1)
@@ -425,6 +438,11 @@ class WayBackTests(HealthCase):
 class AlertTests(HealthCase):
     async def alert(self):
         return next((a for a in (await work_alerts.alerts("acme"))["alerts"] if a["kind"].startswith("schedule_")), None)
+
+    async def test_a_damaged_plan_takes_no_other_alert_away(self):
+        await self.turn_on(9)
+        with patch.object(ws, "load_plan", AsyncMock(side_effect=ValueError("This saved schedule proposal changed."))):
+            self.assertIsNone(await self.alert())
 
     async def test_the_alert_uses_the_words_of_the_settings_page(self):
         await self.turn_on(9)

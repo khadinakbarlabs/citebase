@@ -202,7 +202,8 @@ function sessionFor(req) {
   return {id, raw, prior, active};
 }
 // Asks Apify for the next key. Gives the session to go on with, or null when the sign-in is over.
-async function renewed(res, session, early) {
+// final: false leaves a refused session in the browser, for a caller that cannot know whether another tab was first.
+async function renewed(res, session, early, final = true) {
   let tokens = null, trouble = null;
   const refused = {};
   if (session.refresh) {
@@ -220,7 +221,7 @@ async function renewed(res, session, early) {
   }
   if (trouble) throw trouble;
   note(session.refresh ? 'ended, Apify refused the renewal: ' + refused.why : 'ended, the key ran out and nothing can renew it', session);
-  rejectGeneration(res, session);
+  if (final) rejectGeneration(res, session);
   return null;
 }
 function trustedPost(req) {
@@ -315,7 +316,8 @@ module.exports.trustedPost = trustedPost;
 // Google redirects from a different origin. Its callback verifies one-time browser state
 // and the Apify owner before exchanging a code. Only a live sealed session can finish it.
 // Somebody who took long on the other side comes back after the hour is over: then the access is renewed first, as the
-// page does it. The new key goes out with this answer, next to the cookies that are on it already.
+// page does it. The new key goes out with this answer, next to the cookies that are on it already. A refusal ends nothing
+// here: another tab, or this same visit before it was reloaded, may have used the key first. The page finds that out.
 module.exports.googleCallbackCredential = async function (req, res) {
   key();
   const {active} = sessionFor(req);
@@ -324,7 +326,7 @@ module.exports.googleCallbackCredential = async function (req, res) {
     const before = name === 'Set-Cookie' ? res.getHeader(name) : null;
     res.setHeader(name, before ? [].concat(before, value) : value);
   }};
-  try { return (await renewed(together, active, false))?.access || null; }
+  try { return (await renewed(together, active, false, false))?.access || null; }
   catch (error) { throw Object.assign(error, {reason:'apify'}); }
 };
 module.exports.actorCredential = function (req) {

@@ -18,7 +18,7 @@ html.opens-project .side-project:empty { display: block; min-height: 50px; }
 .home-queue[aria-busy="true"] { min-height: 160px; }
 
 /* Settings, Project setup: what Citebase knows about the business */
-.bz-page:has(> .bz-note:first-child) { min-height: 620px; }
+.bz-page:has(> .bz-note:first-child) { min-height: 620px; align-content: start; }
 
 /* Outreach: the sites to contact */
 .c4-pipe-host + .work-card:has(> [aria-busy="true"]) { min-height: 280px; }

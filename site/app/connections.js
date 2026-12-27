@@ -205,7 +205,7 @@
         else if (s.detail && s.tone !== 'action' && s.detail.split(/\s+/).length > 9) detail.appendChild(h('details', {}, h('summary', { text: 'How it works' }), h('p', { text: s.detail })));
         else if (s.detail) detail.appendChild(h('p', { text: s.detail }));
         layout(); refreshSummary();
-        if (s.tone === 'unread') CB.retry.watch(body, bySelf, CB.redraw.free);
+        if (s.tone === 'unread') CB.retry.watch(body, bySelf, function () { return CB.redraw.free() && !cards.some(function (c) { return c.open; }); });
       };
       if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); markButtons(entry.slot, mark ? LOGO_FOR[opts.key] || opts.key : null); }
       cards.push(entry);

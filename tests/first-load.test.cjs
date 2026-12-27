@@ -62,10 +62,12 @@ function fakePage(late) {
 }
 function lateLab({late = {setup: 'bundle.setup.1.js', results: 'bundle.results.1.js', tools: 'bundle.tools.1.js', sample: 'bundle.sample.1.js'}, demo = false} = {}) {
   const {document, scripts} = fakePage(late), toasts = [];
-  const CB = {demo, flows: {}, toast: (text, options) => { toasts.push({text, options}); return {close() {}}; }};
+  const watched = [];
+  const CB = {demo, flows: {}, clear: host => { host.length = 0; return host; }, loadingView: host => { host.push('loading'); return {stop() {}}; },
+    errorView: (error, again) => ({error, again}), redraw: {free: () => true}, retry: {watch: (el, again) => { watched.push(again); return el; }}, toast: (text, options) => { toasts.push({text, options}); return {close() {}}; }};
   const window = {CB, setTimeout: () => 0, clearTimeout() {}};
   vm.runInNewContext(read('late.js'), {window, document, location: {hash: '#/'}, navigator: {}, setTimeout: () => 0, clearTimeout() {}, Promise});
-  return {CB, scripts, toasts, arrives: el => el.onload(), fails: el => el.onerror()};
+  return {CB, scripts, toasts, watched, arrives: el => { CB.late.came(el.dataset.late); el.onload(); }, broken: el => el.onload(), fails: el => el.onerror()};
 }
 
 test('a late part is fetched once, and asked for again after it failed', async () => {
@@ -83,6 +85,31 @@ test('a late part is fetched once, and asked for again after it failed', async (
   assert.equal(CB.late.ready(['tools', 'results']), true);
   await CB.late.load(['tools']);
   assert.equal(scripts.length, 3);
+});
+
+test('a file that is not the part itself, such as the sign-in page of a guest network, counts as lost', async () => {
+  const {CB, scripts, arrives, broken} = lateLab(), one = CB.late.load(['tools']);
+  broken(scripts[0]);
+  await assert.rejects(one, /did not load/);
+  assert.equal(CB.late.ready(['tools']), false);
+  const two = CB.late.load(['tools']);
+  arrives(scripts[1]); await two;
+  assert.equal(CB.late.ready(['tools']), true);
+});
+
+test('a page whose part did not arrive asks again by itself and keeps the card until it is there', async () => {
+  const {CB, scripts, watched, arrives, fails} = lateLab(), host = [], drawn = [];
+  host.appendChild = el => { host.push(el); return el; };
+  let here = true;
+  CB.late.show(host, ['tools'], () => here, () => drawn.push('page'));
+  assert.deepEqual(host.slice(), ['loading']);
+  fails(scripts[0]); await tick(); await tick();
+  assert.match(host[0].error.message, /did not load/); assert.equal(watched.length, 1);
+  const asked = watched[0](); fails(scripts[1]);
+  await assert.rejects(asked); assert.ok(host[0].error, 'the card stays'); assert.equal(watched.length, 1);
+  const again = watched[0](); arrives(scripts[2]); await again;
+  assert.deepEqual([host.length, drawn], [0, ['page']]);
+  here = false; await watched[0](); assert.deepEqual(drawn, ['page'], 'not on another page');
 });
 
 test('a page that is not split has every part already', async () => {

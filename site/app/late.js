@@ -17,7 +17,7 @@
   };
   var LOST = 'Could not reach Citebase, so this part of the dashboard did not load.';
   var OPENING_MS = 700, WARM_MS = 1500;
-  var parts = {};   // name -> {state: 'asked' or 'here', done: promise}
+  var parts = {}, whole = {};   // name -> {state: 'asked' or 'here', done: promise}
 
   function fileOf(name) { var mark = document.querySelector('meta[name="late-' + name + '"]'); return mark ? mark.content : ''; }
   function fetchPart(name, file) {
@@ -25,7 +25,7 @@
     part.done = new Promise(function (resolve, reject) {
       var script = document.createElement('script');
       script.src = file; script.async = false; script.dataset.late = name;   // boot.js leaves these to this file
-      script.onload = function () { part.state = 'here'; resolve(); };
+      script.onload = function () { if (whole[name]) { part.state = 'here'; resolve(); } else script.onerror(); };
       script.onerror = function () {
         script.remove(); delete parts[name];
         // After a new version the file of this page can be gone: the notice with Reload is the way out then.
@@ -36,6 +36,9 @@
     });
     return part;
   }
+  // The last line of each part calls this (scripts/build_site.py). A file that did not get there is not the part: a guest
+  // network, for example, may send its own sign-in page in its place.
+  function came(name) { whole[name] = true; }
   function load(names) {
     return Promise.all(names.map(function (name) {
       var file = fileOf(name);
@@ -52,16 +55,18 @@
   // Draws a page into host once its parts are here. still(): whether the person is still on that page.
   function show(host, names, still, draw) {
     if (ready(names)) { draw(); return; }
-    CB.clear(host);
-    var view = CB.loadingView(host, 'Opening this page…');
-    load(names).then(function () {
-      view.stop();
-      if (!still()) return;
-      CB.clear(host); draw();
-    }, function (error) {
-      view.stop();
-      if (still()) CB.clear(host).appendChild(CB.errorView(error, function () { show(host, names, still, draw); }));
-    });
+    function arrived() { if (still()) { CB.clear(host); draw(); } }
+    function open() {
+      CB.clear(host);
+      var view = CB.loadingView(host, 'Opening this page…');
+      return load(names).then(function () { view.stop(); arrived(); }, function (error) {
+        view.stop();
+        // The page asks for the part again by itself too. The card stays until it is there.
+        if (still()) CB.retry.watch(CB.clear(host).appendChild(CB.errorView(error, open)), function () { return load(names).then(arrived); }, CB.redraw.free);
+        throw error;
+      });
+    }
+    open().catch(function () { /* The card says it. */ });
   }
 
   // A button whose window is in a late part. The part puts its own function in this place when it arrives, or the one
@@ -102,10 +107,11 @@
   // Once the first page is there, the rest is fetched while nothing else happens, so later pages open at once.
   function warm() {
     var line = navigator.connection || {};
-    if (line.saveData || /2g/.test(line.effectiveType || '')) return;
+    // On a slow line only what works without being opened: the tools send the alerts for Slack that wait.
+    var few = line.saveData || /2g/.test(line.effectiveType || '');
     var idle = window.requestIdleCallback || function (run) { setTimeout(run, 1); };
-    setTimeout(function () { idle(function () { load(ALL).catch(function () { /* Asked for again when a page needs it. */ }); }); }, WARM_MS);
+    setTimeout(function () { idle(function () { load(few ? ['tools'] : ALL).catch(function () { /* Asked for again when a page needs it. */ }); }); }, WARM_MS);
   }
 
-  CB.late = { load: load, ready: ready, page: page, show: show, warm: warm, door: door, SAMPLE: SAMPLE };
+  CB.late = { came: came, load: load, ready: ready, page: page, show: show, warm: warm, door: door, SAMPLE: SAMPLE };
 })();

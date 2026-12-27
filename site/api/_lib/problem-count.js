@@ -16,13 +16,18 @@ const KEEP_DAYS = 90, A_MINUTE = 20, WAIT_MS = 2000, DAY_MS = 24 * 60 * 60 * 100
 const NAME = /^errors\/(\d{4}-\d\d-\d\d)\/[a-z-]+\/[a-z-]+\/[0-9a-f]{16}$/;
 const day = at => new Date(at).toISOString().slice(0, 10);
 
-let started = 0, taken = 0, cleaned = false;
-// 'yes', 'last' for the first one over the limit, or 'no'. The limit is for each running copy of the function.
-function room() {
-  if (Date.now() - started >= 60000) { started = Date.now(); taken = 0; }
-  taken++;
-  return taken <= A_MINUTE ? 'yes' : taken === A_MINUTE + 1 ? 'last' : 'no';
+let cleaned = false;
+// 'yes', 'last' for the first one over the limit, or 'no'. The limit is for each running copy of the function. Strangers who
+// knock on the sign-in have a limit of their own, so they never use up the room of the errors that people really see.
+function limit() {
+  let started = 0, taken = 0;
+  return () => {
+    if (Date.now() - started >= 60000) { started = Date.now(); taken = 0; }
+    taken++;
+    return taken <= A_MINUTE ? 'yes' : taken === A_MINUTE + 1 ? 'last' : 'no';
+  };
 }
+const room = limit(), knocks = limit();
 
 function ask(address, method, body, extra) {
   const token = process.env.BLOB_READ_WRITE_TOKEN;
@@ -64,12 +69,15 @@ async function count(kind, page, version, browser) {
 
 // A sign-in request that did not come from our page. Of the asking website only its host is written down.
 async function signInRefused(req, ownOrigin) {
+  const may = knocks();
+  if (may === 'last') console.log(`citebase sign-in: refused more than ${A_MINUTE} times in a minute, the rest of this minute is not written down`);
+  if (may !== 'yes') return;
   const origin = req.headers.origin;
   let host = '';
   if (typeof origin === 'string' && origin.length < 200) try { host = new URL(origin).hostname; } catch { /* not an address */ }
   console.log('citebase sign-in: refused, ' + (!/^[a-z0-9.:[\]-]+$/i.test(host) ? 'no website named'
     : 'asked by ' + host + (origin === ownOrigin ? ', without the mark of our page' : '')));
-  if (room() === 'yes') await keep('signin-refused', 'signin');
+  await keep('signin-refused', 'signin');
 }
 
 module.exports = {KINDS, PAGE_KINDS, PAGES, BROWSERS, count, signInRefused};

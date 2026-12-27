@@ -160,7 +160,7 @@ function shopifyFixture(state) {
     if (url.endsWith('/admin/oauth/access_token')) {
       const form = new URLSearchParams(opts.body);
       state.grants.push(Object.fromEntries(form));
-      if (state.refuseRefresh && form.get('grant_type') === 'refresh_token') return new Response('{"error":"invalid_request"}', {status: 401});
+      if (state.refuseRefresh && form.get('grant_type') === 'refresh_token') return new Response('{"error":"invalid_grant"}', {status: 401});
       const n = state.grants.length;
       return Response.json({access_token: 'shp-access-' + n, refresh_token: 'shp-refresh-' + n, expires_in: 3600, refresh_token_expires_in: 7776000, scope: 'write_products,write_content'});
     }

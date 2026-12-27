@@ -221,9 +221,9 @@
   }
   // A part of a page that reads for itself (retry.js): placeholders, the answer, or one sentence with "Try again". what: as
   // in "Could not load your to-dos". render(content, answer, refresh); refresh keeps what is there until the answer comes.
-  function reader(section, load, render, what) {
+  function reader(section, load, render, what, question) {
     const content = h('div', {}); section.appendChild(content);
-    const part = CB.retry.load(content, {what:what || 'this part', ask:() => load(), draw:result => render(content, result, part.refresh)});
+    const part = CB.retry.load(content, {what:what || 'this part', question, ask:() => load(), draw:result => render(content, result, part.refresh)});
     return part.refresh;
   }
   const get = (project, operation, data) => CB.work(project, operation, data || {});
@@ -1043,7 +1043,7 @@
       engine.onchange = movement.onchange = draw;
       el.append(h('div',{class:'record-toolbar'},field('AI tool',engine),field('What changed',movement)),results);
       draw();
-    }, 'the changes');
+    }, 'the changes', () => date.value);
     date.onchange = reloadChanges;
     return weekly;
   }
@@ -1191,7 +1191,7 @@
         chosen && chosen.mail_app ? note(chosen.mail_app) : null,
         actions(button('Copy task',e=>F.copy(task,e.currentTarget),true)),
         group('Show task',heading('Task to paste'), text)));
-    }, 'the weekly task');
+    }, 'the weekly task', () => [who.value, day.value, time.value].join());
     who.onchange = refresh; day.onchange = refresh; time.onchange = refresh;
     return box;
   };

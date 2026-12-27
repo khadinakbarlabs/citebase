@@ -84,5 +84,27 @@
     };
   }
 
-  CB.redraw = { busy: busy, typing: typing, keepPlace: keepPlace, typedIn: typedIn, free: free };
+  // The button or link that has the keyboard, by its words and its turn among the same ones. Gives back(): when the page
+  // was drawn again and that button went with the old page, the same one in the new page gets the keyboard, or else the
+  // nearest part around it that is still there. Without this a keyboard starts again at the top of the page.
+  var CONTROL = 'button, a[href], summary, [tabindex]';
+  function keepFocus() {
+    var at = document.activeElement, main = document.querySelector('main');
+    if (!at || !main || at === main || !main.contains(at) || !at.matches(CONTROL)) return function () {};
+    function name(el) { return el.tagName + '|' + words({ textContent: el.getAttribute('aria-label') || el.textContent }); }
+    function same() { return Array.from(document.querySelectorAll('main :is(' + CONTROL + ')')).filter(function (el) { return name(el) === mine; }); }
+    var mine = name(at), turn = same().indexOf(at), around = [];
+    for (var up = at.parentElement; up && up !== main.parentElement; up = up.parentElement) around.push(up);
+    return function back() {
+      if (at.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+      var list = same(), to = list[Math.min(turn, list.length - 1)];
+      if (!to) {
+        to = around.find(function (el) { return el.isConnected; });
+        if (to && !to.hasAttribute('tabindex')) to.tabIndex = -1;
+      }
+      if (to) to.focus({ preventScroll: true });
+    };
+  }
+
+  CB.redraw = { keepFocus: keepFocus, busy: busy, typing: typing, keepPlace: keepPlace, typedIn: typedIn, free: free };
 })();

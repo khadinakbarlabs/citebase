@@ -105,6 +105,34 @@ test('a late answer never replaces a newer one, and never draws on a page that w
   assert.doesNotMatch(left.host.textContent, /nobody/);
 });
 
+test('after a new choice only the answer to that choice counts, and a failure never leaves the old choice on the page', async () => {
+  const p = page(), gates = {}; let choice = 'A';
+  const {host, view} = part(p, {question: () => choice, ask: () => { const asked = choice; return new Promise((yes, no) => { gates[asked] = {yes: () => yes('rows for ' + asked), no}; }); }});
+  await settle(); choice = 'B'; view.refresh(); await settle();
+  gates.A.yes(); await settle(); assert.doesNotMatch(host.textContent, /rows for A/);
+  gates.B.yes(); await settle(); assert.equal(host.textContent, 'rows for B');
+  choice = 'C'; view.refresh(); await settle(); choice = 'D'; view.refresh(); await settle();
+  gates.D.no(down); await settle();
+  assert.equal(host.textContent, 'Could not load your to-dos: Citebase is not answering right now.Try again', 'said although C still waits');
+  gates.C.yes(); await settle(); assert.doesNotMatch(host.textContent, /rows/);
+  p.CB.retry.lineBack(); await settle(); gates.D.yes(); await settle(); assert.equal(host.textContent, 'rows for D');
+});
+
+test('trouble beside a card that was just repaired gets a clock of its own', async () => {
+  const p = page(), first = p.main.appendChild(h('div')); let tries = 0, asked = 0;
+  p.CB.retry.watch(first, async () => { if (++tries < 3) failed(); });
+  await p.pass(110_000); assert.equal(tries, 3);
+  p.CB.retry.watch(p.main.appendChild(h('section')), async () => { asked++; failed(); });
+  await p.pass(600_000); assert.equal(asked, 3);
+});
+
+test('the keyboard keeps its place when the page asked by itself', async () => {
+  const p = page(), card = p.main.appendChild(h('div')), order = [];
+  p.CB.redraw.keepFocus = () => { order.push('look'); return () => order.push('back'); };
+  p.CB.retry.watch(card, async () => { order.push('ask'); });
+  await p.pass(10_000); assert.deepEqual(order, ['look', 'ask', 'back']);
+});
+
 test('a failed part says one sentence with one button and repairs itself; what was read before stays', async () => {
   const p = page(); let answer = failed; const {host, view} = part(p, {ask: async () => answer()});
   await settle();

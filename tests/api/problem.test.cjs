@@ -115,6 +115,18 @@ test('a refused sign-in leaves one line with the reason and the host of the aski
   assert.match(new URL(puts()[0].url).searchParams.get('pathname'), /^errors\/2026-12-27\/signin-refused\/signin\//);
 });
 
+test('strangers who knock a thousand times leave a few lines and never use up the room of real errors', async () => {
+  process.env.BLOB_READ_WRITE_TOKEN = TOKEN;
+  clock += 61000;
+  const knock = () => send({action: 'status'}, {url: '/api/session/', headers: {origin: 'https://foreign.example'}}, session);
+  for (let i = 0; i < 100; i++) assert.equal((await knock()).statusCode, 403);
+  assert.equal(lines.length, 21);
+  assert.match(lines.at(-1), /refused more than 20 times in a minute/);
+  const before = puts().length;
+  await send(GOOD);
+  assert.equal(puts().length, before + 1);
+});
+
 test('the lists know every page of the menu, and the page and the server know the same words', () => {
   const CB = {};
   runInNewContext(readFileSync(join(root, 'site/app/nav-map.js'), 'utf8'), {window: {CB}});

@@ -99,7 +99,9 @@
   }
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('hashchange', flush);
-    window.addEventListener('load', function () { setTimeout(flush, 3000); });
+    // This file arrives after the page itself, so the page has mostly loaded already.
+    if (document.readyState === 'complete') setTimeout(flush, 3000);
+    else window.addEventListener('load', function () { setTimeout(flush, 3000); });
   }
 
   CB.slackUI = { status: slackStatus, actions: actions, call: call, flush: flush };

@@ -656,7 +656,8 @@ async def schedule_status(be, project, pid, plan, remote, binding, *, answered=T
     enabled = remote.is_enabled if remote else (False if answered else None)
     upcoming = getattr(remote, "next_run_at", None) if enabled else None
     paused = bool(await be.get(storage.key(project, "schedule-paused", ident)))
-    expired = past_cutoff(summary)
+    # Over is also when the last check has run and the last day is still to come: nothing starts any more.
+    expired = past_cutoff(summary) or bool(summary.get("stop_date") and not next_occurrence(summary, now))
     found = [] if remote is None or matches(remote, action(plan, pid), plan) else schedule_health.differences(remote, action(plan, pid), plan)
     if remote is None:
         status = "gone" if answered else "unknown"

@@ -11,14 +11,16 @@ const crypto = require('node:crypto');
 const FRESH_MS = 20 * 60 * 60 * 1000;  // the date moves on about once a day, not with every press
 const WAIT_MS = 4000;                  // nobody waits longer than this for a note
 const DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/;
-// The service refuses Citebase itself (its own key or name is wrong). That says nothing about the customer's sign-in.
-const ABOUT_US = new Set(['invalid_client', 'deleted_client', 'disabled_client', 'incorrect_client_credentials', 'application_cannot_be_found']);
+// The words with which a service says that this sign-in is over. Google, Bing, Microsoft and Shopify say invalid_grant, GitHub
+// bad_refresh_token; Microsoft may ask for the person again. Any other no is about Citebase itself (its own key or name is
+// wrong), or nobody knows what it is about, such as an error page: that says nothing about the customer's sign-in.
+const IS_OVER = new Set(['invalid_grant', 'bad_refresh_token', 'interaction_required', 'login_required', 'consent_required']);
 
 const fingerprint = stored => typeof stored?.ciphertext === 'string' ? crypto.createHash('sha256').update(stored.ciphertext).digest('hex') : null;
 const clean = note => ({ended: typeof note?.ended === 'string' ? note.ended : null, ok_at: DATE.test(note?.ok_at || '') ? note.ok_at : null});
 
-/** Did the service itself refuse to renew this sign-in? A busy service (429, 5xx) or no answer is not a refusal. */
-const isRefusal = error => (error?.status === 400 || error?.status === 401) && !ABOUT_US.has(error.code);
+/** Did the service itself say that this sign-in is over? A busy service, no answer or an unclear answer is not a refusal. */
+const isRefusal = error => (error?.status === 400 || error?.status === 401) && IS_OVER.has(error.code);
 /** The short error word of a sign-in service, such as invalid_grant. Never its text. */
 async function codeOf(res) {
   try { return String(JSON.parse((await res.text()).slice(0, 10000)).error || '').replace(/[^a-z_]/gi, '').slice(0, 40); } catch { return ''; }

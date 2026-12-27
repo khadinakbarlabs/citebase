@@ -3,7 +3,7 @@
 // busy or silent service does not, a later good answer or a new sign-in clears it, and it never gets in the way of the work.
 const {test, beforeEach} = require('node:test');
 const assert = require('node:assert/strict');
-const {world, ask, connect, use, fresh, names} = require('./_apps.cjs');
+const {world, reply, ask, connect, use, fresh, names} = require('./_apps.cjs');
 
 const status = async app => (await ask(app, {action: 'status'})).data;
 const notes = () => [...world.records].filter(([key]) => key.endsWith('.access'));
@@ -157,6 +157,27 @@ test('a second request that renewed the key first is not an ended access', async
     try { assert.equal((await use(app)).status, 200, app); } finally { global.fetch = real; }
     assert.equal((await status(app)).access, 'ok', app);
   }
+});
+
+test('only the words for an ended sign-in end it: an unclear no, an error page or a refusal of Citebase itself does not', async t => {
+  quiet(t);
+  const signIns = {google: /oauth2\.googleapis/, bing: /www\.bing\.com/, microsoft: /microsoftonline/, shopify: /myshopify\.com\/admin\/oauth/, github: /github\.com\/login/};
+  const unclear = [[400, {error: 'temporarily_unavailable'}], [400, {error: 'invalid_request'}], [400, '<html>Bad Request</html>'], [401, ''], [400, {error: 'unauthorized_client'}], [400, {error: 'server_error'}]];
+  for (const [app, address] of Object.entries(signIns)) for (const [code, body] of unclear) {
+    fresh();
+    world.life = 1;
+    await connect(app);
+    world.more = async url => address.test(url) ? reply(body, code) : null;
+    const answer = await use(app), said = app + ' ' + code + ' ' + JSON.stringify(body);
+    world.more = null;
+    assert.ok(answer.status >= 400 && !answer.data.expired, said);
+    assert.equal((await status(app)).access, 'ok', said);
+  }
+  fresh();
+  await connect('microsoft');
+  world.more = async url => signIns.microsoft.test(url) ? reply({error: 'interaction_required'}, 400) : null;
+  assert.equal((await use('microsoft')).data.expired, true, 'Microsoft asks for the person again');
+  world.more = null;
 });
 
 test('WordPress: a missing permission (403) is not an ended access', async t => {

@@ -26,6 +26,7 @@ UNCOUNTED = "Citebase could not count the checks of this month, so it cannot pro
 CHANGED = "Its settings were changed in Apify."
 CHANGED_WHILE_PAUSED = "It was also changed in Apify. Resuming puts back the plan you confirmed here."
 ENDED = "The last day you chose has passed."
+NONE_LEFT = "No more checks are planned before the last day you chose."
 OTHER_TIME = "It now runs at another time"
 OTHER_ZONE = "It now follows another time zone"
 TOGETHER = "Two checks may now run at the same time."
@@ -173,7 +174,7 @@ def judge(plan, pid, binding, events, *, status, remote=None, found=(), resets=N
         at = moment(getattr(remote, "modified_at", None))
         return health("changed", "Changed in Apify", changed_words(found), since=at.isoformat() if at else None, fix="restore")
     if status == "ended":
-        return health("paused", "Ended", ENDED, since=summary.get("stop_date"))
+        return health("paused", "Ended", ENDED if ws.past_cutoff(summary) else NONE_LEFT, since=summary.get("stop_date"))
     if status == "paused":
         return health("paused", "Paused", CHANGED_WHILE_PAUSED if found else None, fix="resume")
     seen = after_checks(summary, pid, binding, events, remote, now)

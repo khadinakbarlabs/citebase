@@ -115,7 +115,8 @@ class RevisionStore:
             raise ValueError("This project operation only reads saved records.")
         if self.queue is None:
             return self.store.data.setdefault("vote." + slot, token)
-        result = await self.queue.add_request({"uniqueKey": slot, "url": "https://example.invalid/" + token, "userData": {"at": now()}})
+        with storage.changing():  # this vote is what makes a saved version count, so a list read meanwhile is read again
+            result = await self.queue.add_request({"uniqueKey": slot, "url": "https://example.invalid/" + token, "userData": {"at": now()}})
         return await self.winner(slot) if result.was_already_present else token
 
     @staticmethod

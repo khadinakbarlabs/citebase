@@ -80,6 +80,22 @@ class OneReading(unittest.IsolatedAsyncioTestCase):
         await self.ask()
         self.assertEqual(self.loads, 2)
 
+    async def test_the_vote_that_makes_a_version_count_is_a_change_too(self):
+        class Queue:
+            async def add_request(queue, request):
+                await asyncio.sleep(0.03)
+                return type("Added", (), {"was_already_present": False})()
+        saved = work_actions.RevisionStore.__new__(work_actions.RevisionStore)
+        saved.queue = Queue()
+        storage._read_only.set(False)
+        vote = asyncio.ensure_future(saved.commit("slot", "a" * 32))
+        await asyncio.sleep(0.005)
+        storage._read_only.set(True)
+        running = asyncio.ensure_future(self.ask())  # begins before the vote is counted
+        await asyncio.gather(vote, running)
+        await self.ask()
+        self.assertEqual(self.loads, 2)
+
     async def test_a_save_that_ends_while_it_reads_counts_too(self):
         with storage.changing():
             running = asyncio.ensure_future(self.ask())

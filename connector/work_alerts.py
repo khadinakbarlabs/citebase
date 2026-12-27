@@ -147,7 +147,11 @@ def day_words(when):
 async def schedule_trouble(be, slug):
     """{health, last} of the automatic checks, with the words of the Settings page. Apify is asked only when the saved
     records show trouble: a schedule that was paused, deleted or changed there must not get another answer here."""
-    seen = await schedule_health.noted(be, slug)
+    try:
+        seen = await schedule_health.noted(be, slug)
+    except ValueError as err:  # a saved plan that cannot be read says so on its own page; the other alerts still come
+        log.info("The saved schedule could not be judged: %s", type(err).__name__)
+        return None
     if not seen or seen["state"] == "waiting":
         return None
     if seen["state"] == "ok":

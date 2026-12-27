@@ -108,6 +108,12 @@ test('one property Google will not show does not spoil the rest, and a busy mome
   assert.equal((await scan(busy.api, SITE)).choices.length, 1);
 });
 
+test('properties that Google keeps closed count as not seen, so nobody is told that there is none for this website', async () => {
+  const g = google(clients(30, {id: 9, name: 'Main', uri: 'https://acme-payroll.example'}), {trouble: () => 403});
+  const found = await scan(g.api, SITE);
+  assert.deepEqual([found.checked, found.unseen, found.total, found.choices.length], [0, 30, 30, 0]);
+});
+
 test('Google stays busy: nothing is called "no match", the trouble is passed on', async () => {
   const down = google(clients(30, {id: 9, name: 'Main', uri: 'https://acme-payroll.example'}), {trouble: id => id === 9 ? 503 : null});
   await assert.rejects(scan(down.api, SITE), error => error.status === 503);

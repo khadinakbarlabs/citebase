@@ -143,8 +143,12 @@ def bundle_dashboard(page: str, app_dir: Path) -> tuple[str, dict[str, str]]:
     def script_text(files: list[str]) -> str:
         return ";\n" + "\n;\n".join((app_dir / name).read_text() for name in files) + "\n"
 
+    # late.js takes a part for good only when its last line has run.
+    def late_end(part: str) -> str:
+        return f';CB.late.came("{part}");\n'
+
     bundles = {"js": script_text(scripts), "css": "\n".join(sheet_text(name) for name in sheets) + "\n",
-               **{f"{part}.js": script_text(files) for part, files in late.items()}}
+               **{f"{part}.js": script_text(files) + late_end(part) for part, files in late.items()}}
     names: dict[str, str] = {}
     for kind, text in bundles.items():
         part, _, ending = kind.rpartition(".")
