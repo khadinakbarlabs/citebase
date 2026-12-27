@@ -69,6 +69,15 @@ test('one date for the verdict, and a number of another day carries its own', ()
   assert.match(H.verdictNote({audits: site(90)}, now), /^Site check of Feb 1, 2027/);
 });
 
+test('Home and the To-do page count the same open to-dos', () => {
+  const actions = [{id: 'a', status: 'open'}, {id: 'b'}, {id: 'c', status: 'approved'}, {id: 'd', status: 'in_progress', recheck: {status: 'verified'}}, {id: 'e', status: 'skipped'}, {id: 'f', status: 'done'}];
+  const count = win.CB.jobs.openCount(actions);
+  assert.equal(count, 3);
+  assert.equal(H.tiles(ready, {actions}).find(t => t.key === 'todo').value, String(count));
+  assert.equal(next(ready, {actions}).todos, count);
+  assert.match(win.CB.jobs.sentence(actions, '2027-02-08'), /^You have 3 open to-dos/); // what the To-do page opens with
+});
+
 test('every number says what it counts and opens the page behind it', () => {
   const positions = Array.from({length: 12}, (_, i) => ({keyword: 'k' + i, engine: 'google', now: i < 3 ? 2 : 30, before: i < 2 ? 2 : 30, checked_before: true}));
   const d = {...ready, ranks: {saved_on: '2027-02-01', positions}};
@@ -108,6 +117,9 @@ test('the next step is the most urgent job, and each job is offered once', () =>
   assert.equal(own.why, 'It was due.');
   assert.deepEqual(plain(own.proof), [['The question you lose', 'Best payroll?', '']]);
   assert.equal(win.CB.nav.href('acme', own.action.section, own.action.query), '#/p/acme/home/todo?record=r1');
+  // A finding about one buying question opens the answers to that question.
+  const asked = next(ready, {focus: {items: [{kind: 'opportunity', priority: 'opportunity', record_id: 'o2', prompt_id: 'q 1', title: 'AI names a rival', next_step: 'Write it'}]}, actions: []}).next;
+  assert.deepEqual([asked.action.label, win.CB.nav.href('acme', asked.action.section, asked.action.query)], ['Read the answers', '#/p/acme/answers?question=q%201']);
   // Records the "Needs your yes" list already holds are not offered a second time.
   assert.equal(next(ready, {focus, queuedRecords: ['r1']}).next.id, 'focus-o1');
 });

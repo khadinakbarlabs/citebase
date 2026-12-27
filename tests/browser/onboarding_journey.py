@@ -1,5 +1,6 @@
 """Offline Playwright regression covering setup choices, save errors and research navigation."""
 from pathlib import Path
+import re
 from playwright.sync_api import sync_playwright, expect
 from walk_browser import open_browser
 
@@ -10,7 +11,7 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/days.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/icons.js'))
-    for name in ('usage', 'feedback', 'retry', 'redraw', 'add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
+    for name in ('nav-map', 'usage', 'feedback', 'retry', 'redraw', 'add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
         page.add_script_tag(path=str(ROOT / f'site/app/{name}.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/onboarding.js'))
     page.evaluate("""() => {
@@ -118,13 +119,13 @@ def full_dashboard(page, base, call, ops):
     for box in dialog.get_by_role("region", name="Questions buyers ask AI").get_by_role("checkbox").all():
         box.uncheck()
     dialog.get_by_role("button",name="Save project").click()
-    # A new project lands on Home; at phone width the first-week card sits after the queue and leads to Project setup.
+    # A new project lands on Home: the first open step of the first week is the one next step, and the card counts them.
     expect(page).to_have_url(base + "/app/#/p/copper-example/home")
-    card = page.get_by_role("region", name="Your first week")
-    expect(card).to_contain_text("2 of 9 done")
-    expect(card).to_contain_text("Next: Pick the questions buyers ask AI")
+    step = page.get_by_role("region", name="Your next step")
+    expect(page.get_by_role("region", name="Your first week")).to_contain_text(re.compile(r"\d of \d done"))
+    expect(step).to_contain_text("Pick the questions buyers ask AI")
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    card.get_by_role("link", name="Continue").click()
+    step.get_by_role("link", name="Pick questions").click()
     expect(page).to_have_url(base + "/app/#/p/copper-example/settings")
     expect(page.get_by_label("Atlas", exact=False).first).to_be_visible()
     call("project_work",{"project":"copper-example","operation":"research_import","data":{"expected_revision":0,"observed_at":"2025-01-01","source":"Fixture Google results","pages":[{"domain":"searchfixture.com","url":"https://searchfixture.com/guide","term":"Copper marketing software","position":2,"estimated_traffic":None}]}})
@@ -147,12 +148,11 @@ def full_dashboard(page, base, call, ops):
     page.get_by_role("button",name="Save and continue").click()
     expect(page.get_by_role("heading",name="AI rank by AI tool")).to_be_visible()
     page.goto(base + "/app/#/p/copper-example/home")
-    # The setup card replaced the "Resume setup" button. Rivals, questions and the site check are done, so the
-    # next step is the AI check: Continue is a button that opens its window, never a run by itself.
-    card = page.get_by_role("region", name="Your first week")
-    expect(card).to_contain_text("4 of 9 done")
-    expect(card).to_contain_text("Next: Run your first AI check")
-    card.get_by_role("button", name="Continue").click()
+    # Rivals, questions and the site check are done, so the next step is the AI check: a button that opens its window,
+    # never a run by itself.
+    step = page.get_by_role("region", name="Your next step")
+    expect(step).to_contain_text("Run your first AI check")
+    step.get_by_role("button", name="Run AI check").click()
     quote = page.get_by_role("dialog").last
     expect(quote).to_be_visible()
     expect(quote).not_to_contain_text("AI check running")

@@ -10,7 +10,7 @@ from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
-from setup_journey import audit_website
+from setup_journey import first_website
 from walk_browser import CHANNEL, pictures_on_failure
 
 
@@ -77,10 +77,10 @@ def check_first_audit(page, base):
     """The first site audit of a new sign-in waits the same way, inside the New project window."""
     opening = page.get_by_text("Apify is still opening your account. Trying again.", exact=True)
     urlopen(base + "/fixture-refuse?tool=audit_site&times=2").read()
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    card = page.get_by_role("region", name="Add your first website")
+    card.get_by_label("Website address").fill("second-relay.example")
+    card.get_by_role("button", name="Audit my website").click()
     form = page.get_by_role("dialog", name="New project")
-    form.get_by_label("Website address").fill("second-relay.example")
-    form.get_by_role("button", name="Audit my website").click()
     expect(opening.filter(visible=True)).to_have_count(1)
     if os.environ.get("CITEBASE_SCREENSHOTS"):
         page.screenshot(path=str(Path(os.environ["CITEBASE_SCREENSHOTS"]) / "opening-account.png"))
@@ -131,9 +131,9 @@ def main():
                 expect_signed_in(page)
                 expect(page).to_have_url(base + "/app/")
                 expect(page.get_by_text("fixture-owner-1", exact=True)).to_be_visible()
-                setup = page.get_by_role("region", name="Workspace guide")
-                expect(setup).to_contain_text("Signed in with Apify")
-                setup.get_by_role("link", name="Connect an AI assistant").click()
+                # An account without projects has one thing to do: its first website. The assistant is one page further.
+                expect(page.get_by_role("region", name="Add your first website")).to_be_visible()
+                page.goto(base + "/app/#/assistants")
                 expect(page.get_by_role("heading", name="Connect an AI assistant")).to_be_visible()
                 for name in ["ChatGPT", "Hermes", "Codex", "Claude", "Claude Code", "Cursor", "Other"]:
                     page.get_by_label("Your assistant").select_option(label=name)
@@ -156,7 +156,8 @@ def main():
                 page.keyboard.press("Escape")
                 assert page.locator("#crumbs").evaluate("(nav) => nav.scrollWidth <= nav.clientWidth")
                 page.set_viewport_size(desktop_size)
-                assert page.evaluate("!document.cookie && !sessionStorage.getItem('cb.t') && !sessionStorage.getItem('cb.r') && !localStorage.length")
+                # The browser itself keeps nothing about the sign-in, only that the dashboard was open here (shell.js).
+                assert page.evaluate("!document.cookie && !sessionStorage.getItem('cb.t') && !sessionStorage.getItem('cb.r') && JSON.stringify({...localStorage}) === '{\"cb.frame\":\"1\"}'")
                 cookies = ctx.cookies()
                 assert any(c["httpOnly"] and c["expires"] > 0 and "_session_" in c["name"] for c in cookies)
                 project_calls, remote_actor_calls = [], []
@@ -169,9 +170,7 @@ def main():
 
                 page.on("request", track_project_call)
                 expect(page.get_by_role("heading", name="Add your first website")).to_be_visible()
-                page.get_by_role("button", name="+ New project", exact=True).click()
-                form = page.get_by_role("dialog", name="New project")
-                audit_website(page, "first-relay.example")
+                form = first_website(page, "first-relay.example")
                 form.get_by_role("button", name="Save project").click()
                 expect(page).to_have_url(base + "/app/#/p/first-relay-example/home")
                 page.get_by_role("link", name="Projects", exact=True).first.click()

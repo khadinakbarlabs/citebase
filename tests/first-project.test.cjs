@@ -17,7 +17,7 @@ function page(loads) {
   for (const file of ['parts.js', 'first-project.js']) vm.runInContext(read(file), context, {filename: file});
   const started = [], card = CB.firstProject((address, ai) => started.push([address, ai]), h('button', {text: 'Load a backup'}));
   const inputs = () => all(card).filter(n => n.tag === 'input'), form = all(card).find(n => n.tag === 'form');
-  return {card, started, inputs, form};
+  return {CB, card, started, inputs, form};
 }
 
 test('one card with one field and one main button', async () => {
@@ -38,6 +38,16 @@ test('one press starts with the address and the choice about the AI reading', as
   assert.deepEqual(started, []);
   assert.match(all(card).find(n => n.attrs.role === 'alert').textContent, /Enter a website/);
   inputs()[0].value = 'acme.example'; inputs()[1].checked = false;
+  await form.fire('submit');
+  assert.deepEqual(started, [['acme.example', false]]);
+});
+
+// A service without the AI reading takes the box away (ai-reading.js): nothing is left to choose, so one press is enough.
+test('where AI cannot read along, one press still starts the reading, without AI', async () => {
+  const {CB, inputs, form, started} = page();
+  CB.aiReading.box = () => ({el: h('div', {}), choice: () => null});
+  await settle();
+  inputs()[0].value = 'acme.example';
   await form.fire('submit');
   assert.deepEqual(started, [['acme.example', false]]);
 });

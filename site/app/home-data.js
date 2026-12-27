@@ -353,7 +353,8 @@
       return { id: 'focus-' + x.record_id, record: x.record_id, finding: x.finding_id, check: x.check, kind: mine ? 'todo' : 'idea', score: POINTS[FOCUS[x.priority]] - i * 0.01,
         title: x.title, why: CB.days.spoken(x.reason || x.next_step), proof: proofOf(x),
         action: mine ? Object.assign({ label: 'Open to-do' }, toRecord('todo', x.record_id))
-          : x.check ? { label: 'See the fix', section: 'site', query: 'problem=' + encodeURIComponent(x.check) } : Object.assign({ label: 'See the finding' }, toRecord('evidence', x.record_id)) };
+          : x.check ? { label: 'See the fix', section: 'site', query: 'problem=' + encodeURIComponent(x.check) }
+          : x.prompt_id ? { label: 'Read the answers', section: 'answers', query: 'question=' + encodeURIComponent(x.prompt_id) } : Object.assign({ label: 'See the finding' }, toRecord('evidence', x.record_id)) };
     });
   }
   // Projects without project work keep a simple to-do list in their history.

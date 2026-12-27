@@ -84,7 +84,8 @@ def check_saved_check(new_page, base, call, ops, be, shots=None):
     expect(second.get_by_text(re.compile("Saved as AI check"))).to_have_count(0, timeout=6000)
     third = device()
     third.goto(base + f"/app/#/p/{PROJECT}/home")
-    expect(third.get_by_role("region", name="AI recommends you")).not_to_contain_text("Not yet")
+    expect(third.locator('[data-tile="ai"]')).to_contain_text("%")
+    expect(third.locator('[data-tile="ai"]')).not_to_contain_text("Shows after")
     expect(third.locator(".livebox")).to_have_count(0)
     assert len(started) == first, "no second start"
     assert [sorted(r["dataset_ids"]) for r in imports()] == [sorted(r["defaultDatasetId"] for r in started)]

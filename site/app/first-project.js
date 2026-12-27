@@ -14,7 +14,7 @@
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       try { CB.flows.projectWebsite(input.value); } catch (error) { err.textContent = error.message; input.focus(); return; }
-      start(input.value.trim(), ai && ai.choice());
+      start(input.value.trim(), ai ? ai.choice() === true : null); // no box: this service cannot let AI read along
     });
     // The tick box comes with the setup. Without it the setup shows its own first screen.
     CB.late.load(['setup']).then(function () { ai = CB.aiReading.box(true); choice.appendChild(ai.el); }, function () { /* the setup asks */ });
