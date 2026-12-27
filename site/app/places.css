@@ -14,9 +14,6 @@ html.opens-project .side-project:empty { display: block; min-height: 50px; }
 /* Settings, Automatic checks */
 .c6-auto:has(> .loading2) { min-height: 544px; }
 
-/* Home: what waits for a yes */
-.home-queue[aria-busy="true"] { min-height: 160px; }
-
 /* Settings, Project setup: what Citebase knows about the business */
 .bz-page:has(> .bz-note:first-child) { min-height: 620px; align-content: start; }
 
@@ -33,8 +30,7 @@ html.opens-project .side-project:empty { display: block; min-height: 50px; }
   html.opens-project .side-project:empty { min-height: 42px; }
 }
 @media (max-width: 600px) {
-  html.opens-project .side-project:empty { min-height: 32px; min-width: 96px; }
-  .home-queue[aria-busy="true"] { min-height: 560px; }
+  html.opens-project .side-project:empty { min-height: 36px; min-width: 64px; }
   .c4-pipe-host + .work-card:has(> [aria-busy="true"]) { min-height: 460px; }
   .google-slot + .setup-work:has(> .loading2) { min-height: 520px; }
   .c6-auto:has(> .loading2) { min-height: 760px; }

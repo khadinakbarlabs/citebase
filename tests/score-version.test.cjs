@@ -12,7 +12,7 @@ function load(...files) {
   for (const file of files) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), {window, Intl, URL, Date});
   return window.CB;
 }
-const CB = load('days.js', 'audit-words.js', 'site-findings.js', 'compare.js', 'proof.js', 'home-data.js', 'page-models.js');
+const CB = load('days.js', 'audit-words.js', 'site-findings.js', 'compare.js', 'proof.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js', 'page-models.js');
 const plain = value => JSON.parse(JSON.stringify(value));
 const audit = (date, health_score, score_version, more) => ({date, health_score, ...(score_version ? {score_version} : {}), ...more});
 const MIXED = {audits: [audit('2026-10-01', 92), audit('2026-11-01', 90), audit('2026-12-26', 61, 2, {pages_checked: 9})]};
@@ -77,14 +77,14 @@ test('Home names the first problem in plain words with its advice, without a tim
   const d = {...MIXED, latest_audit: {date: '2026-12-26', health_score: 61, score_version: 2, problems: [
     {check: 'Most pages do not open', level: 'fail', critical: true, how_to_fix: 'Ask your host.', detail: '7 of 9 -> 500'},
     {check: 'Image alt text', level: 'warn'}]}};
-  const step = CB.homeData.nextSteps(d, {projectWork: true}).top.find(x => x.id === 'site-fixes');
+  const step = CB.homeData.nextSteps(d, {projectWork: true}).all.find(x => x.id === 'site-fixes');
   assert.equal(step.title, 'Most of your pages do not open', 'a closed site goes before a count of problems');
-  assert.equal(step.text, 'Ask your host.');
-  assert.equal(step.time, '');
+  assert.equal(step.why, 'Ask your host.');
+  assert.equal('time' in step, false);
   const calm = CB.homeData.nextSteps({audits: d.audits, latest_audit: {...d.latest_audit, problems: [{check: 'Title tag present', level: 'fail', how_to_fix: 'Write a title.'}]}}, {projectWork: true});
-  assert.equal(calm.top.find(x => x.id === 'site-fixes').text, 'First: Some pages have no title. Write a title.');
+  assert.deepEqual([calm.all.find(x => x.id === 'site-fixes')].map(x => [x.title, x.why])[0], ['Some pages have no title', 'Write a title.']);
   const focus = CB.homeData.nextSteps({audits: [{}], snapshots: [{}]}, {projectWork: true, focus: {items: [{record_id: 'a', kind: 'action', priority: 'open', title: 'Add a sitemap'}]}});
-  assert.equal(focus.top.find(x => x.id === 'focus-a').time, '');
+  assert.equal('time' in focus.all.find(x => x.id === 'focus-a'), false);
 });
 
 test('the update to share is plain sentences with a date people can read', () => {
@@ -101,7 +101,7 @@ test('no score stands beside a site that could not be read, only what was seen a
   assert.equal(site.has, false);
   assert.match(site.empty, /^This address has no website yet\. /);
   d.audits.push(audit('2026-12-26', null, 2));
-  assert.equal(CB.homeData.nextSteps(d, {projectWork: true}).top.find(x => x.id === 'site-fixes').title, 'This address has no website yet');
+  assert.equal(CB.homeData.nextSteps(d, {projectWork: true}).all.find(x => x.id === 'site-fixes').title, 'This address has no website yet');
 });
 
 test('Home says which check its date belongs to', () => {

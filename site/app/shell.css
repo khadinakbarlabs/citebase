@@ -159,9 +159,10 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
   body.is-in .who { margin-left: auto; }
   body.is-in .brand > span:not(.brand-mark) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   body.is-in .brand { padding: 0; }
-  .side-project { flex: 0 1 auto; min-width: 0; }
-  .proj-sw-main { padding: 4px 6px 4px 5px; gap: 7px; }
-  .proj-sw .ps-s { display: none; }
+  .side-project { flex: none; }
+  .proj-sw-main { min-height: 36px; padding: 4px 8px; gap: 8px; }
+  /* The name stands once, in the page head; here its mark opens the list of projects. */
+  .proj-sw .ps-t { display: none; }
   .jr-badge.sw { width: 22px; height: 22px; border-radius: var(--r-xs); }
   .account-menu { flex: none; }
   .account-trigger { padding: 2px; }
@@ -174,11 +175,6 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
   .project-tool-list { left: 0; right: 0; top: calc(100% + 6px); max-width: none; }
   .project-tool-list button { min-height: 40px; }
   body.in-project .who .pill { display: none; }
-  /* Sample mode on a very narrow phone: the "Use my data" link would crowd the buttons, so the project name gets its own row. */
-  @media (max-width: 420px) {
-    body.is-in .side:has(.who > .btn.link) { flex-wrap: wrap; }
-    body.is-in .side:has(.who > .btn.link) .side-project { order: 9; flex: 1 1 100%; }
-  }
 
   body.is-in .bottombar-slot { display: block; }
   body.is-in main { padding-bottom: calc(var(--bottom-h) + 46px); }

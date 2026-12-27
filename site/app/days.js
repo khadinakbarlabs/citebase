@@ -37,5 +37,7 @@
 
   CB.day = function (d, zone) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(local(d, zone)); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : (d || '–'); };
   CB.short = function (d, zone) { var m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(local(d, zone)); return m ? MONTHS[+m[2] - 1] + (m[3] ? ' ' + (+m[3]) : " '" + m[1].slice(2)) : (d || ''); };
-  CB.days = { local: local, today: today, saved: saved, last: last, ago: ago };
+  // Sentences of the engine hold days as "2026-12-24". People read "Dec 24".
+  function spoken(text) { return String(text == null ? '' : text).replace(/\b\d{4}-\d{2}-\d{2}\b/g, function (day) { return CB.short(day); }); }
+  CB.days = { local: local, today: today, saved: saved, last: last, ago: ago, spoken: spoken };
 })();

@@ -69,7 +69,7 @@ test('steps go to the exact page, or open in place for the two checks', () => {
   assert.equal(noWork.questions.section, 'questions');
   assert.equal(noWork.rivals.section, 'answers');
   // The two checks say what they show. No step says anything about money.
-  const steps = CB.setupCard.state({}, true, {projectWork: true, queue: {}, actions: [], gscEmpty: true, schedules: []}).steps;
+  const steps = CB.setupCard.state({}, true, {projectWork: true, queue: {to_approve: [{prospectId: 'p1'}]}, actions: [{id: 'a1', status: 'approved', page_url: 'https://acme.example/', after_title: 'New'}], gscEmpty: true, schedules: []}).steps;
   assert.equal(steps.length, 9);
   assert.equal(steps.find(s => s.key === 'ai').hint, 'See who AI tools recommend when buyers ask.');
   for (const step of steps) {
@@ -138,10 +138,12 @@ test('each follow-on step ticks from real data', () => {
 });
 
 test('follow-on steps go to the real place, and the email step opens the first waiting draft', () => {
-  const src = {projectWork: true, queue: {to_approve: [{prospectId: 'p 1'}]}, prospects: [], actions: [], gscEmpty: true, schedules: []};
+  const fix = {id: 'a 1', status: 'open', page_url: 'https://acme.example/', after_title: 'Payroll for bakeries'};
+  const src = {projectWork: true, queue: {to_approve: [{prospectId: 'p 1'}]}, prospects: [], actions: [fix], gscEmpty: true, schedules: []};
   const week = CB.setupCard.week(src);
   assert.deepEqual(plain(week.map(i => [i.key, i.where.section])), [['email', 'outreach'], ['fix', 'todo'], ['gsc', 'connections'], ['schedule', 'schedules']]);
   assert.equal(week[0].where.query, 'open=p%201');
+  assert.equal(week[1].where.query, 'record=a%201');
   const st = CB.setupCard.state(ready, true, src);
   assert.equal(st.summary, '5 of 9 done');
   assert.equal(st.next.label, 'Approve your first email');
@@ -149,6 +151,14 @@ test('follow-on steps go to the real place, and the email step opens the first w
   const all = CB.setupCard.state(ready, true, {projectWork: true, queue: {to_send: [{}]}, actions: [{status: 'done'}], gscEmpty: false, schedules: [{check_status: 'active'}]});
   assert.equal(all.summary, '9 of 9 done');
   assert.equal(all.complete, true);
+});
+
+test('an email or a fix is a step only when there is one to say yes to', () => {
+  const keys = src => plain(CB.setupCard.week({projectWork: true, gscEmpty: false, schedules: [], ...src}).map(s => s.key));
+  assert.deepEqual(keys({queue: {to_write: [{prospectId: 'p1'}]}, prospects: [{outcome: 'new'}], actions: [{id: 'a1', status: 'open', title: 'Call the host'}]}), ['gsc', 'schedule']);
+  assert.deepEqual(keys({queue: {}, prospects: [], actions: []}), ['gsc', 'schedule']);
+  // Done once, it stays ticked.
+  assert.deepEqual(keys({queue: {to_send: [{}]}, actions: [{status: 'done'}]}), ['email', 'fix', 'gsc', 'schedule']);
 });
 
 test('the rivals step ticks from real rivals: saved, measured in an AI check, or named in answers', () => {

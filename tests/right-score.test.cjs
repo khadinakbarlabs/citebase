@@ -74,7 +74,7 @@ test('the share is said as a part of the answers, not as a number of questions',
   for (const file of fs.readdirSync(APP).filter(f => f.endsWith('.js'))) assert.doesNotMatch(read(file), /% of buying questions/, file);
 });
 test('Home and Competitors say named beside a named share', () => {
-  assert.match(read('home.js'), /'How often AI names you and your rivals'/);
+  assert.match(read('page-home.js'), /'How often AI names you and your rivals'/);
   assert.match(read('competitors.js'), /stat\('AI names you'/);
 });
 test('the range under the big number is called likely, with one line on why, and named is never under recommended', () => {

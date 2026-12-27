@@ -9,10 +9,9 @@
     siteGood: 80, siteFair: 60,
     // Google first page.
     topPosition: 10,
-    // Ranking score for "Do this next". Higher shows first.
-    score: { setup: 100, approve: 90, alert: 85, overdue: 75, siteCritical: 95, siteFail: 70, due: 60, review: 55, open: 50,
-      siteWarn: 40, opportunity: 35, again: 10 },
-    nextCount: 3,
+    // Ranking score inside CB.jobs. Higher shows first; falls, trouble and setup steps stand before everything else there.
+    score: { fall: 90, unread: 60, trouble: 50, setup: 40, siteCritical: 95, waiting: 90, alert: 85, overdue: 75, siteFail: 70, due: 60, review: 55,
+      open: 50, siteWarn: 40, opportunity: 35, again: 10 },
     // A big fall goes first on Home and stops "All done". Every number moves a little by itself, so each rule asks for a
     // fall that normal movement does not explain, and small samples need a bigger one.
     // AI: with about 20 questions, two checks of the same business can differ by 10 to 14 points by chance. The fall must
@@ -26,7 +25,6 @@
     // and at least 30 clicks, because a site with 10 clicks can lose half of them in any quiet week.
     clicksFallShare: 0.3, clicksFallMin: 30, clicksNormalShare: 0.1
   };
-  var REPLIED = ['replied', 'declined', 'paid_offer', 'placement_verified'];
 
   function finite(v) { return typeof v === 'number' && Number.isFinite(v); }
   function rate(v) { return finite(v) && v >= 0 && v <= 1; }
@@ -112,20 +110,120 @@
     if (days.every(function (x) { return x[1] === days[0][1]; })) return 'Last check ' + CB.day(days[0][1]);
     return days.filter(function (x, i) { return i === 0 || x[0] === 'AI check'; }).map(function (x, i) { return (i ? 'last ' : 'Last ') + x[0] + ' ' + CB.day(x[1]); }).join(' · ');
   }
-  function weekSentence(d, list) {
-    list = list || scores(d);
-    var ai = list[0], google = list[1], site = list[2], parts = [];
-    if (ai.has) parts.push('AI tools recommend you in ' + ai.value + '% of their answers to buying questions' +
-      (ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') : '') + '.');
+  function pct(v) { return Math.round(v * 100); }
+  // Who AI names most, and where you stand. '' when there is nobody to compare with.
+  function namedSentence(d) {
+    var brands = ranking(d), you = brands.find(function (b) { return b.you; }), others = brands.filter(function (b) { return !b.you; }), top = others[0];
+    if (!top || !pct(brands[0].share)) return '';
+    var theirs = pct(top.share), mine = you ? pct(you.share) : -1, in_ = function (n) { return ', in ' + n + '%'; };
+    if (mine > theirs) return 'You are named most' + in_(mine) + ' of answers. ' + (theirs ? top.name + ' is next' + in_(theirs) + '.' : '');
+    var level = others.filter(function (b) { return pct(b.share) === theirs; }).length;
+    if (mine === theirs) return 'You and ' + (level === 1 ? top.name : level + ' rivals') + ' are named most' + in_(theirs) + ' of answers.';
+    return (level === 1 ? top.name + ' is' : level + ' rivals are') + ' named most' + in_(theirs) + ' of answers.' + (you && !mine ? ' You are not named.' : '');
+  }
+  // What fell, after the AI number: the first fall in full, the others by name.
+  var FALL_NAMES = { clicks: 'Google clicks', site: 'site health', google: 'searches on Google page one' };
+  function fallSentence(falls, told) {
+    var rest = told ? falls : falls.slice(1), names = rest.map(function (f) { return FALL_NAMES[f.key]; }).filter(Boolean);
+    var said = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0] || '';
+    return [told || !falls.length ? '' : falls[0].title + '.', said ? said.charAt(0).toUpperCase() + said.slice(1) + ' fell too.' : ''].filter(Boolean).join(' ');
+  }
+  function aiSentence(ai) {
+    var by = ai.clear && ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') + ' since the check before' : '';
+    if (ai.value) return 'AI tools recommend you in ' + ai.value + '% of their answers to buying questions' + by + '.';
+    return by ? 'AI tools do not recommend you in any of their answers to buying questions now' + by + '.' : 'AI tools do not recommend you in any of their answers to buying questions yet.';
+  }
+  /* The verdict: how am I doing, in one to three short sentences. The first is about AI, the next about what matters most now:
+     a big fall, a site nobody can read, stopped checks, or else who AI names most.
+     seen: {falls: bigFalls(), trouble: the health of the automatic checks when it is not good, checking: the first AI check runs now}. */
+  function weekSentence(d, list, seen) {
+    list = list || scores(d); seen = seen || {};
+    var ai = list[0], google = list[1], site = list[2], falls = seen.falls || [], parts = [];
+    var aiFell = falls.find(function (f) { return f.key === 'ai'; }), others = falls.filter(function (f) { return f !== aiFell; });
+    if (aiFell) parts.push(aiFell.title + '.');
+    else if (ai.has) parts.push(aiSentence(ai));
     else if (ai.none) parts.push('Your last AI check has no score, because Citebase cannot judge the wording of its answers.');
-    if (site.has) parts.push('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100' + (site.pages ? ', from ' + site.pages : '') + ').');
-    if (google.has) {
-      var now = ' (' + google.value + ' of ' + google.total + ' now)';
-      if (google.lost) parts.push(plural(google.lost, 'more search', 'more searches') + ' dropped off Google page one' + now + '.');
-      else if (google.gained) parts.push(plural(google.gained, 'more search', 'more searches') + ' reached Google page one' + now + '.');
-      else parts.push('You show on Google page one for ' + google.value + ' of ' + plural(google.total, 'search', 'searches') + '.');
+    else if (seen.checking) parts.push('Your first AI check is running.');
+    var known = parts.length, more = [fallSentence(others, !!aiFell)];
+    if (site.none) more.push('Citebase could not read your site at the last check.');
+    if (seen.trouble) more.push('Automatic checks: ' + String(seen.trouble.label).replace(/[.]+$/, '') + '.');
+    more = more.filter(Boolean);
+    if (!more.length && known) more.push(ai.has ? namedSentence(d) : '');
+    if (!ai.has && !others.length) {
+      if (site.has) more.unshift('Your site health is ' + site.word.toLowerCase() + ' (' + site.value + ' of 100' + (site.pages ? ', from ' + site.pages : '') + ').');
+      else if (google.has) more.unshift('You show on Google page one for ' + google.value + ' of ' + plural(google.total, 'search', 'searches') + '.');
+      if (more.length && !known) more.push('You have no AI check yet.');
     }
-    return parts.length ? parts.join(' ') : 'Your first checks are not in yet. Start with the steps below and your numbers will show here.';
+    parts = parts.concat(more.filter(Boolean));
+    return parts.length ? parts.join(' ') : 'Your first checks are not in yet. Start with the step below and your numbers will show here.';
+  }
+  // The day of the number the verdict opens with: the AI check, else the site check, else the Google check.
+  var SAID = [['AI check', function (d) { return (last(d.snapshots || []) || {}).saved_on; }], ['Site check', function (d) { return (last(d.audits || []) || {}).date; }],
+    ['Google check', function (d) { return (d.ranks || {}).saved_on; }]];
+  function verdictDay(d) {
+    var hit = SAID.map(function (x) { return [x[0], x[1](d)]; }).find(function (x) { return typeof x[1] === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x[1]); });
+    return hit ? { what: hit[0], day: CB.days.saved(hit[1]) } : null;
+  }
+  function verdictNote(d, now) {
+    var x = verdictDay(d), age = x ? CB.days.ago(x.day, now) : '';
+    return x ? x.what + ' of ' + CB.day(x.day) + (age ? ', ' + age : '') : '';
+  }
+
+  /* ---------- the four numbers under the verdict ---------- */
+  function dated(d, date) {
+    var x = verdictDay(d), day = date ? CB.days.saved(date) : '';
+    return day && x && day !== x.day ? 'Checked ' + CB.short(day) : '';
+  }
+  function notes(list) { return list.filter(Boolean).join('. '); }
+  /* {key, label, value, of, move: {by, clear} or null, note, section}. of: what the number counts. A number that is not there is "–", never 0.
+     seen: {actions: the saved to-dos (null: could not be read, undefined: still reading), projectWork, checking, today}. */
+  function tiles(d, seen) {
+    seen = seen || {};
+    var list = scores(d), ai = list[0], google = list[1], site = list[2], none = '–';
+    var out = [{ key: 'ai', label: ai.label, section: 'answers', value: ai.has ? ai.value + '%' : ai.none || none, of: ai.has ? 'of answers' : '',
+      move: ai.has && (ai.change != null || ai.word === 'First check') ? { by: ai.change, clear: ai.clear } : null,
+      note: ai.has ? ai.word === 'New check' ? 'Not compared with the check before' : '' : ai.none ? 'The wording could not be judged' : seen.checking ? 'Your first AI check is running' : 'Shows after your first AI check' }];
+    var turned = [google.gained ? google.gained + ' new' : '', google.lost ? google.lost + ' lost' : ''].filter(Boolean).join(', ');
+    out.push({ key: 'google', label: 'On Google page one', section: 'traffic', value: google.has ? String(google.value) : none, of: google.has ? 'of the ' + plural(google.total, 'search', 'searches') + ' you track' : '', move: null,
+      note: google.has ? notes([turned ? turned + ' since the check before' : '', dated(d, google.date)]) : 'Shows after your first Google position check' });
+    out.push({ key: 'site', label: site.label, section: 'site', value: site.has ? String(site.value) : site.none || none, of: site.has ? 'of 100' : '',
+      move: site.has && site.change != null ? { by: site.change, clear: true } : null,
+      note: site.has ? notes([CB.compare.sinceText(site.since), site.pages ? 'From ' + site.pages : '', dated(d, site.date)]) : site.none ? notes([CB.siteFindings.unreadable(d.latest_audit).title, dated(d, d.latest_audit.date)]) : 'Shows after your first site check' });
+    out.push(todoTile(d, seen));
+    return out;
+  }
+  function todoTile(d, seen) {
+    var tile = { key: 'todo', label: 'Open to-dos', section: 'todo', value: '–', of: '', move: null };
+    var saved = seen.projectWork === false ? (d.todo || []).filter(function (t) { return t && t.status === 'open'; }) : Array.isArray(seen.actions) ? CB.jobs.open(seen.actions) : seen.actions;
+    if (!saved) return Object.assign(tile, { note: saved === null ? 'Your to-dos could not be read' : 'Counting your to-dos' });
+    var today = seen.today || CB.days.today(), late = saved.filter(function (a) { return a.due_date && a.due_date < today; }).length;
+    return Object.assign(tile, { value: String(saved.length), note: late ? late + (late === 1 ? ' is late' : ' are late') : saved.length ? 'Saved and not finished yet' : 'Nothing saved to do' });
+  }
+
+  /* ---------- what changed since the check before, one sentence each ---------- */
+  function turnedSentence(google) {
+    var up = google.gained, down = google.lost;
+    if (up && down) return plural(up, 'search', 'searches') + ' reached Google page one and ' + down + ' dropped off.';
+    return plural(up || down, 'search', 'searches') + (up ? ' reached' : ' dropped off') + ' Google page one.';
+  }
+  // {moved: [{key, text, tone}], same: [text]}. tone: 'good' or 'bad' only for a move that chance does not explain.
+  function changes(d, gsc) {
+    var list = scores(d), ai = list[0], google = list[1], site = list[2], moved = [], same = [];
+    function went(by) { return (by > 0 ? ' went up ' : ' went down ') + plural(Math.abs(by), 'point', 'points'); }
+    function add(key, text, by, sure) { moved.push({ key: key, text: text, tone: !sure ? '' : by > 0 ? 'good' : 'bad' }); }
+    if (ai.has && ai.change) add('ai', 'AI recommendations' + went(ai.change) + (ai.to === ai.value ? ', to ' + ai.to + '%.' : '. ' + ai.note) + (ai.clear ? '' : ' A move this small can be chance.'), ai.change, ai.clear);
+    else if (ai.has && ai.change === 0) same.push('AI recommendations are the same as at the check before.');
+    if (google.has && (google.gained || google.lost)) add('google', turnedSentence(google), -1, !!googleFall(d));
+    else if (google.has && googleRows(d.ranks).some(function (r) { return r.checked_before; })) same.push('The same searches show you on Google page one.');
+    if (site.has && site.change) add('site', 'Site health' + went(site.change) + ', to ' + site.value + '.', site.change, true);
+    else if (site.has && site.change === 0) same.push('Site health is the same as at the check before.');
+    var m = gsc && CB.searchData ? CB.searchData.prepare(gsc) : null, was = m && m.previous && m.previous.totals ? m.previous.totals.clicks : null;
+    if (was && finite(m.totals.clicks)) {
+      var by = m.totals.clicks - was, share = Math.abs(by) / was;
+      if (share < HOME_RULES.clicksNormalShare) same.push('Google clicks are about the same as in the days before.');
+      else add('clicks', 'Google clicks went ' + (by > 0 ? 'up ' : 'down ') + Math.round(share * 100) + '%.', by, share >= HOME_RULES.clicksFallShare && Math.abs(by) >= HOME_RULES.clicksFallMin);
+    }
+    return { moved: moved, same: same };
   }
 
   /* ---------- a big fall: first on Home, and never "All done" beside it (thresholds in HOME_RULES) ---------- */
@@ -178,144 +276,149 @@
     }).map(function (a) { return a.title; }));
   }
 
-  /* ---------- "Do this next": one ranked list from every next-step source ---------- */
-  function item(o) { return o; }
-  function setupItems(d, projectWork) {
-    var out = [], questions = (d.questions || []).length || Number(d.panel_prompts) || 0, rounds = (d.snapshots || []).length;
-    if (!questions && !rounds) out.push(item({ id: 'setup-questions', score: HOME_RULES.score.setup + 2, title: 'Add the questions your buyers ask AI tools',
-      text: 'Citebase asks AI tools these questions to see who they recommend. 5 to 10 is enough to start.',
-      help: 'Big help', time: '5 min', action: { label: 'Add questions', section: projectWork ? 'setup' : 'questions' } }));
-    if (!(d.audits || []).length) out.push(item({ id: 'setup-site', score: HOME_RULES.score.setup + 1, title: 'Check your website',
-      text: 'Get a score out of 100 and a list of what to fix so AI tools and Google can read your site.',
-      help: 'Big help', time: '1 min', action: { label: 'Check my site', run: 'checkSite' } }));
-    if (!rounds) out.push(item({ id: 'setup-ai', score: HOME_RULES.score.setup, title: 'Ask AI tools about your business',
-      text: 'Run your questions through AI tools and see who they recommend.',
-      help: 'Big help', time: '2 min', action: { label: 'Run AI check', run: 'aiCheck' } }));
-    return out;
+  /* ---------- the work of this project, one job each: CB.jobs puts it in order (jobs.js) ---------- */
+  var POINTS = HOME_RULES.score;
+  // A proof link leads to a web page or to a place in Citebase, nowhere else.
+  function safeLink(url) { return /^(https?:\/\/|#\/)/.test(String(url || '')) ? url : ''; }
+  // [{label, text, url}] of the service as [[label, text, link or '']].
+  function proofOf(x) {
+    return (Array.isArray(x && x.proof) ? x.proof : []).filter(function (p) { return p && p.label && p.text; }).slice(0, 4).map(function (p) { return [String(p.label), CB.days.spoken(p.text), safeLink(p.url)]; });
   }
-  function approvalItems(queue) {
-    var n = queue && Array.isArray(queue.to_approve) ? queue.to_approve.length : 0;
-    if (!n) return [];
-    return [item({ id: 'approve', score: HOME_RULES.score.approve, title: 'Approve ' + plural(n, 'email', 'emails') + ' to sites that AI tools quote',
-      text: 'The drafts are ready. Nothing is sent without your OK.', help: 'Big help', time: '2 min',
-      action: { label: n === 1 ? 'Review email' : 'Review emails', section: 'outreach' } })];
+  function toRecord(section, id) { return { section: section, query: 'record=' + encodeURIComponent(id) }; }
+  function fallJobs(falls) {
+    return (falls || []).filter(function (f) { return f.title; }).map(function (f, i) {
+      return { id: 'fall-' + f.key, kind: 'alarm', score: POINTS.fall - i, title: f.title,
+        why: f.text + (f.date ? ' ' + (f.dated || 'Checked') + ' ' + CB.short(CB.days.saved(f.date)) + '.' : ''), action: f.action };
+    });
+  }
+  // trouble: what CB.settingsModels.health() says of the automatic checks. Home draws its buttons (schedule-health.js).
+  function troubleJobs(trouble) {
+    return !trouble ? [] : [{ id: 'schedule', kind: 'alarm', score: POINTS.trouble, title: 'Automatic checks: ' + trouble.label, why: trouble.reason || '',
+      action: { label: trouble.button || 'See automatic checks', section: 'schedules' } }];
+  }
+  function unreadJobs(d) {
+    var unread = CB.siteFindings.unreadable(d.latest_audit);
+    return !unread ? [] : [{ id: 'site-fixes', kind: 'alarm', score: POINTS.unread, title: unread.title, why: unread.next, action: { label: 'See the site check', section: 'site' } }];
+  }
+  // One setup step at a time: the first open one of the first-week card (setup-card.js), so both always agree.
+  var SETUP_WORDS = { website: 'Add website', questions: 'Pick questions', rivals: 'Add rivals', site: 'Check my site', ai: 'Run AI check' };
+  function setupJobs(d, sources) {
+    var unread = !!CB.siteFindings.unreadable(d.latest_audit), measured = (d.snapshots || []).length > 0;
+    var steps = CB.setupCard.state(d, sources.projectWork).steps.filter(function (st) {
+      return !st.done && !(st.key === 'site' && unread) && !(st.key === 'ai' && sources.checking) && !(st.key === 'rivals' && measured);
+    });
+    return steps.slice(0, 1).map(function (st) {
+      return { id: 'setup-' + st.key, kind: 'setup', score: POINTS.setup, title: st.label, why: st.hint || '', action: Object.assign({ label: SETUP_WORDS[st.key] }, st.where) };
+    });
   }
   var ALERT_SECTIONS = [[/^schedule/, 'schedules'], [/rank|position/, 'search'], [/backlink|link/, 'traffic'], [/ai|recommend|answer/, 'evidence']];
-  // The alert about the same thing as a card that already leads the page.
+  // The alert about the same thing as a fall that already leads the page.
   var FALL_ALERTS = { ai: /^ai/, google: /^rank/, schedule: /^schedule_/ };
-  function alertItems(alerts, falls) {
-    var told = (falls || []).map(function (f) { return FALL_ALERTS[f.key]; }).filter(Boolean);
+  function alertJobs(alerts, falls, trouble) {
+    var told = (falls || []).concat(trouble ? { key: 'schedule' } : []).map(function (f) { return FALL_ALERTS[f.key]; }).filter(Boolean);
     return ((alerts && alerts.alerts) || []).filter(function (a) {
       return a && a.severity === 'high' && a.title && !told.some(function (kind) { return kind.test(String(a.kind || '')); });
     }).map(function (a, i) {
-      var kind = String(a.kind || ''), match = ALERT_SECTIONS.find(function (m) { return m[0].test(kind); });
-      var first = (a.items || [])[0];
-      return item({ id: 'alert-' + i, score: HOME_RULES.score.alert - i, title: a.title,
-        text: a.detail || (first ? String(first) : 'Something moved since the last check.'),
-        help: 'Big help', time: '10 min', action: { label: 'See what changed', section: match ? match[1] : 'home', query: match && match[1] === 'evidence' ? 'view=changes' : '' } });
+      var kind = String(a.kind || ''), match = ALERT_SECTIONS.find(function (m) { return m[0].test(kind); }), first = (a.items || [])[0];
+      return { id: 'alert-' + i, kind: 'idea', score: POINTS.alert - i, title: a.title, why: CB.days.spoken(first || a.detail || 'Something moved since the last check.'),
+        action: { label: 'See what changed', section: match ? match[1] : 'home', query: match && match[1] === 'evidence' ? 'view=changes' : '' } };
     });
   }
-  function siteItems(d) {
-    var audit = d.latest_audit, F = CB.siteFindings, problems = siteProblems(d);
-    if (!problems.length) return [];
-    var unread = F.unreadable(audit), main = F.list(Object.assign({}, audit, { problems: problems }))[0], points = HOME_RULES.score;
-    if (unread || main.critical) return [item({ id: 'site-fixes', score: points.siteCritical, title: unread ? unread.title : main.title,
-      text: unread ? unread.next : main.fix, help: 'Big help', time: '', action: { label: unread ? 'See the site check' : 'See fixes', section: 'site' } })];
-    return [item({ id: 'site-fixes', score: main.first ? points.siteFail : points.siteWarn, title: 'Fix ' + plural(problems.length, 'site problem', 'site problems') + ' Google and AI tools can see',
-      text: 'First: ' + main.title + '.' + (main.fix ? ' ' + main.fix : ''), help: main.first ? 'Big help' : 'Some help', time: '', action: { label: 'See fixes', section: 'site' } })];
+  // The worst site problem without a to-do. Site fixes holds the others.
+  function siteJobs(d, sources) {
+    var F = CB.siteFindings, problems = siteProblems(d);
+    if (!problems.length || F.unreadable(d.latest_audit)) return [];
+    var main = F.list(Object.assign({}, d.latest_audit, { problems: problems })).find(function (f) { return !F.todoFor(f.check, sources.actions || []); });
+    if (!main) return [];
+    var known = focusRows(sources).find(function (x) { return x.check === main.check; });
+    return [{ id: 'site-fixes', kind: 'idea', score: main.critical ? POINTS.siteCritical : main.first ? POINTS.siteFail : POINTS.siteWarn, title: main.title, why: main.fix || main.detail,
+      proof: known ? proofOf(known) : main.where ? [['Where', main.where, '']] : [], check: main.check, action: { label: 'See the fix', section: 'site', query: 'problem=' + encodeURIComponent(main.check) } }];
   }
-  // No time beside these: nobody measured how long somebody's own to-do takes.
-  var FOCUS = { review: ['review', 'Some help'], overdue: ['overdue', 'Big help'], open: ['open', 'Some help'], opportunity: ['opportunity', 'Some help'] };
-  // skip: record ids the "Needs your yes" queue already lists.
-  function focusItems(focus, skip) {
-    skip = skip || [];
-    return ((focus && focus.items) || []).filter(function (x) { return x && FOCUS[x.priority] && x.title && skip.indexOf(x.record_id) < 0; }).map(function (x, i) {
-      var f = FOCUS[x.priority];
-      return item({ id: 'focus-' + x.record_id, score: HOME_RULES.score[f[0]] - i * 0.01, title: x.title,
-        text: x.next_step || x.reason || '', help: f[1], time: '',
-        action: { label: x.kind === 'action' ? 'Open to-do' : 'Open', section: x.kind === 'action' ? 'todo' : 'evidence', query: 'record=' + encodeURIComponent(x.record_id) } });
+  var FOCUS = { review: 'review', overdue: 'overdue', open: 'open', opportunity: 'opportunity' };
+  // queuedRecords: ids the "Needs your yes" list already holds.
+  function focusRows(sources) {
+    var skip = sources.queuedRecords || [];
+    return ((sources.focus && sources.focus.items) || []).filter(function (x) { return x && FOCUS[x.priority] && x.title && skip.indexOf(x.record_id) < 0; });
+  }
+  function focusJobs(sources) {
+    return focusRows(sources).map(function (x, i) {
+      var mine = x.kind === 'action';
+      return { id: 'focus-' + x.record_id, record: x.record_id, finding: x.finding_id, check: x.check, kind: mine ? 'todo' : 'idea', score: POINTS[FOCUS[x.priority]] - i * 0.01,
+        title: x.title, why: CB.days.spoken(x.reason || x.next_step), proof: proofOf(x),
+        action: mine ? Object.assign({ label: 'Open to-do' }, toRecord('todo', x.record_id))
+          : x.check ? { label: 'See the fix', section: 'site', query: 'problem=' + encodeURIComponent(x.check) } : Object.assign({ label: 'See the finding' }, toRecord('evidence', x.record_id)) };
     });
   }
-  function todoItems(d) {
-    // Projects without project work keep a simple to-do list in their history.
-    return (d.todo || []).filter(function (t) { return t && t.status === 'open' && t.step; }).slice(0, 3).map(function (t, i) {
-      return item({ id: 'todo-' + i, score: HOME_RULES.score.open - i * 0.01, title: t.step, text: t.evidence || 'Open your to-do list to work on it or mark it done.',
-        help: 'Some help', time: '', action: { label: 'Open to-do', section: 'todo' } });
+  // Projects without project work keep a simple to-do list in their history.
+  function todoJobs(d) {
+    return (d.todo || []).filter(function (t) { return t && t.status === 'open' && t.step; }).map(function (t, i) {
+      return { id: 'todo-' + i, kind: 'todo', score: POINTS.open - i * 0.01, title: t.step, why: t.evidence || '', action: { label: 'Open to-do', section: 'todo' } };
     });
   }
-  function dueItems(d) {
+  function dueJobs(d) {
     return (d.due || []).slice(0, 1).map(function (message) {
       var ai = /\bAI\b|recommend/i.test(message);
-      return item({ id: 'due', score: HOME_RULES.score.due, title: ai ? 'Your next AI check is due' : 'A check is due',
-        text: message, help: 'Some help', time: '2 min',
-        action: ai ? { label: 'Run AI check', run: 'aiCheck' } : { label: 'Check my site', run: 'checkSite' } });
+      return { id: 'due', kind: 'idea', score: POINTS.due, title: ai ? 'Your next AI check is due' : 'A check is due', why: message,
+        action: ai ? { label: 'Run AI check', run: 'aiCheck' } : { label: 'Check my site', run: 'checkSite' } };
     });
   }
-  function againItem(d) {
-    return item({ id: 'again', score: HOME_RULES.score.again, title: 'Keep a regular check schedule',
-      text: 'A schedule checks again on its own, so changes show up here without you starting them.',
-      help: 'Some help', time: '2 min', action: { label: 'Plan checks', section: 'schedules' } });
+  // Nothing else to do: what waits for a yes, or a schedule when none runs. Offered only when every read worked.
+  function lastJobs(sources) {
+    var waiting = sources.waiting, n = waiting ? waiting.total : 0;
+    if (n) {
+      var first = waiting.groups[0].items[0];
+      return [{ id: 'yes', kind: 'idea', score: POINTS.waiting, title: n === 1 ? '1 thing needs your yes' : n + ' things need your yes', why: 'Nothing is sent or published until you click.', action: first.action }];
+    }
+    if ((sources.missed || []).length || CB.setupCard.weekDone(sources).schedule) return [];
+    return [{ id: 'again', kind: 'idea', score: POINTS.again, title: 'Keep a regular check schedule', why: 'A schedule checks again on its own, so changes show up here without you starting them.',
+      action: { label: 'Plan checks', section: 'schedules' } }];
   }
-  // sources: {projectWork, focus, queue, alerts, falls, queued, queuedRecords}. Returns {top, total}.
-  // queued: the "Needs your yes" queue (home-queue.js) already lists the emails to approve, so they are left out here,
-  // and so are the to-dos whose record ids are in queuedRecords.
+  /* sources: what Home read (home.js load) with {projectWork, falls, trouble, checking, waiting: the "Needs your yes" list, queuedRecords}.
+     Returns what CB.jobs.plan() does, {next, rest, todos, ideas}, with all: every job in order. next is null when there is nothing to do. */
   function nextSteps(d, sources) {
     sources = sources || {};
-    var all = [].concat(setupItems(d, sources.projectWork), sources.queued ? [] : approvalItems(sources.queue), alertItems(sources.alerts, sources.falls), siteItems(d),
-      sources.projectWork ? focusItems(sources.focus, sources.queued ? sources.queuedRecords : null) : todoItems(d), dueItems(d));
-    if (!all.length) all.push(againItem(d));
-    var seen = {};
-    all = all.filter(function (x) { var k = x.title.toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; })
-      .sort(function (a, b) { return b.score - a.score; });
-    return { top: all.slice(0, HOME_RULES.nextCount), total: all.length };
+    var jobs = [].concat(fallJobs(sources.falls), troubleJobs(sources.trouble), unreadJobs(d), setupJobs(d, sources), alertJobs(sources.alerts, sources.falls, sources.trouble),
+      siteJobs(d, sources), sources.projectWork ? focusJobs(sources) : todoJobs(d), dueJobs(d));
+    var plan = CB.jobs.plan(jobs.length ? jobs : lastJobs(sources), sources.actions);
+    return Object.assign(plan, { all: plan.next ? [plan.next].concat(plan.rest) : [] });
   }
 
-  /* ---------- rivals and outreach ---------- */
-  function rivals(d) {
+  /* ---------- rivals ---------- */
+  // Every brand of the last AI check, the most named first.
+  function ranking(d) {
     var rv = d.rivals, brands = rv && Array.isArray(rv.brands) ? rv.brands.filter(function (b) { return b && b.name && rate(b.share); }) : [];
+    return brands.slice().sort(function (a, b) { return b.share - a.share; });
+  }
+  function rivals(d) {
+    var brands = ranking(d), shown = brands.slice(0, 4), you = brands.find(function (b) { return b.you; });
     if (!brands.length) return null;
-    brands = brands.slice().sort(function (a, b) { return b.share - a.share; });
-    var shown = brands.slice(0, 4), you = brands.find(function (b) { return b.you; });
     if (you && shown.indexOf(you) < 0) shown[shown.length - 1] = you;
-    return { round: rv.round, rows: shown.map(function (b) { return { name: b.name, share: b.share, you: !!b.you }; }) };
+    return { round: d.rivals.round, rows: shown.map(function (b) { return { name: b.name, share: b.share, you: !!b.you }; }) };
   }
-  function pipeline(prospects, queue) {
-    if (!Array.isArray(prospects)) return null;
-    var sent = prospects.filter(function (p) { return p && p.outcome && p.outcome !== 'new'; });
-    return [
-      { key: 'found', label: 'Found', value: prospects.length },
-      { key: 'approve', label: 'Need your OK', value: queue && Array.isArray(queue.to_approve) ? queue.to_approve.length : 0, hot: true },
-      { key: 'sent', label: 'Sent', value: sent.length },
-      { key: 'replied', label: 'Replied', value: sent.filter(function (p) { return REPLIED.indexOf(p.outcome) >= 0; }).length },
-      { key: 'won', label: 'Link won', value: prospects.filter(function (p) { return p && p.outcome === 'placement_verified'; }).length }
-    ];
-  }
-
   /* ---------- plain-text update for an AI assistant ---------- */
-  // One score as a sentence somebody can forward: no arrows, no short forms.
+  // One score as a sentence somebody can forward: no arrows, no short forms. How it moved is said once, in changes().
   function scoreSentence(sc) {
     if (!sc.has) return sc.label + ': ' + (sc.none ? sc.none.toLowerCase() + '. ' + sc.empty : 'not measured yet.');
-    var moved = !sc.change ? (sc.change === 0 ? ' The same as the check before.' : '')
-      : ' ' + (sc.change > 0 ? 'Up ' : 'Down ') + plural(Math.abs(sc.change), 'point', 'points') + ' since the check before' + (sc.clear === false ? ', which can be chance.' : '.');
-    if (sc.key === 'google') return sc.label + ': ' + sc.value + ' of ' + plural(sc.total, 'search', 'searches') + '.' +
-      (sc.gained || sc.lost ? ' ' + [sc.gained ? sc.gained + ' new' : '', sc.lost ? sc.lost + ' lost' : ''].filter(Boolean).join(' and ') + ' since the check before.' : '');
-    if (sc.key === 'site') return sc.label + ': ' + sc.value + ' out of 100, ' + sc.word.toLowerCase() + '.' + (moved || (sc.since ? ' ' + CB.compare.sinceText(sc.since) + '.' : ''));
-    return sc.label + ': in ' + sc.value + '% of answers.' + moved;
+    if (sc.key === 'google') return 'On Google page one: ' + sc.value + ' of the ' + plural(sc.total, 'search', 'searches') + ' you track.';
+    if (sc.key === 'site') return sc.label + ': ' + sc.value + ' out of 100, ' + sc.word.toLowerCase() + '.' + (sc.since ? ' ' + CB.compare.sinceText(sc.since) + '.' : '');
+    return sc.label + ': in ' + sc.value + '% of answers.';
   }
-  function copyText(name, d, list, next, waiting) {
-    var lines = ['Citebase update for ' + name + (latestDate(d) ? '. ' + lastChecks(d).replace(' · ', ', ') + '.' : ''), '', weekSentence(d, list), ''];
+  function told(job) { return job.title + (/[.?!]$/.test(job.title) ? '' : '.') + (job.why ? ' ' + job.why : ''); }
+  // The same sentences as the page. plan: nextSteps(). seen: what weekSentence() takes, with gsc: the Search Console report.
+  function copyText(name, d, list, plan, waiting, seen) {
+    var since = changes(d, seen && seen.gsc), moved = since.moved.map(function (x) { return x.text; }).concat(since.same);
+    var lines = ['Citebase update for ' + name + (latestDate(d) ? '. ' + lastChecks(d).replace(' · ', ', ') + '.' : ''), '', weekSentence(d, list, seen), ''];
     list.forEach(function (sc) { lines.push('- ' + scoreSentence(sc)); });
+    if (moved.length) lines.push('', 'Since the check before:'), moved.forEach(function (x) { lines.push('- ' + x); });
     if (waiting && waiting.total) {
       lines.push('', 'Needs my yes (' + waiting.total + '):');
       waiting.groups.forEach(function (g) { g.items.forEach(function (x) { lines.push('- ' + x.title + (x.where ? ' (' + x.where + ')' : '')); }); });
     }
-    if (next && next.top.length) {
-      lines.push('', 'Suggested next:');
-      next.top.forEach(function (x, i) { lines.push((i + 1) + '. ' + x.title + (x.text ? ' ' + x.text : '')); });
-    }
+    if (plan && plan.next) lines.push('', 'Next step: ' + told(plan.next));
+    if (plan && plan.rest.length) lines.push('', 'After that:'), plan.rest.slice(0, 3).forEach(function (x, i) { lines.push((i + 1) + '. ' + told(x)); });
     return lines.join('\n');
   }
 
-  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, latestDate: latestDate, lastChecks: lastChecks, bigFalls: bigFalls, drops: drops, nextSteps: nextSteps,
-    rivals: rivals, pipeline: pipeline, copyText: copyText, siteProblems: siteProblems };
+  CB.homeData = { RULES: HOME_RULES, scores: scores, weekSentence: weekSentence, verdictNote: verdictNote, tiles: tiles, changes: changes, latestDate: latestDate, lastChecks: lastChecks, bigFalls: bigFalls, drops: drops, nextSteps: nextSteps,
+    rivals: rivals, copyText: copyText, siteProblems: siteProblems };
 })();

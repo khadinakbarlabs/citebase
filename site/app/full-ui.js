@@ -323,33 +323,26 @@
 
   /* ---------- Compare with a rival (project Home, Full view) ---------- */
   function compare(d, slug) {
-    var names = FD.rivalNames(d);
+    var names = FD.rivalNames(d), P = CB.parts;
     if (!isFull() || !names.length) return null;
     var out = h('div', { class: 'fv-cmp-out', 'aria-live': 'polite' });
-    var select = h('select', { class: 'fv-cmp-sel', id: 'fv-cmp-' + slug, 'data-compare': slug }, h('option', { value: '', text: 'No one' }),
+    var select = h('select', { 'data-compare': slug }, h('option', { value: '', text: 'No one' }),
       names.map(function (n) { return h('option', { value: n, selected: comparePick[slug] === n, text: n }); }));
-    function bar(side, mine) {
-      var fill = h('span', { class: 'home-bar-fill' }); fill.style.width = CB.compare.barWidth(side.share);
-      return h('li', { class: 'home-bar' + (mine ? ' me' : '') },
-        h('span', { class: 'home-bar-name', text: side.name }), h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
-        h('span', { class: 'home-bar-val', text: side.pct + '%' }));
-    }
+    function side(x, total) { return [x.name, h('span', {}, x.answers != null && total ? 'Named in ' + x.answers + ' of ' + total + ' answers' : x.pct + '% of answers', x.change == null ? null : [' ', P.change(x.change, { clear: false })])]; }
     function draw() {
       CB.clear(out);
       var m = select.value ? FD.compare(d, select.value) : null;
       comparePick[slug] = select.value;
       if (!m) return;
-      out.append(h('p', { class: 'fv-cmp-text', 'data-state': m.state, text: m.text }),
-        h('ul', { class: 'home-bars', 'aria-label': 'Share of AI answers naming each brand' }, bar(m.you, true), bar(m.rival, false)),
-        h('dl', { class: 'fv-cmp-facts' },
-          h('div', {}, h('dt', { text: m.you.name }), h('dd', {}, m.you.answers != null && m.total ? 'Named in ' + m.you.answers + ' of ' + m.total + ' answers' : m.you.pct + '% of answers', ' ', change(m.you.change))),
-          h('div', {}, h('dt', { text: m.rival.name }), h('dd', {}, m.rival.answers != null && m.total ? 'Named in ' + m.rival.answers + ' of ' + m.total + ' answers' : m.rival.pct + '% of answers', ' ', change(m.rival.change)))),
-        m.since ? h('p', { class: 'fv-cmp-since', text: m.since + (m.previous ? ' (' + CB.short(m.previous) + ' to ' + CB.short(m.round) + ')' : '') }) : h('p', { class: 'fv-cmp-since muted', text: 'There is no earlier check to compare with yet.' }),
-        h('p', { class: 'fv-cmp-note muted', text: 'This compares all AI tools together. How often each rival is named by each AI tool is not saved.' }));
+      out.append(h('p', { class: 'p-row-title', 'data-state': m.state, text: m.text }),
+        P.bars([{ name: m.you.name, value: m.you.pct, you: true, strong: true }, { name: m.rival.name, value: m.rival.pct }], 'Share of AI answers naming each brand'),
+        h('dl', { class: 'p-facts' }, [side(m.you, m.total), side(m.rival, m.total)].map(function (f) { return h('div', {}, h('dt', { text: f[0] }), h('dd', {}, f[1])); })),
+        h('p', { class: 'p-note', text: (m.since ? m.since.replace(/[.]$/, '') + (m.previous ? ' (' + CB.short(m.previous) + ' to ' + CB.short(m.round) + ')' : '') + '.' : 'There is no earlier check to compare with yet.') +
+          ' This compares all AI tools together. How often each rival is named by each AI tool is not saved.' }));
     }
     select.addEventListener('change', draw);
     draw();
-    return h('div', { class: 'fv-compare' }, h('label', { class: 'fv-cmp-pick', for: select.id }, h('span', { text: 'Compare with' }), select), out);
+    return h('div', { class: 'fv-compare' }, P.field('Compare with', select), out);
   }
 
   CB.fullUI = { isFull: isFull, viewSwitch: viewSwitch, suggestion: suggestion, directory: directory, inboxPage: inboxPage, compare: compare, warm: warm,

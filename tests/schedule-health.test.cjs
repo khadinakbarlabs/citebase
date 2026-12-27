@@ -44,7 +44,15 @@ function load(work, more) {
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, Event: class { constructor(type) { this.type = type; } }, location: {hash: ''}, requestAnimationFrame() {}, setTimeout};
   for (const file of ['settings-models.js', 'record-save.js', 'work.js', 'page-models.js', 'schedule-health.js', 'settings-ui.js', 'pages.js', 'journey.js'])
     runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), context);
-  return {CB, dialogs, calls, toasts};
+  // Home says it in its next step: home-data.js makes the job and page-home.js draws it with the buttons of schedule-health.js.
+  function home(entries) {
+    if (!CB.pageHome) for (const file of ['days.js', 'parts.js', 'jobs.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'setup-card.js', 'home-data.js', 'home-queue.js', 'page-home.js'])
+      runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), context);
+    const entry = CB.scheduleHealth.trouble(entries), d = {brand: {site: 'https://acme.example/'}};
+    const step = CB.homeData.nextSteps(d, {projectWork: true, trouble: entry ? CB.settingsModels.health(entry) : null}).next;
+    return step.id === 'schedule' ? CB.pageHome.nextStep(step, {slug: 'acme', run: {}}, CB.scheduleHealth.buttons('acme', entry, {questions: [], parts: true, reload() {}})) : null;
+  }
+  return {CB, dialogs, calls, toasts, home};
 }
 const press = async (dialog, n = 1) => { await dialog.buttons[n].onclick(() => dialog.close(), new El('button')); await settle(); };
 const seen = el => el.hidden || 'hidden' in el.attrs ? '' : (el._text || '') + el.children.map(seen).join('');
@@ -76,7 +84,7 @@ test('all four places say the same words, with the same reason and one button', 
   for (const [state, [entry, button]] of Object.entries(TROUBLE)) {
     const {label, reason} = entry.health;
     const s = await settings(entry), o = await overview(entry), c = await cards(entry);
-    const home = s.CB.scheduleHealth.homeCard('acme', [entry], {questions: [], reload() {}});
+    const home = s.home([entry]);
     for (const [place, el] of Object.entries({settings: s.head, overview: o.glance, card: c.grid, home})) {
       assert.ok(el, state + ' is not on ' + place);
       assert.ok(el.textContent.includes(label), `${place}: ${el.textContent}`);
@@ -96,7 +104,7 @@ test('green is only for a schedule that runs; one that the person paused is no t
     assert.deepEqual([s.head.attrs['data-state'], find(s.head, '.c6-state').textContent], ['on', 'On']);
     assert.equal(find(o.glance, '.sched-state').textContent, 'On');
     assert.equal(find(o.glance, '.sched-glance').attrs['data-tone'], 'good');
-    assert.equal(s.CB.scheduleHealth.homeCard('acme', [entry], {}), null);
+    assert.equal(s.home([entry]), null);
     assert.ok(c.grid.textContent.includes('On track'));
   }
   for (const [name, entry] of Object.entries(QUIET)) {
@@ -105,7 +113,7 @@ test('green is only for a schedule that runs; one that the person paused is no t
     assert.equal(find(s.head, '.c6-state').textContent, entry.health.label);
     assert.equal(find(o.glance, '.sched-state').textContent, entry.health.label);
     if (entry.health.reason) assert.ok(s.head.textContent.includes(entry.health.reason) && o.glance.textContent.includes(entry.health.reason), name);
-    assert.equal(s.CB.scheduleHealth.homeCard('acme', [entry], {}), null, 'they chose this themselves');
+    assert.equal(s.home([entry]), null, 'they chose this themselves');
     assert.equal(find(c.grid, '.sched-trouble'), null);
   }
 });

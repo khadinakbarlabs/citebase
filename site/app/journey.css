@@ -9,8 +9,6 @@
   box-shadow:inset 0 0 0 1px hsl(var(--jr-hue) 40% 50% / .18)}
 .jr-badge.lg{width:58px;height:58px;border-radius:var(--r);font-size:var(--fs-2xl)}
 :root[data-theme="dark"] .jr-badge{color:hsl(var(--jr-hue) 85% 85%);background:hsl(var(--jr-hue) 32% 22%)}
-.project-identity.has-badge{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.9rem;align-items:center}
-.project-identity.has-badge .jr-badge{grid-row:span 2}
 
 @keyframes jr-in{from{opacity:0;transform:translateY(6px)}}
 
@@ -89,8 +87,6 @@ body .pc-tools .project-tool-list{left:auto;right:0;top:calc(100% + 4px);min-wid
 .single-point{display:flex;align-items:center;gap:1rem;padding:.6rem 0}
 .single-point b{font:600 2.4rem/1 var(--display);color:var(--ink)}
 .single-point p{margin:0;color:var(--ink-2);font-size:var(--fs-md);line-height:1.45}
-.engine-preview{display:flex;flex-wrap:wrap;gap:.45rem;margin:.2rem 0 .8rem}
-.engine-preview span{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .65rem;border-radius:var(--r-pill);border:1px dashed var(--line);font-size:var(--fs-sm);color:var(--ink-2);font-weight:500}
 
 /* Traffic: Google reporting entry point */
 .google-entry{border-color:color-mix(in srgb,var(--brand) 25%,var(--line))}

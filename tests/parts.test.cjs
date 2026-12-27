@@ -44,6 +44,21 @@ test('a long list shows ten rows and one way to the rest', () => {
   assert.equal(cls(P.rows([1, 2], String), 'p-btn').length, 0);
 });
 
+test('bars show a few values under each other, each on 0 to 100, and a line with a page behind it is one link', () => {
+  const list = P.bars([{name: 'ChatGPT', value: 39.4, you: true, href: '#/chatgpt', label: 'ChatGPT recommends you in 39% of its answers'}, {name: 'Gusto', value: 57}]);
+  const lines = cls(list, 'p-bars-row');
+  assert.deepEqual(lines.map(n => [n.tag, n.attrs.href || null]), [['a', '#/chatgpt'], ['div', null]]);
+  assert.deepEqual(cls(list, 'p-bars-value').map(n => n.textContent), ['39%', '57%']);
+  assert.deepEqual(cls(list, 'p-bar-fill').map(n => n.style.width), ['39.4%', '57%']);
+});
+
+test('a fold is one line that opens, and a field has its name above the box', () => {
+  const fold = P.fold('What stayed the same', 'Site health');
+  assert.equal(fold.tag, 'details');
+  assert.deepEqual([fold.children[0].tag, fold.children[0].textContent, fold.children[1].textContent], ['summary', 'What stayed the same', 'Site health']);
+  assert.equal(P.field('Compare with').tag, 'label');
+});
+
 test('parts.css keeps to the text sizes, spaces and corners of the design', () => {
   const css = fs.readFileSync(path.join(APP, 'parts.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const SPACES = new Set([0, 1, 2, 3, 4, 8, 12, 16, 24, 32, 48]);

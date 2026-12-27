@@ -11,11 +11,15 @@
 .p-note { font: 400 var(--fs-xs)/16px var(--sans); color: var(--muted); overflow-wrap: anywhere; }
 .p-kicker { font: 500 var(--fs-xs)/16px var(--sans); color: var(--brand); }
 
+.p-row-title { font: 500 var(--fs-md)/20px var(--sans); letter-spacing: 0; color: var(--ink); overflow-wrap: anywhere; }
+
 .p-verdict { display: grid; gap: 4px; }
 .p-verdict-text { max-width: 64ch; font: 600 var(--fs-2xl)/28px var(--sans); letter-spacing: 0; color: var(--ink); text-wrap: pretty; overflow-wrap: anywhere; }
 
 .p-card { min-width: 0; padding: 24px; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r); }
 .p-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+/* A text button in the top line is as tall as a finger, and takes no more room than a line. */
+.p-card-top > .p-btn { flex: none; margin: -8px 0; }
 .p-card-words { display: grid; gap: 4px; min-width: 0; }
 
 .p-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--r-sm);
@@ -51,6 +55,15 @@ a.p-tile:hover { background: var(--card-2); }
 .p-bar-fill { display: block; height: 100%; background: #7f7f8d; border-radius: var(--r-pill); }
 .p-bar-fill.is-you { background: var(--brand); }
 
+.p-bars { display: grid; gap: 4px; }
+.p-bars-row { display: grid; grid-template-columns: minmax(0, 176px) minmax(0, 1fr) 40px; gap: 12px; align-items: center; min-height: 32px; border-radius: var(--r-sm); font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); text-decoration: none; }
+a.p-bars-row:hover { background: var(--card-2); }
+a.p-bars-row:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
+.p-bars-row.is-you { font-weight: 600; }
+.p-bars-name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.p-page .lt { border-radius: var(--r-sm); }
+.p-bars-value { text-align: right; font-variant-numeric: tabular-nums; }
+
 .p-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-pill); background: var(--card-2); color: var(--ink-2); font: 500 var(--fs-xs)/16px var(--sans); white-space: nowrap; }
 .p-tag.is-good { background: var(--good-soft); color: var(--good); }
 .p-tag.is-warn { background: var(--warn-soft); color: var(--warn); }
@@ -78,6 +91,12 @@ a.p-tile:hover { background: var(--card-2); }
 .p-facts dt { font: 500 var(--fs-xs)/20px var(--sans); color: var(--muted); }
 .p-facts dd { font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); overflow-wrap: anywhere; }
 
+.p-fold > summary { width: fit-content; font: 500 var(--fs-md)/20px var(--sans); color: var(--ink-2); cursor: pointer; }
+.p-fold > summary:hover { color: var(--ink); }
+.p-fold-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 12px; }
+.p-field { display: grid; align-content: start; gap: 4px; min-width: 0; font: 500 var(--fs-xs)/16px var(--sans); color: var(--muted); }
+.p-field :is(input, select) { width: 100%; min-width: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font: 400 var(--fs-md)/20px var(--sans); }
+
 .p-empty { display: grid; gap: 8px; justify-items: start; }
 .p-empty .p-btn { margin-top: 8px; }
 
@@ -87,10 +106,13 @@ a.p-tile:hover { background: var(--card-2); }
   .p-card { padding: 16px; }
   .p-strip { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .p-tile { padding: 12px 16px; }
+  .p-tile-of { display: block; }
   .p-tile:nth-child(odd) { border-left: 0; }
   .p-tile:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .p-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .p-btn, .p-btn.is-small { min-height: 44px; }
+  .p-btn, .p-btn.is-small, .p-field :is(input, select) { min-height: 44px; }
+  .p-bars-row { grid-template-columns: minmax(0, 128px) minmax(0, 1fr) 40px; }
+  a.p-bars-row { min-height: 44px; }
   .p-step { display: grid; gap: 16px; }
   .p-step-go { justify-items: stretch; }
   .p-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }

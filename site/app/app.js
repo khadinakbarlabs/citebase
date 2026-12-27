@@ -545,6 +545,8 @@
   function projectTools(slug, d, site, reload) {
     var F = CB.flows, tools = toolMenu(h('summary', { class: 'project-tool-trigger' }, h('span', null, h('span', { class: 'wide-only', text: 'Project ' }), h('span', { class: 'phone-cap', text: 'tools' }))));
     var action = tools.action;
+    // On a phone the head is one line, so the check is started from the menu.
+    action('Run AI check', function () { F.aiCheck(slug, d, reload); }).classList.add('phone-only');
     action('Check my site', function () { F.checkSite(slug, site, reload); });
     action('Next steps', function () { F.nextSteps(slug, reload); });
     action('Schedule', function () { F.schedule(slug, reload); });
@@ -569,9 +571,8 @@
     function reload() { CB.refresh(); route(); }
     main.classList.add('project-page');
     main.appendChild(h('header', { class: 'project-masthead' },
-      h('div', { class: 'project-identity has-badge' }, CB.journey.badge(name, 'lg'),
-        h('h1', { text: name }),
-        h('div', { class: 'project-meta' }, site ? h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' })) : h('span', { text: slug }))),
+      h('div', { class: 'project-identity' }, h('h1', { text: name }),
+        site ? h('div', { class: 'project-meta' }, h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' }))) : null),
       h('div', { class: 'project-commands' },
         h('button', { type: 'button', class: 'btn start-check', text: 'Run AI check', onclick: function () { CB.flows.aiCheck(slug, d, reload); } }),
         projectTools(slug, d, site, reload))));
@@ -721,14 +722,13 @@
     if (!shownResult || location.hash.split('?')[0] === CB.nav.href(shownResult, 'home')) return;
     CB.firstResult.markSeen(shownResult); shownResult = null;
   }
-  // Home: the new first screen (home.js), with the older overview parts kept below it.
+  // Home (home.js). Right after the first AI check the project's own first number stands above it, one time only.
   function tabHome(body, d, slug) {
     var run = journeyActions(slug, d), shell = mountedProject;
     var mine = function () { return !!shell && shell === mountedProject && shell.slug === slug; };
-    // One time only, right after the first AI check: the project's own first number, above everything else.
     var first = firstResult(d, slug, shell ? shell.name : slug);
     if (first) body.appendChild(first);
-    CB.homeUI.render(body, d, slug, { run: run, more: function (host) { homeMore(host, d, slug, run); },
+    CB.homeUI.render(body, d, slug, { run: run, alerts: function () { return homeAlerts(d, slug); },
       badges: function (counts) { if (mine()) queueCounts(shell, counts); },
       // On phones the first-week card sits on Home after the queue (the sidebar is hidden there); CSS shows one or the other.
       week: function (src) {
@@ -736,48 +736,11 @@
         return CB.setupCard.render(slug, d, { run: run, where: 'home', src: src });
       } });
   }
-  function homeMore(body, d, slug, run) {
-    var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),
-      h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes →' })) : null;
-    // The alerts list includes the AI loss, so it replaces this notice once it loads.
-    if (CB.hasProjectWork) body.appendChild(CB.projectAlerts(slug, aiAlert));
-    else if (aiAlert) body.appendChild(aiAlert);
-    // The to-do queue lives in Home › To-do, sheets in Reports and planning in Settings › Schedules.
-    // The old "Visibility snapshot" tiles and trend left Home: the 3 score cards show the same numbers,
-    // and the trends over time live on AI answers and Site fixes.
-    // Setup progress lives in the one setup card (setup-card.js), not in a second progress bar here.
-    var snaps = d.snapshots || [];
-    body.appendChild(h('div', { class: 'overview-charts' }, engineBoard(snaps[snaps.length - 1], slug, d)));
-  }
-
-  function engineBoard(last, slug, d) {
-    if (!last && d) {
-      var start = h('button', { type: 'button', class: 'btn' }, CB.journey.icon('spark', 'jr-icon sm'), h('span', { text: 'Run AI check' }));
-      start.addEventListener('click', function () { journeyActions(slug, d).aiCheck(); });
-      return card('Recommendation by AI tool', 'How often each AI assistant recommends you.', h('div', {},
-        h('div', { class: 'engine-preview', 'aria-label': 'AI assistants Citebase can check' }, CB.ENGINES.map(function (e) {
-          return h('span', {}, CB.logoTile(e[0], 'sm') || h('i', { class: 'dot ' + CB.ecls(e[0]), 'aria-hidden': 'true' }), CB.engine(e[0]));
-        })), h('p', { class: 'note', text: 'Your first AI check fills this in. You see the questions before anything runs.' }), start));
-    }
-    var be = last && !last.older_metric && last.by_engine || {};
-    var keys = Object.keys(be).filter(function (k) { return rate(be[k].recommendation_share) && be[k].prompts !== 0 && be[k].judged !== 0; });
-    if (!keys.length) {
-      var ctx = (last && last.context) || {};
-      keys = Object.keys(ctx).filter(function (k) { return measured(ctx[k].answers); });
-      if (!keys.length) return empty('Recommendation by AI tool', last ? 'This AI check has no current rates per AI tool.' : 'Your first saved AI check will appear here.');
-      return card('Answers checked', 'Saved answers per AI tool in the latest AI check.', CB.barChart({ aria: 'Answers per AI tool', labelWidth: 160,
-        items: keys.map(function (k) { return { label: CB.engine(k), value: ctx[k].answers, cls: CB.ecls(k) }; }) }));
-    }
-    keys.sort(function (a, b) { return be[b].recommendation_share - be[a].recommendation_share; });
-    return card('Recommendation by AI tool', 'Select an AI tool to explore its saved checks.',
-      h('ul', { class: 'engine-readings' }, keys.map(function (k) {
-        var value = be[k].recommendation_share;
-        return h('li', {}, h('a', { href: projectUrl(slug, 'answers'), 'aria-label': CB.engine(k) + ', ' + pct(value) + ' recommendation share',
-          onclick: function () { view.metric = 'recommendation_share'; view.engines = [k]; } },
-          h('span', { class: 'engine-reading-name' }, CB.logoTile(k, 'sm'), CB.engine(k)),
-          h('progress', { class: CB.ecls(k), value: String(value), max: '1', 'aria-hidden': 'true' }),
-          h('span', { class: 'engine-value', text: pct(value) }), h('span', { class: 'engine-arrow', 'aria-hidden': 'true', text: '→' })));
-      })));
+  // The alerts list includes the AI loss, so it replaces this notice once it loads.
+  function homeAlerts(d, slug) {
+    var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('p', { class: 'p-text' }, d.scheduled_alert.message + ' ',
+      h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes' })) : null;
+    return CB.hasProjectWork ? CB.projectAlerts(slug, aiAlert) : aiAlert;
   }
   // The move between the last two of these checks, when they are the two the other pages compare. null otherwise.
   function latestMove(snaps) {
