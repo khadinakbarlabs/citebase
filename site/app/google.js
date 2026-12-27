@@ -140,5 +140,11 @@
   if(!response.ok)throw Object.assign(Error(data.error||'Gmail is unavailable.'),{store:data.store,expired:data.expired===true,answered:true,outcome:data.status,released:data.released===true});
   return data;
  }
- CB.googleUI={panel,emptyHelp,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account!==CB.sessionId()||(active&&!active()))return;CB.connectSteps.leave('gmail',project);location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};
+ // How a connection of this project stands, without drawing its card: Home asks it when no report is there.
+ async function report(project,service){
+  const response=await fetch('/api/google/',{method:'POST',credentials:'same-origin',headers:{'X-Citebase-Session':'1',Authorization:'Bearer '+CB.token,'Content-Type':'application/json'},body:JSON.stringify({action:'status',project,service})});
+  if(!response.ok)throw Error('The connection could not be checked.');
+  return response.json();
+ }
+ CB.googleUI={panel,emptyHelp,report,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account!==CB.sessionId()||(active&&!active()))return;CB.connectSteps.leave('gmail',project);location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};
 })();

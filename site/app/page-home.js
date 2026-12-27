@@ -58,7 +58,7 @@
     }
     var setup = CB.setupCard.state(v.d, CB.hasProjectWork), kind = HQ.emptyState(v.d, setup, v);
     if (unread) return P.card({ title: 'Could not check everything' }, unread);
-    if (kind === 'setup') return v.google ? line(v.google) : null;
+    if (kind === 'setup') return null; // the step above is the one thing to do
     if (kind === 'done') {
       var said = HQ.weekSummary(v.rows);
       return P.card({ title: 'All done', sub: 'Nothing needs your yes right now.' + (said ? ' ' + said : '') + (v.google ? ' ' + v.google : '') });

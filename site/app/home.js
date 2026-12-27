@@ -54,6 +54,25 @@
     return research ? (research.first_party && research.first_party.gsc) || null : undefined;
   }
   function hasSearchData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }
+  var GSC = { empty: 'Search Console is connected. Google has no searches for your site yet.', coming: 'Search Console is connected. Its first numbers are not here yet.',
+    pick: 'Search Console is connected. Pick your website in Settings, Connections to see its numbers.', file: 'The Search Console file you imported has no searches in it.',
+    unknown: 'Citebase could not check your Search Console connection.' };
+  /* Where Search Console stands: {gscEmpty, gscNote}. gscEmpty is true only when nothing fills the Google page and it is really not
+     connected, false when it is, undefined when nobody knows: Home then never says "Connect". The connection is asked for only when no
+     report answers it. */
+  function searchConsole(slug, gsc) {
+    var ui = CB.googleUI, file = gsc ? GSC.file : '';
+    if (!ui || gsc === undefined) return Promise.resolve({ gscEmpty: undefined });
+    if (hasSearchData(gsc)) return Promise.resolve({ gscEmpty: false });
+    if (gsc && gsc.provenance === 'google_sync') return Promise.resolve({ gscEmpty: false, gscNote: GSC.empty });
+    if (CB.demo || !ui.report) return Promise.resolve({ gscEmpty: true, gscNote: file });
+    return Promise.resolve().then(function () { return ui.report(slug, 'gsc'); }).then(function (st) {
+      if (st && st.configured === false) return { gscEmpty: undefined, gscNote: file };
+      if (!st || st.error) return { gscEmpty: undefined, gscNote: GSC.unknown };
+      if (!st.connected || st.expired || st.access === 'ended') return { gscEmpty: true, gscNote: file };
+      return st.property ? { gscEmpty: false, gscNote: file || GSC.coming } : { gscEmpty: undefined, gscNote: GSC.pick };
+    }, function () { return { gscEmpty: undefined, gscNote: GSC.unknown }; });
+  }
   // The reads the queue is built from. lean: skip the prospect details (enough for the menu counts).
   // missed: the reads that failed, so a screen can say so instead of "nothing waiting".
   function loadQueue(slug, d, lean) {
@@ -62,13 +81,10 @@
     return Promise.all(ops.map(function (op) { return soft(slug, op); })).then(function (r) {
       var got = {};
       ops.forEach(function (op, i) { got[op] = r[i]; });
-      return mailState(slug, got.outreach_queue).then(function (mail) {
-        var gsc = searchReport(d, got.research_get);
+      var gsc = searchReport(d, got.research_get);
+      return Promise.all([mailState(slug, got.outreach_queue), searchConsole(slug, gsc)]).then(function (known) {
         return { projectWork: true, queue: got.outreach_queue, prospects: got.prospects_list ? got.prospects_list.prospects : null,
-          actions: got.actions_list ? got.actions_list.actions : null, research: got.research_get, mail: mail, gsc: gsc,
-          // true only when the Google page was read and nothing fills it; undefined when that is not known. A connected
-          // Search Console can have no searches yet: asking to connect it again would lead nowhere.
-          gscEmpty: !CB.googleUI || gsc === undefined ? undefined : !hasSearchData(gsc) && !(gsc && gsc.provenance === 'google_sync'),
+          actions: got.actions_list ? got.actions_list.actions : null, research: got.research_get, mail: known[0], gsc: gsc, gscEmpty: known[1].gscEmpty, gscNote: known[1].gscNote,
           missed: ops.filter(function (op) { return !got[op]; }) };
       });
     });

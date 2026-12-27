@@ -75,7 +75,7 @@
   }
   // mail: {gmail, outlook} with true (connected), false (not connected) or null (unknown or switched off).
   // gscEmpty: true only when the Google page was read, has nothing to show and Search Console is not connected.
-  function connectionItems(src, emails) {
+  function connectionItems(d, src, emails) {
     var out = [], toSend = emails.filter(function (e) { return e.kind === 'send'; }).length, mail = src.mail || {};
     var keys = Object.keys(MAIL_NAMES), open = keys.filter(function (k) { return mail[k] === false; });
     if (toSend && open.length && !keys.some(function (k) { return mail[k] === true; })) {
@@ -84,7 +84,8 @@
         where: 'Needed to send ' + plural(toSend, 'approved email', 'approved emails') + ' from your own address.',
         gain: '', who: '', when: '', action: { label: 'Connect', section: 'connections' } });
     }
-    if (src.gscEmpty === true) {
+    // While a setup step is open, that is the one thing to do. A project nobody has read yet ({}) is not in setup.
+    if (src.gscEmpty === true && !(d.project && CB.setupCard && !CB.setupCard.state(d, CB.hasProjectWork).complete)) {
       out.push({ id: 'conn-gsc', group: 'connections', kind: 'connect', logo: 'gsc', title: 'Connect Google Search Console',
         where: 'Connect to fill your Google page. Read-only.', gain: '', who: '', when: '',
         action: { label: 'Connect', section: 'connections' } });
@@ -95,7 +96,7 @@
   function queue(d, src) {
     src = src || {};
     var emails = emailItems(d || {}, src);
-    var byGroup = { emails: emails, fixes: fixItems(src), connections: connectionItems(src, emails) };
+    var byGroup = { emails: emails, fixes: fixItems(src), connections: connectionItems(d || {}, src, emails) };
     var groups = GROUPS.filter(function (g) { return byGroup[g[0]].length; }).map(function (g) {
       return { key: g[0], label: g[1], icon: g[2], page: g[3], count: byGroup[g[0]].length, items: byGroup[g[0]] };
     });
