@@ -171,12 +171,14 @@ function bootLab(kept = {}, search = '') {
   const element = tag => ({tag, children: [], attrs: {}, style: {}, append(...kids) { this.children.push(...kids); }, appendChild(kid) { this.children.push(kid); },
     setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(kind, run) { this['on' + kind] = run; }});
   const note = {textContent: ''};
-  const root = new Set(), frame = new Set(['is-in']), box = {getItem: key => kept[key] || null};
-  const document = {readyState: 'loading', documentElement: {classList: root}, body: {replaceChildren(...kids) { made.push(kids); }, className: '', classList: {remove: name => frame.delete(name)}}, createElement: element,
+  const root = new Set(), frame = new Set(['is-in']), box = {getItem: key => kept[key] || null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; }};
+  const document = {readyState: 'loading', documentElement: {classList: root, dataset: {}}, body: {replaceChildren(...kids) { made.push(kids); }, className: '', classList: {remove: name => frame.delete(name)}}, createElement: element,
     addEventListener(kind, run) { (heard[kind] ||= []).push(run); }, querySelector: () => note, title: 'Citebase dashboard'};
   const window = {addEventListener(kind, run) { (heard[kind] ||= []).push(run); }, __CB: {}, CB: {}, MutationObserver: class { constructor(run) { this.run = run; } observe() { this.run(); } disconnect() {} }};
   let reloads = 0;
-  vm.runInNewContext(read('boot.js'), {window, document, MutationObserver: window.MutationObserver, localStorage: box, sessionStorage: box, location: {hash: '', search, reload() { reloads++; }}, setTimeout: (run, ms) => { timers.push({run, ms}); return timers.length; }, clearTimeout() {}});
+  const context = vm.createContext({window, document, MutationObserver: window.MutationObserver, localStorage: box, sessionStorage: box, location: {hash: '', search, reload() { reloads++; }}, setTimeout: (run, ms) => { timers.push({run, ms}); return timers.length; }, clearTimeout() {}});
+  vm.runInContext(read('boot.js'), context);
+  vm.runInContext(fs.readFileSync(path.join(APP, '../appearance.js'), 'utf8'), context);
   const say = (kind, event = {}) => (heard[kind] || []).forEach(run => run(event));
   const words = node => typeof node === 'string' ? node : (node.textContent || '') + (node.children || []).map(words).join(' ');
   const find = (node, tag) => node.tag === tag ? node : (node.children || []).map(kid => find(kid, tag)).find(Boolean);
@@ -230,6 +232,11 @@ test('a slow page says so, and later offers Reload while it goes on waiting', ()
 test('somebody who was never signed in here starts without the menu, everybody else with it', () => {
   assert.deepEqual([...bootLab().frame], []);
   for (const [kept, search] of [[{'cb.frame': '1'}, ''], [{'cb.t': 'x'}, ''], [{}, '?demo=1'], [{}, '?code=1&state=2']]) assert.deepEqual([...bootLab(kept, search).frame], ['is-in']);
+  const kept = {}, lab = bootLab(kept);
+  lab.window.CitebaseFrame.remember(true);
+  assert.deepEqual(kept, {'cb.frame': '1'}, 'nothing about the person');
+  lab.window.CitebaseFrame.remember(false);
+  assert.deepEqual(kept, {});
   assert.match(read('shell.js'), /function signedOut\(\) \{\s+remember\(false\)/);
 });
 

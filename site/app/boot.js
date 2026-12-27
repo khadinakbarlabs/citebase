@@ -12,16 +12,6 @@
 
   document.documentElement.classList.add('booted');   // the sentence in index.html for a page without any script stays away
 
-  // Somebody who was not signed in before gets the page without the menu from the first moment, so the sign-in page does
-  // not jump into its place. The body is there a moment later than this script, and before anything is painted.
-  function wasHere() {
-    try { return /[?&](?:demo|code|signin)=/.test(location.search) || !!localStorage.getItem('cb.frame') || !!sessionStorage.getItem('cb.t'); } catch (_) { return true; }
-  }
-  if (!wasHere() && window.MutationObserver) {
-    var body = new MutationObserver(function () { if (document.body) { document.body.classList.remove('is-in'); body.disconnect(); } });
-    body.observe(document.documentElement, { childList: true });
-  }
-
   function started() { return !!(window.__CB && window.CB && window.CB.started); }
   function make(tag, words, name) {
     var el = document.createElement(tag);

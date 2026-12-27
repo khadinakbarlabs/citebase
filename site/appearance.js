@@ -94,3 +94,21 @@
     if (event.key === key || event.key === null) { prefs = read(); mark = readMark(); apply(); }
   });
 })();
+
+/* The dashboard page starts with its menu in place (`is-in` in app/index.html). Somebody who was not signed in in this
+   browser before gets it without the menu from the first moment, so the sign-in page does not jump into its place. The body
+   is there a moment later than this script, and before anything is painted. app/shell.js says when somebody is signed in.
+   All that is kept is a "1": no name and nothing of the sign-in. */
+(function () {
+  'use strict';
+  const key = 'cb.frame';
+  function wasHere() {
+    try { return /[?&](?:demo|code|signin)=/.test(location.search) || !!localStorage.getItem(key) || !!sessionStorage.getItem('cb.t'); } catch { return true; }
+  }
+  window.CitebaseFrame = { remember: function (yes) {
+    try { if (yes) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch { /* The page starts without the menu then. */ }
+  } };
+  if (!window.MutationObserver || wasHere()) return;
+  const body = new MutationObserver(function () { if (document.body) { document.body.classList.remove('is-in'); body.disconnect(); } });
+  body.observe(document.documentElement, { childList: true });
+})();

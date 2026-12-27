@@ -187,8 +187,8 @@
 
   // Signed out: no menu, only the brand and the look controls in a slim top bar (shell.css).
   // `shell-ready` says that the buttons of the sidebar work (see shell.css).
-  // This browser was signed in once: the next visit starts with the frame of the dashboard (boot.js).
-  function remember(yes) { try { if (yes) localStorage.setItem('cb.frame', '1'); else localStorage.removeItem('cb.frame'); } catch (_) { /* The page starts without the frame then. */ } }
+  // This browser was signed in once: the next visit starts with the frame of the dashboard (appearance.js).
+  function remember(yes) { if (window.CitebaseFrame) window.CitebaseFrame.remember(yes); }
   function signedIn() { document.body.classList.add('is-in', 'shell-ready'); if (!CB.demo) remember(true); }
   function signedOut() {
     remember(false);
