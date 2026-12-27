@@ -20,6 +20,7 @@ const wp = require('./_lib/wordpress-publish');
 const site = require('./_lib/wordpress-site');
 const signIn = require('./_lib/connect-return');
 const live = require('./_lib/live-page');
+const {notes, over} = require('./_lib/access');
 
 const CODE_COOKIE = '__Host-cbwp';
 const MAX_BODY = 600000;
@@ -116,7 +117,7 @@ module.exports = async function wordpressHandler(req, res) {
     if (!callback && (req.method !== 'POST' || !session.trustedPost(req))) return json(403, {error: 'Open your Citebase dashboard.'});
     if (callback && !visit.flow) return visit.back(visit.reason);
     // The callback comes from the customer's WordPress site, so it proves the owner with the sealed session cookie alone.
-    const access = callback ? session.googleCallbackCredential(req) : session.actorCredential(req);
+    const access = callback ? await session.googleCallbackCredential(req, res) : session.actorCredential(req);
     if (!access) return stop('signed-out', 401, {error: 'Sign in again.'});
     const body = callback ? {} : readBody(req);
     if (!body) return json(413, {error: 'This draft is too large to send.'});
@@ -144,7 +145,8 @@ module.exports = async function wordpressHandler(req, res) {
     const sends = live.records(api, base, project, 'wordpress');
     const save = value => api(record, {method: 'PUT', body: {ciphertext: crypt(key, binding, value)}});
     const notice = message => api(noticeKey, {method: 'PUT', body: message ? {message, at: new Date().toISOString()} : {}});
-    const stored = await api(record);
+    const note = notes(api, record);
+    const [stored, noted] = await Promise.all([api(record), body.action === 'status' ? note.look() : null]);
     let conn = null;
     try { conn = stored?.ciphertext ? crypt(key, binding, stored.ciphertext, true) : null; } catch { conn = null; }
     if (!conn?.password) conn = null;
@@ -178,6 +180,7 @@ module.exports = async function wordpressHandler(req, res) {
       // A reconnect makes a new password: retire the one it replaces (best effort, with its own credentials).
       if (conn && conn.uuid !== uuid) await revoke(conn.root, site.basic(conn.user, conn.password), conn.uuid);
       await notice(null);
+      await note.began();
       return null;
     };
 
@@ -247,10 +250,10 @@ module.exports = async function wordpressHandler(req, res) {
     }
 
     if (body.action === 'status') {
-      const [note, items] = await Promise.all([api(noticeKey), sends.log()]);
-      return json(200, {configured: true, connected: Boolean(conn), website: wp.siteHost(projectSite), address: site.siteBase(projectSite) || null,
+      const [told, items] = await Promise.all([api(noticeKey), sends.log()]);
+      return json(200, {configured: true, connected: Boolean(conn), ...note.view(noted, stored, Boolean(conn)), website: wp.siteHost(projectSite), address: site.siteBase(projectSite) || null,
         site: conn ? {name: conn.name, url: conn.base, user: conn.display || conn.user, matches: wp.sameSite(projectSite, conn.base)} : null,
-        notice: note?.message || null, recent: items.slice(0, 5), undo: live.undoable(items)});
+        notice: told?.message || null, recent: items.slice(0, 5), undo: live.undoable(items)});
     }
     if (body.action === 'disconnect') {
       const revoked = conn ? await revoke(conn.root, site.basic(conn.user, conn.password), conn.uuid) : false;
@@ -262,8 +265,19 @@ module.exports = async function wordpressHandler(req, res) {
     if (!conn) return json(409, {error: 'Connect WordPress first.'});
     if (!wp.sameSite(projectSite, conn.base)) return json(409, {error: 'This project’s website changed. Connect WordPress again for ' + wp.siteHost(projectSite) + '.'});
     const auth = site.basic(conn.user, conn.password);
-    const call = (method, path, params, payload) => site.json(site.route(conn.root, 'wp/v2/' + path, params), {method,
+    let answered = null;
+    const ask = (method, path, params, payload) => site.json(site.route(conn.root, 'wp/v2/' + path, params), {method,
       headers: {Authorization: auth, ...(payload ? {'Content-Type': 'application/json'} : {})}, body: payload ? JSON.stringify(payload) : undefined});
+    // WordPress saying that the password or its user is gone is the end of this access. A 401 or 403 about anything else is not.
+    const call = async (...args) => {
+      const answer = await ask(...args).catch(async error => {
+        if (!(error instanceof site.Upstream && error.status === 401 && [...WRONG_USER, ...WRONG_CODE].includes(error.code))) throw error;
+        await note.ended(stored);
+        throw Object.assign(failure(409, over('WordPress').error), {status: 409, expired: true}); // a clear no: nothing was written
+      });
+      await (answered ||= note.good());
+      return answer;
+    };
     // A write happens only while the exact connection read above is still the saved one.
     const requireActive = async () => { if ((await api(record))?.ciphertext !== stored.ciphertext) throw failure(409, 'WordPress connection changed. Review the current connection.'); };
     const gone = error => { if (error instanceof site.Upstream && [404, 410].includes(error.status)) return null; throw error; };
@@ -383,7 +397,7 @@ module.exports = async function wordpressHandler(req, res) {
     }
     return json(400, {error: 'Unknown action.'});
   } catch (error) {
-    if (!callback && error?.reply) return json(error.reply, {error: error.message});
+    if (!callback && error?.reply) return json(error.reply, {error: error.message, expired: error.expired});
     if (!callback && error instanceof live.Halt && !error.more.lost) return json(error.status, {error: error.message, ...error.more});
     // A short code only (HTTP status, WordPress error code or Node error code). Never req.url, headers, bodies or messages.
     const cause = error instanceof live.Halt ? error.cause : error;
@@ -393,7 +407,7 @@ module.exports = async function wordpressHandler(req, res) {
     if (error?.store) return json(error.status, {error: error.message, store: error.store});
     if (error instanceof live.Halt) return json(error.status, {error: error.message, ...error.more});
     if (error instanceof site.Upstream && [401, 403].includes(error.status))
-      return json(409, {error: 'WordPress refused this request. Choose Reconnect WordPress. If it keeps happening, check that your account can still edit this site.'});
+      return json(409, {error: 'WordPress refused this request. Nothing was changed. Check in WordPress that your account can still edit this site, then connect WordPress again.'});
     if (error instanceof site.Upstream && live.refused(error) && error.status !== 429) return json(409, {error: 'WordPress did not accept this. Nothing was changed.'});
     const busy = live.busy('WordPress');
     return json(busy.status, {error: busy.message});

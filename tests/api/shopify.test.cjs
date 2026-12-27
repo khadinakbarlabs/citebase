@@ -235,7 +235,8 @@ test('connect, callback, send an approved fix, draft and publish an approved art
   assert.ok(records.has('key-value-stores/store1/records/oauth.shopify.site-one.store'));
 
   const status = await post('status');
-  assert.deepEqual(status.data, {configured: true, connected: true, shop: 'my-store.myshopify.com'});
+  assert.ok(status.data.last_ok);
+  assert.deepEqual({...status.data, last_ok: null}, {last_ok: null, configured: true, connected: true, access: 'ok', shop: 'my-store.myshopify.com'});
 
   // The fix is not approved yet: not listed, and sending it is refused.
   let items = await post('items');
@@ -291,7 +292,7 @@ test('connect, callback, send an approved fix, draft and publish an approved art
   assert.equal((await post('status')).data.connected, false);
 });
 
-test('an expired access token is refreshed and the new pair saved; a refused refresh asks to reconnect', async t => {
+test('an expired access token is refreshed and the new pair saved; a refused refresh asks to sign in again', async t => {
   switchOn(); records.clear();
   const state = {calls: [], grants: [], work: [], gql: [], actions: [], expectToken: 'shp-access-2'};
   t.mock.method(global, 'fetch', shopifyFixture(state));
@@ -311,8 +312,10 @@ test('an expired access token is refreshed and the new pair saved; a refused ref
   state.refuseRefresh = true;
   const refused = await post('items');
   assert.equal(refused.statusCode, 409);
-  assert.match(refused.data.error, /Reconnect Shopify/);
-  assert.equal((await post('status')).data.connected, false);
+  assert.match(refused.data.error, /Shopify sign-in ended\. .*Sign in again/);
+  assert.equal(refused.data.expired, true);
+  const {connected, access, shop} = (await post('status')).data;
+  assert.deepEqual([connected, access, shop], [true, 'ended', 'my-store.myshopify.com'], 'the store name stays for the way back');
 });
 
 test('connecting needs a restricted project store', async t => {

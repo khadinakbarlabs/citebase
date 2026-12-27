@@ -32,6 +32,8 @@
     var q = String(query || '').trim().toLowerCase();
     return q ? list.filter(function (r) { return r.label.toLowerCase().indexOf(q) >= 0; }) : list;
   }
+  // Not everything the account holds was looked at, or more than the list can show: a name is then looked up at the service.
+  function partly(found) { return Boolean(found && (found.unseen > 0 || found.total > rows(found).length)); }
   function emptyLine(account, noun, website) { return 'This ' + account + ' has no ' + noun + ' for ' + (website || 'this website') + '.'; }
 
   // What stops, and whether the app stays allowed on the provider's side. Each line matches what the server route does.
@@ -66,11 +68,19 @@
     return { name: a[0], title: 'Disconnect ' + a[0] + '?', stops: a[1], provider: KEEPS[a[2]], logo: a[3] || app,
       scope: 'Only this project is affected.' };
   }
-  // The card line for a sign-in that ran out, or null when the trouble is something else.
-  function trouble(state, provider) {
-    if (!state || !state.expired) return null;
-    return { tone: 'action', label: 'Needs action', detail: 'Your ' + provider + ' sign-in ended. Sign in again.' };
+  // The service itself ended the access: found just now (expired) or on an earlier call (access, kept by the server).
+  function over(state) { return Boolean(state && (state.expired || state.access === 'ended')); }
+  // The card line for access that ended, or null when the trouble is something else. why: another first sentence.
+  function trouble(state, provider, why) {
+    if (!over(state)) return null;
+    return { tone: 'action', label: 'Needs action', detail: (why || 'Your ' + provider + ' sign-in ended.') + ' Sign in again.' +
+      (state.last_ok ? ' It last worked on ' + CB.day(state.last_ok) + '.' : '') };
   }
+  // A press, a window or an import that starts by itself can be the first to hear that the access ended. The card on
+  // Connections then turns at once, wherever the call came from: ended() is called by each app's own server call.
+  var cards = {};
+  function whenEnded(app, project, draw) { cards[app + ' ' + project] = draw; }
+  function ended(app, project) { if (CB.report) CB.report('ended'); if (cards[app + ' ' + project]) cards[app + ' ' + project](); }
 
   /* ---------- back from the provider's sign-in ---------- */
   // This tab's own notes: which app and project it left for, never a secret. With storage off the cards still show their buttons.
@@ -212,7 +222,8 @@
     }
     draw('');
     var box = h('div', { class: 'cs-box' });
-    if (all.length >= SEARCH_FROM) {
+    if (opts.ask) box.appendChild(opts.ask);
+    else if (all.length >= SEARCH_FROM) {
       var find = h('input', { type: 'search', 'aria-label': 'Search ' + (opts.nouns || 'the list'), placeholder: 'Search', autocomplete: 'off' });
       find.addEventListener('input', function () { draw(find.value); });
       box.appendChild(h('div', { class: 'field cs-search' }, find));
@@ -222,13 +233,13 @@
   }
 
   // opts: app (logo id), title, noun, nouns, account ('Google account'), load() -> found, save(id), current,
-  // found (already loaded), help(found) -> lines, switchAccount(), onSaved(row), plain (no "Matches your site" tag), steps.
+  // found (already loaded), find(words) -> found (looks a name up at the service), help(found) -> lines, switchAccount(), onSaved(row), plain (no "Matches your site" tag), steps.
   function choose(opts) {
     var h = CB.h, noun = opts.noun || 'site', body = h('div', { class: 'cs-pick' }), home = homeOf();
     var error = h('p', { class: 'form-err', role: 'alert' });
     var use = h('button', { type: 'button', class: 'btn', text: 'Use this ' + noun, disabled: true });
     var dialog = CB.flows.dialog(opts.title, body, [{ label: 'Cancel', ghost: true }], { wide: true });
-    var state = { picked: null }, all = [];
+    var state = { picked: null }, all = [], words = '';
     dialog.foot.appendChild(use);
     function act(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
@@ -254,22 +265,33 @@
       var current = matches.filter(function (r) { return r.id === opts.current; })[0];
       state.picked = current ? current.id : matches.length === 1 ? matches[0].id : null;
       head(2); use.hidden = !matches.length; use.disabled = !state.picked; error.textContent = '';
+      var look = opts.find && (words || partly(found)) ? finder() : null;
       if (!matches.length) {
-        var lines = opts.help ? opts.help(found) : [];
-        body.append(h('p', { class: 'cs-empty', text: emptyLine(opts.account || 'account', noun, found.website) }),
+        var lines = opts.help && !found.unseen ? opts.help(found) : [];
+        body.append(h('p', { class: 'cs-empty', text: words ? 'Nothing called \u201c' + words + '\u201d is for ' + (found.website || 'this website') + '.'
+          : found.unseen ? 'Citebase looked at ' + found.checked + ' of ' + found.total + ' ' + (opts.nouns || 'entries') + ' and did not find ' + (found.website || 'this website') + ' yet. Search for its name.'
+            : emptyLine(opts.account || 'account', noun, found.website) }),
           lines.length ? h('details', { class: 'cs-help' }, h('summary', { text: 'How to fix this' }), lines.map(function (t) { return h('p', { text: t }); })) : '',
           h('div', { class: 'actions' }, opts.switchAccount ? act('Use another account', swap) : '', act('Check again', start, true)));
-        if (all.length) body.append(listOf(all, state, opts));
+        if (look || all.length) body.append(listOf(all, state, Object.assign({}, opts, { ask: look })));
         return;
       }
       body.append(h('p', { class: 'cs-for', text: 'For ' + (found.website || 'this website') }),
-        listOf(all, state, Object.assign({}, opts, { onPick: function () { use.disabled = false; error.textContent = ''; } })), error,
+        listOf(all, state, Object.assign({}, opts, { ask: look, onPick: function () { use.disabled = false; error.textContent = ''; } })), error,
         opts.switchAccount ? h('button', { type: 'button', class: 'btn link', text: 'Use another account', onclick: swap }) : '');
     }
     async function start() {
       head(2); use.hidden = true;
       body.append(h('p', { class: 'cs-empty', role: 'status', text: 'Loading…' }));
-      try { show(await opts.load()); } catch (e) { fail(e); }
+      try { show(await (words ? opts.find(words) : opts.load())); } catch (e) { fail(e); }
+    }
+    // An empty box looks through all of them again, as at the start.
+    function finder() {
+      var box = h('input', { type: 'search', 'aria-label': 'Search ' + (opts.nouns || 'the list'), placeholder: 'Search by name', autocomplete: 'off', maxlength: '100' });
+      box.value = words;
+      function go() { words = box.value.trim(); return start(); }
+      box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      return h('div', { class: 'field cs-search cs-find' }, box, act('Search', go, true));
     }
     use.addEventListener('click', async function () {
       var row = all.filter(function (r) { return r.match && r.id === state.picked; })[0];
@@ -340,7 +362,7 @@
   }
 
   CB.connectSteps = { STEPS: STEPS, MATCH: MATCH, rows: rows, single: single, search: search, emptyLine: emptyLine,
-    disconnectCopy: disconnectCopy, trouble: trouble, leave: leave, arrived: arrived, here: here,
+    disconnectCopy: disconnectCopy, trouble: trouble, over: over, whenEnded: whenEnded, ended: ended, leave: leave, arrived: arrived, here: here,
     problem: problem, sentence: sentence, start: start, indicator: indicator,
     choose: choose, afterSignIn: afterSignIn, picked: picked, confirmDisconnect: confirmDisconnect, practice: practice };
 })();

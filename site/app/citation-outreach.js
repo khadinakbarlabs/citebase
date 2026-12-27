@@ -40,8 +40,8 @@
       const controls = h('div',{class:'send-act',role:'status'});
       main.replaceChildren(preview,controls);
       function accepted(result, provider) {
-        const lines = [h('p',{text:(provider || 'Your email account') + ' accepted this message. Message ID ' + result.messageId +
-          (result.receiptSaved === false ? '. Save this ID because the project receipt could not be stored.' : '.')})];
+        const lines = [h('p',{text:(provider || 'Your email account') + ' accepted this message.' +
+          (result.receiptSaved === false ? ' Message ID ' + result.messageId + '. Save this ID because the project receipt could not be stored.' : '')})];
         if (result.recorded === false) lines.push(h('p',{text:'The email went out, but it is not marked Sent here yet.'}),
           action('Mark it as sent',async () => {
             const state = await call('outreach_status',selector);

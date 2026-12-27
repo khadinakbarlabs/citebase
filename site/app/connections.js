@@ -11,9 +11,11 @@
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: noun === 'location' ? 'Google Business Profile is not switched on for this Citebase website yet.'
         : 'Google connections are not switched on for this Citebase website yet.' };
-    if (state.error) return (CB.connectSteps && CB.connectSteps.trouble(state, 'Google')) || CB.connectionTrouble(state, 'Reconnect');
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Google');
+    if (over) return over;
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect to import a read-only report of the last 28 days.' };
-    if (!state.property) return { tone: 'action', label: 'Needs action',
+    if (!state.property) return { tone: 'action', label: 'Needs action', signedIn: true,
       detail: 'Signed in to Google. Choose ' + noun + ' to pick the one that matches this website.' };
     var last = state.last_import;
     return { tone: 'good', label: 'Connected', account: (last && last.summary && last.summary.name) || state.property_label || state.property,
@@ -25,6 +27,8 @@
     if (!state) return CHECKING;
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Gmail sending is not switched on for this Citebase website yet.' };
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Google');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect Gmail to send outreach emails you approve, from your own address.' };
     return { tone: 'good', label: 'Connected', detail: 'Ready to send outreach emails you approve. Nothing is sent without your OK.' };
@@ -50,12 +54,13 @@
   }
   function summary(tones) {
     var count = function (t) { return tones.filter(function (x) { return x === t; }).length; };
-    var good = count('good'), action = count('action'), off = count('off'), checking = count('checking');
-    if (!good && !action && !checking) return count('unread') ? '' : 'Nothing connected yet';
+    var good = count('good'), action = count('action'), off = count('off'), checking = count('checking'), unread = count('unread');
+    if (!good && !action && !checking && !unread) return 'Nothing connected yet';
     var parts = good ? [good + ' ready'] : [];
     if (action) parts.push(action + (action === 1 ? ' needs action' : ' need action'));
     if (checking) parts.push('checking the rest…');
     else if (off) parts.push(off + ' not set up');
+    if (unread) parts.push(unread + ' not checked');
     return parts.join(' · ');
   }
 
@@ -170,10 +175,12 @@
           // A press on this card is answered on this card: the line at the top of the page can be out of sight.
           if (asked === opts.key || (entry.tone !== 'checking' && entry.tone !== 'unread')) s = Object.assign({}, s, { detail: s.store, retry: function () { asked = opts.key; checkAgain(); } });
         }
-        else if (s.tone === 'unread' && !s.retry) s = Object.assign({ retry: checkAgain }, s);
+        if (s.tone === 'unread' && entry.tone !== 'unread' && CB.report) CB.report('unread');
+        if (!s.store && s.tone === 'unread' && !s.retry) s = Object.assign({ retry: checkAgain }, s);
         if (asked === opts.key && !s.store && s.tone !== 'checking') asked = null; // it had its answer: a later visit says it at the top again
         // Connected after all, without leaving the page (WordPress with a code): the old news goes.
-        if (entry.told && s.tone === 'good' && (entry.tone === 'off' || entry.tone === 'action')) { entry.told.remove(); entry.told = null; cameBack = null; }
+        // An old or used sign-in link beside an app that is signed in is old news too.
+        if (entry.told && ((s.tone === 'good' && (entry.tone === 'off' || entry.tone === 'action')) || (entry.oldLink && (s.tone === 'good' || s.signedIn)))) { entry.told.remove(); entry.told = null; cameBack = null; }
         // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.
         entry.tone = s.label === 'Not used yet' ? 'idle' : s.tone; node.dataset.tone = s.tone;
         badge.setAttribute('aria-label', s.label); badge.title = s.label;
@@ -312,6 +319,7 @@
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
     var problem = live ? returned(slug) : null, told = problem && cards.find(function (c) { return c.key === problem.card; });
+    if (told) told.oldLink = problem.word === 'expired';
     if (told) told.tell(CB.connectSteps.sentence(problem), function () { return startAgain(problem, slug); });
     else if (problem) { cameBack = null; CB.toast(CB.connectSteps.sentence(problem), true); }
     landOnCard(body);
@@ -336,7 +344,7 @@
   // Gmail sending: status, connect and disconnect through CB.googleUI.gmail.
   function gmailActions(card, slug) {
     var h = CB.h, mail = CB.googleUI.gmail, actions = h('div', { class: 'actions' });
-    var active = function () { return actions.isConnected; };
+    var active = function () { return actions.isConnected; }, known = {};
     card.slot.appendChild(actions);
     card.set(gmailStatus(null));
     function button(text, run, ghost) {
@@ -344,24 +352,27 @@
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn' }, mark, h('span', { text: text }));
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(gmailStatus({ error: e.message, store: e.store })); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { if (!e.expired) card.set(gmailStatus({ error: e.message, store: e.store })); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       var state;
       try { state = await mail.status(slug); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      if (!active()) return;
+      if (active()) draw(state);
+    }
+    function draw(state) {
+      known = state;
       card.set(gmailStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;
-      var connect = function () { return mail.connect(slug, active, 'connections'); };
-      // Google does not tell when a sign-in ended, so the way to renew it is always here.
-      if (state.connected) button('Reconnect Gmail', connect, true);
+      var over = CB.connectSteps.over(state), connect = function () { return mail.connect(slug, active, 'connections'); };
+      if (state.connected) button(over ? 'Sign in again' : 'Reconnect Gmail', connect, !over);
       if (state.connected) button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('gmail', async function () { await mail.disconnect(slug); await load(); });
       }, true);
       else button(state.error ? 'Reconnect Gmail' : 'Connect Gmail', connect);
     }
+    CB.connectSteps.whenEnded('gmail', slug, function () { if (active()) draw(Object.assign({}, known, { access: 'ended' })); });
     load();
   }
 

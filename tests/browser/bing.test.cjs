@@ -164,7 +164,8 @@ test('One Bing sign-in per project: state, binding, encrypted token, site choice
   assert.doesNotMatch(JSON.stringify([...records]), /fixture-refresh/);
 
   const status = (await post('status')).data;
-  assert.deepEqual(status, {configured: true, connected: true, site: null, last_import: null});
+  assert.ok(status.last_ok);
+  assert.deepEqual({...status, last_ok: null}, {configured: true, connected: true, access: 'ok', last_ok: null, site: null, last_import: null});
   const sites = (await post('sites')).data;
   assert.deepEqual(sites.choices, [{id: 'https://www.example.com/', label: 'https://www.example.com/'}]);
   assert.deepEqual(sites.others, ['http://example.com/blog/', 'https://unrelated.test/'], 'A sub-folder does not cover the whole site');
@@ -194,7 +195,7 @@ test('One Bing sign-in per project: state, binding, encrypted token, site choice
   assert.equal((await post('report')).data.report.end_date, synced.endDate);
 
   assert.equal((await post('disconnect')).data.disconnected, true);
-  assert.deepEqual((await post('status')).data, {configured: true, connected: false, site: null, last_import: null});
+  assert.deepEqual((await post('status')).data, {configured: true, connected: false, access: 'unknown', last_ok: null, site: null, last_import: null});
   assert.equal((await post('sync')).statusCode, 409);
 });
 
@@ -230,7 +231,7 @@ test('A Bing sign-in that ended says so instead of a general error', async t => 
   for (const action of ['sites', 'select', 'sync']) {
     const gone = await post(action, {site: 'https://www.example.com/'});
     assert.equal(gone.statusCode, 409);
-    assert.deepEqual(gone.data, {error: 'Your Bing sign-in ended. Sign in again.', expired: true});
+    assert.deepEqual(gone.data, {error: 'Your Bing sign-in ended. Open Connections and choose Sign in again.', expired: true});
   }
   assert.equal((await post('status')).data.connected, true, 'the status check does not call Bing');
 });

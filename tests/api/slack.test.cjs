@@ -93,7 +93,8 @@ test('install stores only a sealed webhook, then test, flush with dedupe, and di
  const saved=JSON.stringify([...records]);
  assert.doesNotMatch(saved,/fixtureSECRET|xoxb-not-kept/,'webhook and token never stored in the clear');
  const status=await post('status');
- assert.deepEqual({...status.data,last_sent:null},{configured:true,connected:true,channel:'#seo',team:'Acme',needs_reconnect:false,last_sent:null});
+ assert.ok(status.data.last_ok);
+ assert.deepEqual({...status.data,last_sent:null,last_ok:null},{configured:true,connected:true,access:'ok',last_ok:null,channel:'#seo',team:'Acme',needs_reconnect:false,last_sent:null});
  assert.doesNotMatch(JSON.stringify(status.data),/hooks\.slack\.com/,'browser never sees the webhook');
 
  assert.equal((await post('test')).data.sent,true);

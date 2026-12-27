@@ -9,9 +9,11 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Webflow connections are not switched on for this Citebase website yet.' };
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Webflow');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect Webflow');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect Webflow to send the fixes and articles you approve to your site.' };
-    if (!state.site) return { tone: 'action', label: 'Needs action', detail: 'Signed in to Webflow. Choose site to pick the one that uses this website address.' };
+    if (!state.site) return { tone: 'action', label: 'Needs action', signedIn: true, detail: 'Signed in to Webflow. Choose site to pick the one that uses this website address.' };
     var last = state.log && state.log[0];
     return { tone: 'good', label: 'Connected', account: state.site,
       sync: last ? 'Last send ' + CB.day(last.on) + ' · ' + last.text : 'Nothing sent yet.',
@@ -30,7 +32,8 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json().catch(function () { return {}; });
-    if (!response.ok && !(action === 'status' && data.configured === false)) throw Object.assign(Error(data.error || 'Webflow is unavailable.'), { store: data.store, data: data });
+    if (data.expired && action !== 'status' && CB.connectSteps) { delete cached[project]; CB.connectSteps.ended('webflow', project); }
+    if (!response.ok && !(action === 'status' && data.configured === false)) throw Object.assign(Error(data.error || 'Webflow is unavailable.'), { store: data.store, data: data, expired: data.expired === true });
     return data;
   }
   var cached = {};
@@ -208,8 +211,8 @@
     var note = h('p', { class: 'cs-note', 'aria-live': 'polite' });
     card.slot.append(picker, note, actions);
     card.set(webflowStatus(null));
-    var active = function () { return actions.isConnected; };
-    var fail = function (message, e) { card.set(webflowStatus({ error: message, store: e.store })); };
+    var active = function () { return actions.isConnected; }, known = {};
+    var fail = function (message, e) { if (!e.expired) card.set(webflowStatus({ error: message, store: e.store })); };
     var S = CB.connectSteps;
     // The shared chooser: every Webflow site the account holds, with only the one on this website open to pick.
     function choosing(kind, extra) {
@@ -232,13 +235,17 @@
     }
     async function load(fresh) {
       var state = await status(project, fresh);
-      if (!active()) return;
+      if (active()) await draw(state);
+    }
+    async function draw(state) {
+      known = state;
       card.set(webflowStatus(state)); actions.replaceChildren(); picker.replaceChildren(); note.textContent = '';
       if (state.configured === false) return;
       if (!state.connected) { S.arrived('webflow', project); actions.append(button(state.error ? 'Reconnect Webflow' : 'Connect Webflow', connect, false, fail)); return; }
       var disconnect = button('Disconnect', function () {
         S.confirmDisconnect('webflow', async function () { await call(project, 'disconnect'); await load(true); });
       }, true, fail);
+      if (S.over(state)) { actions.append(button('Sign in again', connect, false, fail), disconnect); return; }
       if (!state.site) {
         picker.append(S.indicator(2));
         actions.append(button('Choose site', function () { choose('site'); }, false, fail), disconnect);
@@ -254,6 +261,7 @@
         button(state.collection ? 'Change blog collection' : 'Choose blog collection', function () { choose('collection'); }, true, fail),
         button('Reconnect Webflow', connect, true, fail), disconnect);
     }
+    S.whenEnded('webflow', project, function () { if (active()) draw(Object.assign({}, known, { access: 'ended' })); });
     load().catch(function (e) { fail(e.message, e); });
   }
 

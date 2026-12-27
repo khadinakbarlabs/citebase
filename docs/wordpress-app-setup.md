@@ -61,7 +61,7 @@ sends an address on another website, and the normal approval sends Citebase's re
 connected, and nothing harmful happened.
 
 For these sites the WordPress card and the Connect box have a second link:
-**Blocked by your host? Connect with a code instead**. The customer:
+**Blocked? Use a code**. The customer:
 
 1. Clicks that link, checks the site address and clicks **Next**.
 2. Clicks **Open the approval page**. Their WordPress site opens the same **Authorize Application** screen in a
@@ -110,7 +110,7 @@ and **Disconnect** removes it from the site in the same way.
 ## If something goes wrong
 
 - **A blank "Forbidden" page after clicking Yes, I approve**: the web host's firewall blocked it. Go back to
-  Citebase and use **Blocked by your host? Connect with a code instead**.
+  Citebase and use **Blocked? Use a code**.
 - **"That password does not match"** or **"WordPress has no user"**: the code was not copied whole, or the
   username is not the one that approved. WordPress only shows a new password once, so if it is lost, start again
   from **Connect with a code**.

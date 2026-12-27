@@ -602,9 +602,9 @@ test('Connections: replies that cannot be read say so with a retry, never "not u
   assert.equal(failed().attrs.role, 'alert');
   assert.match(failed().textContent, /^Couldn\u2019t load your replies\./);
   assert.equal(all(card).find(n => n.attrs.class === 'cn-more').hidden, false, 'the line shows without opening the card');
-  // An unread card is not counted as "not set up": nobody knows yet.
+  // An unread card is not counted as "not set up": nobody knows yet, and the line says so.
   const others = all(body).filter(n => n.attrs['data-connection'] && n !== card && n.dataset.tone === 'off').length;
-  assert.equal(total(), '1 ready \u00b7 ' + others + ' not set up');
+  assert.equal(total(), '1 ready \u00b7 ' + others + ' not set up \u00b7 1 not checked');
 
   down = false;
   await byText(card, 'Try again').fire('click');
@@ -619,7 +619,7 @@ test('Connections: a project store that cannot be opened is said once at the top
   const {CB} = load(() => ({prospects: []}));
   let store = 'refused', drawn = 0;
   Object.assign(CB, require('./browser/_plain_words.cjs'), {hasProjectWork: true, journey: {icon: () => new El('svg')}, logo: null,
-    connectSteps: {here() {}, problem: () => null, trouble: () => null},
+    connectSteps: {here() {}, problem: () => null, trouble: () => null, over: () => false, whenEnded() {}},
     googleUI: {panel: (slug, opts) => { opts.onState({error: SAYS, store, unchecked: true}); return new El('div'); },
       gmail: {status: async () => { if (store) throw Object.assign(Error(SAYS), {store}); return {configured: true, connected: true, account: 'me@shop.example'}; }}}});
   Object.defineProperty(El.prototype, 'isConnected', {value: true, configurable: true});

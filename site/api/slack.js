@@ -46,7 +46,7 @@ module.exports=async function(req,res){
  try{
   if(!callback&&(req.method!=='POST'||!trustedPost(req)))return json(403,{error:'Open your Citebase dashboard.'});
   if(callback&&!visit.flow)return visit.back(visit.reason);
-  const access=callback?googleCallbackCredential(req):actorCredential(req);
+  const access=callback?await googleCallbackCredential(req,res):actorCredential(req);
   if(!access)return stop('signed-out',401,{error:'Sign in again.'});
   if(!callback&&Number(req.headers['content-length'])>16384)return json(413,{error:'Request too large.'});
   const body=callback?{}:typeof req.body==='string'?JSON.parse(req.body):req.body||{};
@@ -98,7 +98,8 @@ module.exports=async function(req,res){
   if(body.action==='status'){
    const s=await readState();
    return json(200,{configured:true,connected:!!conn?.url,channel:conn?.channel||null,team:conn?.team||null,
-    needs_reconnect:!!(conn?.url&&s.broken),last_sent:s.last_sent||null});
+    needs_reconnect:!!(conn?.url&&s.broken),access:!conn?.url?'unknown':s.broken?'ended':'ok',
+    last_ok:conn?.url?[s.last_sent,conn.connected_at].filter(Boolean).sort().pop()||null:null,last_sent:s.last_sent||null});
   }
   if(body.action==='disconnect'){
    await save(null);
@@ -108,7 +109,7 @@ module.exports=async function(req,res){
   }
   if(!conn?.url)return json(body.action==='flush'?200:409,{connected:false,sent:0,error:'Connect Slack first.'});
   const now=Date.now();
-  const markGone=async s=>{await writeState({...s,broken:true});return json(409,{error:'Slack no longer accepts messages for this channel. Choose Reconnect Slack.'});};
+  const markGone=async s=>{await writeState({...s,broken:true});return json(409,{error:'Slack no longer accepts messages for this channel. Open Connections and choose Sign in again.',expired:true});};
   if(body.action==='test'){
    const s=await readState();
    if(!slack.canTest(s,now))return json(429,{error:'Please wait a minute before sending another test message.'});

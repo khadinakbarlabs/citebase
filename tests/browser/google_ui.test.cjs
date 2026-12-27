@@ -179,9 +179,10 @@ test('a failed step offers Retry and Reconnect; an ended sign-in offers Sign in 
  assert.deepEqual(buttons().slice(-2),['Retry','Reconnect']);
  await click('Retry');
  assert.deepEqual(buttons(),['Import 28 days','Check indexing','Change','Disconnect'],'Retry checks again and clears the trouble');
- replies.sync={refused:{error:'Your Google sign-in ended. Sign in again.',expired:true}};
+ replies.sync={refused:{error:'Your Google sign-in ended. Open Connections and choose Sign in again.',expired:true}};
  await click('Import 28 days');
- assert.equal(seen.at(-1).expired,true);
+ assert.equal(seen.at(-1).access,'ended');
+ assert.equal(seen.at(-1).property,'sc-domain:a.example','what is known about the connection stays');
  assert.deepEqual(buttons(),['Sign in again','Disconnect'],'only what still works, the way back first');
  await click('Sign in again');
  assert.equal(calls.at(-1).action,'connect');assert.deepEqual(asked.went,['https://accounts.google.com/x']);

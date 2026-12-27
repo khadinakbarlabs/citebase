@@ -11,6 +11,7 @@ const replies=require('./_lib/outlook-replies');
 const mail=require('./_lib/mail-send');
 const {savedKeys}=require('./_lib/google-months');
 const signIn=require('./_lib/connect-return');
+const {notes,isRefusal,codeOf,over}=require('./_lib/access');
 const SERVICES={
  // Microsoft lets an app make a message, and take its own unsent one away again, only with Mail.ReadWrite. It includes reading.
  outlook:{scope:'offline_access Mail.Send Mail.ReadWrite User.Read',need:['Mail.Send','Mail.ReadWrite'],back:'/outreach'}
@@ -28,10 +29,10 @@ function crypt(key,binding,value,open=false){
  return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64url');
 }
 async function request(url,options){
- const {timeout,readError,...init}=options||{};
+ const {timeout,readError,readCode,...init}=options||{};
  const res=await fetch(url,{...init,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeout||20000)});
  // A Citebase rule that says no (400) carries its own sentence for the person.
- if(!res.ok&&!(readError&&res.status===400)){await res.body?.cancel();throw Object.assign(Error('Upstream unavailable'),{status:res.status});}
+ if(!res.ok&&!(readError&&res.status===400)){const code=readCode?await codeOf(res):await res.body?.cancel();throw Object.assign(Error('Upstream unavailable'),{status:res.status,code});}
  const chunks=[];let size=0;
  for await(const chunk of res.body){size+=chunk.byteLength;if(size>4*1024*1024)throw Error('Reply too large');chunks.push(chunk);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -63,7 +64,7 @@ module.exports=async function(req,res){
  try{
   if(!callback&&(req.method!=='POST'||!trustedPost(req)))return json(403,{error:'Open your Citebase dashboard.'});
   if(callback&&!visit.flow)return visit.back(visit.reason);
-  const access=callback?googleCallbackCredential(req):actorCredential(req);
+  const access=callback?await googleCallbackCredential(req,res):actorCredential(req);
   if(!access)return stop('signed-out',401,{error:'Sign in again.'});
   if(!callback&&(Number(req.headers['content-length'])>262144||Buffer.byteLength(typeof req.body==='string'?req.body:JSON.stringify(req.body||{}))>262144))return json(413,{error:'Request too large.'});
   const body=callback?{}:typeof req.body==='string'?JSON.parse(req.body):req.body||{};
@@ -81,7 +82,8 @@ module.exports=async function(req,res){
   const base='key-value-stores/'+store.id+'/records/';
   const binding=store.id+'|'+project+'|microsoft.'+service;
   const record=base+'oauth.microsoft.'+project+'.'+service;
-  const grant=params=>request(LOGIN+'token',{method:'POST',body:new URLSearchParams({client_id,client_secret,scope:svc.scope,...params})});
+  const note=notes(api,record);
+  const grant=params=>request(LOGIN+'token',{method:'POST',readCode:true,body:new URLSearchParams({client_id,client_secret,scope:svc.scope,...params})});
   const save=async value=>{const ciphertext=crypt(key,binding,value);await api(record,{method:'PUT',body:{ciphertext}});return ciphertext;};
   if(callback){
    if(binding!==flow.binding)return visit.back('account');
@@ -91,6 +93,7 @@ module.exports=async function(req,res){
    const me=await request('https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName',{headers:{Authorization:'Bearer '+reply.access_token}}).catch(signIn.fromProvider);
    const address=[me?.mail,me?.userPrincipalName].find(a=>typeof a==='string'&&ADDRESS.test(a))||null;
    await save({refresh:reply.refresh_token,address});
+   await note.began();
    res.statusCode=303;res.setHeader('Location',redirect.origin+'/app/#/p/'+project+(flow.back==='connections'?'/connections':svc.back));return res.end();
   }
   if(body.action==='connect'){
@@ -101,10 +104,10 @@ module.exports=async function(req,res){
     code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
    return json(200,{url:LOGIN+'authorize?'+params});
   }
-  const stored=await api(record);
+  const [stored,noted]=await Promise.all([api(record),body.action==='status'?note.look():null]);
   let conn=null;try{conn=stored?.ciphertext?crypt(key,binding,stored.ciphertext,true):null;}catch{conn=null;}
   let current=stored?.ciphertext||null;
-  if(body.action==='status')return json(200,{configured:true,connected:!!conn?.refresh,account:conn?.refresh?conn.address||null:null});
+  if(body.action==='status')return json(200,{configured:true,connected:!!conn?.refresh,...note.view(noted,stored,!!conn?.refresh),account:conn?.refresh?conn.address||null:null});
   if(body.action==='disconnect'){await save({});return json(200,{disconnected:true,microsoftPermissionRevoked:false});}
   if(!conn?.refresh)return json(409,{error:'Connect your Microsoft account.'});
   // Every action re-checks that the saved connection is still the one this request started with.
@@ -115,15 +118,17 @@ module.exports=async function(req,res){
   try{token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh});}
   catch(error){
    // Only 400 and 401 are Microsoft's own no to this sign-in. Anything else is Microsoft being slow, busy or down.
-   if(error?.status!==400&&error?.status!==401)return json(503,{error:NOT_ANSWERING});
+   if(!isRefusal(error))return json(503,{error:NOT_ANSWERING});
    token=null;
   }
-  if(!token?.access_token)return json(409,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.',expired:true});
+  if(token&&!token.access_token)return json(503,{error:NOT_ANSWERING});
+  if(!token){await note.ended(stored);return json(409,over('Microsoft'));}
   if(token.refresh_token&&token.refresh_token!==conn.refresh){
    await requireActive();
    conn={...conn,refresh:token.refresh_token};
    current=await save(conn);
   }
+  await note.good();
   const graph=outlook.client(token.access_token);
   const credential='Bearer '+access;
   const work=async(operation,data)=>{
@@ -160,7 +165,7 @@ module.exports=async function(req,res){
      read:name=>api(base+name),write:(name,value)=>api(base+name,{method:'PUT',body:value})}));
    }catch(error){
     if(error?.code==='GRANT_CHANGED'||error?.userMessage)return json(409,{error:error.message});
-    if(error?.status===401)return json(409,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.',expired:true});
+    if(error?.status===401){await note.ended({ciphertext:current});return json(409,over('Microsoft'));}
     if(error?.status===403)return json(403,{error:'Outlook does not let Citebase read replies. Connect Outlook again and allow it.'});
     return json(503,{error:NOT_ANSWERING});
    }

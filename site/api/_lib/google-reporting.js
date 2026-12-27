@@ -32,7 +32,7 @@ const MAX_OTHERS=5;
 // The picker lists what else the account holds, never selectable: names only, no ids.
 const MAX_REST=100;
 function website(site){const url=siteUrl(site);return url.host+pathOf(url);}
-async function scan(service,api,site){
+async function scan(service,api,site,more){
  if(service==='gsc'){
   const data=await api('https://www.googleapis.com/webmasters/v3/sites');
   const entries=data.siteEntry||[];
@@ -47,35 +47,7 @@ async function scan(service,api,site){
    rest:[...matching.filter(p=>p.permissionLevel==='siteUnverifiedUser').map(p=>({label:p.siteUrl,why:'unverified'})),
     ...entries.filter(p=>!covers(p.siteUrl,site)&&p.permissionLevel!=='siteUnverifiedUser').map(p=>({label:p.siteUrl,why:'other'}))].slice(0,MAX_REST)};
  }
- const others=new Set(),rest=[];
- const list=[]; let cursor='', inspected=0, pages=0;
- do{
-  if(++pages>100)throw Error('Account list too large');
-  const data=await api('https://analyticsadmin.googleapis.com/v1beta/accountSummaries?'+new URLSearchParams({pageSize:'200',pageToken:cursor}));
-  for(const account of data.accountSummaries||[])for(const p of account.propertySummaries||[]){
-   if(++inspected>200)throw Error('Too many accessible properties');
-   if(!/^properties\/\d+$/.test(p.property))continue;
-   const streams=[];
-   let page='',streamPages=0;
-   do{
-    if(++streamPages>100)throw Error('Stream list too large');
-    const reply=await api('https://analyticsadmin.googleapis.com/v1beta/'+p.property+'/dataStreams?'+new URLSearchParams({pageSize:'200',pageToken:page}));
-    for(const stream of reply.dataStreams||[]){
-     const parts=(stream.name||'').split('/dataStreams/');
-     if(parts[0]!==p.property||!/^\d+$/.test(parts[1])||stream.type!=='WEB_DATA_STREAM')continue;
-     const uri=stream.webStreamData?.defaultUri;
-     if(uri && covers(uri,site))streams.push(parts[1]);
-     else if(uri && others.size<MAX_OTHERS)others.add(uri);
-    }
-    page=reply.nextPageToken;
-   }while(page);
-   if(streams.length)list.push({id:p.property,label:p.displayName+' ('+p.property+')',streams});
-   else if(rest.length<MAX_REST)rest.push({label:String(p.displayName||p.property).slice(0,200),why:'other'});
-  }
-  cursor=data.nextPageToken;
-  if(cursor && list.length>5000)throw Error('Property list too large');
- }while(cursor);
- return {website:website(site),checked:inspected,choices:list,unverified:[],others:[...others],rest};
+ return require('./google-analytics').scan(api,site,more);
 }
 async function properties(service,api,site){return (await scan(service,api,site)).choices;}
 // Search Console: one 28-day window plus the equal window before it, each split by
@@ -159,4 +131,4 @@ async function report(service,id,api,site,streams){
  const observations=rows.map(r=>({source:r.dimensionValues[0].value,sessions:Number(r.metricValues[0].value)}));
  return {startDate,endDate,count:rows.length,observations,measure:'Sessions by source on '+host};
 }
-module.exports={scopes,covers,scan,properties,report,pageFilter};
+module.exports={scopes,covers,siteUrl,bareHost,website,scan,properties,report,pageFilter};
