@@ -15,7 +15,7 @@ Operation = Literal[
     "onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update", "seo_plan", "research_get", "research_plan", "research_import",
     "citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim", "outreach_finish", "outreach_status",
     "outreach_release", "outreach_undo", "contact_confirm", "reply_decide",
-    "sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save", "plays_plan", "plays_import",
+    "sources_list", "outreach_queue", "waiting_counts", "outreach_settings", "link_check", "dnc_save", "plays_plan", "plays_import",
     "people_plan", "people_list", "people_message",
     "brief_get", "brief_save", "page_inspect", "actions_list", "action_save", "action_recheck",
     "opportunities_list", "changes_list", "runs_list", "offers_list", "offer_dismiss", "offer_measure_record",
@@ -39,6 +39,7 @@ MODULES = {
     "work_citation_outreach": {"citation_contact", "citation_prospect_save", "outreach_prepare", "outreach_claim",
                                "outreach_finish", "outreach_status", "outreach_release"},
     "work_offpage": {"sources_list", "outreach_queue", "outreach_settings", "link_check", "dnc_save"},
+    "work_waiting": {"waiting_counts"},
     "work_plays": {"plays_plan", "plays_import"},
     "work_people": {"people_plan", "people_list", "people_message"},
     "work_focus": {"project_focus"},
@@ -71,7 +72,7 @@ class WorkResult(BaseModel):
 # legacy to-do migration, enabled weekly archives and expiry of a previously approved schedule.
 READ_ONLY = {"onboarding_get", "research_get", "research_plan", "citation_contact", "outreach_prepare", "outreach_status",
              "project_focus", "business_get", "seo_plan", "brief_get", "page_inspect", "opportunities_list", "changes_list", "runs_list",
-             "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "plays_plan",
+             "prospects_list", "offers_list", "digest_handoff", "sources_list", "outreach_queue", "waiting_counts", "plays_plan",
              "people_plan", "people_list",
              "alerts_list", "assistant_tasks", "drop_diagnosis", "speed_plan", "speed_get", "replies_to_check", "indexnow_status",
              "content_drafts_list", "doc_draft_get", "check_job_get", "names_preview", "share_get", "project_export"}
