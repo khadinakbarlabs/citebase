@@ -52,8 +52,9 @@ CARDS = """() => [...document.querySelectorAll('.read-failed, .err2, .fv-failed'
 })"""
 WORDS = "() => document.getElementById('main').innerText.replace(/\\s+/g, ' ').trim()"
 BUSY = "() => !!document.querySelector('#main .loading2, #main .loading, #main .load-slow, #main[aria-busy=true], #main [aria-busy=true]')"
-# The ways a page reads: its own functions and Apify itself. The sign-in is another story (signin_end_journey.py).
-ANSWERS = re.compile(r"^https://api\.apify\.com/|/api/(?!session|auth|errors)[a-z]+/$")
+# The ways a page reads: its own functions and Apify itself. The sign-in is another story (signin_end_journey.py), and
+# /api/problem/ only counts the errors that were shown.
+ANSWERS = re.compile(r"^https://api\.apify\.com/|/api/(?!session|auth|problem)[a-z]+/$")
 
 
 class Weather:

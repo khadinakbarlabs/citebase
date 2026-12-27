@@ -17,6 +17,7 @@ RIVALS = ["Deskly", "Deskora", "Deskpeak", "Desknest", "Deskport", "Deskwell", "
 CALL_SECONDS = 0.04     # one call to Apify, measured from the engine
 HOME_SECONDS = 10       # everything on Home of the big project is there
 SMALL_SECONDS = 1.5     # any answer for a small project while the big one is being opened
+USUAL_WORK = 0.12       # seconds that work() takes on a computer that does nothing else
 INBOX_REQUESTS = 10
 READY = """() => { const main = document.querySelector('main');
     return !!main.querySelector('.home-queue[aria-busy=false]') && !!main.querySelector('.home-next-list[aria-busy=false]')
@@ -25,6 +26,18 @@ READY = """() => { const main = document.querySelector('main');
 
 class JourneyComplete(Exception):
     pass
+
+
+def work():
+    """A fixed piece of work, in seconds."""
+    start = time.perf_counter()
+    sum(n * n for n in range(2_000_000))
+    return time.perf_counter() - start
+
+
+def times_slower():
+    """How much slower this computer is right now than an idle one. The limits below grow with it, never shrink."""
+    return max(1.0, sorted(work() for _ in range(5))[2] / USUAL_WORK)
 
 
 def month(back):
@@ -86,10 +99,12 @@ def walk(page, base, call, ops):
         return time.time() - start
 
     apify_account.DISTANCE = CALL_SECONDS
+    busy = times_slower()
     seconds = home("/app/#/p/big/home")
+    busy = max(busy, times_slower())
     expect(page.locator("main")).to_contain_text("Mail Otter")
-    print(f"PASS Home of the big project is complete after {seconds:.1f} s", flush=True)
-    assert slow or seconds < HOME_SECONDS, seconds
+    print(f"PASS Home of the big project is complete after {seconds:.1f} s, on a computer {busy:.1f} times slower than an idle one", flush=True)
+    assert slow or seconds < HOME_SECONDS * busy, (seconds, busy)
     fits_viewport(page)
 
     # A small project next to it, in another tab, while the big one is being opened.
@@ -99,6 +114,7 @@ def walk(page, base, call, ops):
     other.goto(base + "/app/#/")
     expect(other.locator("main")).to_contain_text("Client 44")
     small.clear()
+    busy = times_slower()
     dashboard.account.next_day()
     page.goto(base + "/app/#/p/big/home", wait_until="commit")
     page.reload(wait_until="commit")
@@ -109,8 +125,9 @@ def walk(page, base, call, ops):
     waits = sorted((request.timing["responseEnd"] / 1000 for request in small), reverse=True)
     other.close()
     print(f"PASS the small project's slowest answer took {waits[0]:.1f} s while the big one was {'still loading' if still_busy else 'done'}", flush=True)
-    assert slow or waits[0] < SMALL_SECONDS, waits
     page.wait_for_function(READY, timeout=60_000)
+    busy = max(busy, times_slower())
+    assert slow or waits[0] < SMALL_SECONDS * busy, (waits, busy)
 
     # The Inbox of an agency: the last client's email is there, and a few requests found it.
     page.evaluate("window.CitebasePrefs.set({...window.CitebasePrefs.get(), view: 'full', viewAsked: true})")
