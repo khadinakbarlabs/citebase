@@ -28,7 +28,7 @@ test('Slack: connected shows the channel and last message', () => {
 });
 test('Slack: a removed channel needs action', () => {
   const s = status({configured: true, connected: true, channel: '#seo', needs_reconnect: true});
-  assert.equal(s.tone, 'action'); assert.match(s.detail, /Reconnect Slack/);
+  assert.equal(s.tone, 'action'); assert.match(s.detail, /Sign in again\.$/);
 });
 test('Slack: errors suggest reconnecting', () => {
   assert.match(status({error: 'Sign in again.'}).detail, /Sign in again\. .*Reconnect Slack/);

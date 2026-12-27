@@ -228,6 +228,13 @@ function trustedPost(req) {
     && /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '');
 }
 
+// The log says who was turned away. A build with only the sign-in has no counter next to it.
+async function refusalNoted(req) {
+  let counter;
+  try { counter = require('./_lib/problem-count'); } catch { return; }
+  await counter.signInRefused(req, config.origin);
+}
+
 module.exports = async function sessionHandler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
@@ -240,6 +247,7 @@ module.exports = async function sessionHandler(req, res) {
     if (req.method === 'GET' && new URL(req.url, config.origin).searchParams.has('start')) return start(req, res, session);
     if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return json(res, 405, {error:'Method unavailable.'}); }
     if (!trustedPost(req)) {
+      await refusalNoted(req);
       return json(res, 403, {error:'Use the Citebase website to sign in.'});
     }
     if (Number(req.headers['content-length'] || 0) > 14000) return json(res, 413, {error:'Request too large.'});
@@ -306,10 +314,18 @@ module.exports = async function sessionHandler(req, res) {
 module.exports.trustedPost = trustedPost;
 // Google redirects from a different origin. Its callback verifies one-time browser state
 // and the Apify owner before exchanging a code. Only a live sealed session can finish it.
-module.exports.googleCallbackCredential = function (req) {
+// Somebody who took long on the other side comes back after the hour is over: then the access is renewed first, as the
+// page does it. The new key goes out with this answer, next to the cookies that are on it already.
+module.exports.googleCallbackCredential = async function (req, res) {
   key();
   const {active} = sessionFor(req);
-  return active && !needsRefresh(active) ? active.access : null;
+  if (!active || !needsRefresh(active)) return active ? active.access : null;
+  const together = {setHeader(name, value) {
+    const before = name === 'Set-Cookie' ? res.getHeader(name) : null;
+    res.setHeader(name, before ? [].concat(before, value) : value);
+  }};
+  try { return (await renewed(together, active, false))?.access || null; }
+  catch (error) { throw Object.assign(error, {reason:'apify'}); }
 };
 module.exports.actorCredential = function (req) {
   key();

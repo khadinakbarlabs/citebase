@@ -120,6 +120,7 @@
 .cs-empty{font-weight:600}
 .cs-practice{justify-self:start;margin:0;padding:.15rem .6rem;border-radius:var(--r-pill);background:var(--warn-soft);color:var(--warn);font-size:var(--fs-xs);font-weight:600}
 .cs-box{display:grid;gap:.5rem}
+.cs-find{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
 .cs-list{display:grid;gap:.35rem;max-height:min(46vh,340px);overflow:auto;padding:2px}
 .cs-row{display:flex;align-items:center;gap:.6rem;min-height:44px;padding:.45rem .7rem;border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);cursor:pointer;font-size:var(--fs-md)}
 .cs-row:hover{border-color:var(--muted)}

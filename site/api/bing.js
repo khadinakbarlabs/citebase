@@ -8,6 +8,7 @@ const session = require('./session');
 const storage = require('./actor');
 const {API_BASE, SCOPE, scan, report} = require('./_lib/bing-webmaster');
 const signIn = require('./_lib/connect-return');
+const {notes, isRefusal, over} = require('./_lib/access');
 
 const SERVICE = 'webmaster';
 const SOURCE = 'Bing Webmaster Tools';
@@ -35,6 +36,7 @@ async function request(url, options) {
     try { code = String((await res.json())?.error || '').replace(/[^a-z_]/gi, '').slice(0, 40); } catch { await res.body?.cancel().catch(() => {}); }
     const error = Error('Upstream ' + res.status + (code ? ' ' + code : ''));
     error.status = res.status;
+    error.code = code;
     throw error;
   }
   const chunks = []; let size = 0;
@@ -71,7 +73,7 @@ module.exports = async function bingHandler(req, res) {
     if (!callback && (req.method !== 'POST' || !session.trustedPost(req))) return json(403, {error: 'Open your Citebase dashboard.'});
     if (callback && !visit.flow) return visit.back(visit.reason);
     // The callback comes from bing.com, so it proves the owner with the sealed session cookie alone.
-    const access = callback ? session.googleCallbackCredential(req) : session.actorCredential(req);
+    const access = callback ? await session.googleCallbackCredential(req, res) : session.actorCredential(req);
     if (!access) return stop('signed-out', 401, {error: 'Sign in again.'});
     const body = callback ? {} : readBody(req);
     if (!body) return json(413, {error: 'Request too large.'});
@@ -93,6 +95,7 @@ module.exports = async function bingHandler(req, res) {
     if (!site) return stop('failed', 409, {error: 'Save the project website first.'});
     const binding = store.id + '|' + project + '|bing|' + SERVICE;
     const record = base + 'oauth.bing.' + project + '.' + SERVICE;
+    const note = notes(api, record);
     const grant = params => request(TOKEN_URL, {method: 'POST', body: new URLSearchParams({client_id, client_secret, ...params})});
     const save = value => api(record, {method: 'PUT', body: {ciphertext: crypt(key, binding, value)}});
 
@@ -101,6 +104,7 @@ module.exports = async function bingHandler(req, res) {
       const reply = await grant({grant_type: 'authorization_code', code, redirect_uri}).catch(signIn.fromProvider);
       if (!reply.refresh_token) return visit.back('failed');
       await save({refresh: reply.refresh_token});
+      await note.began();
       res.statusCode = 303; res.setHeader('Location', redirect.origin + '/app/#/p/' + project + '/' + (flow.back || 'connections'));
       return res.end();
     }
@@ -111,7 +115,7 @@ module.exports = async function bingHandler(req, res) {
       return json(200, {url: AUTHORIZE_URL + '?' + new URLSearchParams({response_type: 'code', client_id, redirect_uri, scope: SCOPE, state})});
     }
 
-    const stored = await api(record);
+    const [stored, noted] = await Promise.all([api(record), body.action === 'status' ? note.look() : null]);
     let conn = null;
     try { conn = stored?.ciphertext ? crypt(key, binding, stored.ciphertext, true) : null; } catch { conn = null; }
     // Each write has a fresh IV, so the ciphertext fingerprint names this exact grant.
@@ -124,7 +128,7 @@ module.exports = async function bingHandler(req, res) {
     if (body.action === 'status') {
       const chosen = await selectedSite();
       const last = chosen ? await api(lastImportKey) : null;
-      return json(200, {configured: true, connected: !!conn?.refresh, site: chosen, last_import: last?.site === chosen ? last : null});
+      return json(200, {configured: true, connected: !!conn?.refresh, ...note.view(noted, stored, !!conn?.refresh), site: chosen, last_import: last?.site === chosen ? last : null});
     }
     if (body.action === 'disconnect') { await save({}); return json(200, {disconnected: true, bingPermissionRevoked: false}); }
     if (body.action === 'report') {
@@ -134,11 +138,12 @@ module.exports = async function bingHandler(req, res) {
       return json(200, {report: snapshot?.site === chosen ? snapshot : null});
     }
     if (!conn?.refresh) return json(409, {error: 'Connect your Bing Webmaster Tools account.'});
-    // Bing answers 400 or 401 when the saved sign-in was removed or ran out: say so, so the page can offer "Sign in again".
+    // Bing answers 400 or 401 when the saved sign-in was removed or ran out: say so and remember it, so the page can offer "Sign in again".
     const token = await grant({grant_type: 'refresh_token', refresh_token: conn.refresh})
-      .catch(error => { if (error?.status === 400 || error?.status === 401) return null; throw error; });
-    if (!token) return json(409, {error: 'Your Bing sign-in ended. Sign in again.', expired: true});
+      .catch(error => { if (isRefusal(error)) return null; throw error; });
+    if (!token) { await note.ended(stored); return json(409, over('Bing')); }
     if (!token.access_token) throw Error('Grant expired');
+    await note.good();
     const bing = (method, params) => request(API_BASE + method + (params ? '?' + new URLSearchParams(params) : ''),
       {method: 'GET', headers: {Authorization: 'Bearer ' + token.access_token, Accept: 'application/json'}});
 

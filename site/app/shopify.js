@@ -9,6 +9,8 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Shopify connections are not switched on for this Citebase website yet.' };
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Shopify');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect Shopify');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect your store to send the SEO fixes and blog articles you approve. Nothing changes without your OK.' };
@@ -24,7 +26,8 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Object.assign(Error(data.error || 'Shopify is unavailable right now.'), { store: data.store, data: data });
+    if (data.expired && action !== 'status' && CB.connectSteps) CB.connectSteps.ended('shopify', project);
+    if (!response.ok) throw Object.assign(Error(data.error || 'Shopify is unavailable right now.'), { store: data.store, data: data, expired: data.expired === true });
     return data;
   }
 
@@ -47,29 +50,34 @@
     var h = CB.h, box = h('div', { class: 'shp' }), note = h('p', { class: 'shp-note', 'aria-live': 'polite' });
     card.slot.append(box);
     card.set(status(null));
-    var active = function () { return box.isConnected; };
+    var active = function () { return box.isConnected; }, known = {};
     function button(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
       b.addEventListener('click', async function () {
         box.inert = true; note.textContent = '';
-        try { await run(b); } catch (e) { note.textContent = e.message; } finally { box.inert = false; }
+        try { await run(b); } catch (e) { note.textContent = e.expired ? '' : e.message; } finally { box.inert = false; }
       });
       return b;
     }
     async function load() {
       var state;
       try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      if (!active()) return;
+      if (active()) draw(state);
+    }
+    function draw(state) {
+      var over = CB.connectSteps.over(state), again = function () { return connect(slug, state.shop, active); };
+      known = state;
       card.set(status(state));
       box.replaceChildren();
       if (state.configured === false) return;
       if (!state.connected) return box.append(connectForm(state.error), note);
-      box.append(h('div', { class: 'actions' }, button('Send to Shopify', openList),
-        button('Reconnect Shopify', function () { return connect(slug, state.shop, active); }, true),
+      box.append(h('div', { class: 'actions' }, over ? button('Sign in again', again) : button('Send to Shopify', openList),
+        over ? null : button('Reconnect Shopify', again, true),
         button('Disconnect', function () {
           CB.connectSteps.confirmDisconnect('shopify', async function () { await call(slug, 'disconnect'); await load(); });
         }, true)), note);
     }
+    CB.connectSteps.whenEnded('shopify', slug, function () { if (active()) { note.textContent = ''; draw(Object.assign({}, known, { access: 'ended' })); } });
     function connectForm(error) {
       var input = h('input', { type: 'text', id: 'shp-shop-' + slug, autocomplete: 'off', spellcheck: 'false', placeholder: 'your-store.myshopify.com' });
       var form = h('form', { class: 'shp-form' },

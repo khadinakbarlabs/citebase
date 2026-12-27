@@ -116,8 +116,11 @@ test('the Disconnect question matches what each server route really does', () =>
 });
 
 test('an ended sign-in gets its own card line; other trouble does not', () => {
-  const {S} = load();
+  const {S, CB} = load();
   assert.deepEqual(plain(S.trouble({error: 'x', expired: true}, 'Google')), {tone: 'action', label: 'Needs action', detail: 'Your Google sign-in ended. Sign in again.'});
+  CB.day = d => 'day:' + d.slice(0, 10);
+  assert.equal(S.trouble({connected: true, access: 'ended', last_ok: '2026-12-20T08:00:00Z'}, 'Bing').detail, 'Your Bing sign-in ended. Sign in again. It last worked on day:2026-12-20.');
+  for (const access of ['ok', 'unknown', undefined]) assert.equal(S.trouble({connected: true, access}, 'Bing'), null);
   assert.equal(S.trouble({error: 'x'}, 'Google'), null);
   assert.equal(S.trouble(null, 'Bing'), null);
 });

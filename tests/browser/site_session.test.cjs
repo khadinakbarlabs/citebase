@@ -43,12 +43,64 @@ function browser() {
 test('the Google authorization callback can use only a valid current Citebase session', async () => {
   const tab=browser();
   const request = () => ({headers:{cookie:[...tab.cookies].map(([key,value]) => key+'='+value).join('; ')}});
-  assert.equal(handle.googleCallbackCredential(request()),null);
+  assert.equal(await handle.googleCallbackCredential(request(),reply()),null);
   await login(tab);
-  assert.equal(handle.googleCallbackCredential(request()),'access-one');
+  assert.equal(await handle.googleCallbackCredential(request(),reply()),'access-one');
   const sessionId=(await tab.request('restore')).json.sessionId;
   await tab.request('logout',{sessionId});
-  assert.equal(handle.googleCallbackCredential(request()),null);
+  assert.equal(await handle.googleCallbackCredential(request(),reply()),null);
+});
+// A return visit's answer, on which the sign-in to the other service was already taken off.
+function reply(first) {
+  const headers = {'set-cookie': first};
+  return {headers, getHeader: name => headers[name.toLowerCase()], setHeader(name, value) { headers[name.toLowerCase()] = value; }};
+}
+
+test('back from another service after the hour is over: the access is renewed first, and nothing says the sign-in ended', async () => {
+  const tab = browser();
+  await login(tab, {access_token:'access-one', refresh_token:'refresh-one', expires_in:3});
+  const request = () => ({headers:{cookie:[...tab.cookies].map(([k, v]) => k + '=' + v).join('; ')}});
+  const quiet = console.log; const lines = []; console.log = line => lines.push(line);
+  try {
+    let asked = 0;
+    provider((url, init) => { asked++; assert.equal(new URLSearchParams(init.body).get('refresh_token'), 'refresh-one'); return [200, {access_token:'access-two', refresh_token:'refresh-two', expires_in:3600}]; });
+    const res = reply('__Host-cbflow_bing_x=; Max-Age=0'), before = new Map(tab.cookies);
+    assert.equal(await handle.googleCallbackCredential(request(), res), 'access-two');
+    assert.equal(asked, 1);
+    // The key works once, so the new one has to reach the browser, and the used flow cookie still goes.
+    const set = res.headers['set-cookie'];
+    assert.equal(set[0], '__Host-cbflow_bing_x=; Max-Age=0');
+    assert.equal(set.length, 2);
+    assert.match(set[1], /^__Host-cb_session_[\w-]{22}=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Secure; Max-Age=[1-9]/);
+    assert.doesNotMatch(set.join(), /access-two|refresh-two/);
+    const [, name, value] = /^([^=]+)=([^;]*)/.exec(set[1]);
+    tab.cookies.set(name, value);
+    provider(() => { throw Error('the renewed access is good, nothing is asked again'); });
+    assert.equal(await handle.googleCallbackCredential(request(), reply()), 'access-two');
+    assert.equal((await tab.request('restore')).json.accessToken, 'access-two');
+
+    // Apify does not answer: that is Apify's trouble, not an ended sign-in, and the old cookies stay.
+    tab.cookies.clear(); before.forEach((v, k) => tab.cookies.set(k, v));
+    provider(() => [503, {}]);
+    const busy = reply('flow');
+    await assert.rejects(handle.googleCallbackCredential(request(), busy), error => error.reason === 'apify');
+    assert.equal(busy.headers['set-cookie'], 'flow');
+    // Apify refuses the key: only then the sign-in is over.
+    provider(() => [400, {error:'invalid_grant'}]);
+    const over = reply('flow');
+    assert.equal(await handle.googleCallbackCredential(request(), over), null);
+    assert.equal(over.headers['set-cookie'][0], 'flow');
+    assert.match(over.headers['set-cookie'][1], /^__Host-cb_rejected_/);
+    assert.doesNotMatch(lines.join(), /access-|refresh-one/);
+  } finally { console.log = quiet; }
+});
+
+test('every way back waits for the renewal and hands it the answer to put the new key on', () => {
+  for (const app of ['google', 'bing', 'microsoft', 'github', 'slack', 'shopify', 'webflow', 'wordpress']) {
+    const source = readFileSync(path.join(root, 'site/api', app + '.js'), 'utf8');
+    const uses = source.match(/[\w. ]*googleCallbackCredential\([^)]*\)/g).map(use => use.trim());
+    assert.deepEqual(uses.map(use => /await (session\.)?googleCallbackCredential\(req, ?res\)$/.test(use)), [true], app + ': ' + uses);
+  }
 });
 
 function provider(impl) {

@@ -7,6 +7,7 @@ const auth = require('./_lib/shopify-auth');
 const admin = require('./_lib/shopify-admin');
 const signIn = require('./_lib/connect-return');
 const live = require('./_lib/live-page');
+const {notes, isRefusal, codeOf, over} = require('./_lib/access');
 const {createHash} = require('node:crypto');
 
 const ACTOR = 'https://khadinakbar--citebase.apify.actor/run';
@@ -17,7 +18,7 @@ const ARTICLE_ID = /^gid:\/\/shopify\/Article\/(\d{1,20})$/;
 const MAX_BODY = 262144;
 
 class Refusal extends Error { constructor(status, message) { super(message); this.status = status; } }
-const reconnect = () => new Refusal(409, 'Shopify asked to sign in again. Choose Reconnect Shopify.');
+const ended = () => Object.assign(new Refusal(409, over('Shopify').error), {ended: true});
 
 function settings() {
   const clientId = process.env.CITEBASE_SHOPIFY_CLIENT_ID, secret = process.env.CITEBASE_SHOPIFY_CLIENT_SECRET;
@@ -32,7 +33,7 @@ function settings() {
 
 async function request(url, options) {
   const res = await fetch(url, {...options, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000)});
-  if (!res.ok) { await res.body?.cancel(); const e = new Error('Upstream unavailable'); e.status = res.status; e.shopify = new URL(url).hostname.endsWith('.myshopify.com'); throw e; }
+  if (!res.ok) { const e = new Error('Upstream unavailable'); e.code = await codeOf(res); e.status = res.status; e.shopify = new URL(url).hostname.endsWith('.myshopify.com'); throw e; }
   const chunks = []; let size = 0;
   for await (const chunk of res.body) {
     size += chunk.byteLength;
@@ -69,24 +70,33 @@ async function projectContext(access, project, env) {
   const base = 'key-value-stores/' + store.id + '/records/';
   const binding = store.id + '|' + project + '|shopify';
   const record = base + 'oauth.shopify.' + project + '.store';
-  return {api, base, binding, project, sends: live.records(api, base, project, 'shopify'),
-    save: value => api(record, {method: 'PUT', body: {ciphertext: auth.crypt(env.key, binding, value)}}),
-    load: async () => { const s = await api(record); try { return s?.ciphertext ? auth.crypt(env.key, binding, s.ciphertext, true) : null; } catch { return null; } }};
+  const ctx = {api, base, binding, project, note: notes(api, record), stored: null, sends: live.records(api, base, project, 'shopify'),
+    save: async value => { const body = {ciphertext: auth.crypt(env.key, binding, value)}; await api(record, {method: 'PUT', body}); ctx.stored = body; },
+    load: async () => { const s = ctx.stored = await api(record); try { return s?.ciphertext ? auth.crypt(env.key, binding, s.ciphertext, true) : null; } catch { return null; } }};
+  return ctx;
 }
 
 const tokenUrl = shop => 'https://' + shop + '/admin/oauth/access_token';
 const grant = (shop, params) => request(tokenUrl(shop), {method: 'POST',
   headers: {'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json'}, body: new URLSearchParams(params).toString()});
 
-/** A usable access token. Expired ones are refreshed and the new pair is saved before use. */
+/** A usable access token. Expired ones are refreshed and the new pair is saved before use. A refused one stays saved, so the
+ *  card still knows the store and can offer to sign in again. */
+const usable = conn => conn?.access && conn.access_until > Date.now() + 60000;
 async function liveToken(ctx, env, conn) {
-  if (conn.access_until > Date.now() + 60000) return conn.access;
-  if (!conn.refresh || (conn.refresh_until && conn.refresh_until < Date.now())) { await ctx.save({}); throw reconnect(); }
+  if (usable(conn)) return conn.access;
+  if (!conn.refresh || (conn.refresh_until && conn.refresh_until < Date.now())) throw ended();
   let reply;
   try { reply = await grant(conn.shop, {client_id: env.clientId, client_secret: env.secret, grant_type: 'refresh_token', refresh_token: conn.refresh}); }
-  catch (error) { if (error.status === 400 || error.status === 401) { await ctx.save({}); throw reconnect(); } throw error; }
+  catch (error) {
+    // A renewal key works once. Another request may have used it and saved the next pair already.
+    const latest = await ctx.load();
+    if (usable(latest) && latest.refresh !== conn.refresh) return latest.access;
+    if (isRefusal(error)) throw ended();
+    throw [400, 401, 403].includes(error.status) ? live.busy('Shopify') : error;
+  }
   const fresh = auth.tokens(reply, Date.now());
-  if (!fresh) throw reconnect();
+  if (!fresh) throw live.busy('Shopify');
   await ctx.save({shop: conn.shop, ...fresh});
   return fresh.access;
 }
@@ -110,7 +120,7 @@ async function callback(req, res, env, visit) {
   // Shopify signs its reply. Nothing in it is used before the signature, the store and the code are checked.
   const shop = auth.verifyQuery(query, env.secret) ? auth.normalShop(query.get('shop') || '') : null;
   if (!shop || shop !== query.get('shop') || flow.shop !== shop || !code || code.length > 512) return visit.back('failed');
-  const access = googleCallbackCredential(req);
+  const access = await googleCallbackCredential(req, res);
   if (!access) return visit.back('signed-out');
   const ctx = await projectContext(access, flow.project, env);
   if (ctx.binding !== flow.binding) return visit.back('account');
@@ -119,6 +129,7 @@ async function callback(req, res, env, visit) {
   if (!saved) return visit.back('failed');
   if (!auth.grantedAll(reply.scope)) return visit.back('access');
   await ctx.save({shop, ...saved});
+  await ctx.note.began();
   res.statusCode = 303; res.setHeader('Location', env.origin + '/app/#/p/' + flow.project + '/connections');
   return res.end();
 }
@@ -282,11 +293,19 @@ async function dashboard(req, res, env, send) {
     const state = signIn.start(req, res, {app: 'shopify', key: env.key, flow: {binding: ctx.binding, project: ctx.project, shop}});
     return send(200, {url: auth.authorizeUrl({shop, clientId: env.clientId, redirectUri: env.redirectUri, state})});
   }
-  const conn = await ctx.load();
-  if (body.action === 'status') return send(200, {configured: true, connected: !!conn?.refresh, shop: conn?.refresh ? conn.shop : null});
+  const [conn, noted] = await Promise.all([ctx.load(), body.action === 'status' ? ctx.note.look() : null]);
+  if (body.action === 'status') return send(200, {configured: true, connected: !!conn?.refresh, ...ctx.note.view(noted, ctx.stored, !!conn?.refresh), shop: conn?.refresh ? conn.shop : null});
   if (body.action === 'disconnect') { await ctx.save({}); return send(200, {disconnected: true}); }
   if (!conn?.refresh) return send(409, {error: 'Connect your Shopify store first.'});
-  const gql = admin.client(conn.shop, await liveToken(ctx, env, conn), request);
+  // Shopify's own no is remembered: to a renewal, or to a key it gave out itself.
+  const refusedBy = async error => {
+    if (error?.shopify && error.status === 401) error = ended();
+    if (error?.ended) await ctx.note.ended(ctx.stored);
+    throw error;
+  };
+  const ask = admin.client(conn.shop, await liveToken(ctx, env, conn).catch(refusedBy), request);
+  let told = null;
+  const gql = async (...args) => { const answer = await ask(...args).catch(refusedBy); await (told ||= ctx.note.good()); return answer; };
   const work = projectWork(access, ctx.project);
   if (body.action === 'items') {
     const [list, blogs, sent] = await Promise.all([work('actions_list', {}), admin.blogs(gql), undoable(ctx)]);
@@ -316,8 +335,9 @@ module.exports = async function shopifyHandler(req, res) {
     if (visit) return visit.fail(error);
     if (error?.store) return send(error.status, {error: error.message, store: error.store});
     if (error instanceof live.Halt) return send(error.status, {error: error.message, ...error.more});
+    if (error?.ended) return send(409, over('Shopify'));
     if (error instanceof Refusal || error instanceof admin.ShopifyRefusal) return send(error.status || 409, {error: error.message});
-    if (error?.shopify && (error.status === 401 || error.status === 403)) return send(409, {error: 'Shopify refused access. Choose Reconnect Shopify.'});
+    if (error?.shopify && error.status === 403) return send(409, {error: 'Shopify did not allow this. Nothing was changed. Connect the store again and allow what it asks for.'});
     if (error?.shopify && live.refused(error) && error.status !== 429) return send(409, {error: 'Shopify did not accept this. Nothing was changed.'});
     const busy = live.busy('Shopify');
     return send(busy.status, {error: busy.message});

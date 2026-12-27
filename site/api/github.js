@@ -9,6 +9,7 @@ const changes = require('./_lib/github-changes');
 const repoSteps = require('./_lib/github-publish');
 const signIn = require('./_lib/connect-return');
 const outside = require('./_lib/live-page');
+const {notes, over} = require('./_lib/access');
 
 const MAX_BODY = 1536 * 1024;
 const RUN = 'https://khadinakbar--citebase.apify.actor/run';
@@ -43,7 +44,7 @@ module.exports = async function githubHandler(req, res) {
   try {
     if (!callback && (req.method !== 'POST' || !session.trustedPost(req))) return json(403, {error: 'Open your Citebase dashboard.'});
     if (callback && !visit.flow) return visit.back(visit.reason);
-    const access = callback ? session.googleCallbackCredential(req) : session.actorCredential(req);
+    const access = callback ? await session.googleCallbackCredential(req, res) : session.actorCredential(req);
     if (!access) return stop('signed-out', 401, {error: 'Sign in again.'});
     const body = callback ? {} : bodyOf(req);
     if (!body) return json(413, {error: 'This change set is too large. Publish fewer files at a time.'});
@@ -62,8 +63,10 @@ module.exports = async function githubHandler(req, res) {
     const binding = store.id + '|' + project + '|github';
     const record = base + 'oauth.github.' + project + '.repo';
     const book = repoSteps.ledger(api, base, project);
-    const load = async () => { const stored = await api(record); try { return stored?.ciphertext ? auth.crypt(cfg.key, binding, stored.ciphertext, true) : null; } catch { return null; } };
-    const save = value => api(record, {method: 'PUT', body: {ciphertext: auth.crypt(cfg.key, binding, value)}});
+    const note = notes(api, record);
+    let stored = null;
+    const load = async () => { stored = await api(record); try { return stored?.ciphertext ? auth.crypt(cfg.key, binding, stored.ciphertext, true) : null; } catch { return null; } };
+    const save = async value => { const body = {ciphertext: auth.crypt(cfg.key, binding, value)}; await api(record, {method: 'PUT', body}); return body; };
 
     if (callback) {
       if (flow.binding !== binding) return visit.back('account');
@@ -71,6 +74,7 @@ module.exports = async function githubHandler(req, res) {
       const me = await auth.client(tokens.access)('/user').catch(signIn.fromProvider);
       if (typeof me?.login !== 'string') return visit.back('failed');
       await save({...tokens, login: me.login, repo: null});
+      await note.began();
       res.statusCode = 303; res.setHeader('Location', cfg.origin + '/app/#/p/' + project + '/' + (BACK.includes(flow.back) ? flow.back : 'connections'));
       return res.end();
     }
@@ -82,10 +86,10 @@ module.exports = async function githubHandler(req, res) {
         code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'});
       return json(200, {url: auth.OAUTH + 'authorize?' + params});
     }
-    const conn = await load();
+    const [conn, noted] = await Promise.all([load(), body.action === 'status' ? note.look() : null]);
     if (body.action === 'status') {
       const pulls = (await book.read()).items;
-      return json(200, {configured: true, connected: Boolean(conn?.access), login: conn?.login || null,
+      return json(200, {configured: true, connected: Boolean(conn?.access), ...note.view(noted, stored, Boolean(conn?.access)), login: conn?.login || null,
         repo: conn?.repo?.full_name || null, pulls: pulls.slice(0, 5)});
     }
     if (body.action === 'disconnect') {
@@ -94,8 +98,12 @@ module.exports = async function githubHandler(req, res) {
       return json(200, {disconnected: true, githubAccessRevoked: revoked});
     }
     if (!conn?.access) return json(409, {error: 'Connect GitHub first.'});
-    const live = await auth.liveToken(cfg, conn, {save, reload: load});
-    const gh = auth.client(live.token);
+    // GitHub's own no is remembered: to a renewal, or to a key it gave out itself.
+    const refusedBy = async error => { if (error instanceof auth.GitHubError && error.status === 401) await note.ended(stored); throw error; };
+    const live = await auth.liveToken(cfg, conn, {save: async value => { stored = await save(value); }, reload: load}).catch(refusedBy);
+    const ask = auth.client(live.token);
+    let told = null;
+    const gh = async (...args) => { const answer = await ask(...args).catch(refusedBy); await (told ||= note.good()); return answer; };
 
     if (body.action === 'repos') {
       const found = await repoSteps.listRepos(gh, cfg.appId);
@@ -166,7 +174,7 @@ module.exports = async function githubHandler(req, res) {
   } catch (error) {
     if (callback) return visit.fail(error);
     if (error?.store) return json(error.status, {error: error.message, store: error.store});
-    if (error instanceof auth.GitHubError && error.status === 401) return json(401, {error: 'Your GitHub sign-in ended. Sign in to GitHub again: choose Reconnect GitHub in Connections.', reconnect: true});
+    if (error instanceof auth.GitHubError && error.status === 401) return json(401, over('GitHub'));
     if (error instanceof repoSteps.PlanError) return json(error.status, {error: error.message});
     if (error instanceof SyntaxError) return json(400, {error: 'Send the request as JSON.'});
     if (error instanceof outside.Halt) return json(error.status, {error: error.message, ...error.more});

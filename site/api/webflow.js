@@ -8,6 +8,7 @@ const {projectStorage,apifyStorage,NOT_RESTRICTED}=require('./actor');
 const content=require('./_lib/webflow-content');
 const signIn=require('./_lib/connect-return');
 const live=require('./_lib/live-page');
+const {notes,over}=require('./_lib/access');
 
 const SCOPES='sites:read pages:read pages:write cms:read cms:write';
 const AUTHORIZE='https://webflow.com/oauth/authorize';
@@ -82,7 +83,7 @@ async function projectContext(access,project,cfg){
  const binding=store.id+'|'+project+'|webflow';
  const record=base+'oauth.webflow.'+project+'.site';
  const p=base+'p.'+project+'.webflow.';
- return {api,base,website,binding,record,project,cfg,paths:{
+ return {api,base,website,binding,record,project,cfg,note:notes(api,record),paths:{
   log:p+'log',articles:p+'articles',article:id=>p+'article.'+id,receipt:(kind,id,version)=>p+'receipt.'+kind+'.'+id+'.'+version}};
 }
 
@@ -91,7 +92,7 @@ async function projectContext(access,project,cfg){
 async function callback(req,res,cfg,visit){
  const {flow}=visit,code=visit.query.get('code');
  if(!flow)return visit.back(visit.reason);
- const access=googleCallbackCredential(req);
+ const access=await googleCallbackCredential(req,res);
  if(!access)return visit.back('signed-out');
  if(!cfg||!code||code.length>4096)return visit.back('failed');
  const ctx=await projectContext(access,flow.project,cfg);
@@ -102,6 +103,7 @@ async function callback(req,res,cfg,visit){
  if(reply.status>=500||reply.status===429)return visit.back('provider');
  if(reply.status!==200||typeof token!=='string'||!token||token.length>4096)return visit.back('failed');
  await ctx.api(ctx.record,{method:'PUT',body:{ciphertext:crypt(cfg.key,ctx.binding,{token,connected_on:today()})}});
+ await ctx.note.began();
  res.statusCode=303;res.setHeader('Location',cfg.redirect.origin+'/app/#/p/'+flow.project+'/connections');
  return res.end();
 }
@@ -113,24 +115,27 @@ function connect(req,res,ctx){
 }
 
 /* ---------- connection state ---------- */
-async function loadConnection(ctx){
- const stored=await ctx.api(ctx.record);
+async function loadConnection(ctx,look){
+ const [stored,noted]=await Promise.all([ctx.api(ctx.record),look?ctx.note.look():null]);
  let conn=null;try{conn=stored?.ciphertext?crypt(ctx.cfg.key,ctx.binding,stored.ciphertext,true):null;}catch{conn=null;}
- if(!conn?.token)return {conn:null,choice:{}};
+ if(!conn?.token)return {conn:null,choice:{},access:ctx.note.view(null,stored,false)};
  // Each encrypted write has a fresh IV, so its hash names this exact grant. A new sign-in starts a new choice.
  const generation=crypto.createHash('sha256').update(stored.ciphertext).digest('hex').slice(0,32);
  const choiceKey=ctx.record+'.choice.'+generation;
- return {conn,choiceKey,choice:await ctx.api(choiceKey)||{}};
+ return {conn,stored,choiceKey,choice:await ctx.api(choiceKey)||{},access:ctx.note.view(noted,stored,true)};
 }
-function webflowClient(token){
+function webflowClient(ctx,{conn:{token},stored}){
+ let told=null;
  return async(path,method='GET',payload)=>{
   const r=await request(API+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/json',
    ...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined})
    .catch(cause=>{throw Object.assign(live.busy('Webflow'),{cause});});
   // A clear refusal (status under 500) means nothing changed in Webflow. After anything else nobody knows.
-  if(r.status===401||r.status===403)throw new Plain(409,'Webflow no longer allows this. Choose Reconnect Webflow.');
+  if(r.status===401){await ctx.note.ended(stored);throw Object.assign(new Plain(409,over('Webflow').error),{expired:true});}
+  if(r.status===403)throw new Plain(409,'Webflow did not allow this. Nothing was changed. Connect Webflow again and allow what it asks for.');
   if(r.status===429||r.status===408||r.status>=500)throw Object.assign(live.busy('Webflow'),{status:r.status});
   if(r.status<200||r.status>=300)throw Object.assign(new Plain(409,'Webflow did not accept this. Nothing was changed.'),{upstream:r.status});
+  await (told||=ctx.note.good());
   return r.data||{};
  };
 }
@@ -335,14 +340,14 @@ async function articleAction(ctx,body,state){
  }
  if(!['article_send','article_publish','article_find'].includes(body.action))return null;
  if(!state.conn)throw new Plain(409,'Connect your Webflow account first.');
- const webflow=webflowClient(state.conn.token);
+ const webflow=webflowClient(ctx,state);
  if(body.action==='article_find')return findArticle(ctx,body,webflow);
  return body.action==='article_send'?sendArticle(ctx,body,webflow,state):publishArticle(ctx,body,webflow,state);
 }
 
 /* ---------- request router ---------- */
 async function siteAction(ctx,body,state,access){
- const webflow=webflowClient(state.conn.token);
+ const webflow=webflowClient(ctx,state);
  if(body.action==='sites'){
   const found=await matchingSites(ctx,webflow);
   return {website:found.website,choices:found.choices.map(({id,label})=>({id,label})),others:found.others};
@@ -372,10 +377,10 @@ async function handle(req,res,cfg,access){
  const body=readBody(req);
  const ctx=await projectContext(access,body.project,cfg);
  if(body.action==='connect')return connect(req,res,ctx);
- const state=await loadConnection(ctx);
+ const state=await loadConnection(ctx,body.action==='status');
  if(body.action==='status'){
   const log=state.conn?await fixRecords(ctx).log():[];
-  return {configured:true,connected:!!state.conn,site:state.choice.site_label||null,collection:state.choice.collection_label||null,log:log.slice(0,10),undo:live.undoable(log)};
+  return {configured:true,connected:!!state.conn,...state.access,site:state.choice.site_label||null,collection:state.choice.collection_label||null,log:log.slice(0,10),undo:live.undoable(log)};
  }
  if(body.action==='disconnect'){await ctx.api(ctx.record,{method:'PUT',body:{}});return {disconnected:true,webflowPermissionRevoked:false};}
  const articles=await articleAction(ctx,body,state);
@@ -405,7 +410,7 @@ module.exports=async function webflowHandler(req,res){
  }catch(error){
   if(visit)return visit.fail(error);
   if(error?.store)return json(error.status,{error:error.message,store:error.store});
-  if(error instanceof Plain)return json(error.status,{error:error.message});
+  if(error instanceof Plain)return json(error.status,{error:error.message,expired:error.expired});
   if(error instanceof live.Halt)return json([408,429].includes(error.status)?503:error.status,{error:error.message,...error.more});
   const busy=live.busy('Citebase');
   return json(busy.status,{error:busy.message});

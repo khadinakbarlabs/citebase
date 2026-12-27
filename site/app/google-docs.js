@@ -11,6 +11,8 @@
     if (!state) return {tone: 'checking', label: 'Checking…', detail: 'Checking this connection.'};
     if (state.configured === false) return {tone: 'off', label: 'Not available',
       detail: 'Google Docs is not switched on for this Citebase website yet.'};
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Google');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return {tone: 'off', label: 'Not set up',
       detail: 'Connect to open your drafts in Google Docs, edit them there and bring the edits back.'};
@@ -37,6 +39,7 @@
         body: JSON.stringify(Object.assign({project, service: 'docs', action}, extra || {}))});
     } catch (e) { throw writes ? lost() : e; }
     try { data = await response.json(); } catch (e) { if (writes) throw lost(); data = {}; }
+    if (data.expired && action !== 'status' && CB.connectSteps) CB.connectSteps.ended('docs', project);
     if (!response.ok) throw Object.assign(Error(data.error || 'Google Docs is unavailable.'),
       {status: response.status, store: data.store, expired: data.expired, unsure: data.unsure, look: data.look, google_doc: data.google_doc});
     return data;
@@ -220,6 +223,7 @@
   /* ---------- Connections card ---------- */
   function connectionActions(card, slug) {
     const actions = h('div', {class: 'actions'}), active = () => actions.isConnected;
+    let known = {};
     card.slot.appendChild(actions);
     card.set(docsStatus(null));
     function button(text, run, ghost) {
@@ -227,22 +231,27 @@
       const b = h('button', {type: 'button', class: ghost ? 'btn ghost' : 'btn'}, mark, h('span', {text}));
       b.addEventListener('click', async () => {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(docsStatus({error: e.message, store: e.store})); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { if (!e.expired) card.set(docsStatus({error: e.message, store: e.store})); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       let state;
       try { state = await api.status(slug); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      if (!active()) return;
+      if (active()) draw(state);
+    }
+    function draw(state) {
+      const over = CB.connectSteps.over(state), again = () => api.connect(slug, active, 'connections');
+      known = state;
       card.set(docsStatus(state)); actions.replaceChildren();
       if (state.configured === false) return;
-      if (state.connected) button('Reconnect Google Docs', () => api.connect(slug, active, 'connections'), true);
+      if (state.connected) button(over ? 'Sign in again' : 'Reconnect Google Docs', again, !over);
       if (state.connected) button('Disconnect', () => {
         CB.connectSteps.confirmDisconnect('docs', async () => { await api.disconnect(slug); await load(); });
       }, true);
-      else button(state.error ? 'Reconnect Google Docs' : 'Connect Google Docs', () => api.connect(slug, active, 'connections'));
+      else button(state.error ? 'Reconnect Google Docs' : 'Connect Google Docs', again);
     }
+    CB.connectSteps.whenEnded('docs', slug, () => { if (active()) draw({...known, access: 'ended'}); });
     load();
   }
 

@@ -55,12 +55,13 @@ test('the steps to connect ChatGPT and Claude are the same in all four places', 
 test('the privacy page names every app the dashboard can connect, with what stays after Disconnect', () => {
   const named = {bing: 'Bing Webmaster Tools', github: 'GitHub', google: 'Google', microsoft: 'Outlook (Microsoft)', shopify: 'Shopify',
     slack: 'Slack', webflow: 'Webflow', wordpress: 'WordPress'};
-  const service = ['actor', 'mcp', 'session'];
+  const service = ['actor', 'mcp', 'problem', 'session'];
   const connected = readdirSync(join(__dirname, '../site/api')).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3)).filter(f => !service.includes(f)).sort();
   assert.deepEqual(connected, Object.keys(named));
   for (const name of [...Object.values(named), 'IndexNow']) assert(privacy.includes(name), name);
   assert.match(privacy, /Last updated: 27 December 2026/);
   assert.match(privacy, /Limited Use requirements/);
+  assert.match(privacy, /when a page shows an error, we count its kind and the page name for 90 days\. The count holds no name, address, project or IP\./);
 });
 
 test('the privacy page says what each permission allows, as the code asks for it', () => {

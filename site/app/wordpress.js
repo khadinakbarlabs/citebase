@@ -11,6 +11,8 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'WordPress publishing is not switched on for this Citebase website yet.' };
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'WordPress');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect WordPress');
     if (state.notice && !state.connected) return { tone: 'action', label: 'Needs action', detail: state.notice };
     if (!state.connected) return { tone: 'off', label: 'Not set up',
@@ -34,7 +36,8 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var data = await response.json();
-    if (!response.ok) throw Object.assign(Error(data.error || 'WordPress is unavailable.'), { store: data.store, data: data });
+    if (data.expired && action !== 'status' && CB.connectSteps) CB.connectSteps.ended('wordpress', project);
+    if (!response.ok) throw Object.assign(Error(data.error || 'WordPress is unavailable.'), { store: data.store, data: data, expired: data.expired === true });
     return data;
   }
 
@@ -116,7 +119,7 @@
   // WordPress has no list to pick from: the site address comes first, then the approval on that site.
   var STEPS = ['Site address', 'Approve', 'Connected'];
   function steps(at) { return CB.connectSteps.indicator(at, STEPS); }
-  var BLOCKED = 'Blocked by your host? Connect with a code instead';
+  var BLOCKED = 'Blocked? Use a code';
   var FORBIDDEN = 'If WordPress shows a blank “Forbidden” page after you approve, your web host blocked the way back to Citebase. ' +
     'Come back here and choose “' + BLOCKED + '”.';
   function siteField(state) {
@@ -191,24 +194,31 @@
   /* ---------- Connections card ---------- */
   function manage(card, project) {
     var actions = h('div', { class: 'actions' }), recent = h('ul', { class: 'cn-recent' }), msg = h('p', { 'aria-live': 'polite' });
-    var hint = h('p', { class: 'muted' });
+    var hint = h('p', { class: 'muted' }), known = {};
     card.slot.append(actions, hint, msg, recent);
     card.set(status(null));
     function button(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { msg.textContent = e.message; } finally { actions.inert = false; }
+        try { await run(); } catch (e) { msg.textContent = e.expired ? '' : e.message; } finally { actions.inert = false; }
       });
       return b;
     }
     async function load() {
       var state;
       try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      if (!actions.isConnected) return;
+      if (actions.isConnected) draw(state);
+    }
+    function disconnect() {
+      CB.connectSteps.confirmDisconnect('wordpress', async function () { card.tell((await call(project, 'disconnect')).note); await load(); });
+    }
+    function draw(state) {
+      known = state;
       card.set(status(state)); actions.replaceChildren(); recent.replaceChildren(); hint.textContent = '';
       if (state.configured === false) return;
       var connect = function () { connectDialog(project, state); };
+      if (CB.connectSteps.over(state)) { msg.textContent = ''; actions.append(button('Sign in again', connect), button('Disconnect', disconnect, true)); return; }
       // Straight back from the approval on the WordPress site: say what is connected, with the way to change it.
       if (CB.connectSteps.arrived('wordpress', project) && state.connected && state.site && state.site.matches !== false) {
         msg.textContent = 'Connected: ' + status(state).account;
@@ -224,10 +234,7 @@
       if (state.site && state.site.matches !== false) actions.append(button('New WordPress draft', function () {
         draftForm(project, state.website, function (sent) { CB.toast((sent.found ? 'It arrived as a draft.' : 'Sent as a draft.') + ' Review it in WordPress, then publish.', { tone: 'ok', ms: 9000 }); load(); });
       }));
-      // The name every message uses, also after WordPress ended the sign-in while the card still says Connected.
-      actions.append(button('Reconnect WordPress', connect, true), button('Disconnect', function () {
-        CB.connectSteps.confirmDisconnect('wordpress', async function () { card.tell((await call(project, 'disconnect')).note); await load(); });
-      }, true));
+      actions.append(button('Reconnect WordPress', connect, true), button('Disconnect', disconnect, true));
       var published = (state.recent || []).filter(function (e) { return e.kind === 'publish'; }).map(function (e) { return e.post_id; });
       var undo = state.undo || {};
       (state.recent || []).forEach(function (e) {
@@ -240,6 +247,7 @@
         recent.append(row);
       });
     }
+    CB.connectSteps.whenEnded('wordpress', project, function () { if (actions.isConnected) draw(Object.assign({}, known, { access: 'ended' })); });
     load();
   }
 

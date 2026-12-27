@@ -90,7 +90,7 @@ test('the chooser lists other properties but never accepts one, and an ended sig
  for(const action of ['properties','select','sync']){
   const gone=await post(action,{property:'sc-domain:example.com'});
   assert.equal(gone.statusCode,409);
-  assert.deepEqual(gone.data,{error:'Your Google sign-in ended. Sign in again.',expired:true});
+  assert.deepEqual(gone.data,{error:'Your Google sign-in ended. Open Connections and choose Sign in again.',expired:true});
  }
  assert.equal((await post('disconnect')).data.disconnected,true);
 });

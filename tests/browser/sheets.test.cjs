@@ -43,7 +43,7 @@ function screen(answers, opts) {
     return {ok: answer.status === undefined || answer.status < 400, status: answer.status || 200, json: async () => { if (!answer.data) throw Error('no JSON'); return answer.data; }};
   };
   const Own = {...PLAIN_WORDS, h, day: d => d, token: 't', sessionId: () => 1};
-  runInNewContext(readFileSync(join(__dirname, '../../site/app/sheets.js'), 'utf8'), {window: {CB: Own}, fetch});
+  for (const file of ['connect-steps.js', 'sheets.js']) runInNewContext(readFileSync(join(__dirname, '../../site/app', file), 'utf8'), {window: {CB: Own}, fetch});
   return {box: Own.sheetsUI.controls('shop', {setState: s => states.push(s), ...opts}), sent, states};
 }
 const ON = {data: {configured: true, connected: true, sheet: null}};

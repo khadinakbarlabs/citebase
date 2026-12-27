@@ -9,6 +9,8 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Outlook is not switched on for this Citebase website yet.' };
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Microsoft');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect Outlook');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect Outlook to send outreach emails you approve from your own address, and to see replies to them.' };
@@ -21,6 +23,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ project: project, service: 'outlook', action: action }, extra || {})) });
     var data = await response.json();
+    if (data.expired && action !== 'status' && CB.connectSteps) CB.connectSteps.ended('outlook', project);
     if (!response.ok) throw Object.assign(Error(data.error || 'Outlook is unavailable.'), { store: data.store, expired: data.expired === true,
       answered: true, outcome: data.status, released: data.released === true });
     return data;
@@ -35,29 +38,34 @@
   // Connections card: status, connect and disconnect.
   function manage(card, slug) {
     var actions = h('div', { class: 'actions' });
-    var active = function () { return actions.isConnected; };
+    var active = function () { return actions.isConnected; }, known = {};
     card.slot.appendChild(actions);
     card.set(status(null));
     function button(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(status({ error: e.message, store: e.store })); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { if (!e.expired) card.set(status({ error: e.message, store: e.store })); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       var state;
       try { state = await call(slug, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      if (!active()) return;
+      if (active()) draw(state);
+    }
+    function draw(state) {
+      var over = CB.connectSteps.over(state), again = function () { return connect(slug, active, 'connections'); };
+      known = state;
       card.set(status(state)); actions.replaceChildren();
       if (state.configured === false) return;
-      if (state.connected) button('Reconnect Outlook', function () { return connect(slug, active, 'connections'); }, true);
+      if (state.connected) button(over ? 'Sign in again' : 'Reconnect Outlook', again, !over);
       if (state.connected) button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('outlook', async function () { await call(slug, 'disconnect'); await load(); });
       }, true);
-      else button(state.error ? 'Reconnect Outlook' : 'Connect Outlook', function () { return connect(slug, active, 'connections'); });
+      else button(state.error ? 'Reconnect Outlook' : 'Connect Outlook', again);
     }
+    CB.connectSteps.whenEnded('outlook', slug, function () { if (active()) draw(Object.assign({}, known, { access: 'ended' })); });
     load();
   }
 
