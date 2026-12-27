@@ -139,7 +139,7 @@
 @media (max-width: 768px) {
   body :is(.btn, button.fv-pill, .seg button, button.sorter, button.fv-sort, summary, select, .cz-seg button, a.ext, .portfolio-filter-bar button,
     .portfolio-view button, .cb-setup-hide, .cb-setup-go, .proj-sw-main, .toast-act, .err-actions a, .err-actions button,
-    .section-tabs a, .tabs a, .chip-btn, .project-identity a, .focus-more) { min-height: 40px !important; }
+    .section-tabs a, .tabs a, .chip-btn, .project-identity a) { min-height: 40px !important; }
   body :is(.btn, .seg button, .portfolio-view button, a.ext, .cb-setup-hide, .section-tabs a, .tabs a, .chip-btn, .project-identity a) {
     display: inline-flex; align-items: center; justify-content: center; }
   body :is(.customize-open, .side [data-theme-toggle], .icon-btn, .info-dot, .home-help, .cz-x, .toast-x, .x, .sp-x, .chip-x, .topic-x, button.sorter, .cb-setup-hide, .c4-info > summary, .home-worked-why > summary) { min-width: 40px !important; min-height: 40px !important; }

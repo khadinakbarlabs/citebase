@@ -333,7 +333,7 @@
       if(CB.demo)panel.append(h('p',{text:'Fictional sample research. Sign in to collect evidence for your own project.'}));
       if(state.tracking_note)panel.append(h('p',{text:state.tracking_note}));
       content.insertBefore(questionsCard(),panel);
-      if(CB.seoPlan)CB.seoPlan.render(content,slug);
+      content.append(h('p',{},h('a',{class:'ext',href:CB.nav.href(slug,'todo'),text:'See the jobs your checks found'})));
       if(CB.googleUI){
         const google=h('details',{},h('summary',{text:'Connect Google Search Console or Analytics (optional)'}));
         google.addEventListener('toggle',()=>{if(google.open && google.children.length===1)google.append(CB.googleUI.panel(slug));});

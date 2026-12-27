@@ -4,10 +4,6 @@
 /* the project switcher in the sidebar, and in the top bar of a phone; the workspace links wait at their place below */
 html.opens-project .side-project:empty { display: block; min-height: 50px; }
 
-/* To-do: the next steps, and the list under them */
-.focus-content:has(> .focus-loading) { min-height: 400px; }
-.work-card:has(> .todo-toolbar) > [aria-busy="true"] { min-height: 320px; }
-
 /* AI answers, Questions: the saved list */
 .qe[aria-busy="true"]:has(> p:only-child) { min-height: 400px; }
 

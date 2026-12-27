@@ -81,9 +81,9 @@
       if (!state || !state.connected || !state.site) return;
       var undo = item.status === 'done';
       if (undo && !(state.undo || {})[item.id]) return;
-      slot.append(button(undo ? 'Undo' : 'Send to Webflow', function () {
+      slot.append(Object.assign(button(undo ? 'Undo' : 'Send to Webflow', function () {
         pageChange(project, item.id, undo, function () { status(project, true); if (refresh) refresh(); });
-      }, undo));
+      }), { className: 'p-btn is-quiet is-small' }));
     });
     return slot;
   }

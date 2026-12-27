@@ -282,7 +282,7 @@
       var safety = 'Every project in one place. Each button opens that project at the right screen. Nothing is sent or published from this page.';
       title.title = safety;
       CB.clear(lead);
-      lead.append(h('b', { class: 'fv-bignum', text: full.failed.length ? 'At least ' + m.total : String(m.total) }), h('span', { text: m.total || !full.total ? ' need your yes' : ' of this kind' }));
+      lead.append(h('b', { class: 'fv-bignum', text: full.failed.length ? 'At least ' + m.total : String(m.total) }), h('span', { text: full.total && !m.total ? ' of this kind' : m.total === 1 && !full.failed.length ? ' needs your yes' : ' need your yes' }));
       lead.append(h('span', { hidden: true, id: 'fv-safety', text: safety }));
       CB.clear(pills);
       [['all', 'All', full.total], ['emails', 'Emails', full.kinds.emails], ['fixes', 'Fixes', full.kinds.fixes], ['connections', 'Connections', full.kinds.connections]].forEach(function (f) {

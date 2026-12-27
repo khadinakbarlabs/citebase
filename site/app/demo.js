@@ -331,12 +331,6 @@
     }
     if (tool === 'save_results' || tool === 'import_ai_results') return { project: args.project, warnings: [], summary: { rows: 0 } };
     if (tool === 'audit_site') return { status: 'ok', health_score: 88 };
-    if (tool === 'next_steps') {
-      if (!projects[args.project]) throw new Error('Choose a sample project first.');
-      return {tip:'Review an open to-do for '+projects[args.project].brand.name+'.',steps:projects[args.project].todo
-        .filter(function(t) { return t.status === 'open'; }).slice(0,args.max_steps || 6)
-        .map(function(t) { return {step:t.step,why:t.evidence || 'This to-do is open in the sample project.',who:t.owner || '',effort:'',urgency:''}; })};
-    }
     if (tool === 'make_report') return { share_url: null, note: 'In the sample there is no real report. Signed in, you get a link anyone can open.' };
     if (tool === 'quote_cost') return { total_usd: 0, ready_runs: [] };
     if (tool === 'schedule_checks') return { when: 'on the 1st of every month at 08:00', cron: '0 8 1 * *', free_site_check: { input: {} }, ai_checks: { runs: [] } };

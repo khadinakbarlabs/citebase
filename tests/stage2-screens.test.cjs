@@ -662,16 +662,17 @@ test('Connections: a project store that cannot be opened is said once at the top
 test('content drafts: "New content draft" and "Edit" both open their window and save', async () => {
   const saved = {id: 'c1', type: 'refresh', label: 'Page refresh', title: 'Menu page', body: 'Old text', status: 'in_progress', revision: 4};
   const {CB, dialogs, calls} = load(op => op === 'content_drafts_list' ? {drafts: [saved]} : {});
-  runInNewContext(readFileSync(join(__dirname, '../site/app/google-docs.js'), 'utf8'), {window: {CB}});
+  for (const file of ['parts.js', 'google-docs.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window: {CB}});
   const card = CB.googleDocs.contentCard('cafe');
   await settle();
   const field = (dialog, label) => byLabel({children: dialog.body.children, attrs: {}}, label);
-  await byText(card, 'New content draft').fire('click');
+  const press = name => all(card).find(n => n.tag === 'button' && n.textContent === name).fire('click');
+  await press('New content draft');
   assert.equal(dialogs[0].title, 'New content draft');
   field(dialogs[0], 'Title').value = 'Best brunch near the station';
   field(dialogs[0], 'Draft text').value = 'Come early.';
   await save(dialogs[0]);
-  await byText(card, 'Edit').fire('click');
+  await press('Edit');
   assert.equal(dialogs[1].title, 'Edit content draft');
   assert.equal(field(dialogs[1], 'Draft text').value, 'Old text');
   await save(dialogs[1]);

@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {El, all, h, settle} = require('./browser/_dom.cjs');
+const {todoPage, engine} = require('./browser/_todo_page.cjs');
 
 const APP = path.join(__dirname, '../site/app');
 const read = name => fs.readFileSync(path.join(APP, name), 'utf8');
@@ -111,15 +112,12 @@ test('a table with fewer questions than the tracked list says so', () => {
 });
 
 /* ---------- to-dos ---------- */
-test('a to-do has one state: the next steps say the same one as its own row', async () => {
-  const body = h('div', {}), item = (id, more) => ({kind: 'action', record_id: id, title: 'Fix ' + id, reason: 'Why', next_step: 'Do it', priority: 'review', ...more});
-  const items = [item('a', {status: 'approved'}), item('b')];
-  const CB = load(['days.js', 'focus.js'], {clear: el => el.replaceChildren(), workUI: {actionState: s => ({approved: 'Approved'})[s]},
-    work: async () => ({items, total: 2, matched_total: 2, counts: {review: 2, overdue: 0, open: 0, opportunity: 0}, as_of: null})});
-  await CB.focusUI.mount(body, {}, 'shop'); await settle();
-  const states = all(body).filter(n => String(n.attrs.class || '').startsWith('focus-state'));
-  assert.deepEqual(states.map(n => n.textContent), ['Approved', 'Page change']);
-  assert.doesNotMatch(read('focus.js'), /Needs review/);
+test('a to-do has one state: its row says the same words as its own window', async () => {
+  const wording = {page_url: 'https://example.com/a', after_title: 'New'};
+  const page = await todoPage(engine([{id: 'a', title: 'Fix a', status: 'approved', ...wording}, {id: 'b', title: 'Fix b', ...wording}, {id: 'c', title: 'Fix c', status: 'in_progress'}, {id: 'd', title: 'Fix d', status: 'done'}]));
+  const tags = id => cls(page.row(id), 'p-tag').map(n => n.textContent);
+  assert.deepEqual(['a', 'b', 'c', 'd'].map(tags), [['Approved'], ['Needs your yes'], ['In progress'], ['Done']]);
+  assert.doesNotMatch(read('page-todo.js') + read('todo-row.js'), /Needs review/);
   assert.match(read('work.js'), /\['done','Done'\]/);
 });
 

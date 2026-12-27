@@ -24,9 +24,9 @@
       el => { el.value = 'fail'; fire(el, 'change');
         setTimeout(() => { const finding = $('details.audit-finding'); if (finding) finding.open = true; }, 150); },
       'The worst problem comes first, and each one says how to fix it.'],
-    [project + 'home/todo', 'Choose the next to-do', 'Open the highlighted proof. See the suggested fix, who owns it and how the team will check the change.',
-      () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
-      'Each to-do links back to the finding or AI answer behind it.'],
+    [project + 'home/todo', 'Choose the next to-do', 'Press the highlighted “Details”. See what was found, the page it is about and the new wording.',
+      () => $('article[data-record-id] .todo-go [aria-expanded]'), 'click', el => el.getAttribute('aria-expanded') === 'true', el => el.click(),
+      'Each to-do from a check links back to the finding or AI answer behind it.'],
     ['#/schedules', 'Review a schedule', 'Open the scope of the sample schedule. In your workspace you set limits and an end date before a check runs.',
       () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
       'Automatic checks repeat a check you already approved, within the limits you set.']

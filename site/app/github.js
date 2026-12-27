@@ -203,7 +203,7 @@
   /* ---------- Actions page button ---------- */
   function publishButton(project) {
     if (CB.demo || !CB.hasProjectWork) return null;
-    var h = CB.h, b = h('button', { type: 'button', class: 'btn ghost', text: 'Send fixes to GitHub' }), note = h('p', { class: 'gh-why', role: 'status' });
+    var h = CB.h, b = h('button', { type: 'button', class: 'p-btn is-quiet is-small', text: 'Send fixes to GitHub' }), note = h('p', { class: 'gh-why', role: 'status' });
     // Why it cannot open yet, next to the button. The person goes to Connections only by choosing the link.
     function why(text, link) {
       note.replaceChildren(text);

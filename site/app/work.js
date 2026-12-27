@@ -45,6 +45,7 @@
         if (!first) first = el;
         if (match && item === match) {
           el.setAttribute('data-selected-record', '');
+          if (el.querySelector('.find-more')) el.querySelector('.find-more').open = true;
           if (opts.focus) requestAnimationFrame(() => {
             if (el.isConnected && selectedRecord(opts.project, opts.tab) === item.id) {
               el.focus({preventScroll:true});
@@ -338,200 +339,11 @@
           finding_id: over.id ? over.finding_id || undefined : (tries[0] || mark).finding_id})},
       refresh, {typed: project + '/todo/' + (action.id || action.finding_id || (windowTitle ? 'page' : 'new'))});
   }
+  share({actionEditor, words, source});
   UI.pageReview = function (project, website) {
     return card('Page check',actions(button('Review a page',()=>actionEditor(project,{page_url:website || ''},
       ()=>{location.hash=recordRoute(project,'todo');},'Review a page'),true),sectionLink(project,'evidence','See saved findings')));
   };
-  // One click sets Done or Dismissed; the toast offers Undo, which puts the old status back.
-  async function quickStatus(project, item, status, refresh) {
-    const before = item.status || 'open';
-    try {
-      const saved = await write(project, 'action_save', {id:item.id, expected_revision:item.revision, status});
-      refresh();
-      CB.toast(status === 'done' ? 'Marked as done' : status === 'open' ? 'Back on the list' : 'Dismissed', {action:{label:'Undo', run: async () => {
-        try {
-          await write(project, 'action_save', {id:item.id, expected_revision:saved.action.revision, status:before});
-          refresh(); CB.toast(status === 'open' ? 'Change undone' : 'Back on the list', {tone:'info'});
-        } catch (err) { CB.toast(err.message, true); }
-      }}});
-    } catch (err) { CB.toast(err.message, true); }
-  }
-  function actionTagLine(tags, who) {
-    const chip = (cls, label, title) => h('span', {class:'action-tag ' + cls, text:label, title:title || ''});
-    return h('div', {class:'action-tags'},
-      tags.priority ? chip('prio prio-' + tags.priority.key, tags.priority.label + ' priority', tags.priority.why) : null,
-      chip('kind kind-' + tags.kind, tags.kindLabel),
-      who ? chip('owner who-' + who, CB.pageModels.whoLabel(who)) : null,
-      tags.size ? h('span', {class:'sr-only', text:tags.size}) : null);
-  }
-  // Quieter choices for a row sit behind one "..." button, so each row shows the same few buttons.
-  function moreMenu(items) {
-    const trigger = h('summary',{class:'row-more-btn','aria-label':'More actions',title:'More actions'},h('span',{'aria-hidden':'true',text:'···'}));
-    const list = h('div',{class:'row-more-list'}), menu = h('details',{class:'row-more'},trigger,list);
-    items.forEach(item => { item.className = 'row-more-item'; item.addEventListener('click',() => { menu.open = false; }); list.appendChild(item); });
-    const outside = e => { if (!menu.contains(e.target)) menu.open = false; };
-    menu.addEventListener('toggle',() => { document[menu.open ? 'addEventListener' : 'removeEventListener']('pointerdown',outside,true); });
-    menu.addEventListener('keydown',e => { if (e.key === 'Escape' && menu.open) { menu.open = false; trigger.focus(); } });
-    return menu;
-  }
-  const statePill = {open:'wait', in_progress:'info', approved:'ok', done:'mute', skipped:'mute'};
-  // One main button per row; `lead` marks the single solid button of the list. Every other button is quiet.
-  function actionRow(project, item, refresh, lead) {
-    const checked = item.recheck, tags = item._tags, PM = CB.pageModels;
-    const who = PM && item._who && item._who !== 'unsorted' && CB.actionTags.isOpen(item) ? item._who : null;
-    const buttons = actions();
-    const main = (label, run) => h('button', {type:'button', class:'btn small' + (lead ? '' : ' ghost'), text:label, onclick:run});
-    const review = () => actionEditor(project,item,refresh);
-    const next = PM ? PM.fixAction(item) : 'review';
-    if (tags && CB.actionTags.isOpen(item) && next === 'done') {
-      buttons.append(main('Mark done', () => quickStatus(project,item,'done',refresh)), button('Review or edit', review));
-    } else {
-      buttons.appendChild(main('Review or edit', review));
-      if (tags && CB.actionTags.isOpen(item)) buttons.appendChild(button('Mark done', () => quickStatus(project,item,'done',refresh)));
-    }
-    // A finished or dismissed to-do goes back on the list in one click.
-    if (item.status === 'done' || item.status === 'skipped') buttons.appendChild(button('Reopen', () => quickStatus(project,item,'open',refresh)));
-    const extra = [];
-    if (tags && CB.actionTags.isOpen(item)) extra.push(button('Dismiss', () => quickStatus(project,item,'skipped',refresh)));
-    if (item.technical_ticket) extra.push(button('Copy ticket', e => F.copy(item.technical_ticket, e.currentTarget)));
-    if (item.after_title || item.after_description) {
-      if (item.after_title) extra.push(button('Copy proposed title',e=>F.copy(item.after_title,e.currentTarget)));
-      if (item.status !== 'skipped') extra.push(button('Keep current copy',()=>formDialog('Keep the current page copy?',[
-        details([['Current title',item.before_title],['Proposed title',item.after_title],['Current description',item.before_description],['Proposed description',item.after_description]])
-      ],'Keep current copy',()=>write(project,'action_save',{id:item.id,expected_revision:item.revision,status:'skipped',outcome:'Reviewed and kept the current copy.'}),refresh)));
-    }
-    if (CB.webflowUI) { const send = CB.webflowUI.fixButton(project, item, refresh); if (send) buttons.appendChild(send); }
-    if (CB.wordpressUI) { const wp = CB.wordpressUI.fixButton(project, item, refresh); if (wp) buttons.appendChild(wp); }
-    if (item.page_url && (item.after_title || item.after_description || item.technical_check)) {
-      extra.push(button('Recheck page', () => formDialog('Recheck page', [
-        note('Read the current HTML at this URL and compare it with the saved expectations.'),
-        source(item.page_url), details([['Expected title',item.after_title],['Expected description',item.after_description], ['Check',words(item.technical_check)], ['Expected value',item.expected_value]])],
-        'Check this page', () => write(project, 'action_recheck', {id:item.id, expected_revision:item.revision}), refresh, {busy:'Checking…'})));
-    }
-    if (item.status === 'done' && item.page_url && CB.indexNow && !CB.demo) buttons.appendChild(CB.indexNow.tellButton(project, [item.page_url]));
-    if (extra.length) buttons.appendChild(moreMenu(extra));
-    const status = UI.actionState(item.status);
-    const linkedFinding = /^[0-9a-f]{24}$/.test(item.finding_id) || (CB.demo && (item.finding_id || '').startsWith('sample/'));
-    const finding = linkedFinding ?
-      h('a',{class:'ext',href:recordRoute(project,'evidence',item.finding_id),text:'Open original finding'}) : null;
-    const facts = details([['Page',source(item.page_url)], ['Question',item.question], ['What we saw',item.evidence],
-      ['Source',source(item.evidence_url)], ['Reason for the edit',item.rationale], ['Recorded outcome',item.outcome], ['Acceptance',item.acceptance_condition],
-      ['Current title',item.before_title], ['Proposed title',item.after_title],
-      ['Current description',item.before_description], ['Proposed description',item.after_description],
-      ['Observed title',checked && checked.observed_title], ['Observed description',checked && checked.observed_description],
-      ['Observed value',checked && checked.observed_value], ['Coverage',checked && checked.reason]]);
-    const meta = [item.owner ? h('span',{text:'Owner · '+item.owner}) : null, item.due_date ? h('span',{text:'Due '+CB.day(item.due_date)}) : null].filter(Boolean);
-    const canPublish = who === 'web' && !item._unsure && (item.after_title || item.after_description) && item.page_url;
-    return row(h('div',{class:'c4-fix-head'},
-        h('h4',{},h('span',{class:'todo-dot is-' + (item.status || 'open'), title:status, 'aria-hidden':'true'}),String(item.title || '').trim() || 'To-do without a title'),
-        h('span',{class:'sr-only',text:'Status: ' + status})),
-      meta.length ? h('div',{class:'record-meta'},...meta) : null,
-      tags ? actionTagLine(tags, who) : null,
-      canPublish ? h('p',{class:'c4-fix-hint',title:'The new wording is ready. Connect WordPress or Webflow and Citebase can publish it after your yes.'},'New wording ready · ',
-        h('a',{class:'ext',href:CB.nav.href(project,'connections'),text:'Connect a site'})) : null,
-      checked ? h('p',{class:'record-verification',text:'Page check: '+words(checked.status)+' · '+CB.day(checked.checked_at)}) : null,
-      tags && tags.evidence || facts || finding ? group('Details',tags && tags.evidence ? h('p',{class:'action-proof'},h('b',{text:'Why: '}),tags.evidence) : null,tags && tags.size ? h('p',{class:'muted',text:tags.size}) : null,facts,finding) : null,
-      item.history && item.history.length ? group('Revision history', h('ol',{},item.history.map(v=> h('li',{text:'Revision '+v.revision+' · '+v.title+' · '+words(v.status)})))) : null, buttons);
-  }
-  // Which sites Citebase can publish to right now. Asked only when a to-do has new page copy; the sample has none.
-  function publishTargets(project, list) {
-    const ready = list.some(a => CB.actionTags.isOpen(a) && a.page_url && (a.after_title || a.after_description));
-    if (CB.demo || !ready) return Promise.resolve({});
-    const ask = ui => ui && ui.isConnected ? Promise.resolve().then(() => ui.isConnected(project)).catch(() => null) : Promise.resolve(false);
-    return Promise.all([ask(CB.wordpressUI), ask(CB.webflowUI)]).then(([wordpress, webflow]) => ({wordpress, webflow}));
-  }
-  UI.actions = function (body, d, project) {
-    const box = card('To-do'), filter = {value:'all'};
-    body.appendChild(box);
-    if (CB.googleDocs && !CB.demo) body.appendChild(CB.googleDocs.contentCard(project));
-    const search = h('input',{type:'search',placeholder:'Title, owner, or page'});
-    const searchRow = h('div',{class:'todo-search',hidden:true},field('Search to-dos',search));
-    const searchBtn = h('button',{type:'button',class:'btn small ghost todo-search-btn','aria-label':'Find a to-do','aria-expanded':'false',title:'Find a to-do',
-      onclick:() => { const open = searchRow.hidden; searchRow.hidden = !open; searchBtn.setAttribute('aria-expanded',String(open)); if (open) search.focus(); }},CB.icon('search'));
-    const progress = h('div',{class:'todo-progress'}), chips = h('div',{class:'todo-chips'});
-    const moreFilters = h('details',{class:'todo-more'},h('summary',{text:'More filters'}));
-    let items = [], refresh, enter = true, kind = 'all', who = 'all', missing = '', half = false;
-    const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count sr-only'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
-    const PM = CB.pageModels;
-    // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
-    function whoTabs() {
-      const groups = PM ? PM.whoGroups(items) : [];
-      if (!groups.some(g => g.key !== 'unsorted')) {
-        if (who !== 'all') who = 'all';
-        return groups.length ? [] : [];
-      }
-      if (who !== 'all' && !groups.some(g => g.key === who)) who = 'all';
-      const total = groups.reduce((n, g) => n + g.count, 0);
-      const tab = (key, label, count) => h('button',{type:'button',class:'c4-tab','data-who':key,title:key === 'unsorted' ? 'The saved to-do does not say who should do it.' : '','aria-pressed':String(who === key),
-        onclick:() => { who = key; draw(); }}, h('span',{text:label}), h('b',{text:String(count)}));
-      return [h('p',{class:'sumbar-label',text:'Who can do it'}),
-        h('div',{class:'c4-tabs',role:'group','aria-label':'Filter to-dos by who can do them'}, tab('all','All open',total), ...groups.map(g => tab(g.key,g.label,g.count))),
-        ].filter(Boolean);
-    }
-    const stateTone = {open:'brand', in_progress:'spark', approved:'e1', done:'good', skipped:'muted'};
-    const kindTone = {on_page:'brand', off_page:'spark', technical:'e1', general:'muted'};
-    const rank = item => CB.actionTags.isOpen(item) ? ({high:0, medium:1, low:2}[(item._tags.priority || {}).key] ?? 3) : 4;
-    function draw() {
-      // One row of status chips with counts, and a thin bar of how much is done.
-      const done = items.filter(item => item.status === 'done').length;
-      const bar = h('progress',{class:'todo-bar',value:String(done),max:String(Math.max(1,items.length)),'aria-label':done + ' of ' + items.length + ' done'});
-      progress.replaceChildren(...(items.length ? [bar] : []));
-      const chipSet = [['all','All',items.length,'ink-2'], ...states.map(([key,label]) => [key,label,items.filter(item => item.status === key).length,stateTone[key] || 'muted'])]
-        .filter(([key,,n]) => n > 0 || ['all','open','approved','done'].includes(key) || filter.value === key);
-      chips.replaceChildren(...(items.length ? [h('div',{class:'sumbar-chips',role:'group','aria-label':'Filter actions by status'},chipSet.map(([key,label,n,tone]) => {
-        const dot = h('i',{'aria-hidden':'true'}); dot.style.background = 'var(--' + tone + ')';
-        return h('button',{type:'button',class:'sumbar-chip','aria-pressed':String(filter.value === key),onclick:() => { filter.value = key; draw(); }},
-          dot,h('span',{text:label}),h('b',{text:String(n)}));
-      }))] : []));
-      const kindBar = CB.summaryBar(CB.actionTags.KINDS.map(([key,label]) => ({key,label,tone:kindTone[key],
-        count:items.filter(item => item._tags.kind === key).length})), kind, key => { kind = key; draw(); }, 'Filter actions by kind of work');
-      kinds.replaceChildren(...(kindBar ? [h('p',{class:'sumbar-label',text:'Kind of work'}), kindBar] : []));
-      whos.replaceChildren(...whoTabs());
-      moreFilters.hidden = !whos.childNodes.length && !kinds.childNodes.length;
-      tally.textContent = PM ? PM.todoTally(items).text : '';
-      const term = search.value.trim().toLowerCase();
-      const filtered = !!term || filter.value !== 'all' || kind !== 'all' || who !== 'all';
-      const shown = items.filter(item => (filter.value === 'all' || item.status === filter.value)
-        && (kind === 'all' || item._tags.kind === kind)
-        && (who === 'all' || (item._who === who && CB.actionTags.isOpen(item)))
-        && (!term || [item.title,item.owner,item.page_url,item.question].some(v => String(v || '').toLowerCase().includes(term))));
-      // The one solid button of the list sits on the first open to-do shown.
-      const picked = !filtered && selectedRecord(project,'todo');
-      const lead = shown.find(item => item.id === picked && CB.actionTags.isOpen(item)) || shown.find(item => CB.actionTags.isOpen(item));
-      recordList(results,shown,{project,tab:'todo',id:picked,focus:enter,noun:'action',
-        empty:filtered ? 'No actions match your search or status.' : 'There are no saved actions yet. Start with a finding or add an action for this project.',
-        row:item=>actionRow(project,item,refresh,item === lead)});
-      enter = false;
-      if (!shown.length && filtered) results.appendChild(button('Clear filters',()=>{search.value='';filter.value='all';kind='all';who='all';draw();if (!searchRow.hidden) search.focus();}));
-    }
-    // Findings tell each action what kind of work it is and how strong its proof is.
-    // The list still loads when findings cannot be read; tags then come from the action alone.
-    async function load() {
-      // A failed read must not look like an empty list: the card says so and offers "Try again".
-      const [list, found] = await Promise.all([get(project,'actions_list'),
-        Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[], unread:true}))]);
-      half = !!found.unread;
-      missing = [list.left_out ? (list.left_out === 1 ? 'One to-do' : list.left_out + ' to-dos') + ' could not be read. Nothing was deleted.' : '',
-        list.not_listed ? 'The ' + list.not_listed + ' oldest finished to-dos are not in this list. The project download holds them.' : ''].filter(Boolean).join(' ');
-      const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
-      const today = CB.days.today();
-      const targets = await publishTargets(project, list.actions || []);
-      return (list.actions || []).map((item, order) => ({...item, _order:order,
-        _tags:CB.actionTags.describe(item, byId.get(item.finding_id), today)}))
-        .map(item => ({...item, _unsure:targets.wordpress === null || targets.webflow === null, _who:PM ? PM.whoCanDo(item, item._tags.kind, targets) : 'unsorted'}))
-        .sort((a, b) => rank(a) - rank(b) || a._order - b._order);
-    }
-    box.append(h('div',{class:'record-toolbar todo-toolbar'},searchBtn,
-      button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See findings'),
-      CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
-    search.oninput = draw;
-    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(...(missing ? [note(missing)] : []), tally, progress, chips, moreFilters, results); draw();
-      if (half) CB.retry.watch(content, refresh); }, 'your to-dos');
-    if (CB.seoPlan) CB.seoPlan.render(body, project);
-    if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
-      h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
-  };
-
   function timestamp(value, zone) {
     if (!value) return '';
     try { return new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short', timeZone:zone}).format(new Date(value)); }
@@ -929,7 +741,7 @@
       f.fix ? h('p',{class:'record-next'},h('strong',{text:'How to fix it: '}),f.fix) : null, f.detail ? note(f.detail) : null, CB.siteReport.pages(f));
     const item = row(heading(f.title), actions(o.todo ? h('a',{class:'ext',href:recordRoute(project,'todo',o.todo.id),text:'In your to-dos'})
       : button('Add to my to-dos', () => actionEditor(project,CB.siteFindings.todo(f),
-        result => { location.hash=recordRoute(project,'todo',result.action.id); })), sectionLink(project,'site','Site fixes')), more);
+        result => { location.hash=recordRoute(project,'todo',result.action.id); })), h('a',{class:'ext',href:CB.nav.href(project,'site','problem='+encodeURIComponent(f.check)),text:'See the problem'})), more);
     item.classList.add('find-row'); item.dataset.channel = 'technical';
     return item;
   }
@@ -948,7 +760,8 @@
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),
-      projectEvidence(project,o.evidence_url,'Source')), more);
+      o.prompt_id ? h('a',{class:'ext',href:CB.nav.href(project,'answers','question='+encodeURIComponent(o.prompt_id)),text:'Read the answers'}) :
+        projectEvidence(project,o.evidence_url,'Source')), more);
     item.classList.add('find-row'); item.dataset.channel = o.channel || '';
     return item;
   }
@@ -967,7 +780,7 @@
     // The type chips already pick the kind, so the same choice is not shown twice.
     const kindField = filter.controls.channel.closest('label'); if (kindField) kindField.hidden = true;
     filterForm.onchange = () => filterForm.requestSubmit();
-    opportunities.appendChild(h('div',{class:'find-tools'},h('details',{class:'todo-more find-filters'},h('summary',{text:'Filters'}),filterForm),reset));
+    opportunities.appendChild(h('div',{class:'find-tools'},h('details',{class:'find-filters'},h('summary',{text:'Filters'}),filterForm),reset));
     // The kind chips count the whole list (all kinds, same other filters), so picking one never hides the others.
     const reload = reader(opportunities,async()=>{
       // The saved check knows the advice and the order of its problems. Without it the findings still show.

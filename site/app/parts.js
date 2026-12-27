@@ -62,6 +62,11 @@
 
   function tag(text, tone) { return h('span', { class: 'p-tag' + (tone ? ' is-' + tone : ''), text: text }); }
 
+  // Something people may open: one line, and the rest below it.
+  function fold(title) { return h('details', { class: 'p-fold' }, h('summary', { text: title }), h('div', { class: 'p-fold-body' }, Array.prototype.slice.call(arguments, 1))); }
+  // A box to type or choose in, with its name above it.
+  function field(label, control) { return h('label', { class: 'p-field' }, h('span', { text: label }), control); }
+
   // The first rows, then "Show all 60". draw(item, index) gives the content of one row.
   function rows(items, draw, opts) {
     opts = opts || {};
@@ -93,5 +98,5 @@
     return h('section', { class: 'p-card p-empty' }, h('h2', { class: 'p-title', text: opts.title }), opts.text ? h('p', { class: 'p-text', text: opts.text }) : null, opts.action || null);
   }
 
-  CB.parts = { button: button, card: card, verdict: verdict, change: change, range: range, strip: strip, bar: bar, tag: tag, rows: rows, step: step, empty: empty, plural: plural };
+  CB.parts = { button: button, card: card, verdict: verdict, change: change, range: range, strip: strip, bar: bar, tag: tag, rows: rows, fold: fold, field: field, step: step, empty: empty, plural: plural };
 })();
