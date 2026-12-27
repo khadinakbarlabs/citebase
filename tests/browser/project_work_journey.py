@@ -32,7 +32,7 @@ from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
 from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
-from saved_check_journey import check_saved_check
+from saved_check_journey import check_saved_check, check_stopped_check
 from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
 from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
@@ -628,6 +628,7 @@ def main():
                   "AI tool choice planned and started as planned; sample stays practice only")
             shots = Path(os.environ["CITEBASE_SCREENSHOTS"]) if os.environ.get("CITEBASE_SCREENSHOTS") else None
             check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, account, shots)
+            check_stopped_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, account, shots)
             assert not errors, errors
             cards_page = browser_page(browser, base, errors, signed_in=True)
             check_project_cards(cards_page, base, call, ops, shots)

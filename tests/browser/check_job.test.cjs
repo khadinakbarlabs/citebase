@@ -72,6 +72,13 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
       calls.push(method + ' ' + url.split('?')[0]);
       await turn();
       if (url === 'users/me/limits') return world.account;
+      const abort = method === 'POST' && /^actor-runs\/([^/]+)\/abort\?gracefully=true$/.exec(url);
+      if (abort) {
+        (world.aborted = world.aborted || []).push(abort[1]);
+        const how = world.fail.abort && world.fail.abort(abort[1]);
+        if (how) return how();
+        return Object.assign(world.runs.get(abort[1]), {status: 'ABORTING'});
+      }
       if (method === 'POST') {
         world.recordedAtStart = world.recordedAtStart || plain(world.jobs.record('coffee').job);
         if (world.fail.start && world.started.length >= world.fail.start.after) throw world.fail.start.error;
@@ -665,4 +672,77 @@ test('a check of more runs than one receipt can hold starts nothing and says how
   await one.buttons.get('Start the AI check').listeners.click();
   assert.match(seen(one.dialogs[0].body), /This check is too large to start here\. Ask each question once to make it smaller\./);
   assert.deepEqual(world.started, []);
+});
+
+/* ---------- stopping ---------- */
+const setRun = (world, n, status) => { world.runs.get(RUN(n)).status = status; };
+test('stopping ends only the runs of this check that still go, and keeps and saves every answer that came back', async () => {
+  const world = account(), one = tab(world);
+  await one.start();
+  world.runs.set('someOtherRun00001', {id: 'someOtherRun00001', status: 'RUNNING', defaultDatasetId: 'other'});
+  setRun(world, 1, 'SUCCEEDED');
+  const phone = tab(world), going = await phone.flows.watch('coffee');   // any device may stop it
+  assert.equal(phone.CB.checkJob.canStop(going), true);
+  await phone.CB.checkJob.stop(going.job);
+  assert.deepEqual(world.aborted, [RUN(2)]);
+  const waiting = await phone.flows.watch('coffee');
+  assert.deepEqual([waiting.stopping, waiting.imported, phone.CB.checkJob.canStop(waiting)], [true, undefined, false]);
+  await phone.CB.checkJob.stop(going.job);
+  assert.deepEqual(world.aborted, [RUN(2)], 'a second press asks nothing more');
+  setRun(world, 2, 'ABORTED');
+  const done = await phone.flows.watch('coffee');
+  assert.deepEqual([!!done.imported, done.stopped, done.error], [true, true, undefined]);
+  assert.deepEqual(world.imports.map(i => i.dataset_ids), [['dataset' + RUN(1), 'dataset' + RUN(2)]]);
+  assert.equal(world.jobs.record('coffee').job, null);
+  assert.equal(world.started.length, 2);
+  await one.CB.checkJob.stop(going.job);   // the first tab still shows the old notice
+  assert.deepEqual(world.aborted, [RUN(2)]);
+});
+
+test('a check stopped before any answer saves nothing and says so, and the project is free for a new one', async () => {
+  for (const words of ['Those datasets are empty. The runs may still be going.', 'None of the 3 items could be imported: 3 had no answer.']) {
+    const world = account(), one = tab(world);
+    await one.start();
+    await one.CB.checkJob.stop((await one.flows.watch('coffee')).job);
+    world.status('ABORTED');
+    world.fail.import = () => { throw refusal(words); };
+    const done = await one.flows.watch('coffee');
+    assert.deepEqual([done.nothing, done.imported, done.error], [true, undefined, undefined]);
+    assert.equal(world.jobs.record('coffee').job, null);
+  }
+  // A finished run without a usable answer is another matter: a person looks at it.
+  const world = account(), one = tab(world);
+  await one.start();
+  setRun(world, 1, 'SUCCEEDED'); setRun(world, 2, 'ABORTED');
+  world.fail.import = () => { throw refusal('None of the 3 items could be imported: 3 had no answer.'); };
+  assert.match((await one.flows.watch('coffee')).error, /Review the saved AI check/);
+});
+
+test('a stop that Apify did not take says so and can be tried again; a run that ended by itself is no failure', async () => {
+  const world = account(), one = tab(world);
+  await one.start();
+  const job = (await one.flows.watch('coffee')).job;
+  world.fail.abort = () => lost;
+  await assert.rejects(one.CB.checkJob.stop(job), /Apify did not stop this check, so it goes on\. Try again\./);
+  world.fail.abort = id => id === RUN(2) ? lost : null;
+  await assert.rejects(one.CB.checkJob.stop(job), /Apify stopped 1 of 2 parts\. The rest goes on\. Try again\./);
+  world.aborted = [];
+  world.fail.abort = id => () => { world.runs.get(id).status = 'SUCCEEDED'; throw new Error('Run is finished'); };
+  await one.CB.checkJob.stop(job);
+  assert.deepEqual(world.aborted, [RUN(2)]);
+});
+
+test('a check that is still starting, is being saved, or belongs to another sign-in is never stopped from here', async () => {
+  const world = account(), one = tab(world);
+  await one.start();
+  const status = await one.flows.watch('coffee'), J = one.CB.checkJob;
+  for (const step of [{startState: 'starting'}, {importState: 'submitted'}]) assert.equal(J.canStop({...status, job: {...status.job, ...step}}), false);
+  assert.equal(J.canStop({...status, runs: []}), false);
+  world.jobs.record('coffee').job.import_state = 'submitted';
+  await tab(world).CB.checkJob.stop(status.job);
+  assert.equal(world.aborted, undefined);
+  const read = one.CB.apify;
+  one.CB.apify = async (...a) => { const reply = await read(...a); one.switchAccount('someone else'); return reply; };
+  await assert.rejects(J.stop(status.job), /signed out/);
+  assert.equal(world.aborted, undefined);
 });

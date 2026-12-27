@@ -1,5 +1,5 @@
 /* Words for a running AI check: a live counter ("Checking AI tools… 3 of 7") and a plain-word tip that changes every
-   few seconds. Never an empty chart that says "wait". Used by the running AI check notice (app.js).
+   few seconds. Never an empty chart that says "wait". running() and ended() are the notice of an AI check (app.js places it).
    counter() and tipAt() have no DOM, so Node tests can load this file. */
 (function () {
   'use strict';
@@ -31,5 +31,43 @@
     return { el: el, stop: function () { clearInterval(timer); } };
   }
 
-  CB.waiting = { TIPS: TIPS, ROTATE_MS: ROTATE_MS, tipAt: tipAt, counter: counter, tipNow: tipNow, tip: tip };
+  /* ---------- the notice of an AI check ---------- */
+  function openPage(project, page, text) { return CB.h('a', { href: '#/p/' + encodeURIComponent(project) + '/' + page, text: text }); }
+  // One useful thing to do while the check runs: what this project does not have yet, otherwise its to-do list.
+  function meanwhile(project, d) {
+    d = d || {};
+    var rivals = ((d.brand || {}).competitors || []).length, page = decodeURIComponent((location.hash.split('?')[0].split('/')[3]) || 'home');
+    var ideas = [!(d.audits || []).length && ['site', 'check your own website'], !rivals && ['competitors', 'add your rivals'], ['todo', 'do one task from your to-do list'], ['questions', 'read through your questions']];
+    var one = ideas.filter(function (i) { return i && i[0] !== page; })[0];
+    return CB.h('span', {}, 'While you wait, ', openPage(project, one[0], one[1]), '.');
+  }
+  function askStop(job, again) {
+    var F = CB.flows, says = CB.h('p', { class: 'form-err', role: 'alert' });
+    var dialog = F.dialog('Stop this AI check?', CB.h('div', {}, CB.h('p', { text: 'Answers that already came back are kept and saved. Questions that were not asked yet are left out.' }), says),
+      [{ label: 'Let it run', ghost: true }, { label: 'Stop this check', danger: true, onclick: function (close, btn) {
+        says.textContent = '';
+        dialog.hold(btn, 'Stopping…', function () { return CB.checkJob.stop(job); }).then(function () { close(); again(); }, function (e) { says.textContent = CB.plainMessage(e.message); again(); });
+      } }]);
+  }
+  // Real progress: runs finished out of runs started. again(): look at the check now.
+  function running(live, st, d, again) {
+    var h = CB.h, bar = h('span', { class: 'fill' }), held = live.contains(document.activeElement) ? document.activeElement.textContent : null;
+    bar.style.width = Math.round(st.done / st.total * 100) + '%';
+    var stop = CB.checkJob.canStop(st) ? CB.parts.button('Stop this check', function () { askStop(st.job, again); }, { small: true }) : null;
+    CB.clear(live).appendChild(h('div', { class: 'livebox' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
+      h('div', {}, h('b', { text: st.stopping ? 'Stopping the AI check…' : counter('Checking AI tools', st.done, st.total) }),
+        h('span', { text: st.stopping ? 'The answers that came back are saved in a moment.' : 'You can leave this page. When the runs finish, the results are saved while this project is open, on any device.' }),
+        st.stopping ? null : meanwhile(st.job.project, d), st.stopping ? null : tip().el),
+      h('span', { class: 'track' }, bar), stop));
+    // The notice is drawn again every few seconds. The keyboard stays where it was.
+    if (held) Array.prototype.forEach.call(live.querySelectorAll('a, button'), function (el) { if (el.textContent === held) el.focus({ preventScroll: true }); });
+  }
+  function ended(live, st) {
+    var name = 'AI check "' + CB.roundName({ snapshot: st.job.round }) + '"';
+    var title = st.error ? 'AI check finished with a problem' : st.stopped ? 'AI check stopped' : 'AI check finished';
+    var text = st.error || (st.nothing ? 'It was stopped before an answer came back, so nothing was saved.' : st.stopped ? 'The answers that came back are saved as ' + name + '.' : 'Saved as ' + name + '.');
+    CB.clear(live).appendChild(CB.h('div', { class: 'livebox' + (st.error ? ' bad' : st.nothing ? '' : ' good') }, CB.h('b', { text: title }), CB.h('span', { text: text })));
+  }
+
+  CB.waiting = { running: running, ended: ended, meanwhile: meanwhile, TIPS: TIPS, ROTATE_MS: ROTATE_MS, tipAt: tipAt, counter: counter, tipNow: tipNow, tip: tip };
 })();

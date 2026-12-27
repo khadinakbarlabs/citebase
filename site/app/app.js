@@ -650,22 +650,14 @@
       live.awaitingCheck = false; CB.retry.forget(live);
       if (!st && live.querySelector('.read-failed')) CB.clear(live);
       if (!st || !document.body.contains(live)) return;
-      CB.clear(live);
-      if (st.gone) { if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
-      if (st.imported || st.error) {
-        live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
-          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '".' })));
+      if (st.gone) { CB.clear(live); if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
+      if (st.imported || st.error || st.nothing) {
+        CB.waiting.ended(live, st);
         if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected && mountedProject) arrived(mountedProject, true); }, 1200);
         if (st.retry) watchTimer = setTimeout(function () { watchRuns(slug, live); }, 60000);
         return;
       }
-      var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(st.done / st.total * 100) + '%';
-      // Real job progress: runs finished out of runs started. A tip changes every few seconds while it waits.
-      live.appendChild(h('div', { class: 'livebox' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
-        h('div', {}, h('b', { text: CB.waiting.counter('Checking AI tools', st.done, st.total) }),
-          h('span', { text: 'You can leave this page. When the runs finish, the results are saved while this project is open, on any device.' }),
-          CB.waiting.tip().el),
-        h('span', { class: 'track' }, bar)));
+      CB.waiting.running(live, st, mountedProject && mountedProject.data, function () { watchRuns(slug, live); });
       watchTimer = setTimeout(function () { watchRuns(slug, live); }, 15000);
     }, function (e) {
       live.awaitingCheck = false;
