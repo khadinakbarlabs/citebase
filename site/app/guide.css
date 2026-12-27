@@ -50,7 +50,7 @@
 .storage-recovery .ext { display:inline-block; margin-top: .4rem; }
 @media (max-width:760px) {
   .tour-guide, .welcome-guide { align-items: flex-start; flex-direction: column; gap:.7rem; padding:1rem; }
-  .tour-guide { width:calc(100% - 1.4rem); padding-bottom:1.1rem; top:3.6rem; }
+  .tour-guide { width:calc(100% - 1.4rem); padding-bottom:1.1rem; }
   .connection-layout { grid-template-columns:minmax(0,1fr); }
   .guide-actions { flex-shrink:1; }
 }

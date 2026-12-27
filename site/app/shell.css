@@ -130,7 +130,7 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
   body.is-in .side-nav-slot .nav-sec:first-child, body:not(.in-project) #crumbs .nav-sec:first-child { display: none; }
   .side .nav-btn { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 44px; padding: 6px 2px; font-size: var(--fs-micro); text-align: center; }
   .side .nav-btn .ic { width: 18px; height: 18px; }
-  .side .nav-btn .nav-l { max-width: 100%; }
+  .side .nav-btn .nav-l { max-width: 100%; white-space: normal; line-height: 1.2; }
   .side .nav-btn { position: relative; }
   .side .nav-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: var(--fs-micro); }
   body.is-in .side-foot { align-items: center; padding: 8px 0 0; }

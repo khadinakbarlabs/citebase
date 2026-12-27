@@ -35,7 +35,8 @@ def check_public_journey(page, base):
         expect(page.locator("#main .tour-target")).to_have_count(1)
         if step == 1:
             # The visitor's own click on the highlighted control completes the step.
-            page.get_by_role("button", name="What is site health?").click()
+            page.locator("#main .tour-target").click()
+            expect(page).to_have_url(re.compile("/p/acme-payroll/home$"))  # the tour stays on this page
         else:
             if step == 2:
                 # A reload keeps the step; Back and Skip move between unfinished steps.
@@ -53,11 +54,10 @@ def check_public_journey(page, base):
         else:
             # Sample dates follow today: the sample's next check is tomorrow, and it repeats on that weekday.
             tomorrow = datetime.date.today() + datetime.timedelta(days=1)
-            # The page leads with one glance line (state, rule, next date, checks left); the full facts sit under Details.
+            # The page leads with one glance line (state, rule, next date, checks left); the full facts sit under Details, which the tour opened.
             glance = page.locator(".sched-glance")
             expect(glance).to_contain_text(f"Every {tomorrow.strftime('%A')} at 09:00")
             expect(glance).to_contain_text(tomorrow.strftime("%b ") + str(tomorrow.day))
-            page.get_by_text("Details", exact=True).click()
             expect(page.get_by_text(f"Every {tomorrow.strftime('%A')} at 09:00 · UTC", exact=True).first).to_be_visible()
             expect(page.get_by_text(re.compile(tomorrow.strftime("%b ") + str(tomorrow.day) + tomorrow.strftime(", %Y"))).first).to_be_visible()
             expect(page.get_by_role("link", name="Manage in Console")).to_have_count(0)

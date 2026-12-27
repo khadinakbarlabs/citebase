@@ -493,6 +493,7 @@
     var watch = new ResizeObserver(function () { if (el.isConnected) place(); else watch.disconnect(); });
     watch.observe(bar);
   }
+  CB.belowTopBar = belowTopBar;   // the card of the tour stands there too (guide.js)
   function offerNew(shell) {
     // The line takes the place of "AI check finished". A check that is still running keeps its own box.
     var done = shell.live.querySelector('.livebox.good');

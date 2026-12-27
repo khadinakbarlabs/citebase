@@ -72,6 +72,8 @@ test('confetti falls for a result above zero, never over 0%', () => {
   const some = FR.model(sample);
   assert.ok(some.value > 0);
   assert.deepEqual([falls(some), falls({...some, value: 0})], [true, false]);
+  // Home below it has the one strong button: the next step.
+  assert.ok(drawn.includes('btn big ghost fr-go'));
 });
 
 test('place words', () => {
