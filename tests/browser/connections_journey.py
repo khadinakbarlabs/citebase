@@ -59,6 +59,7 @@ def check_connections(page, base, slug, errors):
     # Bing, Outlook, GitHub, Slack and Shopify are switched off on this test website: each card says Not available.
     for name in ("bing", "microsoft", "github", "slack", "shopify"):
         page.route(re.compile(rf"/api/{name}/(\?.*)?$"), lambda route: route.fulfill(json={"configured": False}))
+    left = re.search(r"#/p/([^/?]+)", page.url)  # the project open until now may still ask about itself once
     page.goto(base + "/app/#/p/" + slug + "/connections")
     # Connections is now a tab inside Settings; the old address moves there.
     expect(page).to_have_url(base + "/app/#/p/" + slug + "/settings/connections")
@@ -115,7 +116,8 @@ def check_connections(page, base, slug, errors):
     sheets.get_by_role("button", name="Export to Google Sheets").click()
     expect(sheets.get_by_role("link", name="Open your Google Sheet")).to_have_attribute("href", SHEET_URL)
     expect(sheets).to_contain_text("Last export Nov 19, 2026")
-    assert all(c["project"] == slug for c in calls), calls
+    late = {"action": "status", "project": left.group(1) if left else slug, "service": "gsc"}
+    assert all(c["project"] == slug or c == late for c in calls), calls
 
     # A fresh import updates the card's date; Google refusing the saved sign-in flips it to Needs action.
     replies["gsc"] = {**replies["gsc"], "last_import": {**LAST_IMPORT, "start_date": "2026-10-22",
