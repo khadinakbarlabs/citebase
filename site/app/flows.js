@@ -627,41 +627,7 @@
       })));
     }, function (e) { errorIn(body, e); });
   };
-  F.factChecks = function (project, snapshot) {
-    var body = h('div', {});
-    F.dialog('Answer fact checks', body, [{ label: 'Close', ghost: true }], { wide: true });
-    function load(offset) {
-      CB.clear(body).appendChild(h('p', { class: 'muted', text: 'Reading saved answers…' }));
-      CB.tool('get_history', { project: project, answer_review: { snapshot: snapshot, offset: offset } }).then(function (r) {
-        var review = r.answer_review;
-        CB.clear(body);
-        body.appendChild(h('p', { class: 'note', text: review.note }));
-        if (review.missing_text) body.appendChild(h('p', { class: 'note', text: review.missing_text + ' answers have no saved wording.' }));
-        review.answers.forEach(function (answer) {
-          var claims = review.claims.filter(function (claim) { return claim.answer_id === answer.answer_id; });
-          var details = h('details', {},
-            h('summary', { text: CB.engine(answer.engine) + ' · ' + answer.question }),
-            h('p', { class: 'saved-answer', text: answer.text }),
-            answer.truncated ? h('p', { class: 'note', text: 'Only part of this answer was available.' }) : null);
-          if (!claims.length) details.appendChild(h('p', { class: 'note', text: 'No claims reviewed yet.' }));
-          claims.forEach(function (claim) {
-            var label = { 'true': 'True', 'false': 'False', unverified: 'Unverified' }[claim.verdict];
-            details.appendChild(h('p', {}, h('strong', { text: label + ' · ' }), claim.quote));
-            if (claim.evidence) details.appendChild(h('p', { text: claim.evidence }));
-            if (claim.source_url && /^https:\/\//.test(claim.source_url)) details.appendChild(h('p', {},
-              h('a', { href: claim.source_url, target: '_blank', rel: 'noopener noreferrer', text: 'Read the source' })));
-          });
-          body.appendChild(details);
-        });
-        if (!review.answers.length) body.appendChild(h('p', { class: 'note', text: 'No answer text is available in this AI check.' }));
-        if (review.next_offset != null) body.appendChild(h('button', { class: 'btn', type: 'button', text: 'Next answers',
-          onclick: function () { load(review.next_offset); } }));
-      }).catch(function (e) { errorIn(body, e); });
-    }
-    load(0);
-  };
-
-  // F.report (share a report, report for a prospect) lives in share.js.
+  // F.factChecks lives in fact-checks.js, F.report (share a report, report for a prospect) in share.js.
   /* ---------- rename and delete a project ---------- */
   // The name in the address (the slug) never changes. Rename edits only the name people see.
   F.renameProject = function (project, current, done) {

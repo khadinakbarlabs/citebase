@@ -32,6 +32,7 @@ from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
 from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
+from file_upload_journey import check_files
 from saved_check_journey import check_saved_check, check_stopped_check
 from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
 from setup_trouble_journey import check_setup_trouble
@@ -629,6 +630,7 @@ def main():
             shots = Path(os.environ["CITEBASE_SCREENSHOTS"]) if os.environ.get("CITEBASE_SCREENSHOTS") else None
             check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, account, shots)
             check_stopped_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, account, shots)
+            check_files(partial(browser_page, browser, base, refusals := [], signed_in=True), base, call, "stopped-tiles", refusals, shots)
             assert not errors, errors
             cards_page = browser_page(browser, base, errors, signed_in=True)
             check_project_cards(cards_page, base, call, ops, shots)

@@ -628,7 +628,7 @@
     // A page of a part that comes later (late.js) is looked up when it is drawn.
     function from(part, name) { return function () { CB[part][name].apply(null, arguments); }; }
     // On this page a saved fact draws everything again: the person stays where they were.
-    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
+    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl, reload: showNew }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
       todo: tabTodo, evidence: from('workUI', 'evidence'), outreach: from('workUI', 'outreach'), connections: from('connectionsUI', 'render'),
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
       schedules: from('projectPages', 'schedules'), all: from('settingsUI', 'all'), assistants: from('settingsUI', 'assistants'),
@@ -894,11 +894,11 @@
   }
   function factChecksCard(project, facts) {
     var reviewed = facts['true'] + facts['false'] + facts.unverified;
-    var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' unverified'
-      : (facts.answers_with_text ? 'None reviewed yet' : 'No saved answers');
-    var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Review answers',
-      onclick: function () { CB.flows.factChecks(project, facts.snapshot); } }) : null;
-    return card('Fact checks', 'Reviewed claims in the latest AI check. ' + (reviewed ? '' : facts.answers_with_text ? 'Ask your assistant to fact-check what AI said about this brand.' : 'This AI check has no saved answer wording.'), h('p', { text: message }), open);
+    var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' not clear'
+      : (facts.answers_with_text ? 'No sentence checked yet' : 'No saved answers');
+    var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Check the answers',
+      onclick: function () { CB.flows.factChecks(project, facts.snapshot, route); } }) : null;
+    return card('Fact checks', facts.answers_with_text ? 'Read what AI said in the latest AI check and mark what is true.' : 'This AI check has no saved answer wording.', h('p', { text: message }), open);
   }
   // Five dots, 1 to 5 from the left; the big dot sits where your average place falls. Words are for screen readers.
   function positionScale(value) {

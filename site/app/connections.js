@@ -34,8 +34,8 @@
     return { tone: 'good', label: 'Connected', detail: 'Ready to send outreach emails you approve. Nothing is sent without your OK.' };
   }
   var HOW = {
-    bots: 'Paste a few days of your website’s access log (server log) into a chat with Citebase and ask it to save the AI bot visits here.',
-    traffic: 'Export visits by source from your analytics tool, paste the file into a chat with Citebase and ask it to save the AI visits here.'
+    bots: 'Choose your website’s access log.',
+    traffic: 'Choose a file from your analytics tool.'
   };
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function month(m) { var x = /^(\d{4})-(\d{2})/.exec(m || ''); return x ? MONTHS[+x[2] - 1] + ' ' + x[1] : ''; }
@@ -50,7 +50,7 @@
     if (!record) return { tone: 'off', label: 'Not set up', detail: HOW[kind] };
     var covers = coverage(kind, record);
     var sync = record.date ? 'Last saved ' + CB.day(record.date) + (covers ? ' · ' + covers : '') : covers ? covers[0].toUpperCase() + covers.slice(1) : '';
-    return { tone: 'good', label: 'Saved', sync: sync, detail: 'To update it, paste a newer file into a chat with Citebase.' };
+    return { tone: 'good', label: 'Saved', sync: sync, detail: 'Add a newer file to update it.' };
   }
   function summary(tones) {
     var count = function (t) { return tones.filter(function (x) { return x === t; }).length; };
@@ -66,7 +66,7 @@
 
   /* ---------- page ---------- */
   var SOON = [
-    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', short: 'AI bot stats, no log file', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
+    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', short: 'AI bot stats, no log file', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file needed.' }
   ];
   function route(slug) { return CB.nav.href(slug, 'connections'); }
   // Cards whose key is not itself a mark name. null: no brand mark (the card is not one service).
@@ -291,10 +291,13 @@
       short: 'Drafts and fixes to WordPress', text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
     if (live && CB.wordpressUI) CB.wordpressUI.manage(wordpress, slug); else offline(wordpress, 'WordPress site');
 
-    var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', short: 'AI crawler visits', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
+    var bots = card({ key: 'bots', manage: true, name: 'AI bot visits', icon: 'activity', short: 'AI crawler visits', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
     bots.set(savedStatus('bots', d && d.ai_bot_visits));
-    var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', short: 'Monthly AI visits', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
+    var traffic = card({ key: 'traffic', manage: true, name: 'Analytics export', icon: 'traffic', short: 'Monthly AI visits', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
     traffic.set(savedStatus('traffic', d && d.ai_traffic));
+    [bots, traffic].forEach(function (c) {
+      c.slot.appendChild(h('button', { type: 'button', class: 'btn ghost small', text: 'Choose a file', onclick: function () { CB.fileUpload.open(slug, c.key, reload); } }));
+    });
 
     // Email replies: the user's own assistant reads their mail; Citebase never does (site/app/replies.js).
     var replies = card({ key: 'replies', name: 'Email replies', icon: 'outreach',
@@ -322,7 +325,7 @@
       stuck,
       group('Live connections', 'Read-only. You approve sending. Disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
       group('Through your AI assistant', 'Citebase never reads your inbox.', [replies]),
-      group('Data you paste in a chat', 'Paste a file into a chat. No sign-in.', [bots, traffic]),
+      group('Files you add', 'Choose a file on this device. No sign-in.', [bots, traffic]),
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();

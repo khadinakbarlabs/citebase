@@ -515,3 +515,11 @@ test('hundreds of Analytics properties: the chooser asks Google for the name whe
   assert.match(words(), /North Star/);
   assert.equal(all(win.body).find(n => n.attrs.type === 'search').value, 'north star', 'the words stay in the box');
 });
+
+test('a log and an export are chosen on their own cards: nothing is pasted in a chat', async () => {
+  const chosen = [], it = page(() => null, CB => { CB.fileUpload = {open: (project, kind, done) => chosen.push([project, kind, typeof done])}; });
+  await settle();
+  for (const key of ['bots', 'traffic']) await it.press(key, 'Choose a file');
+  assert.deepEqual(chosen, [['shop', 'bots', 'function'], ['shop', 'traffic', 'function']]);
+  assert.doesNotMatch(it.body.textContent, /into a chat|in a chat/);
+});

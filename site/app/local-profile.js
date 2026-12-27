@@ -51,7 +51,7 @@
     })));
     box.append(h('p', { text: reviewLine(s) }));
     if (s.reviews && s.reviews.unanswered) box.append(h('p', { class: 'note',
-      text: 'Ask Citebase in a chat to draft replies to these reviews. You check each one, then post it in Google Business Profile yourself.' }));
+      text: 'Reply to them in your Google Business Profile.' }));
     var todo = fixes(s);
     var score = s.completeness && typeof s.completeness.score === 'number' ? s.completeness.score : null;
     box.append(h('h4', { text: score === null ? 'Profile check' : 'Profile check: ' + score + '% complete' }));

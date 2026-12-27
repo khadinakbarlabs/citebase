@@ -13,7 +13,7 @@ RUNS = "https://api.apify.com/v2/actor-runs/"
 
 
 def answers(hour=10):
-    return [{"query": question, "platform": "chatgpt", "brand_mentioned": True, "sentiment": "positive",
+    return [{"query": question, "platform": "chatgpt", "brand_mentioned": True, "sentiment": "positive", "ai_response_summary": "Tile Studio sells handmade tiles. It opened in 2019.",
              "scraped_at": f"2026-12-20T{hour}:0{i}:00Z"} for i, question in enumerate(QUESTIONS)]
 
 
