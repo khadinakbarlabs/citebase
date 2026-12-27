@@ -631,7 +631,7 @@
   var readWork = new Set(['project_focus', 'brief_get', 'opportunities_list', 'changes_list', 'runs_list', 'prospects_list',
     'onboarding_get', 'research_get', 'research_plan', 'outreach_prepare', 'outreach_status', 'alerts_list', 'assistant_tasks',
     'outreach_queue', 'drop_diagnosis', 'speed_get', 'speed_plan', 'replies_to_check', 'indexnow_status', 'content_drafts_list',
-    'check_job_get', 'names_preview', 'share_get', 'project_export', 'business_get']);
+    'check_job_get', 'names_preview', 'share_get', 'project_export', 'business_get', 'waiting_counts']);
   // Everything that changes a project: afterwards its saved reads are loaded again. tests/work-operations.test.cjs
   // fails when an operation of the service is in neither list.
   var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',
