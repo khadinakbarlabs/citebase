@@ -125,7 +125,7 @@
         msg ? h('p', { class: 'signin-notice', role: 'status', text: msg + kept }) : null,
         h('p', { class: 'lead', text: 'People now ask ChatGPT, Gemini and Google what to buy. Citebase shows what they say about you, and helps you get named more often.' }),
         h('ul', { class: 'signin-points' }, ['See what AI tools say about you and your rivals', 'A plain to-do list: what to fix and who can do it',
-          'You approve changes and emails before they go out'].map(function (text) {
+          'Every email waits for your yes, unless you turn on autopilot'].map(function (text) {
           return h('li', {}, h('span', { class: 'signin-tick', 'aria-hidden': 'true' }, CB.icon('check')), h('span', { text: text }));
         })),
         h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
@@ -628,7 +628,7 @@
     // A page of a part that comes later (late.js) is looked up when it is drawn.
     function from(part, name) { return function () { CB[part][name].apply(null, arguments); }; }
     // On this page a saved fact draws everything again: the person stays where they were.
-    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
+    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl, reload: showNew }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
       todo: tabTodo, evidence: from('workUI', 'evidence'), outreach: from('workUI', 'outreach'), connections: from('connectionsUI', 'render'),
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
       schedules: from('projectPages', 'schedules'), all: from('settingsUI', 'all'), assistants: from('settingsUI', 'assistants'),
@@ -650,22 +650,14 @@
       live.awaitingCheck = false; CB.retry.forget(live);
       if (!st && live.querySelector('.read-failed')) CB.clear(live);
       if (!st || !document.body.contains(live)) return;
-      CB.clear(live);
-      if (st.gone) { if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
-      if (st.imported || st.error) {
-        live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
-          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '".' })));
+      if (st.gone) { CB.clear(live); if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
+      if (st.imported || st.error || st.nothing) {
+        CB.waiting.ended(live, st);
         if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected && mountedProject) arrived(mountedProject, true); }, 1200);
         if (st.retry) watchTimer = setTimeout(function () { watchRuns(slug, live); }, 60000);
         return;
       }
-      var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(st.done / st.total * 100) + '%';
-      // Real job progress: runs finished out of runs started. A tip changes every few seconds while it waits.
-      live.appendChild(h('div', { class: 'livebox' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
-        h('div', {}, h('b', { text: CB.waiting.counter('Checking AI tools', st.done, st.total) }),
-          h('span', { text: 'You can leave this page. When the runs finish, the results are saved while this project is open, on any device.' }),
-          CB.waiting.tip().el),
-        h('span', { class: 'track' }, bar)));
+      CB.waiting.running(live, st, mountedProject && mountedProject.data, function () { watchRuns(slug, live); });
       watchTimer = setTimeout(function () { watchRuns(slug, live); }, 15000);
     }, function (e) {
       live.awaitingCheck = false;
@@ -821,7 +813,7 @@
         .concat(measured(x.prompts) ? [num(x.prompts) + ' buying questions'] : []).concat(recommendation && x.older_metric ? ['Earlier counting method'] : []); } }));
     var rows = snaps.map(function (x, i) { var r = { round: CB.roundName(x) + (recommendation && x.older_metric ? ' (earlier method)' : ''), date: day(CB.days.saved(x.saved_on)) }; series.forEach(function (se, j) { r['s' + j] = se.vals[i]; }); return r; });
     var tbl = CB.table([{ key: 'round', label: 'AI check' }, { key: 'date', label: 'Saved' }].concat(series.map(function (se, j) {
-      return { key: 's' + j, label: se.name, num: true, render: function (r) { return pct(r['s' + j]); } }; })), rows, { plain: true });
+      return { key: 's' + j, label: se.name, num: true, render: function (r) { return pct(r['s' + j]); } }; })), rows.reverse(), { plain: true }); // newest first, as on a phone only the first rows show
     var t = tableToggle(chart, tbl);
     var sub = recommendation ? 'Average recommendation rate across buying questions.' : metric === 'mentioned_rate' ? 'Share of buying answers that name you.' : 'Share of buying answers that link your site.';
     if (recommendation && snaps.some(function (x) { return x.older_metric; })) sub += ' Earlier counting methods are excluded.';
@@ -902,11 +894,11 @@
   }
   function factChecksCard(project, facts) {
     var reviewed = facts['true'] + facts['false'] + facts.unverified;
-    var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' unverified'
-      : (facts.answers_with_text ? 'None reviewed yet' : 'No saved answers');
-    var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Review answers',
-      onclick: function () { CB.flows.factChecks(project, facts.snapshot); } }) : null;
-    return card('Fact checks', 'Reviewed claims in the latest AI check. ' + (reviewed ? '' : facts.answers_with_text ? 'Ask your assistant to fact-check what AI said about this brand.' : 'This AI check has no saved answer wording.'), h('p', { text: message }), open);
+    var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' not clear'
+      : (facts.answers_with_text ? 'No sentence checked yet' : 'No saved answers');
+    var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Check the answers',
+      onclick: function () { CB.flows.factChecks(project, facts.snapshot, route); } }) : null;
+    return card('Fact checks', facts.answers_with_text ? 'Read what AI said in the latest AI check and mark what is true.' : 'This AI check has no saved answer wording.', h('p', { text: message }), open);
   }
   // Five dots, 1 to 5 from the left; the big dot sits where your average place falls. Words are for screen readers.
   function positionScale(value) {

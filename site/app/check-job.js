@@ -10,6 +10,7 @@
   var KNOWN_MS = 60000;       // how long an answer that needs no action is trusted before it is read again
   var MAX_RUNS = 20;          // one import reads at most this many runs
   var ENDED = ['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'];
+  var NOTHING = /^(Those datasets are empty|None of the \d+ items could be imported)/;   // import_ai_results: runs without one answer
   var ALREADY = /^These results are already in this round: ([^.]+)\. Nothing was added/;
   var starting = J.starting = new Set(), watching = J.watching = new Map(), known = new Map();
   J.MAX_RUNS = MAX_RUNS;
@@ -180,6 +181,7 @@
     } catch (e) {
       if (!here(account, job)) return null;
       if (kept() && alreadySaved(e, ids)) status.imported = { already: true };
+      else if (refused(e) && NOTHING.test(e.raw) && runs.every(function (r) { return r.status === 'ABORTED'; })) status.nothing = true;
       else return notImported(job, e, account, status);
     }
     if (!here(account, job)) return null;
@@ -206,8 +208,11 @@
     if (!here(account, job)) return null;
     var finished = runs.filter(function (r) { return ENDED.includes(r.status); });
     var status = { job: job, runs: runs, done: finished.length, total: runs.length };
+    status.stopping = runs.some(function (r) { return r.status === 'ABORTING'; });
     if (finished.length !== runs.length) return status;
-    var accepted = runs.filter(function (r) { return r.status === 'SUCCEEDED'; });
+    status.stopped = runs.some(function (r) { return r.status === 'ABORTED'; });
+    // A stopped run keeps the answers it already had. They are saved like the answers of a finished run.
+    var accepted = runs.filter(function (r) { return r.status === 'SUCCEEDED' || r.status === 'ABORTED'; });
     if (!accepted.length) {
       await finish(job);
       status.error = 'No runs succeeded, so there are no results to import.';
@@ -238,6 +243,27 @@
     if (job.importState && !job.claimed && J.active(job)) return progress(job, true);
     return poll(job, account);
   }
+  /* ---------- stopping ---------- */
+  function isGoing(run) { return !ENDED.includes(run.status) && run.status !== 'ABORTING'; }
+  function states(ids) { return Promise.all(ids.map(function (id) { return CB.apify('GET', 'actor-runs/' + encodeURIComponent(id)); })); }
+  // A check can be stopped once all its starts are known and while its answers are not being saved yet.
+  J.canStop = function (status) { return !!status && status.runs.length > 0 && plain(status.job) && status.runs.some(isGoing); };
+  // Asks Apify to end the runs of this one receipt, and no others. The next look at the check saves the answers they had.
+  J.stop = async function (job) {
+    var account = CB.sessionId(), now = await J.current(job.project);
+    if (account !== CB.sessionId()) throw new Error('signed out');
+    if (!now || !same(now, job) || !plain(now)) return;   // finished, or moved on in another tab
+    var open = (await states(now.runs)).filter(isGoing).map(function (r) { return r.id; });
+    if (account !== CB.sessionId()) throw new Error('signed out');
+    var said = await Promise.all(open.map(function (id) {
+      return CB.apify('POST', 'actor-runs/' + encodeURIComponent(id) + '/abort?gracefully=true').then(function () { return null; }, function (e) { return e; });
+    }));
+    if (!said.some(Boolean) || account !== CB.sessionId()) return;
+    // A lost answer or a run that ended by itself in this moment: its own state says what is true.
+    var left = (await states(open)).filter(isGoing).length;
+    if (left) throw new Error(left === open.length ? 'Apify did not stop this check, so it goes on. Try again.'
+      : 'Apify stopped ' + (open.length - left) + ' of ' + open.length + ' parts. The rest goes on. Try again.');
+  };
   // Project views can ask about the same check while its poll or import is still outstanding.
   J.watch = function (project) {
     var id = key(project);

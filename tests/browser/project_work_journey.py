@@ -32,7 +32,8 @@ from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
 from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
-from saved_check_journey import check_saved_check
+from file_upload_journey import check_files
+from saved_check_journey import check_saved_check, check_stopped_check
 from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
 from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
@@ -432,10 +433,10 @@ def check_account_billing(browser, base, errors):
     expect(window).not_to_contain_text(MONEY)
     # Told before the press, beside what makes the check smaller.
     note = window.locator(".apify-refused")
-    expect(note).to_contain_text("This check is larger than what your Apify account has left this month.")
+    expect(note).to_contain_text("Your Apify account has room for a smaller check only.")
     expect(note).not_to_contain_text("Nothing was started.")
     start.click()
-    expect(window.get_by_text("This check is larger than what your Apify account has left this month.", exact=True)).to_be_visible()
+    expect(window.get_by_text("Your Apify account has room for a smaller check only.", exact=True)).to_be_visible()
     expect(window.get_by_text("Nothing was started.", exact=True)).to_be_visible()
     expect(window.get_by_role("link", name="Open Apify", exact=True)).to_have_attribute("href", "https://console.apify.com/billing")
     expect(window).not_to_contain_text(MONEY)
@@ -628,6 +629,8 @@ def main():
                   "AI tool choice planned and started as planned; sample stays practice only")
             shots = Path(os.environ["CITEBASE_SCREENSHOTS"]) if os.environ.get("CITEBASE_SCREENSHOTS") else None
             check_saved_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, account, shots)
+            check_stopped_check(partial(browser_page, browser, base, errors, signed_in=True), base, call, ops, account, shots)
+            check_files(partial(browser_page, browser, base, refusals := [], signed_in=True), base, call, "stopped-tiles", refusals, shots)
             assert not errors, errors
             cards_page = browser_page(browser, base, errors, signed_in=True)
             check_project_cards(cards_page, base, call, ops, shots)

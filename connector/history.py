@@ -1097,7 +1097,7 @@ def snapshot_trend(data: dict) -> list[dict]:
                         "reputation_share": s["reputation_share"], "reputation_prompts": s["reputation_prompts"],
                         "metric_version": s["metric_version"], "older_metric": s["older_metric"],
                         "judged": s["judged"], "unjudged": s["unjudged"], "read_in_full": s["read_in_full"],
-                        "no_ai_answer": silent,
+                        "asked_times": s["min_repeats_checked"], "no_ai_answer": silent,
                         "since_last": like_for_like.since(rounds[earlier], rows, panel, (earlier, label)) if earlier else None,
                         "by_engine": _by_engine(rows, panel, label, sorted(context))})
     return out

@@ -19,7 +19,7 @@
   "onboarding.css": 208,
   "pages.css": 347,
   "places.css": 42,
-  "portfolio.css": 244,
+  "portfolio.css": 242,
   "proof.css": 46,
   "records.css": 101,
   "search.css": 127,
@@ -44,7 +44,7 @@
   "reports@1440": 92,
   "settings/all@1440": 68,
   "settings/setup@1440": 84,
-  "settings/connections@1440": 243,
+  "settings/connections@1440": 217,
   "settings/schedules@1440": 130,
   "answers/questions@375": 185,
   "answers/evidence@375": 104,
@@ -56,7 +56,7 @@
   "reports@375": 90,
   "settings/all@375": 70,
   "settings/setup@375": 66,
-  "settings/connections@375": 247,
+  "settings/connections@375": 221,
   "settings/schedules@375": 124
  }
 }

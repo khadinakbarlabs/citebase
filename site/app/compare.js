@@ -55,6 +55,11 @@
     return g.without >= g.searches ? 'Google showed no AI answer for ' + (g.searches === 1 ? 'your question' : 'any of your ' + g.searches + ' questions') + '.'
       : 'Google showed an AI answer for ' + (g.searches - g.without) + ' of ' + g.searches + ' questions.';
   }
+  // "Each question was asked 3 times." Nothing for once, the usual check. Counted in the saved answers, so a missing answer lowers it.
+  function askedText(round) {
+    var n = round && round.asked_times;
+    return finite(n) && n > 1 ? 'Each question was asked ' + n + ' times. The likely range uses all answers.' : '';
+  }
 
   /* ---------- the change since the check before ---------- */
   // The check before asked other questions too: say on how many the change is counted.
@@ -159,6 +164,6 @@
     return name;
   }
 
-  CB.compare = { scored: scored, sameTools: sameTools, sameCounting: sameCounting, sameReading: sameReading, reading: reading, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, since: since, question: question, judgedAnswers: judgedAnswers,
+  CB.compare = { scored: scored, sameTools: sameTools, sameCounting: sameCounting, sameReading: sameReading, reading: reading, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, askedText: askedText, since: since, question: question, judgedAnswers: judgedAnswers,
     siteChecks: siteChecks, sinceText: sinceText, place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
 })();

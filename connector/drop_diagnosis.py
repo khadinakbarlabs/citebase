@@ -127,22 +127,35 @@ def _move(value) -> str:
     return f"{'down' if value < 0 else 'up'} {_pct(value)}%"
 
 
+def _calm(clicks) -> str:
+    """The verdict when there is no real drop. A drop is only named when clicks went down."""
+    if clicks is None:
+        return "No earlier 28 days to compare with yet."
+    if clicks >= NOISE:
+        return f"Clicks went up {_pct(clicks)}%. There is no drop to explain."
+    move = _move(clicks)
+    if move.startswith("down"):
+        return "No real drop: the change is within normal movement."
+    return "Clicks held steady." if move == "no change" else f"Clicks are {move}, which is normal movement."
+
+
 def _checks(gsc: dict, index: dict | None, near: list, today: date) -> tuple[list, dict]:
     prev = gsc.get("previous") or {}
     totals, before = gsc["totals"], prev.get("totals") or {}
     clicks = _change(totals.get("clicks"), before.get("clicks"))
     views = _change(totals.get("impressions"), before.get("impressions"))
     real = clicks is not None and clicks <= -NOISE
-    checks = [{"check": "Is the drop real?", "status": "problem" if real else "ok",
+    fell = clicks is not None and _move(clicks).startswith("down")
+    checks = [{"check": "Is the drop real?" if fell else "Did clicks drop?", "status": "problem" if real else "ok",
                "finding": "No earlier 28 days to compare with." if clicks is None else
-               f"Clicks {_move(clicks)} and views {_move(views)} against the 28 days before."
-               + ("" if real else " Under 10% is normal movement.")}]
+               f"{'' if fell else 'No. '}Clicks {_move(clicks)} and views {_move(views)} against the 28 days before."
+               + (" Under 10% is normal movement." if abs(clicks) < NOISE else "")}]
     if real and views is not None and views > -NOISE:
         checks.append({"check": "Fewer clicks for the same views?", "status": "problem",
                        "finding": "Views held but clicks fell: the results page changed (an AI answer, ads, new "
                                   "features) or your titles stopped matching the searches. This is not a ranking loss."})
     season = _season(gsc.get("history_monthly"), today)
-    if season:
+    if season and fell:
         checks.append({"check": "Is it the season?", "status": "ok" if season["change"] <= -NOISE else "unknown",
                        "finding": f"Last year {season['months'][0]} to {season['months'][1]}: clicks "
                                   f"{_move(season['change'])}."})
@@ -153,10 +166,10 @@ def _checks(gsc: dict, index: dict | None, near: list, today: date) -> tuple[lis
     pages = _losers(gsc.get("pages"), prev.get("pages"), "page")
     terms = _losers(gsc.get("rows"), prev.get("rows"), "term")
     if pages:
-        checks.append({"check": "Which pages lost clicks?", "status": "problem" if real else "ok", "pages": pages,
+        checks.append({"check": "Which pages lost clicks?" if fell else "Which pages still got fewer clicks?", "status": "problem" if real else "ok", "pages": pages,
                        "finding": ", ".join(f"{p['page']} ({p['clicks_before']} to {_now_text(p)})" for p in pages)})
     if terms:
-        checks.append({"check": "Which searches lost clicks?", "status": "problem" if real else "ok", "searches": terms,
+        checks.append({"check": "Which searches lost clicks?" if fell else "Which searches still got fewer clicks?", "status": "problem" if real else "ok", "searches": terms,
                        "finding": ", ".join(f"'{t['term']}' ({t['clicks_before']} to {_now_text(t)})" for t in terms)})
     share = (index or {}).get("share")
     if isinstance(share, (int, float)):
@@ -164,7 +177,7 @@ def _checks(gsc: dict, index: dict | None, near: list, today: date) -> tuple[lis
                        "finding": f"{round(100 * share)}% of {index.get('checked')} sitemap pages indexed on "
                                   f"{index.get('observed_at')}."})
     lost_total = (before.get("clicks") or 0) - (totals.get("clicks") or 0)
-    return checks, {"real": real, "season": season, "pages": pages, "indexed": isinstance(share, (int, float)),
+    return checks, {"real": real, "clicks": clicks, "season": season, "pages": pages, "indexed": isinstance(share, (int, float)),
                     "lost_total": lost_total}
 
 
@@ -181,7 +194,7 @@ def diagnose(gsc: dict | None, index: dict | None, updates: dict, today: date | 
     checks, f = _checks(gsc, index, near, today)
     pages, nxt, lost = f["pages"], [], f["lost_total"]
     if not f["real"]:
-        verdict = "No real drop: the change is within normal movement."
+        verdict = _calm(f["clicks"])
         if rolling:
             nxt.append(f"{rolling[0]['name']} is still rolling out: leave pages that rank alone until it ends.")
     elif rolling:
@@ -206,7 +219,7 @@ def diagnose(gsc: dict | None, index: dict | None, updates: dict, today: date | 
         verdict = "Spread across pages with no Google update: check technical problems first."
         nxt.append("Run a site check for blocked pages, broken canonicals and server errors.")
     if not f["indexed"]:
-        nxt.append("Run 'Check indexing' on the Search Console card to see which pages Google has dropped.")
+        nxt.append("Run 'Check indexing' on the Search Console card to see which pages Google does not list.")
     nxt.append("Never ask Google to index pages in bulk, and do not edit many ranking pages at once: change one "
                "thing, wait, measure.")
     prev = gsc.get("previous") or {}

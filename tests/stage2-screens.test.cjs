@@ -190,7 +190,7 @@ async function outreachPage(state) {
 
 test('with approval on, outreach says every email needs your yes and offers no autopilot button', async () => {
   const {sites, body} = await outreachPage({limits: limits('approval', 0)});
-  assert(byText(sites, 'Every email needs your yes.'));
+  assert(byText(sites, 'Every email waits for your yes, unless you turn on autopilot.'));
   assert(!/autopilot/i.test(all(sites).filter(n => n.tag === 'button').map(n => n.textContent).join(' ')));
   assert.match(body.textContent, /So your approval is the last yes\./);
 });
@@ -200,7 +200,7 @@ test('autopilot is explained with the current limit, and one press turns it off 
   state.save = () => { state.limits = limits('approval', 5, 5); return state.limits; };
   const {sites, body, saves, toasts} = await outreachPage(state);
   assert(byText(sites, 'Autopilot is on. Your assistant can approve and send emails without asking you, up to 5 today, rising to 25 a day.'));
-  assert(!body.textContent.includes('Every email needs your yes'));
+  assert(!body.textContent.includes('Every email waits for your yes'));
   assert(!body.textContent.includes('your approval is the last yes'));
   await byText(sites, 'Turn autopilot off').fire('click');
   await settle();
@@ -208,7 +208,7 @@ test('autopilot is explained with the current limit, and one press turns it off 
   assert.deepEqual(toasts, ['Autopilot is off']);
   assert(!byText(sites, 'Turn autopilot off'));
   // An email the assistant approved earlier is still ready to go out, so the page says that too.
-  assert(byText(sites, 'Autopilot is off. Every new email needs your yes. 1 approved email can still go out. To stop it, change its draft.'));
+  assert(byText(sites, 'Autopilot is off. Every new email waits for your yes. 1 approved email can still go out. To stop it, change its draft.'));
 });
 
 test('the limit is one number once the first week is over', async () => {
@@ -232,7 +232,7 @@ test('settings changed somewhere else: the latest are shown and nothing is saved
   await byText(sites, 'Turn autopilot off').fire('click');
   await settle();
   assert.equal(saves()[1][1].expected_revision, 2);
-  assert(byText(sites, 'Autopilot is off. Every new email needs your yes.'));
+  assert(byText(sites, 'Autopilot is off. Every new email waits for your yes.'));
 });
 
 test('a change that cannot be confirmed says autopilot may still be on and can be pressed again', async () => {
@@ -251,7 +251,8 @@ test('a change that cannot be confirmed says autopilot may still be on and can b
 test('when the setting cannot be read, outreach claims neither mode', async () => {
   const {sites, body} = await outreachPage({offline: true});
   assert(sites.textContent.includes('editor@site.example'));
-  assert(!body.textContent.includes('Every email needs your yes'));
+  // Only the rule that holds in both modes, once, in the explanation. No line about this project.
+  assert.equal(body.textContent.split('Every email waits for your yes, unless you turn on autopilot.').length - 1, 1);
   assert(!byText(sites, 'Turn autopilot off'));
   assert(!body.textContent.includes('Autopilot is on.'));
 });
@@ -283,6 +284,19 @@ async function planCheck(fill, saved, answer = {}, start) {
 const said = node => node.tag === 'option' ? '' : (node._text || '') + ' ' + node.children.map(said).join(' ') + ' ' + (node.attrs['aria-label'] || '');
 const MONEY = /charge|cost|price|\bfee|paid|spend|bill|credit|usage|budget|allowance|\$/i;
 const trackingKeys = ['track_ranks', 'track_bing', 'rank_terms', 'track_backlinks', 'backlink_rows', 'track_rivals', 'rival_domains', 'rival_rows', 'monthly_budget_usd'];
+
+test('"No shared schedule" waits for the older schedules, and is not said when they could not be read', async () => {
+  for (const [answer, says] of [[async () => ({items: [], total: 0}), true], [async () => { throw new Error('Apify did not answer.'); }, false]]) {
+    const {CB} = load(op => op === 'schedule_list' ? {schedules: []} : {});
+    CB.apify = answer;
+    const page = new El('main'), seen = node => node.hidden ? '' : (node._text || '') + node.children.map(seen).join(' ');
+    CB.workUI.schedules(page, [{project: 'acme'}]);
+    await settle();
+    assert.equal(/No shared schedule/.test(seen(page)), says, seen(page));
+    assert.ok(byText(page, 'Plan a check'));
+    if (!says) assert.match(seen(page), /your earlier schedules/);
+  }
+});
 
 test('schedule form leaves tracking and limits out when unused', async () => {
   const {sent} = await planCheck(() => {});
@@ -590,7 +604,7 @@ test('Connections: replies that cannot be read say so with a retry, never "not u
     return {prospects: [{outcome: 'contacted', lastReply: {date: '2026-12-09', classification: 'interested', observedOn: '2026-12-10'}}]};
   });
   Object.assign(CB, {hasProjectWork: true, journey: {icon: () => new El('svg')}});
-  ['replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+  ['parts.js', 'replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
     {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
   const body = new El('div');
   CB.connectionsUI.render(body, {ai_traffic: {date: '2026-12-01'}}, 'acme');
@@ -625,7 +639,7 @@ test('Connections: a project store that cannot be opened is said once at the top
       gmail: {status: async () => { if (store) throw Object.assign(Error(SAYS), {store}); return {configured: true, connected: true, account: 'me@shop.example'}; }}}});
   Object.defineProperty(El.prototype, 'isConnected', {value: true, configurable: true});
   try {
-    ['replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+    ['parts.js', 'replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
       {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
     const body = new El('div');
     CB.connectionsUI.render(body, {}, 'acme', () => { drawn++; });

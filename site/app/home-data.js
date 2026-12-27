@@ -44,7 +44,7 @@
     var word = !moved ? ['First check', 'none'] : change == null ? ['New check', 'none'] : !moved.clear ? ['No clear change', 'warn']
       : change > 0 ? ['Growing', 'good'] : ['Dropping', 'bad'];
     return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), word: word[0], tone: word[1], change: change, clear: !!(moved && moved.clear),
-      from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur)].filter(Boolean).join(' '),
+      from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur), C.askedText(cur)].filter(Boolean).join(' '),
       changeText: !moved ? 'First AI check, nothing to compare yet' : change == null ? 'Not compared with the last check'
         : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
       // The line joins only checks that asked the same AI tools and were counted the same way as the newest one, or it would move for that reason alone.
@@ -197,7 +197,7 @@
     var n = queue && Array.isArray(queue.to_approve) ? queue.to_approve.length : 0;
     if (!n) return [];
     return [item({ id: 'approve', score: HOME_RULES.score.approve, title: 'Approve ' + plural(n, 'email', 'emails') + ' to sites that AI tools quote',
-      text: 'The drafts are ready. Nothing is sent without your OK.', help: 'Big help', time: '2 min',
+      text: 'The drafts are ready. Every email waits for your yes, unless you turn on autopilot.', help: 'Big help', time: '2 min',
       action: { label: n === 1 ? 'Review email' : 'Review emails', section: 'outreach' } })];
   }
   var ALERT_SECTIONS = [[/^schedule/, 'schedules'], [/rank|position/, 'search'], [/backlink|link/, 'traffic'], [/ai|recommend|answer/, 'evidence']];
