@@ -274,6 +274,43 @@ class FirstLookPackTests(Base):
                              [c["max_cost_per_run_usd"] for c in q["run_caps"]])
             self.assertEqual([r["times"] for r in q["ready_runs"]], [c["runs"] for c in q["run_caps"]])
 
+    def test_a_check_can_ask_each_question_three_times_and_stays_a_check_of_its_own(self):
+        run(hist.save_results("acme-site", rows("baseline", repeats=1), PANEL, brand=BRAND))
+        ask = {"pack": "ai_check_pilot", "project": "acme-site", "platforms": ["chatgpt", "perplexity", "google-aio"]}
+        once, thrice = run(runner.run_tool("quote_cost", ask)), run(runner.run_tool("quote_cost", {**ask, "repeats": 3}))
+        assistants = lambda q: [r for r in q["ready_runs"] if r["actor"].endswith("ai-search-brand-monitor")]
+        self.assertEqual({r["times"] for r in assistants(once)}, {1})
+        self.assertEqual({r["times"] for r in assistants(thrice)}, {3})
+        self.assertEqual([r["times"] for r in thrice["ready_runs"] if "overviews" in r["actor"]], [1])  # Google gives one answer
+        # The same runs with the same limit each, three times: nothing new is sent to the Actors and no limit is raised.
+        self.assertEqual([(r["actor"], r["input"], r["max_cost_per_run_usd"]) for r in thrice["ready_runs"]],
+                         [(r["actor"], r["input"], r["max_cost_per_run_usd"]) for r in once["ready_runs"]])
+        self.assertIn("one new round name", thrice["after_the_runs"])
+
+    def test_how_often_a_question_is_asked_is_checked_and_belongs_to_a_projects_ai_check(self):
+        run(hist.save_results("acme-site", [], PANEL, brand=BRAND))
+        for bad in (0, 6, "3", True, 2.5):
+            with self.assertRaises(ValueError, msg=bad) as caught:
+                run(runner.run_tool("quote_cost", {"pack": "ai_check_pilot", "project": "acme-site", "repeats": bad}))
+            self.assertIn("repeats must be a whole number", str(caught.exception))
+        with self.assertRaises(ValueError) as caught:
+            run(runner.run_tool("quote_cost", {"pack": "starter", "repeats": 3}))
+        self.assertIn("only with a project", str(caught.exception))
+
+    def test_the_largest_check_asked_three_times_can_be_saved(self):
+        every = len(tools.ASSISTANT_ENGINES) * tools.MONITOR_MAX_QUERIES * tools.DEFAULT_REPEATS
+        # 20 runs is the most one check may start (work_check_jobs.MAX_RUNS), so its answers fit into one import.
+        self.assertLessEqual(20 // tools.DEFAULT_REPEATS * every, tools.MAX_RUNS)
+
+    def test_the_saved_check_says_how_often_each_question_was_asked(self):
+        for n in (1, 3):
+            run(hist.save_results(f"asked-{n}", rows("baseline", repeats=n), PANEL, brand=BRAND))
+            self.assertEqual(run(hist.history(f"asked-{n}"))["snapshots"][0]["asked_times"], n)
+        google = [dict(r, platform="google-aio") for r in rows("baseline", repeats=1)]
+        google = [dict(r) for r in {(r["prompt_id"]): r for r in google}.values()]
+        run(hist.save_results("asked-google", google, PANEL, brand=BRAND))
+        self.assertIsNone(run(hist.history("asked-google"))["snapshots"][0]["asked_times"])  # Google always gives one answer
+
     def test_a_long_question_list_is_split_into_runs_that_cover_every_question_once(self):
         long_panel = PANEL + [{"prompt_id": f"x{i:03d}", "prompt": f"extra question {i}", "type": "awareness"}
                               for i in range(25)]

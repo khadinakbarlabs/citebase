@@ -53,6 +53,8 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
     async tool(name, args) {
       calls.push(name);
       await turn();
+      if (name === 'quote_cost') (world.asked = world.asked || []).push(plain(args));
+      if (name === 'quote_cost' && typeof world.quote === 'function') return {ready_runs: world.quote(args)};
       if (name === 'quote_cost') return {asked_from: world.askedFrom, ready_runs: world.quote || [{name: 'ChatGPT', actor: 'owner/check', times: 2, max_cost_per_run_usd: 1, input: {}}]};
       const save = () => {
         const again = args.dataset_ids.filter(id => world.held.has(id));
@@ -615,4 +617,52 @@ test('one AI tool that does not fit is not told to untick more, and a limit that
   const other = Object.assign(account('other'), {quote: QUOTE, account: {}}), two = tab(other);
   await two.open();
   assert.doesNotMatch(seen(two.dialogs[0].body), LARGE);
+});
+
+test('each question can be asked three times: once stays the default, and the check, its limit and its runs follow the choice', async () => {
+  // As the service plans it: the assistants run as often as asked, Google once.
+  const quote = args => [{...QUOTE[0], times: args.repeats || 1}, {...QUOTE[1], times: 1}];
+  const world = Object.assign(account(), {quote}), one = tab(world);
+  world.account = {limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 2}};   // 3 left: once needs 1.5, three times 3.5
+  await one.open();
+  const body = one.dialogs[0].body, radios = nodes(body).filter(n => n.attrs && n.attrs.type === 'radio');
+  assert.deepEqual(radios.map(n => [n.attrs.value, !!n.attrs.checked]), [['1', true], ['3', false]]);
+  assert.deepEqual(world.asked, [{pack: 'ai_check_pilot', project: 'coffee'}], 'nothing about repeats is asked for a usual check');
+  assert.match(seen(body), /Up to 5 answers from 3 AI tools/);
+  assert.match(seen(body), /Asking 3 times gives a steadier number and makes the check up to 3 times as big\./);
+  const pick = async n => {
+    nodes(body).filter(x => x.tag === 'input' && x.attrs.type === 'checkbox').forEach(x => { x.checked = true; });
+    const radio = radios[n]; radio.checked = true; radio.attrs.onchange.call(radio);
+    assert.deepEqual(one.dialogs[0].foot.children.map(x => x.textContent), ['About this check', 'Cancel'], 'the old plan cannot be started');
+    await new Promise(resolve => setTimeout(resolve, 500));
+    for (let i = 0; i < 6; i++) await turn();
+  };
+  await pick(1);
+  assert.equal(world.asked.at(-1).repeats, 3);
+  assert.match(seen(body), /Up to 13 answers from 3 AI tools/);
+  assert.match(seen(body), /Each question is asked 3 times\. Google is asked once, because it gives one answer per search\./);
+  assert.match(seen(body), LARGE, 'the room check counts all runs');
+  assert.match(seen(body), /Ask each question once to make it smaller\./);
+  await one.buttons.get('Start the AI check').listeners.click();
+  assert.deepEqual(world.started, []);
+  world.account = {limits: {maxMonthlyUsageUsd: 50}, current: {monthlyUsageUsd: 2}};
+  await pick(0);
+  assert.equal('repeats' in world.asked.at(-1), false);
+  await pick(1);
+  await one.buttons.get('Start the AI check').listeners.click();
+  assert.equal(world.started.length, 4);
+  assert.equal(world.recordedAtStart.runs.length, 0, 'the receipt was saved before the first run');
+});
+
+test('a check of more runs than one receipt can hold starts nothing and says how to make it smaller', async () => {
+  const world = Object.assign(account(), {quote: args => [{...QUOTE[0], times: 7 * (args.repeats || 1)}]}), one = tab(world);
+  await one.open();
+  const radio = nodes(one.dialogs[0].body).filter(n => n.attrs && n.attrs.type === 'radio')[1];
+  nodes(one.dialogs[0].body).filter(x => x.tag === 'input' && x.attrs.type === 'checkbox').forEach(x => { x.checked = true; });
+  radio.checked = true; radio.attrs.onchange.call(radio);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  for (let i = 0; i < 6; i++) await turn();
+  await one.buttons.get('Start the AI check').listeners.click();
+  assert.match(seen(one.dialogs[0].body), /This check is too large to start here\. Ask each question once to make it smaller\./);
+  assert.deepEqual(world.started, []);
 });
