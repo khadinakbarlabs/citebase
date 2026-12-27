@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.23
+- `project_focus` says why. A next step comes with its proof from saved results: the question you lose, the rival that is named most, the page the AI tool quoted and the draft that is ready.
+- One list of work, one count. A job is in the list once, and `open_todos` of a project counts every saved to-do, also those made on the dashboard.
+- Dashboard: Home, AI answers, Competitors and To-do open with the result in one sentence, four numbers that open the page behind them, and one thing to do.
+- Dashboard: "Open" leads to exactly that problem or question, already unfolded.
+- Dashboard: each question can be asked once or three times, and the result says which. A running AI check can be stopped, and answers that already came back are kept.
+- Dashboard: a speed check is a button. Visits, bot logs and fact checks are added as a file.
+- Dashboard: a first project shows one next step, and a step is offered only when it can be done.
+
 ## 0.5.22
 - Big projects open fast. What a finished check adds up to is worked out once and kept, saved answers are read piece by piece instead of all at once, and several questions about the same project share one reading. A project with many saved checks no longer gets slower with each one.
 - One very large project no longer holds up a small one that is opened at the same moment.
