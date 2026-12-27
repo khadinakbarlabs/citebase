@@ -70,3 +70,24 @@ test('what a look for replies found is said in full, also when some are still un
   assert.equal(said({checked: 5, left: 7, added: 0, busy: true}), 'Outlook stopped answering. 7 conversations are not read yet. Check again to go on.');
   assert.equal(said({checked: 9, left: 0, added: 2, stopped: 1, to_read: 1}), '2 new replies saved. 1 person will get no more emails. 1 reply may ask you to stop. Read it before you write again.');
 });
+
+const dom = require('./_dom.cjs'), {small} = require('./_retry.cjs');
+function replies(status, saved) {
+  const CB = small({...PLAIN_WORDS, h: dom.h, token: 't', sessionId: () => 1, day: d => d,
+    work: async () => { if (saved instanceof Error) throw saved; return saved; }});
+  load('outlook.js', CB, {fetch: async () => ({ok: true, json: async () => { if (!status) throw new SyntaxError('x'); return status; }})});
+  return {box: CB.outlookUI.repliesCard('shop'), retry: CB.retry};
+}
+const buttons = box => dom.all(box).filter(n => n.tag === 'button' && n.textContent === 'Try again').length;
+
+test('replies that could not be read never look like no replies, and ask again', async () => {
+  const lost = replies({configured: true, connected: true}, Object.assign(new Error('x'), {status: 502})); await dom.settle();
+  assert.match(lost.box.textContent, /Could not load your saved replies/); assert.doesNotMatch(lost.box.textContent, /No replies saved/);
+  assert.equal(buttons(lost.box), 1); assert.equal(lost.retry.watched.length, 1);
+  const both = replies(null, new Error('x')); await dom.settle();
+  assert.equal(buttons(both.box), 1); assert.doesNotMatch(both.box.textContent, /No replies saved/);
+  const none = replies({configured: true, connected: true}, {replies: []}); await dom.settle();
+  assert.match(none.box.textContent, /No replies saved yet/); assert.equal(none.retry.watched.length, 0);
+  const off = replies({configured: false}, new Error('x')); await dom.settle();
+  assert.equal(off.box.hidden, true); assert.equal(off.retry.watched.length, 1, 'there may be saved replies');
+});

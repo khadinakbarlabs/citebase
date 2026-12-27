@@ -415,7 +415,7 @@
           if(long[key]?.next!=null)more.append(nextPart(key,total,long[key].next,()=>shown,addRecords));
           content.append(group);
         }
-      } catch(e){if(token===sequence){const host=panel.appendChild(h('div',{}));host.append(CB.retry.note(e,'the saved research',redraw));CB.retry.watch(host,redraw);}}
+      } catch(e){if(token===sequence){const host=panel.appendChild(h('div',{}));host.append(CB.retry.note(e,'the saved research',redraw));CB.retry.watch(host,redraw,CB.redraw.free);}}
     }
     load();
   };

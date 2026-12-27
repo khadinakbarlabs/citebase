@@ -30,11 +30,14 @@
     return Array.from(fields).some(function (field) { return changed.has(field) && valueOf(field) !== began.get(field); });
   }
   function typed() { return typedInto(document.querySelectorAll('main ' + FIELD.split(', ').join(', main '))); }
-  // Is somebody writing inside this part of the page? Then it is not drawn again.
+  // Is somebody writing inside this part of the page, or is a press there still being answered (a part that is inert)?
+  // Then it is not drawn again.
   function typedIn(root) {
     var at = document.activeElement;
-    return !!(at && at.matches && at.matches(CURSOR) && root.contains(at)) || typedInto(root.querySelectorAll(FIELD));
+    return !!(at && at.matches && at.matches(CURSOR) && root.contains(at)) || typedInto(root.querySelectorAll(FIELD)) || !!root.querySelector('[inert]');
   }
+  // May the page ask for itself again right now? Not under an open window or menu, typed words, or a sign-in that is starting.
+  function free() { return !document.querySelector(OPEN) && !typedIn(document.querySelector('main')); }
   function busy() {
     var at = document.activeElement, picked = window.getSelection ? window.getSelection() : null;
     return !!document.querySelector(OPEN) || !!(at && at.matches && at.matches(CURSOR)) || typed() ||
@@ -76,5 +79,5 @@
     };
   }
 
-  CB.redraw = { busy: busy, keepPlace: keepPlace, typedIn: typedIn };
+  CB.redraw = { busy: busy, keepPlace: keepPlace, typedIn: typedIn, free: free };
 })();

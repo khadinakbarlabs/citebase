@@ -169,7 +169,7 @@
   }
   function failed(err, retry) {
     if (err.message === 'signed out') return;
-    page(); CB.retry.watch(main.appendChild(CB.errorView(err, retry)), retry, nothingOpen);
+    page(); CB.retry.watch(main.appendChild(CB.errorView(err, retry)), retry, CB.redraw.free);
   }
   // The page asks again after a failed read. An open window or menu is never disturbed, and the page stays where it was.
   var repairing = false;
@@ -178,7 +178,6 @@
     repairing = true;
     try { return Promise.resolve(route()); } finally { repairing = false; back(); }
   }
-  function nothingOpen() { return !document.querySelector('dialog[open], details.project-tools[open], details.account-menu[open]'); }
   function banner() {
     if (CB.demo) main.appendChild(h('div', { class: 'banner' }, h('b', { text: 'Sample data. ' }), 'Sign in with Apify to save changes or start checks.'));
   }
@@ -369,7 +368,7 @@
   function project(slug, where) {
     var current = currentRequest(), read = CB.retry.first(function () { return CB.history(slug); });
     if (viewProject !== slug) { viewProject = slug; view = initialView(); }
-    var open = mountedProject && mountedProject.slug === slug ? mountedProject : null, framed = null;
+    var open = mountedProject && mountedProject.slug === slug ? mountedProject : null, framed = null, wasFree = repairing && CB.redraw.free();
     if (!open) {
       topbar('projects');
       loading('Loading ' + slug + '…', 'project', read.again);
@@ -383,6 +382,8 @@
     return read.answer.then(function (d) {
       clearTimeout(framed);
       if (!current()) return;
+      // Somebody began to write or pressed a button while the page asked for itself again: it stays, and asks later.
+      if (wasFree && open && open.tab === where.section && !CB.redraw.free()) { main.removeAttribute('aria-busy'); throw new Error('Somebody is at work here.'); }
       if (!mountedProject || mountedProject.data !== d || mountedProject.slug !== slug) {
         page();
         mountedProject = projectShell(slug, d);
@@ -426,7 +427,7 @@
       if (old) old.remove();
       body.insertBefore(CB.retry.note(error, 'the latest results', routeAgain), body.firstChild);
     }
-    CB.retry.watch(body, routeAgain, nothingOpen);
+    CB.retry.watch(body, routeAgain, CB.redraw.free);
   }
   // Answers saved before the counting rules changed are read again once. No AI tool is asked anything.
   // The result stays on the page until the person closes it, because a number they know may have changed.

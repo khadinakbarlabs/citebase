@@ -10,6 +10,7 @@ const needs = CB => { // what feedback.js, usage.js and redraw.js give it on the
   for (const [name, value] of Object.entries({readTrouble: words.readTrouble, explainError: words.explainError, plainText: words.plainText,
     bones: () => CB.h('div', {}), signInButton: () => CB.h('button', {text: 'Sign in again'})})) if (!CB[name]) CB[name] = value;
   if (!CB.clear) CB.clear = el => { el.replaceChildren(); return el; };
+  CB.redraw = {free: () => true, typedIn: () => false, keepPlace: () => () => {}, ...CB.redraw};
   CB.usage = {refusal: () => null, openLink: () => CB.h('a', {text: 'Open Apify'}), ...CB.usage};
 };
 // The real one, for the page of _dom.cjs. Its clock never keeps a test waiting.

@@ -39,7 +39,7 @@ function screen(answers, opts) {
   const sent = [], states = [];
   const fetch = async (url, init) => {
     const body = JSON.parse(init.body); sent.push(body);
-    const answer = answers[body.action];
+    const answer = await answers[body.action];
     if (answer instanceof Error) throw answer;
     return {ok: answer.status === undefined || answer.status < 400, status: answer.status || 200, json: async () => { if (!answer.data) throw Error('no JSON'); return answer.data; }};
   };
@@ -96,4 +96,14 @@ test('on Reports the card asks again by itself, also after an answer that is not
   answers.status = ON; await at.watched[0][1](); await settle();
   assert.equal(at.states.at(-1).connected, true);
   assert.deepEqual([...new Set(at.sent.map(b => b.action))], ['status'], 'only ever a look');
+});
+
+test('a second look that answers late takes back no tick and no news', async () => {
+  let first, second;
+  const answers = {status: new Promise(done => { first = done; })}, at = screen(answers, {compact: true}); await settle();
+  answers.status = new Promise(done => { second = done; }); at.watched[0][1](); await settle();
+  first(ON); await settle();
+  const tick = all(at.box).find(n => n.attrs.type === 'checkbox'); tick.checked = true;
+  second(ON); await settle();
+  assert.equal(at.sent.length, 2); assert.equal(tick.checked, true);
 });

@@ -101,17 +101,20 @@
     }
     var slow = null;
     async function load() {
-      var state, saved;
+      var state, saved, lost;
       if (slow) slow.stop();
       slow = CB.retry.slowly(box, load);
       try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      try { saved = await CB.work(project, 'outlook_replies_save', { replies: [] }); } catch (e) { saved = null; }
+      try { saved = await CB.work(project, 'outlook_replies_save', { replies: [] }); } catch (e) { saved = null; lost = e; }
       slow.stop();
       if (!active()) return;
       var replies = (saved && saved.replies) || [];
-      if (state.configured === false && !replies.length) { box.hidden = true; return; }
-      if (saved || !state.unchecked) show(replies);
       if (state.unchecked || !saved) CB.retry.watch(box, load);
+      box.hidden = state.configured === false && !replies.length;
+      if (box.hidden) return;
+      if (saved) show(replies);
+      // One sentence and one button, also when neither could be read.
+      else list.replaceChildren.apply(list, state.unchecked ? [] : [CB.retry.note(lost, 'your saved replies', load)]);
       tools.replaceChildren();
       if (state.connected) {
         note.textContent = 'Citebase only looks at replies to emails it sent from your Outlook.';

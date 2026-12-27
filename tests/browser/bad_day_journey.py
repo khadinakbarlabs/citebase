@@ -1,4 +1,4 @@
-"""A bad day: every page of the dashboard while the answers go wrong in seven ways, and then the trouble is over.
+"""A bad day: every page of the dashboard while the answers go wrong in eight ways, and then the trouble is over.
 
 On each page: a click on the menu answers at once, what could not be read says one plain sentence with one "Try again",
 nothing that saves or starts a check is ever repeated, and the page repairs itself without a reload.
@@ -185,6 +185,69 @@ def bad_visit(page, weather, trouble, title, good, fine):
     return took
 
 
+def busy_hands(page, base):
+    """The page repairs itself, and never under the hands of somebody who presses or types."""
+    held, down = [], [True]
+
+    def apps(route):
+        sent = route.request.post_data_json or {}
+        if sent.get("action") == "connect":
+            held.append(route)
+        elif sent.get("service") == "docs" and down[0]:
+            route.fulfill(status=502, json={"error": "Google did not answer."})
+        else:
+            route.fallback()
+
+    page.route("**/api/google/", apps)
+    go(page, "#/")
+    go(page, HOME + "settings/connections")
+    docs, gsc = (page.locator(f'[data-connection="{key}"]') for key in ("docs", "gsc"))
+    expect(docs.get_by_role("button", name="Try again")).to_be_visible()
+    gsc.evaluate("card => { card.mine = true; }")
+    down[0] = False
+    gsc.get_by_role("button", name=re.compile("^Connect")).click()
+    until(page, lambda: held, "Connect asked nothing")
+    for _ in range(3):
+        page.clock.run_for(12_000)
+        page.wait_for_timeout(60)
+    assert gsc.evaluate("card => card.mine === true"), "the page was drawn again while a sign-in was starting"
+    held.pop().fulfill(status=503, json={"error": "Google did not answer."})
+    until(page, lambda: not docs.get_by_role("button", name="Try again").count(), "it did not repair itself afterwards", step=5000)
+    page.unroute("**/api/google/", apps)
+
+    # The saved results could not be read again. The second question is on its way when the person begins to write.
+    go(page, HOME + "settings?step=competitors")
+    field = page.locator('main input[type="text"]:visible, main textarea:visible').first
+    expect(field).to_be_visible()
+    state = ["fail"]
+
+    def history(route):
+        if (route.request.post_data_json or {}).get("tool") != "get_history" or not state[0]:
+            return route.fallback()
+        if state[0] == "hold":
+            held.append(route)
+            return None
+        return route.fulfill(status=502, body="")
+
+    page.route(ANSWERS, history)
+    page.evaluate("CB.refresh(); window.dispatchEvent(new HashChangeEvent('hashchange'))")
+    expect(page.locator("main .read-failed").first).to_be_visible()
+    state[0] = "hold"
+    until(page, lambda: held, "it did not ask again", step=2000)
+    field.click()
+    page.keyboard.type("Boxly and Sons")
+    state[0] = None
+    for route in held:
+        route.fallback()
+    page.wait_for_timeout(400)
+    assert page.evaluate("document.activeElement.value") == "Boxly and Sons", "the page was drawn again under the hands"
+    field.fill("")
+    field.blur()
+    until(page, lambda: not page.evaluate(CARDS), "it did not repair itself after the typing", step=5000)
+    page.unroute(ANSWERS, history)
+    print("ok nothing is drawn again while somebody presses or types", flush=True)
+
+
 def difference(now, good):
     same = len(os.path.commonprefix([now, good]))
     return f"...{now[max(0, same - 80):same + 500]}\nGood: ...{good[max(0, same - 80):same + 500]}"
@@ -249,13 +312,17 @@ def walk(browser, troubles):
             assert not page.evaluate(CARDS), (title, page.evaluate(CARDS))
         print(f"ok every page on a good day ({time.monotonic() - begun:.0f} s)", flush=True)
         failed = []
-        for trouble in troubles or TROUBLES:
+        for trouble in [name for name in troubles if name in TROUBLES] if troubles else TROUBLES:
             try:
                 bad_day(page, weather, trouble, good, fine)
             except Exception as error:
                 if not os.environ.get("KEEP_GOING"):
                     raise
                 failed.append(trouble + ": " + str(error)[:300])
+        if not troubles or "busy hands" in troubles:
+            weather.over()
+            weather.drop()
+            busy_hands(page, base)
         faults = [error for error in errors if "HTTP " not in error]
         assert not faults, faults
         assert not failed, failed

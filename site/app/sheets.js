@@ -87,10 +87,13 @@
     }
     function reconnect() { return button('Reconnect Google Sheets', function () { return api.connect(project, opts.returnTo); }, true); }
     function showLink(url) { link.replaceChildren(); var a = sheetLink(url); if (a) link.appendChild(a); }
+    var turn = 0, answered = 0; // two looks may be on their way: once one has answered, an older one changes nothing
     async function load() {
-      var state;
+      var state, mine = ++turn;
       if (opts.compact) CB.retry.watch(box, load); // Reports shows this card only once Google Sheets has answered
       try { state = await api.status(project); CB.retry.forget(box); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
+      if (mine < answered) return;
+      if (!state.unchecked) answered = turn + 1;
       report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url); contacts.hidden = !state.connected; tick.checked = false;
       note.textContent = '';
       if (state.configured === false) { if (opts.compact) note.textContent = sheetsStatus(state).detail; return; }
