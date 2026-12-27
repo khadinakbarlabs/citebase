@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "connector"))
 
 import history  # noqa: E402
+import next_step_proof  # noqa: E402
 import project_work  # noqa: E402
 import storage  # noqa: E402
 import work_actions  # noqa: E402
@@ -100,6 +101,11 @@ class Proof(unittest.IsolatedAsyncioTestCase):
         item = next(i for i in await self.items() if i["title"] == "Give the page a headline")
         self.assertEqual((item["check"], item["proof"][0]["text"]), ("Missing H1", "1 page: /pricing."))
 
+    async def test_a_search_with_few_clicks_says_how_often_you_were_shown(self):
+        await history.save_signal("alpha", "search", {"date": "2026-12-20", "gaps": [{"query": "payroll cafe", "impressions": 2100, "clicks": 2}]})
+        item = next(i for i in await self.items() if "payroll cafe" in i["title"])
+        self.assertEqual(item["proof"], [{"kind": "seen", "label": "Seen in Google", "text": "Shown 2,100 times for this search, with few clicks."}])
+
     async def test_the_plan_the_findings_and_a_to_do_know_that_they_are_one_job(self):
         await history.save_signal("alpha", "search", {"date": "2026-12-20", "gaps": [{"query": "payroll cafe", "impressions": 900, "clicks": 2}]})
         findings = {f["id"]: f for f in (await self.ask("opportunities_list"))["opportunities"]}
@@ -107,13 +113,21 @@ class Proof(unittest.IsolatedAsyncioTestCase):
         same = {row["title"]: row for row in plan if row.get("finding_id")}
         self.assertEqual({findings[row["finding_id"]]["channel"] for row in same.values()}, {"answers", "off_page", "search"})
         for row in same.values():
-            self.assertEqual(findings[row["finding_id"]]["plan_id"], row["id"])
+            self.assertEqual((findings[row["finding_id"]]["plan_id"], findings[row["finding_id"]]["job"]), (row["id"], row["title"]))
+        self.assertLessEqual(set(same), {i["title"] for i in await self.items()})  # the same words on Home and on the To-do page
         lost = next(row for title, row in same.items() if title.startswith("Answer: Which payroll tool"))
         self.assertEqual(lost["prompt_id"], "tools")
         # Saved from the plan, the finding is not offered a second time.
         await work_actions.execute("alpha", "action_save", {"title": lost["title"], "finding_id": lost["id"]})
         jobs = [i for i in await self.items() if "Which payroll tool" in i["title"]]
         self.assertEqual([(i["kind"], i["proof"][0]["kind"]) for i in jobs], [("action", "question")])
+
+    def test_what_a_check_wrote_is_not_called_a_note_and_an_address_taken_out_leaves_no_mark(self):
+        seen = "22 pages. [link] Stoves for sale [link] Stoves"
+        for finding, label in (("audit/unique-title-tags", "What was seen"), ("manual/1", "What you noted"), ("", "What you noted")):
+            [line] = next_step_proof.of_action({"finding_id": finding}, seen, [])[1:]
+            self.assertEqual((line["label"], line["text"]), (label, "22 pages. Stoves for sale Stoves"))
+        self.assertEqual(next_step_proof.of_action({"finding_id": ""}, "[link]", []), [None])
 
 
 if __name__ == "__main__":

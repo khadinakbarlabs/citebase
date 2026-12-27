@@ -44,7 +44,6 @@ test('the clicks line follows the 7 day switch', () => {
 test('the links and counts of the small faults stay fixed', () => {
   assert.match(read('competitors.js'), /'\?step=competitors&show=1'/);
   assert.match(read('work.js'), /\['open','Not started'\]/);
-  assert.match(read('focus.js'), /key: 'open', label: 'Next up'/);
   assert.doesNotMatch(read('pages.js'), /g\.left \+ '\/' \+ g\.total/);
 });
 

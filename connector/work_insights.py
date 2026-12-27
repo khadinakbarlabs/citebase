@@ -222,8 +222,23 @@ def site_finding_id(slug, check, page):
 
 
 def plan_id(slug, area, title, *pages):
-    """The id of a plan item. To-dos are saved under it too, so a finding names the plan item that is the same job."""
+    """The id of a plan item. To-dos are saved under it too."""
     return _id(slug, "plan", area, title, *pages)
+
+
+JOBS = {"answers": ("on_page", "Answer: {}"), "off_page": ("off_page", "Get included on {}"),
+        "search": ("on_page", "Improve the result for “{}”")}
+
+
+def job_title(channel, about):
+    """What to do about a finding of the answers or the searches: the same words in the plan, next steps and to-dos."""
+    return JOBS[channel][1].format(about)
+
+
+def same_job(slug, channel, about):
+    """The names under which the plan has the job of a finding."""
+    title = job_title(channel, about)
+    return {"job": title, "plan_id": plan_id(slug, JOBS[channel][0], title)}
 
 
 def _opportunities(data, demand, filters):
@@ -231,12 +246,12 @@ def _opportunities(data, demand, filters):
     findings = []
 
     def add(channel, title, source, when, coverage, action, manual, *, page=None, question=None, url=None,
-            identity=None, severity=None, observations=None, snapshot=None, **same_job):
+            identity=None, severity=None, observations=None, snapshot=None, **more):
         findings.append({"id": _id(data["slug"], channel, identity or title, page, question),
                          "title": title, "channel": channel, "source": source, "observed_on": when,
                          "coverage": coverage, "suggested_action": action, "manual_alternative": manual,
                          "page": page, "question": question, "evidence_url": url,
-                         "severity": severity, "observations": observations, **same_job})
+                         "severity": severity, "observations": observations, **more})
         if snapshot:
             findings[-1]["snapshot"] = snapshot
 
@@ -268,7 +283,7 @@ def _opportunities(data, demand, filters):
                 "Find the actual article and confirm its relevance before creating a prospect.",
                 "Read the saved answers and locate the original source.", url=url,
                 observations=site["answers_for_rivals_without_you"], snapshot=label, site=site["site"],
-                plan_id=plan_id(data["slug"], "off_page", "Get included on " + site["site"]))
+                **same_job(data["slug"], "off_page", site["site"]))
         for q in insights.question_breakdown(data["runs"], data["panel"], label):
             judged = q["answers"] - q["unjudged"]
             if q["type"] in insights.BUYING and judged and not q["recommended"]:
@@ -279,14 +294,14 @@ def _opportunities(data, demand, filters):
                     "Check whether a relevant page answers this question with verifiable facts.",
                     "Read the saved answers alongside the existing page.", question=q["question"], url=url,
                     observations=judged, snapshot=label, prompt_id=q["prompt_id"],
-                    plan_id=plan_id(data["slug"], "on_page", "Answer: " + q["question"]))
+                    **same_job(data["slug"], "answers", q["question"]))
     for gap in (demand or {}).get("gaps") or []:
         if not (isinstance(gap, dict) and saved_records.words(gap.get("query")) and isinstance(gap.get("impressions"), (int, float))):
             continue
         add("search", "Review a low-click search", "Search Console export", demand["date"],
-            f"{int(gap['impressions'])} impressions in the export", "Review the title and page intent for the query.",
+            f"Shown {int(gap['impressions']):,} times in Google for this search", "Review the title and page intent for the query.",
             "Inspect the existing Search Console export.", question=gap["query"], observations=int(gap["impressions"]),
-            plan_id=plan_id(data["slug"], "on_page", "Improve the result for “" + gap["query"] + "”"))
+            **same_job(data["slug"], "search", gap["query"]))
     for field in ("channel", "page", "question"):
         if filters.get(field):
             value = str(filters[field]).casefold()

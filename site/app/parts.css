@@ -62,6 +62,13 @@ a.p-tile:hover { background: var(--card-2); }
 .p-row { padding: 12px 0; border-top: 1px solid var(--line); font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); }
 .p-row:first-child { border-top: 0; padding-top: 0; }
 .p-row:last-child { padding-bottom: 0; }
+.p-row-title { font: 500 var(--fs-md)/20px var(--sans); letter-spacing: 0; color: var(--ink); overflow-wrap: anywhere; }
+
+.p-fold > summary { width: fit-content; font: 500 var(--fs-md)/20px var(--sans); color: var(--ink-2); cursor: pointer; }
+.p-fold > summary:hover { color: var(--ink); }
+.p-fold-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 12px; }
+.p-field { display: grid; align-content: start; gap: 4px; min-width: 0; font: 500 var(--fs-xs)/16px var(--sans); color: var(--muted); }
+.p-field :is(input, select) { width: 100%; min-width: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font: 400 var(--fs-md)/20px var(--sans); }
 
 .p-table { width: 100%; border-collapse: collapse; font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
 .p-table th { padding: 8px 16px 8px 0; text-align: left; font: 500 var(--fs-xs)/16px var(--sans); color: var(--muted); }
@@ -77,6 +84,7 @@ a.p-tile:hover { background: var(--card-2); }
 .p-facts > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 16px; }
 .p-facts dt { font: 500 var(--fs-xs)/20px var(--sans); color: var(--muted); }
 .p-facts dd { font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+.p-facts a, .p-fold a { white-space: normal; overflow-wrap: anywhere; }
 
 .p-empty { display: grid; gap: 8px; justify-items: start; }
 .p-empty .p-btn { margin-top: 8px; }
@@ -90,7 +98,7 @@ a.p-tile:hover { background: var(--card-2); }
   .p-tile:nth-child(odd) { border-left: 0; }
   .p-tile:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .p-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .p-btn, .p-btn.is-small { min-height: 44px; }
+  .p-btn, .p-btn.is-small, .p-field :is(input, select) { min-height: 44px; }
   .p-step { display: grid; gap: 16px; }
   .p-step-go { justify-items: stretch; }
   .p-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }

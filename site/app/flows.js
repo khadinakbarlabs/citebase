@@ -593,28 +593,7 @@
     return CB.hasProjectWork ? CB.workUI.schedule(project, done) : CB.historyUI.schedule(project, done);
   };
 
-  /* ---------- next steps, report, questions ---------- */
-  F.nextSteps = function (project, done) {
-    var body = h('div', {}, h('p', { class: 'muted', text: 'Working out the best next steps…' }));
-    F.dialog('Next steps', body, [{ label: 'Close', ghost: true }], { wide: true });
-    CB.tool('next_steps', { project: project, max_steps: 6 }).then(function (r) {
-      CB.clear(body);
-      var tip = CB.plainText(r.tip);
-      if (tip) body.appendChild(h('p', { class: 'lead-s', text: tip }));
-      body.appendChild(h('ol', { class: 'steplist' }, (r.steps || []).map(function (st) {
-        var add = h('button', { type: 'button', class: 'btn tiny', text: 'Create to-do' });
-        add.addEventListener('click', function () {
-          add.disabled = true;
-          var title = st.step.slice(0, 200), check = (/^site check: (.+)$/.exec(st.based_on || '') || [])[1];
-          var save = CB.hasProjectWork ? CB.work(project, 'action_save', { title: title, finding_id: check ? CB.siteFindings.todoId(check) : 'next-step/' + st.step.slice(0, 250), evidence: st.why || '', owner: st.who || '', status: 'open' })
-            : CB.saveTodo(project, [{step: title, status: 'open'}]);
-          save.then(function () { add.textContent = 'Added'; if (done) done(); },
-            function (e) { add.disabled = false; CB.toast(e.message, true); });
-        });
-        return h('li', {}, h('div', {}, h('b', { text: st.step }), h('p', { text: CB.plainText(st.why) }), h('small', { text: [st.urgency, st.effort, st.who].filter(Boolean).join(' · ') })), add);
-      })));
-    }, function (e) { errorIn(body, e); });
-  };
+  /* ---------- report, questions ---------- */
   F.factChecks = function (project, snapshot) {
     var body = h('div', {});
     F.dialog('Answer fact checks', body, [{ label: 'Close', ghost: true }], { wide: true });

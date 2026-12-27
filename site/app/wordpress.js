@@ -266,7 +266,7 @@
   function fixButton(project, item, refresh) {
     if (CB.demo || ['approved', 'done'].indexOf(item.status) < 0 || !item.page_url || !(item.after_title || item.after_description)) return null;
     var slot = h('span', { class: 'wp-fix' });
-    var small = function (text, run) { slot.append(h('button', { type: 'button', class: 'btn tiny', text: text, onclick: run })); };
+    var small = function (text, run) { slot.append(h('button', { type: 'button', class: 'p-btn is-quiet is-small', text: text, onclick: run })); };
     stateOf(project).then(function (state) {
       if (!state || !ready(state)) return;
       if (item.status === 'approved') small('Send to WordPress', function () { CB.livePage.fixWindow('WordPress', server(project), item.id, changed(project, refresh)); });

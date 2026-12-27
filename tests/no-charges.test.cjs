@@ -23,7 +23,7 @@ const ALLOWED = [
   ['work.js', /^(?:No pricing or comparison page found|Asked for payment)$/, 'the customer\'s prices page, and a website that asks the customer for payment'],
   ['replies.js', /^(?:Asked for money: you decide| for money \(you decide\))$/, 'a website that asks the customer for payment'],
   ['outreach-page.js', /^ for money$/, 'a website that asks the customer for payment'],
-  ['plan.js', /with prices, |payroll app pricing|Never pay for links/, 'the customer\'s own page, a sample search, and the rule never to pay for a link'],
+  ['sample-plan.js', /with prices, |payroll app pricing|Never pay for links/, 'the customer\'s own page, a sample search, and the rule never to pay for a link'],
   ['search-sample.js', /^(?:free ?| pricing)$/, 'made-up searches in the sample chart'],
   ['site-health.js', /^Real loading speed of your home, pricing and comparison pages\.$/, 'the customer\'s own prices page'],
   ['traffic-sources.js', /^Stripe billing$/, 'the name of a page the customer\'s own visitors come back from'],

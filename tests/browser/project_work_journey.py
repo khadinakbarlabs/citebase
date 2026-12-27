@@ -90,8 +90,12 @@ def check_project_focus(page, base, call, ops):
     other = work("action_save", title="Check opening hours", owner="Tariq")["action"]
     findings = work("opportunities_list")["opportunities"]
     target = next(item for item in findings if item["question"] == questions[1])
-    focus = page.get_by_role("region", name="What to do next")
-    priority = focus.get_by_label("Filter by priority")
+    # One list of work: the next step on top, then the to-dos, then the ideas from the checks.
+    step = page.get_by_role("region", name="Your next step")
+    mine = page.locator("article[data-record-id]")
+    ideas = page.locator("article[data-idea]")
+    numbers = page.get_by_role("group", name="Your work in numbers")
+    show = page.get_by_role("combobox", name="Show", exact=True)
     selected = page.locator("article[data-selected-record]")
     root = f"#/p/{project}"
 
@@ -107,17 +111,6 @@ def check_project_focus(page, base, call, ops):
     def record_link(section, record):
         return f"{root}/{pages[section]}?record=" + quote(record["id"], safe="")
 
-    def open_selected(link, href, record):
-        expect(link).to_have_attribute("href", href)
-        link.press("Enter")
-        expect(page).to_have_url(base + "/app/" + href)
-        expect(selected).to_have_count(1)
-        expect(selected).to_have_attribute("data-record-id", record["id"])
-        expect(selected).to_be_focused()
-        expect(page.locator("article[data-record-id]").first).to_have_attribute(
-            "data-record-id", record["id"]
-        )
-
     first_op = len(ops)
     # The old Overview address opens Home; the next-steps queue moved to Home › To-do.
     page.goto(base + "/app/#/p/new-clinic/overview")
@@ -132,63 +125,83 @@ def check_project_focus(page, base, call, ops):
     expect(setup.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/new-clinic/settings")
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home/todo")
-    expect(focus.get_by_role("heading", name="No next steps yet")).to_be_visible()
-    expect(focus.get_by_role("link", name="View to-dos")).to_have_attribute("href", "#/p/new-clinic/home/todo")
-    expect(focus.get_by_role("link", name="View opportunities")).to_have_attribute("href", "#/p/new-clinic/answers/evidence")
-    expect(focus.get_by_role("link", name="Open to-do")).to_have_count(0)
+    # Nothing measured and nothing saved: the page says so, makes nothing up and offers no step.
+    expect(page.locator(".p-verdict-text")).to_have_text("You have no open to-dos.")
+    expect(page.get_by_text("Nothing is open. New ideas come with your next check, or write your own to-do.")).to_be_visible()
+    expect(page.get_by_text("No new ideas. They come with your next site check or AI check.")).to_be_visible()
+    expect(page.get_by_role("link", name="See all findings")).to_have_attribute("href", "#/p/new-clinic/answers/evidence")
+    expect(step).to_have_count(0)
 
     def unavailable(route):
         payload = route.request.post_data_json or {}
-        if payload.get("arguments", {}).get("operation") == "project_focus":
-            route.fulfill(json={"ok": False, "error": "Temporary queue fixture"})
+        if payload.get("arguments", {}).get("operation") == "actions_list":
+            route.fulfill(json={"ok": False, "error": "Temporary list fixture"})
         else:
             route.fallback()
 
     page.route(base + "/run", unavailable)
     page.goto(base + "/app/" + root + "/home/todo")
-    retry = focus.get_by_role("button", name="Try again")
+    # A list that could not be read is never called an empty list.
+    expect(page.locator(".p-verdict-text")).to_have_text("Your to-dos could not be loaded just now.")
+    retry = page.locator("#main").get_by_role("button", name="Try again")
     expect(retry).to_be_visible()
-    expect(focus.get_by_role("heading", name="No next steps yet")).to_have_count(0)
-    expect(focus.get_by_role("link", name="View to-dos")).to_be_visible()
+    expect(page.get_by_text("Nothing is open.")).to_have_count(0)
+    expect(numbers).to_have_count(0)
+    expect(ideas).to_have_count(2)
     page.unroute(base + "/run", unavailable)
     retry.press("Enter")
-    expect(priority.locator('option[value="all"]')).to_have_text("All priorities (4)")
-    expect(priority.locator('option[value="opportunity"]')).to_have_text("Findings (2)")
-    expect(focus.get_by_role("heading", name=urgent["title"])).to_be_visible()
-    priority.select_option("review")
-    expect(focus.get_by_role("heading", name="No page changes to check")).to_be_visible()
-    expect(focus.get_by_role("link", name="Open to-do")).to_have_count(0)
-    priority.select_option("all")
-    expect(focus.get_by_role("heading", name=urgent["title"])).to_be_visible()
-    assert len(focus_requests(project)) == 1, "Already loaded priorities should not reread the account"
-    open_selected(focus.get_by_role("link", name="Open to-do"), record_link("todo", urgent), urgent)
+    expect(page.locator(".p-verdict-text")).to_contain_text("You have 2 open to-dos, 1 is late.")
+    expect(numbers).to_have_text(re.compile("Open to-dos2.*Late1.*Ideas2.*Done0"))
+    expect(step.get_by_role("heading", name=urgent["title"])).to_be_visible()
+    expect(step).to_contain_text("It was due on")
+    show.select_option("yes")
+    expect(page.get_by_text("No to-do matches your search or filters.")).to_be_visible()
+    expect(mine).to_have_count(0)
+    show.select_option("all")
+    expect(mine).to_have_count(2)
+    assert len(focus_requests(project)) == 1, "A filter should not reread the account"
+    step.get_by_role("button", name="Open this to-do").press("Enter")
+    expect(selected).to_have_count(1)
+    expect(selected).to_have_attribute("data-record-id", urgent["id"])
+    expect(selected).to_be_focused()
+    expect(mine.first).to_have_attribute("data-record-id", urgent["id"])
     expect(selected.get_by_role("heading", name=urgent["title"])).to_be_visible()
     selected.get_by_role("button", name="Review or edit").click()
     expect(page.get_by_label("Action", exact=True)).to_have_value(urgent["title"])
     page.get_by_role("button", name="Cancel", exact=True).click()
 
-    page.get_by_role("button", name="Find a to-do", exact=True).click()
-    search = page.get_by_label("Search to-dos", exact=True)
+    search = page.get_by_role("searchbox", name="Search", exact=True)
     search.fill(other["owner"])
-    expect(page.locator("article[data-record-id]")).to_have_count(1)
-    expect(page.locator("article[data-record-id]").get_by_role("heading", name=other["title"])).to_be_visible()
+    expect(mine).to_have_count(1)
+    expect(mine.get_by_role("heading", name=other["title"])).to_be_visible()
     expect(selected).to_have_count(0)
-    page.get_by_role("group", name="Filter actions by status").get_by_role("button", name=re.compile("^Done")).click()
-    expect(page.get_by_text("No actions match your search or status.")).to_be_visible()
+    show.select_option("done")
+    expect(page.get_by_text("No to-do matches your search or filters.")).to_be_visible()
     page.get_by_role("button", name="Clear filters").click()
     expect(search).to_have_value("")
-    expect(search).to_be_focused()
-    expect(page.get_by_role("group", name="Filter actions by status").get_by_role("button", name=re.compile("^All"))).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("article[data-record-id]")).to_have_count(2)
+    expect(show).to_have_value("all")
+    expect(mine).to_have_count(2)
 
+    # A number opens its own list, and that list has an address of its own.
+    numbers.get_by_role("link", name=re.compile("^Late")).press("Enter")
+    expect(page).to_have_url(base + "/app/" + root + "/home/todo?show=late")
+    expect(mine).to_have_count(1)
+    expect(mine).to_have_attribute("data-record-id", urgent["id"])
     page.go_back()
     expect(page).to_have_url(base + "/app/" + root + "/home/todo")
-    expect(focus.get_by_role("heading", name=urgent["title"])).to_be_visible()
-    assert len(focus_requests(project)) == 1, "Returning to the same fresh overview should reuse its result"
-    priority.select_option("opportunity")
-    href = record_link("evidence", target)
+    expect(mine).to_have_count(2)
+    assert len(focus_requests(project)) == 1, "Returning to the same fresh list should reuse its result"
+    # A lost question is read where its answers are; the finding itself keeps its own address.
+    idea = page.locator(f'article[data-idea="{target["id"]}"]')
+    expect(idea.get_by_role("heading")).to_have_text("Answer: " + questions[1])
+    expect(idea.get_by_role("link", name="Read the answers")).to_have_attribute(
+        "href", root + "/answers?question=" + quote(target["prompt_id"], safe=""))
     evidence_op = len(ops)
-    open_selected(focus.locator(f'a[href="{href}"]'), href, target)
+    page.goto(base + "/app/" + record_link("evidence", target))
+    expect(selected).to_have_count(1)
+    expect(selected).to_have_attribute("data-record-id", target["id"])
+    expect(selected).to_be_focused()
+    expect(mine.first).to_have_attribute("data-record-id", target["id"])
     expect(selected.get_by_role("heading")).to_have_text(target["question"])
 
     def evidence_reads():
@@ -226,19 +239,19 @@ def check_project_focus(page, base, call, ops):
     expect(page.get_by_role("heading", name=questions[0])).to_be_visible()
     assert evidence_reads() == ["changes_list"]
 
-    for section, noun, expected_count in (("todo", "action", 2), ("evidence", "finding", 2)):
+    for section, noun, expected_count in (("todo", "to-do", 2), ("evidence", "finding", 2)):
         page.goto(base + "/app/" + root + "/" + section + "?record=missing-fixture")
         expect(page.get_by_text(f"This {noun} is no longer in this project.")).to_be_visible()
         expect(selected).to_have_count(0)
         expect(page.locator("article[data-record-id]")).to_have_count(expected_count)
     # A valid record from another project must not select or disclose it.
     page.goto(base + "/app/#/p/new-clinic/todo?record=" + urgent["id"])
-    expect(page.get_by_text("This action is no longer in this project.")).to_be_visible()
+    expect(page.get_by_text("This to-do is no longer in this project.")).to_be_visible()
     expect(page.get_by_text(urgent["title"], exact=True)).to_have_count(0)
     page.get_by_label("Switch project", exact=True).select_option(project)
     expect(page).to_have_url(base + "/app/" + root + "/home/todo")
     expect(page.locator("article[data-record-id]").get_by_role("heading", name=urgent["title"])).to_be_visible()
-    expect(page.get_by_text("This action is no longer in this project.")).to_have_count(0)
+    expect(page.get_by_text("This to-do is no longer in this project.")).to_have_count(0)
     expect(selected).to_have_count(0)
 
     operations = [
@@ -258,7 +271,7 @@ def check_project_focus(page, base, call, ops):
         urgent["id"]: urgent["revision"], other["id"]: other["revision"]
     }
 
-    # A project edit invalidates the previously visited next-steps queue immediately.
+    # An edit shows in the list and in the next step at once.
     nav = page.get_by_role("navigation", name="Project pages")
     todo_tab = page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do")
     nav.get_by_role("link", name="Home").press("Enter")
@@ -270,21 +283,21 @@ def check_project_focus(page, base, call, ops):
     todo_tab.press("Enter")
     expect(page).to_have_url(f"{base}/app/{root}/home/todo")
     expect(todo_tab).to_have_attribute("aria-current", "page")
-    expect(focus.get_by_role("heading", name=urgent["title"])).to_be_visible()
+    expect(step.get_by_role("heading", name=urgent["title"])).to_be_visible()
     before_edit = len(focus_requests(project))
-    open_selected(focus.get_by_role("link", name="Open to-do"), record_link("todo", urgent), urgent)
+    page.goto(base + "/app/" + record_link("todo", urgent))
+    expect(selected).to_have_attribute("data-record-id", urgent["id"])
+    expect(selected).to_be_focused()
     selected.get_by_role("button", name="Review or edit").click()
     updated_title = "Update the directory’s holiday hours"
     page.get_by_label("Action", exact=True).fill(updated_title)
     page.get_by_role("button", name="Save to-do").click()
     expect(selected.get_by_role("heading")).to_have_text(updated_title)
     todo_tab.press("Enter")
-    expect(focus.get_by_role("heading", name=updated_title)).to_be_visible()
-    expect(focus.get_by_role("link", name="Open to-do")).to_have_attribute("href", record_link("todo", urgent))
+    expect(step.get_by_role("heading", name=updated_title)).to_be_visible()
     assert len(focus_requests(project)) == before_edit + 1
 
-    # The first page of a busy account can contain only actions. A full opportunity group
-    # then needs one filtered server read and remains available on repeat selection.
+    # A busy account: ten rows first, the rest one press away, and the ideas are never crowded out by the to-dos.
     busy = "busy-clinic"
     busy_questions = ["Which practice books weekend visits?", "Which branch has extended evening hours?"]
     saved_project(call, busy, "Clinic Network", busy_questions, topics=("Appointments", "Opening hours"))
@@ -292,19 +305,17 @@ def check_project_focus(page, base, call, ops):
         {"step": f"Check clinic listing {i}", "status": "open"} for i in range(21)
     ]})
     page.goto(base + f"/app/#/p/{busy}/home/todo")
-    expect(priority.locator('option[value="all"]')).to_have_text("All priorities (23)")
-    expect(focus.get_by_role("heading", name="Check clinic listing 0")).to_be_visible()
-    more = focus.get_by_role("button", name="Show 4 more")
-    more.press("Enter")
-    expect(focus.get_by_text(re.compile(r"^8 of 23$"))).to_be_visible()
-    priority.select_option("opportunity")
-    expect(focus.get_by_role("link", name="Open finding")).to_be_visible()
-    assert [req.get("priority") for req in focus_requests(busy)] == [None, "opportunity"]
-    priority.select_option("all")
-    expect(focus.get_by_role("heading", name="Check clinic listing 0")).to_be_visible()
-    priority.select_option("opportunity")
-    expect(focus.get_by_role("link", name="Open finding")).to_be_visible()
-    assert len(focus_requests(busy)) == 2
+    expect(numbers).to_have_text(re.compile("Open to-dos21.*Ideas2"))
+    expect(step.get_by_role("heading", name=re.compile("^Check clinic listing"))).to_be_visible()
+    expect(mine).to_have_count(10)
+    page.get_by_role("button", name="Show all 21").press("Enter")
+    expect(mine).to_have_count(21)
+    expect(ideas).to_have_count(2)
+    show.select_option("ideas")
+    expect(mine).to_have_count(0)
+    expect(ideas).to_have_count(2)
+    show.select_option("all")
+    assert len(focus_requests(busy)) == 1, "A filter should not reread the account"
 
     nav.get_by_role("link", name="AI answers").press("Enter")
     page.get_by_role("navigation", name="AI answers sections").get_by_role("link", name="Questions").press("Enter")
@@ -727,12 +738,13 @@ def main():
             wait("Fix appointment title")
             observed_title = "Book an appointment"
             fix_row = page.locator("article", has_text="Fix appointment title")
-            fix_row.get_by_label("More actions").click()
+            # The page opens at the to-do that was just made.
+            expect(fix_row.get_by_role("button", name="Details")).to_have_attribute("aria-expanded", "true")
             fix_row.get_by_role("button", name="Recheck page").click()
             btn("Check this page").click()
-            expect(page.get_by_text("verified ·", exact=False)).to_be_visible(
-                timeout=5000
-            )
+            # The answer stays in front of the person, in the row that was open.
+            expect(fix_row.locator(".p-tag")).to_have_text("Seen on the page", timeout=5000)
+            expect(fix_row.get_by_role("button", name="Details")).to_have_attribute("aria-expanded", "true")
             go("schedules")
             planning()
             btn("Preview page recheck").click()
@@ -756,11 +768,15 @@ def main():
                 "DTSTART;VALUE=DATE:" + review_date.strftime("%Y%m%d")
                 in pending_download.value.path().read_text()
             )
+            # A change that was seen on the page is finished work: it stands under the finished ones, and can still be edited.
             go("todo")
+            page.locator("summary", has_text="Done and dismissed (1)").click()
             btn("Review or edit").click()
             label("Action").fill("Appointment page title")
             btn("Save to-do").click()
             wait("Appointment page title")
+            # Edited after it was seen: the old page check no longer counts, so it is an open to-do again.
+            expect(page.locator(".p-verdict-text")).to_contain_text("You have 1 open to-do.")
             page.reload()
             wait("Appointment page title")
             go("outreach")

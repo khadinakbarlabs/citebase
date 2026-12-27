@@ -67,12 +67,10 @@ def _site(finding, rows, safe, mine) -> list[dict]:
             line("page", "The page AI quotes", _short(page[0]), page[0]) if page else None]
 
 
-def of_answers(findings: list[dict], data: dict, safe) -> list[dict]:
-    """The findings of the newest AI check with their proof. The answers are gone through once, not once per finding."""
+def of_findings(findings: list[dict], data: dict, safe) -> list[dict]:
+    """The findings of the newest AI check and of the search report with their proof. The answers are gone through once, not once per finding."""
     asked = {f["prompt_id"] for f in findings if f.get("prompt_id")}
     sites = {f["site"] for f in findings if f.get("site")}
-    if not asked and not sites:
-        return findings
     brand = data["meta"].get("brand") or {}
     is_own = brand_scope.own_links(brand)
     mine = {brand_scope.key(name) for name in (brand.get("name"), *(brand.get("aliases") or [])) if name}
@@ -87,6 +85,8 @@ def of_answers(findings: list[dict], data: dict, safe) -> list[dict]:
                 by_site[site].append(row)
 
     def proof(finding):
+        if finding["channel"] == "search":
+            return [line("seen", "Seen in Google", f"Shown {finding['observations']:,} times for this search, with few clicks.")]
         if by_question.get(finding.get("prompt_id")):
             return _question(finding, by_question[finding["prompt_id"]], safe, is_own, mine)
         return _site(finding, by_site[finding["site"]], safe, mine) if by_site.get(finding.get("site")) else []
@@ -111,7 +111,9 @@ def of_action(action: dict, noted: str, found: list[dict]) -> list[dict]:
     if ready and action.get("page_url"):
         names = " and ".join(ready) if len(ready) < 3 else ", ".join(ready[:-1]) + " and " + ready[-1]
         draft = line("draft", "Draft", f"A new {names} for {_path(action['page_url'])} {'is' if len(ready) == 1 else 'are'} written.")
-    return [draft, *(found or ([line("seen", "What you noted", noted)] if noted else []))]
+    noted = " ".join(noted.replace("[link]", " ").split())  # an address that was taken out leaves no mark
+    label = "What you noted" if (action.get("finding_id") or "manual/").startswith("manual/") else "What was seen"
+    return [draft, *(found or ([line("seen", label, noted)] if noted else []))]
 
 
 def with_lines(lines: list[dict | None]) -> dict:

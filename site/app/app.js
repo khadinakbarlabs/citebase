@@ -546,7 +546,7 @@
     var F = CB.flows, tools = toolMenu(h('summary', { class: 'project-tool-trigger' }, h('span', null, h('span', { class: 'wide-only', text: 'Project ' }), h('span', { class: 'phone-cap', text: 'tools' }))));
     var action = tools.action;
     action('Check my site', function () { F.checkSite(slug, site, reload); });
-    action('Next steps', function () { F.nextSteps(slug, reload); });
+    action('To-do list', function () { location.hash = CB.nav.href(slug, 'todo'); });
     action('Schedule', function () { F.schedule(slug, reload); });
     action('Connect an AI assistant', function () { location.hash = CB.guide.assistantRoute(slug); });
     action('Share report', function () { F.report(slug, false, (d.brand && d.brand.name) || slug); });
@@ -591,8 +591,8 @@
     }));
   }
   function tabTodo(body, d, slug, reload) {
-    if (CB.hasProjectWork) { CB.focusUI.mount(body, d, slug); CB.workUI.actions(body, d, slug, reload); }
-    else { CB.historyUI.focus(body, d, slug); CB.historyUI.actions(body, d, slug, reload); }
+    if (CB.hasProjectWork) CB.todoPage.render(body, d, slug);
+    else CB.historyUI.actions(body, d, slug, reload);
   }
   // The frame of a page: its menu entry, title and tabs. Gives the place for its content.
   function sectionFrame(shell, where) {
@@ -636,7 +636,7 @@
       competitors: function (body, d, slug) { CB.competitorsUI.render(body, d, slug, { rivalsCard: rivalsCard, gapCard: gapCard,
         aiCheck: function () { journeyActions(slug, d).aiCheck(); } }); } };
     CB.late.show(host, CB.late.page(tab), currentRequest(), function () { views[tab](host, shell.data, shell.slug, route); });
-    if (contentHadFocus && !new URLSearchParams(location.hash.split('?')[1]).has('record')) shell.body.focus({ preventScroll: true });
+    if (contentHadFocus && !/[?&](record|problem|show)=/.test(location.hash)) shell.body.focus({ preventScroll: true });
     CB.retry.forget(shell.live); // a click asks at once, however often the page asked before
     watchRuns(shell.slug, shell.live);
   }

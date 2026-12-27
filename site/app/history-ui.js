@@ -8,16 +8,6 @@
     target: '_blank', rel: 'noopener noreferrer', text: label});
   function card(title, ...children) { return h('section', {class: 'card'}, h('h2', {text: title}), ...children); }
 
-  function focus(body, data, project) {
-    const open = (data.todo || []).filter(item => item.status === 'open');
-    const due = data.due || [];
-    body.appendChild(card('What needs attention',
-      h('p', {text: open.length ? open[0].step : due[0] || 'Choose a next step based on your latest checks.'}),
-      h('div', {class: 'tools'}, h('a', {class: 'btn', href: CB.nav.href(project, 'todo'),
-        text: open.length ? 'View open to-dos (' + open.length + ')' : 'View to-dos'}),
-        button('Get recommendations', () => CB.flows.nextSteps(project, () => { if (body.isConnected) location.reload(); })))));
-  }
-
   function actions(body, data, project, reload) {
     const items = data.todo || [];
     const form = h('form', {class: 'addtodo'});
@@ -52,8 +42,8 @@
       else row.append(change('Reopen', 'open'));
       list.append(row);
     }
-    body.appendChild(card('Project to-dos', items.length ? list : h('p', {text: 'Add your first to-do or get a recommendation from your latest checks.'}),
-      form, message, button('Get recommendations', () => CB.flows.nextSteps(project, reload))));
+    body.appendChild(card('Project to-dos', items.length ? list : h('p', {text: 'No to-dos yet. Write down the first thing you want to change.'}),
+      form, message));
     // Only now the form stands on the page, so the line about words that came back has its place above it.
     kept = CB.typed && CB.typed.guard(form, project + '/to-do-line', {note: el => form.before(el)});
     if ((data.due || []).length) body.appendChild(card('Checks due', h('ul', {}, data.due.map(text => h('li', {text})))));
@@ -177,5 +167,5 @@
     preview();
   }
 
-  CB.historyUI = {focus, actions, schedulesFor, schedules, schedule};
+  CB.historyUI = {actions, schedulesFor, schedules, schedule};
 })();

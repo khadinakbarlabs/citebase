@@ -150,7 +150,7 @@ async def evidence(be, slug, meta, left_out=None):
     dates = {latest: latest_day.isoformat()} if latest else {}
     project = {"slug": slug, "meta": {**meta, "snapshots": dates}, "panel": panel, "runs": latest_rows,
                "audits": [audit] if audit else []}
-    findings = next_step_proof.of_answers(work_insights._opportunities(project, demand, {}), project, source_url)
+    findings = next_step_proof.of_findings(work_insights._opportunities(project, demand, {}), project, source_url)
     return with_problems(findings, audit, slug)
 
 
@@ -284,16 +284,13 @@ def opportunity_item(finding, slug):
     ident, channel = finding["id"], finding["channel"]
     if channel == "technical":
         return site_item(finding, slug, 1)
-    title = finding["title"]
-    if finding.get("question"):
-        title += " · " + finding["question"]
     # Answer findings carry only an exact dataset URL constructed from a validated Apify ID.
     url = (finding["evidence_url"] if channel in {"answers", "off_page"} else source_url(finding["evidence_url"]))
     if not url and channel == "search":
         url = f"#/p/{slug}/traffic"
     reason = finding["source"] + " · " + finding["coverage"]
     step = finding["suggested_action"]
-    item = {"id": ident, "record_id": ident, "kind": "opportunity", "section": "evidence", "title": excerpt(title),
+    item = {"id": ident, "record_id": ident, "kind": "opportunity", "section": "evidence", "title": excerpt(finding["job"]),
             "priority": "opportunity", "reason": excerpt(reason), "next_step": excerpt(step)}
     if finding.get("observed_on"):
         item["observed_on"] = finding["observed_on"]
