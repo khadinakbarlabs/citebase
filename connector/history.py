@@ -1184,7 +1184,8 @@ async def overview() -> dict:
                          "last_site_check": last_audit.get("date"), "health_score": last_audit.get("health_score"),
                          "pages_checked": last_audit.get("pages_checked"),
                          "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") in ("open", "in_progress", "approved")),
-                         "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta)})
+                         "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta),
+                         "scheduled": stg.key(name, "schedule") in keys})  # its automatic checks are worth a question to Apify
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)
     broken = [p["project"] for p in projects if p.get("unreadable")]
     lines = ["# Your saved projects"]

@@ -50,9 +50,8 @@
       h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: 'Your schedule' }), h('p', { class: 'sub', text: 'One schedule runs every check below that is on.' })),
         h('span', { class: 'c6-state', text: hdr.stateLabel })),
       fx.length ? h('dl', { class: 'c6-facts' }, fx) : null,
-      CB.plainText(hdr.problem) ? h('p', { class: 'c6-problem', role: 'alert' }, CB.icon('alert', 'ic'), h('span', { text: CB.plainText(hdr.problem) })) : null,
-      hdr.confirmAgain && !CB.demo ? h('button', { type: 'button', class: 'btn small', text: 'Confirm the schedule again',
-        onclick: function () { T.editor(slug, reload, entry, questions); } }) : null, button);
+      hdr.problem ? h('p', { class: 'c6-problem', role: 'alert' }, CB.icon('alert', 'ic'), h('span', { text: hdr.problem })) : null,
+      h('div', { class: 'sched-acts' }, CB.scheduleHealth.buttons(slug, entry, { questions: questions, reload: reload }), button));
   }
   function emptyState(slug, questions, reload) {
     var T = CB.workUI.scheduleTools;

@@ -200,9 +200,9 @@
       text: 'The drafts are ready. Nothing is sent without your OK.', help: 'Big help', time: '2 min',
       action: { label: n === 1 ? 'Review email' : 'Review emails', section: 'outreach' } })];
   }
-  var ALERT_SECTIONS = [[/rank|position/, 'search'], [/backlink|link/, 'traffic'], [/ai|recommend|answer/, 'evidence']];
-  // The alert about the same number as a big fall that already leads the page.
-  var FALL_ALERTS = { ai: /^ai/, google: /^rank/ };
+  var ALERT_SECTIONS = [[/^schedule/, 'schedules'], [/rank|position/, 'search'], [/backlink|link/, 'traffic'], [/ai|recommend|answer/, 'evidence']];
+  // The alert about the same thing as a card that already leads the page.
+  var FALL_ALERTS = { ai: /^ai/, google: /^rank/, schedule: /^schedule_/ };
   function alertItems(alerts, falls) {
     var told = (falls || []).map(function (f) { return FALL_ALERTS[f.key]; }).filter(Boolean);
     return ((alerts && alerts.alerts) || []).filter(function (a) {

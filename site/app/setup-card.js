@@ -70,12 +70,14 @@
         return !!p && ((!!p.draft && p.draft.approved === true) || !!p.closedDraftVersion || (!!p.outcome && p.outcome !== 'new'));
       }));
     var actions = Array.isArray(src.actions) ? src.actions : null;
+    // Turned on, also when something went wrong since: Home says that in its own card.
+    var on = ['active', 'changed', 'unknown', 'allowance_reached', 'allowance_unverified'];
     var schedules = Array.isArray(src.schedules) ? src.schedules : null;
     return {
       email: src.projectWork && known ? approved : null,
       fix: actions ? actions.some(function (a) { return !!a && a.status === 'done'; }) : null,
       gsc: src.gscEmpty === false ? true : src.gscEmpty === true ? false : null,
-      schedule: schedules ? schedules.some(function (s) { return !!s && s.enabled !== false && s.check_status === 'active'; }) : null
+      schedule: schedules ? schedules.some(function (s) { return !!s && s.enabled !== false && on.indexOf(s.check_status) >= 0; }) : null
     };
   }
   function week(src) {

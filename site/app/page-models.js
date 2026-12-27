@@ -272,16 +272,14 @@
 
   /* ---------- Automatic checks: one glance (state, rule, next date, checks left) from a saved schedule ---------- */
   var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  var STATES = { active: ['Active', 'good'], paused: ['Paused', 'off'], ended: ['Ended', 'off'],
-    allowance_reached: ['Limit reached', 'action'], allowance_unverified: ['Check limit', 'action'] };
   function scheduleGlance(entry) {
     if (!entry || typeof entry !== 'object') return null;
-    var key = entry.check_status || (entry.enabled ? 'active' : 'paused'), st = STATES[key] || [key.replace(/_/g, ' '), 'off'];
+    var told = CB.settingsModels.health(entry), needs = told.trouble || /^allowance_/.test(entry.check_status) || !!told.reason && told.tone === 'on';
     var rule = text(entry.cadence) || (entry.frequency === 'weekly' ? 'Every ' + DAYS[entry.weekday || 0] : entry.frequency === 'monthly' ? 'Day ' + (entry.month_day || 1) + ' of every month' : 'Every day') + ' at ' + (entry.local_time || '08:00');
     var next = text(entry.planned_next_check || (!entry.check_status ? entry.next_run : '')) || null;
     var left = finite(entry.checks_remaining) ? entry.checks_remaining : null, total = finite(entry.monthly_allowance) && entry.monthly_allowance > 0 ? entry.monthly_allowance : null;
-    return { state: st[0], tone: st[1], rule: rule, next: next, zone: text(entry.timezone), left: left, total: total,
-      text: total && left != null ? left + ' of ' + total + ' checks left this month' : '' };
+    return { state: told.label, tone: needs && told.tone !== 'on' ? 'action' : told.tone === 'on' ? 'good' : 'off', reason: told.reason, open: needs, rule: rule, next: next, zone: text(entry.timezone), left: left, total: total,
+      text: total && left != null && entry.enabled !== false && told.state !== 'unknown' ? left + ' of ' + total + ' checks left this month' : '' };
   }
 
   CB.pageModels = { RULES: PAGE_RULES, VERDICTS: VERDICTS, STAGES: STAGES, WHO: WHO, ordinal: ordinal, lead: lead, toolBars: toolBars, place: place,
