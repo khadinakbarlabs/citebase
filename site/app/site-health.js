@@ -32,8 +32,7 @@
     const status = h('p', {class:'note', 'aria-live':'polite'});
     const box = h('details', {class:'plan-guidelines speed-run'}, h('summary', {text:'Run a speed check'}), status);
     let loaded = false;
-    box.addEventListener('toggle', async () => {
-      if (!box.open || loaded) return;
+    async function read() {
       loaded = true;
       status.textContent = 'Getting your pages…';
       try {
@@ -50,8 +49,9 @@
           h('ul', {class:'speed-pages'}, plan.pages.map(p => h('li', {text:path(p)}))),
           h('p', {class:'note', text:'Ask your AI assistant to run it, or paste this request:'}), CB.flows.copyBox(ask, 'Copy request'),
           importForm(slug, reload));
-      } catch (e) { status.textContent = e.message || 'Could not get your pages.'; }
-    });
+      } catch (e) { status.replaceChildren(CB.retry.note(e, 'your pages', read)); CB.retry.watch(status, read); }
+    }
+    box.addEventListener('toggle', () => box.open && !loaded ? read() : null);
     return box;
   }
 
@@ -64,7 +64,9 @@
       try {
         const r = await CB.work(slug, 'speed_import', {run_id:id.value.trim()});
         if (words) words.saved();
-        msg.textContent = r.already ? 'This run was already imported.' : 'Saved results for ' + r.imported + ' pages.';
+        // The table above is drawn again, so the result is said where it stays in sight.
+        msg.textContent = r.already ? 'This run was already imported.' : 'Saved results for ' + r.imported + (r.imported === 1 ? ' page.' : ' pages.');
+        if (CB.toast) CB.toast(msg.textContent);
         CB.refresh(); if (reload) reload();
       } catch (e) { msg.textContent = e.message || 'Could not import the run.'; }
       finally { go.disabled = false; }
@@ -75,32 +77,31 @@
   }
 
   function speed(slug) {
-    const body = h('div', {}, h('p', {class:'loading', text:'Loading speed results…'}));
+    const body = h('div', {});
     const card = section('Page speed', 'Real loading speed of your home, pricing and comparison pages.', body);
-    const load = () => CB.work(slug, 'speed_get', {}, true).then(out => {
+    const part = CB.retry.load(body, {what:'your speed results', ask:() => CB.work(slug, 'speed_get', {}, true), draw:out => {
       const parts = [];
       if (out.tested) {
         parts.push(h('p', {class:'sub', text:'Checked ' + (out.updated || '') + ' · lowest score ' +
           (out.lowest_score ?? '–') + ' · ' + out.failing_core_web_vitals + ' failing Core Web Vitals'}), speedTable(out));
       } else parts.push(h('p', {class:'note', text:'No speed results yet. Scores, Core Web Vitals and the three fixes to do first appear here.'}));
-      parts.push(runPanel(slug, load));
+      parts.push(runPanel(slug, () => part.refresh()));
       body.replaceChildren(...parts);
-    }).catch(e => body.replaceChildren(h('p', {class:'note', text:e.message || 'Could not load speed results.'})));
-    load();
+    }});
     return card;
   }
 
   function drop(slug) {
-    const body = h('div', {}, h('p', {class:'loading', text:'Checking your search traffic…'}));
+    const body = h('div', {});
     const card = section('Why did search traffic change?', 'Checked in a fixed order from your Search Console report.', body);
-    CB.work(slug, 'drop_diagnosis', {}).then(out => {
+    CB.retry.load(body, {what:'why your search traffic changed', ask:() => CB.work(slug, 'drop_diagnosis', {}), draw:out => {
       const list = (out.checks || []).map(c => h('li', {class:'drop-check drop-' + (c.status || 'unknown')},
         h('b', {text:c.check}), h('span', {text:c.finding || ''})));
       body.replaceChildren(h('p', {class:'drop-verdict', text:out.verdict}),
         list.length ? h('ol', {class:'drop-checks'}, list) : '',
         (out.next || []).length ? h('div', {}, h('h4', {text:'What to do'}), h('ul', {}, out.next.map(n => h('li', {text:n})))) : '',
         out.updates_source ? h('small', {class:'note', text:'Google updates read from ' + out.updates_source + '.'}) : '');
-    }).catch(e => body.replaceChildren(h('p', {class:'note', text:e.message || 'Could not check the traffic change.'})));
+    }});
     return card;
   }
 

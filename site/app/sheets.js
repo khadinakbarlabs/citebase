@@ -27,7 +27,10 @@
         headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ project: project, service: 'sheets', action: action }, extra || {})) });
     } catch (e) { throw unsure ? Object.assign(Error(unsure), { unsure: true }) : e; }
-    try { data = await response.json(); } catch (e) { data = unsure ? { error: unsure, unsure: true } : {}; }
+    try { data = await response.json(); } catch (e) {
+      if (!unsure && response.ok) throw Error('Google Sheets gave an answer that could not be read.');
+      data = unsure ? { error: unsure, unsure: true } : {};
+    }
     if (!response.ok || data.error === unsure && unsure) throw Object.assign(Error(data.error || 'Google Sheets is unavailable.'),
       { status: response.status, store: data.store, expired: data.expired === true, unsure: data.unsure === true, look: data.look });
     return data;
@@ -86,7 +89,8 @@
     function showLink(url) { link.replaceChildren(); var a = sheetLink(url); if (a) link.appendChild(a); }
     async function load() {
       var state;
-      try { state = await api.status(project); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
+      if (opts.compact) CB.retry.watch(box, load); // Reports shows this card only once Google Sheets has answered
+      try { state = await api.status(project); CB.retry.forget(box); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url); contacts.hidden = !state.connected; tick.checked = false;
       note.textContent = '';
       if (state.configured === false) { if (opts.compact) note.textContent = sheetsStatus(state).detail; return; }

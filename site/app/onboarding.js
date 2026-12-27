@@ -190,7 +190,8 @@
         about.seed(state.profile);
         step = stepRequest() || (stages.includes(state.stage) ? state.stage : 'competitors');
         draw();
-      } catch(e) {error(e); content.replaceChildren(button('Retry setup',load));}
+      CB.retry.forget(content);
+      } catch(e) {status.textContent=''; content.replaceChildren(CB.retry.note(e,'the setup of this project',load)); CB.retry.watch(content,load);}
     }
     const ideaBox=h('div',{});
     const about=CB.aboutWebsite.mount(slug,project,reload);
@@ -299,7 +300,7 @@
         const holder=h('details',{},h('summary',{text:'Optional competitor search check'})); panel.append(holder);
         holder.addEventListener('toggle',async()=>{
           if(!holder.open || holder.children.length>1)return;
-          const area=h('div',{text:'Loading collection plan…'});holder.append(area);
+          const area=h('div',{});holder.append(area);
           let refreshing=false;
           const current=()=>root.isConnected && sequence===token;
           async function refresh(){
@@ -309,8 +310,7 @@
               if(current()){state=result;draw();status.textContent='Review the Google search competitors and confirm which are business rivals.';}
             }catch(err){if(current())error(err);}finally{refreshing=false;panel.inert=false;}
           }
-          try{const plan=await work('research_plan');if(current())area.replaceChildren(CB.researchCollection.panel(slug,plan,refresh,{discovery:true}));}
-          catch(e){area.textContent=e.message || 'Could not load the collection plan.';}
+          CB.retry.load(area,{what:'the collection plan',current,ask:()=>work('research_plan'),draw:plan=>area.append(CB.researchCollection.panel(slug,plan,refresh,{discovery:true}))});
         });
       }
       if(!CB.demo && !terms)action('Analyze website for suggestions',async()=>{status.textContent='Reading website pages and saved project evidence…';state=await work('onboarding_suggest',{revision:state.revision});draw();status.textContent=(state.pages_checked || 0)+' website pages reviewed.';});
@@ -328,6 +328,7 @@
       }
     }
     async function research(panel,token) {
+      const redraw=()=>Promise.resolve(draw());
       panel.append(h('h3',{text:'Questions, plan and research'}));
       if(CB.demo)panel.append(h('p',{text:'Fictional sample research. Sign in to collect evidence for your own project.'}));
       if(state.tracking_note)panel.append(h('p',{text:state.tracking_note}));
@@ -414,7 +415,7 @@
           if(long[key]?.next!=null)more.append(nextPart(key,total,long[key].next,()=>shown,addRecords));
           content.append(group);
         }
-      } catch(e){if(token===sequence){error(e);panel.append(button('Retry research',draw));}}
+      } catch(e){if(token===sequence){const host=panel.appendChild(h('div',{}));host.append(CB.retry.note(e,'the saved research',redraw));CB.retry.watch(host,redraw);}}
     }
     load();
   };

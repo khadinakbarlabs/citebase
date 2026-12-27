@@ -99,14 +99,19 @@
       } catch (e) { if (active()) note.textContent = e.message; }
       finally { b.disabled = false; }
     }
+    var slow = null;
     async function load() {
       var state, saved;
+      if (slow) slow.stop();
+      slow = CB.retry.slowly(box, load);
       try { state = await call(project, 'status'); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
       try { saved = await CB.work(project, 'outlook_replies_save', { replies: [] }); } catch (e) { saved = null; }
+      slow.stop();
       if (!active()) return;
       var replies = (saved && saved.replies) || [];
       if (state.configured === false && !replies.length) { box.hidden = true; return; }
-      show(replies);
+      if (saved || !state.unchecked) show(replies);
+      if (state.unchecked || !saved) CB.retry.watch(box, load);
       tools.replaceChildren();
       if (state.connected) {
         note.textContent = 'Citebase only looks at replies to emails it sent from your Outlook.';

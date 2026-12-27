@@ -186,11 +186,11 @@
   }
   // v: {q, d, slug, rows, run, openAsk, missed, falls, drops, retry}
   function fillQueue(card, v) {
-    var q = v.q;
+    var q = v.q, few = v.missed.some(function (op) { return HQ.FEEDS.indexOf(op) >= 0; }) ? 'At least ' : ''; // a part could not be read
     CB.clear(card); card.setAttribute('aria-busy', 'false'); card.classList.remove('is-done', 'is-setup');
     if (!q.total) { doneCard(card, v); return; }
     card.append(h('div', { class: 'card-top' }, h('div', {},
-      h('h2', { id: 'home-queue-h' }, 'Needs your yes', countPill(q.total, q.total + (q.total === 1 ? ' thing' : ' things') + ' waiting for your yes')),
+      h('h2', { id: 'home-queue-h' }, 'Needs your yes', countPill(few + q.total, few + q.total + (q.total === 1 ? ' thing' : ' things') + ' waiting for your yes')),
       h('p', { class: 'sub', text: 'Nothing is sent or published until you click.' }))));
     if (v.missed.length) card.append(unreadNote(v));
     q.groups.forEach(function (group) { card.appendChild(queueGroup(group, v.slug, v.falls.length > 0)); });
@@ -442,7 +442,8 @@
       ctx.next = state.next;
       showFalls(falls);
       fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: falls, drops: drops,
-        retry: function () { read(true).then(drawMore); } });
+        retry: function () { return read(true).then(drawMore); } });
+      if (src.missed.length) CB.retry.watch(queueEl, repair); else CB.retry.forget(queueEl);
       if (again && (document.activeElement === document.body || queueEl.contains(document.activeElement))) { queueEl.tabIndex = -1; queueEl.focus({ preventScroll: true }); }
       next.fill(state.next);
       CB.clear(story); CB.clear(weekSlot); CB.clear(firstWeek);
@@ -453,21 +454,30 @@
       if (card) firstWeek.appendChild(card);
       return falls.concat(drops);
     }
+    // The same without a press: nobody loses the place of their cursor.
+    function repair() { return read(false).then(drawMore); }
+    var asked = 0, shown = 0, slow = null;
     function read(again) {
-      var falls = load(slug, d).then(function (src) { return queueEl.isConnected ? show(src, again) : []; });
+      var mine = ++asked;
+      var falls = load(slug, d).then(function (src) {
+        if (!queueEl.isConnected || mine < shown) return []; // a newer answer is on the page
+        shown = mine; slow.stop();
+        return show(src, again);
+      });
       onScreen = { slug: slug, falls: falls };
       return falls;
     }
     // The older parts of the page (alerts, charts) read for themselves, so "Try again" draws them again too.
     var more = ctx.more ? h('section', { class: 'home-more', 'aria-label': 'More about this project' }) : null;
     function drawMore() {
-      if (!more || !queueEl.isConnected) return;
+      if (!more || !queueEl.isConnected || CB.redraw && CB.redraw.typedIn(more)) return;
       CB.clear(more); ctx.more(more);
       // The per-AI-tool bars now sit inside the "AI recommends you" card: drop the second copy lower down.
       var charts = more.querySelector('.overview-charts');
       if (charts && body.querySelector('.home-score.has-engines')) charts.remove();
     }
     if (more) body.appendChild(more);
+    slow = CB.retry.slowly(queueEl, repair);
     read();
     drawMore();
   }

@@ -1,10 +1,13 @@
 /* A read that failed is asked again: by the person with "Try again", and by the page itself when the line is back, when the
    person returns to the tab, and a few times by the clock. One place, so every page repairs itself in the same way.
      CB.retry.watch(el, again)     el shows a failed read. again() reads once more, draws el new and returns a promise.
+                                   A third argument, may(), says whether the page may be drawn again right now.
+     CB.retry.first(ask)           a whole page that is read: { answer, again }. The first answer counts, whoever asked.
      CB.retry.button(again, label) the "Try again" button.
      CB.retry.note(error, what, again)  the whole failed card: one sentence, the button, and it is watched already.
+     CB.retry.slowly(el, again)    a word after 6 seconds and a button after 30, below a line that says what is loading.
      CB.retry.load(host, o)        a part of a page that is read: placeholders, a word when it is slow, a button when it is
-                                   very slow, the answer or the failed card. o: { what, ask, draw, current, look, shape }.
+                                   very slow, the answer or the failed card. o: { what, ask, draw, current, look, shape, quiet }. quiet: nothing shows while it loads.
    Only ever give a read to these. A save, or anything that starts a run, is the person's own press. Loaded after feedback.js. */
 (function () {
   'use strict';
@@ -13,7 +16,7 @@
   var RETURN_GAP_MS = 5000;              // going to and from the tab quickly does not ask each time
   var SLOW_MS = 6000, STUCK_MS = 30000;  // a word, then a button; a question this old is no longer waited for alone
   var UNSEEN_MS = 60000;                 // a card made but never put on the page is forgotten after this
-  var watched = new Map(), asking = new WeakMap();
+  var watched = new Map(), asking = new WeakMap(), before = []; // before: spots that were repaired a moment ago
 
   /* ---------- one question at a time ---------- */
   function ask(again) {
@@ -43,7 +46,10 @@
   }
   function go(record, byClock) {
     if (watched.get(record.el) !== record || !there(record) || record.busy) return;
-    if (!record.seen || half(record.el)) { if (byClock) arm(record); return; }
+    if (!record.seen || half(record.el) || (record.may && !record.may())) {
+      // Somebody is writing. The clock looks again later, also when it had stopped already.
+      record.step = Math.min(record.step, WAITS_MS.length - 1); arm(record); return;
+    }
     if (byClock && document.hidden) return; // coming back to the tab asks
     clearTimeout(record.timer);
     record.busy = true; record.renewed = false; record.at = Date.now(); record.step++;
@@ -54,29 +60,31 @@
       if (!record.busy) return;
       record.busy = false;
       if (watched.get(record.el) !== record) return;
-      if (repaired) forget(record.el); else if (there(record)) arm(record);
+      if (repaired) { before = before.filter(recent).concat({ places: record.places, step: record.step, over: Date.now() }); forget(record.el); } else if (there(record)) arm(record);
     }
     var limit = setTimeout(function () { over(false); }, STUCK_MS);
     ask(record.again).then(function () { over(!record.renewed); }, function () { over(false); });
   }
   function placesOf(el) { var all = []; for (var at = el; at; at = at.parentElement) all.push(at); return all; }
-  // The page often shows the same trouble again in a new card on the same spot. The clock goes on there, so it ends.
+  function recent(spot) { return Date.now() - spot.over < STUCK_MS; }
+  // The page often shows the same trouble again in a new card on the same spot, sometimes a moment after it was drawn well.
+  // The clock goes on there, so it ends.
   function stepBefore(el) {
     var step = 0;
-    watched.forEach(function (record) {
-      if (record.el !== el && record.busy && record.places.indexOf(el.parentElement) >= 0) step = Math.max(step, record.step);
-    });
+    function same(spot) { if (spot.places.indexOf(el) >= 0 || spot.places.indexOf(el.parentElement) >= 0) step = Math.max(step, spot.step); }
+    watched.forEach(function (record) { if (record.el !== el && record.busy) same(record); });
+    before.filter(recent).forEach(same);
     return step;
   }
-  function watch(el, again) {
+  function watch(el, again, may) {
     Array.from(watched.values()).forEach(function (record) { if (!record.busy) there(record); });
     var record = watched.get(el);
     if (record) {
-      record.again = again; record.renewed = true;
+      record.again = again; record.may = may; record.renewed = true;
       if (!record.busy) arm(record);
       return el;
     }
-    record = { el: el, again: again, step: 0, since: Date.now(), at: Date.now(), seen: false, busy: false };
+    record = { el: el, again: again, may: may, step: 0, since: Date.now(), at: Date.now(), seen: false, busy: false };
     watched.set(el, record);
     // A card is mostly made first and put on the page right after.
     Promise.resolve().then(function () {
@@ -93,6 +101,7 @@
   function returned() { if (!document.hidden) askAll(RETURN_GAP_MS); }
   window.addEventListener('focus', returned);
   document.addEventListener('visibilitychange', returned);
+  window.addEventListener('hashchange', function () { before = []; }); // another page begins its own clock
 
   /* ---------- what the person sees ---------- */
   function button(again, label) {
@@ -112,39 +121,46 @@
         why.kind === 'apify' ? CB.usage.openLink() : null));
   }
 
+  // Below a "loading" line: a word after a while, and later a button, although the first question may still answer.
+  function slowly(place, again) {
+    var line = h('span', { class: 'load-note' }), row = place.appendChild(h('div', { class: 'load-slow' }, line));
+    var timers = [setTimeout(function () { line.textContent = 'Still working.'; }, SLOW_MS), setTimeout(function () {
+      line.textContent = 'This is taking longer than usual.'; row.appendChild(button(again));
+    }, STUCK_MS)];
+    return { stop: function () { timers.forEach(clearTimeout); row.remove(); } };
+  }
+
   /* ---------- a part of a page ---------- */
   // o.what: what is read, as in "Could not load your keywords". o.ask(again) gives the promise of the read. o.draw(answer)
   // fills the host itself. o.current(): whether the page is still the same one. o.look: what stands there while it loads.
   // Gives refresh(): reads again and keeps what is on the page until the answer is there.
   function load(host, o) {
-    var turn = 0, answered = 0, waiting = 0, timers = [], drawn = false, seen = false;
+    var turn = 0, answered = 0, waiting = 0, slow = { stop: function () {} }, drawn = false, seen = false;
     function left() { seen = seen || host.isConnected; return (o.current && !o.current()) || (seen && !host.isConnected); }
-    function quiet() { timers.forEach(clearTimeout); timers = []; }
+    function quiet() { slow.stop(); }
     function show(node) { CB.clear(host).appendChild(node); }
     function placeholder() {
-      var line = h('span', { class: 'load-note' }), box = o.look ? o.look() : h('div', { class: 'loading2 part', role: 'status' },
+      if (o.quiet) { CB.clear(host); return; }
+      var box = o.look ? o.look() : h('div', { class: 'loading2 part', role: 'status' },
         h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: 'Loading ' + o.what })), CB.bones(o.shape || 'part'));
-      box.appendChild(h('div', { class: 'load-slow' }, line));
-      show(box); slowly(box.lastChild, line);
-    }
-    // The first question may still answer. Until then there is a word, and later a button.
-    function slowly(place, line) {
-      quiet();
-      timers = [setTimeout(function () { line.textContent = 'Still working.'; }, SLOW_MS), setTimeout(function () {
-        line.textContent = 'This is taking longer than usual.'; place.appendChild(button(again));
-      }, STUCK_MS)];
+      show(box); slow = slowly(box, again);
     }
     function begin(isAgain, bySave) {
       var mine = ++turn; waiting++;
+      host.setAttribute('aria-busy', 'true');
       return Promise.resolve().then(function () { seen = seen || host.isConnected; return o.ask(isAgain); }).then(function (answer) {
-        waiting--;
+        settled();
         if (left()) { quiet(); forget(host); return; }
         if (mine < answered) return; // a newer answer is on the page already
         if (drawn && !bySave && half(host)) throw new Error('Somebody is typing here.');
-        answered = turn; quiet(); forget(host); drawn = true;
+        answered = turn; quiet(); drawn = true; host.removeAttribute('aria-busy');
+        // draw() may watch the host again, when a smaller part of the answer is missing.
+        var record = watched.get(host);
+        if (record) record.renewed = false;
         CB.clear(host); o.draw(answer);
+        if (record && !record.renewed) forget(host);
       }, function (error) {
-        waiting--;
+        settled();
         if (left() || error.message === 'signed out') { quiet(); forget(host); return; }
         if (mine < answered) return;
         if (!waiting && !(drawn && half(host))) {
@@ -155,6 +171,7 @@
         throw error;
       });
     }
+    function settled() { if (!--waiting) host.removeAttribute('aria-busy'); }
     // What was read before stays, with one line above it.
     function stale(error) {
       var old = host.querySelector(':scope > .read-failed');
@@ -167,5 +184,12 @@
     return { refresh: function () { return begin(true, true).catch(function () { /* The card says it. */ }); } };
   }
 
-  CB.retry = { watch: watch, forget: forget, button: button, note: note, load: load, lineBack: lineBack, ask: ask };
+  function first(ask) {
+    var open = 0, done, lost, answer = new Promise(function (yes, no) { done = yes; lost = no; });
+    function again() { open++; return ask().then(done, function (error) { if (!--open) lost(error); }); }
+    again();
+    return { answer: answer, again: again };
+  }
+
+  CB.retry = { first: first, watch: watch, forget: forget, button: button, note: note, slowly: slowly, load: load, lineBack: lineBack, ask: ask };
 })();

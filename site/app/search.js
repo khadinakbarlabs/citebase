@@ -328,20 +328,16 @@
   function hasData(report) { return !!report && ((report.rows || []).length > 0 || (report.daily || []).length > 0 || report.clicks != null); }
   CB.searchUI = {
     render: function (body, d, slug) {
-      var holder = h('div', { class: 'sr-page' }, h('p', { class: 'note', role: 'status', text: 'Loading your Google Search report…' }));
+      var holder = h('div', { class: 'sr-page' });
       body.append(holder);
-      var load = CB.demo ? Promise.resolve(CB.searchSample ? CB.searchSample(d || {}) : null) :
-        CB.work(slug, 'research_get', {}).then(function (r) { return r && r.first_party ? r.first_party.gsc : null; });
-      return load.then(function (report) {
-        if (!holder.isConnected) return;
-        holder.replaceChildren();
+      function load() { return CB.demo ? Promise.resolve(CB.searchSample ? CB.searchSample(d || {}) : null) :
+        CB.work(slug, 'research_get', {}).then(function (r) { return r && r.first_party ? r.first_party.gsc : null; }); }
+      return CB.retry.load(holder, { what: 'your Google Search report', ask: load, draw: function (report) {
         var filled = hasData(report);
         if (filled) draw(holder, report, d || {}, slug); else empty(holder, slug, !!report && report.provenance === 'google_sync');
         // While the page is empty, Bing stays a quiet row unless it already has a report to show.
         if (CB.bingUI) holder.append(CB.bingUI.searchSection(slug, { quiet: !filled }));
-      }).catch(function () {
-        if (holder.isConnected) put(holder, h('p', { class: 'note', text: 'Your Google Search report could not be loaded. Try again in a moment.' }));
-      });
+      } });
     },
     draw: draw
   };

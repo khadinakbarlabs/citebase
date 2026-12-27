@@ -115,3 +115,45 @@ test('a failed part says one sentence with one button and repairs itself; what w
   answer = () => 'three to-dos'; await p.pass(10_000); assert.equal(host.textContent, 'three to-dos');
   await p.pass(600_000); assert.equal(p.timers.size, 0);
 });
+
+test('a smaller part that is missing in a good answer is asked again too, and the clock ends there as well', async () => {
+  const p = page(); let whole = false, asked = 0;
+  const host = p.main.appendChild(h('div'));
+  const view = p.CB.retry.load(host, {what: 'your findings', ask: async () => { asked++; return whole ? 'all' : 'half'; }, draw: a => {
+    host.appendChild(h('p', {text: a})); if (a === 'half') p.CB.retry.watch(host, view.refresh); }});
+  await p.pass(600_000); assert.equal(asked, 4); assert.equal(host.textContent, 'half');
+  whole = true; p.CB.retry.lineBack(); await settle(); assert.equal(host.textContent, 'all');
+  await p.pass(600_000); p.CB.retry.lineBack(); await settle(); assert.equal(asked, 5);
+});
+
+test('a page that waits: the first answer counts whoever asked, and it fails only when every question failed', async () => {
+  const p = page(), gates = [], ask = () => new Promise((yes, no) => gates.push({yes, no}));
+  const one = p.CB.retry.first(ask); let got; one.answer.then(a => { got = a; }, () => { got = 'failed'; });
+  one.again(); gates[0].no(new Error('x')); await settle(); assert.equal(got, undefined);
+  gates[1].yes('here'); await settle(); assert.equal(got, 'here');
+  const two = p.CB.retry.first(ask); two.answer.catch(() => { got = 'failed'; }); gates[2].no(new Error('x')); await settle(); assert.equal(got, 'failed');
+});
+
+test('a page is not drawn again while a window is open on it; it is once the window is closed', async () => {
+  const p = page(), card = p.main.appendChild(h('div')); let asked = 0, open = true;
+  p.CB.retry.watch(card, async () => { asked++; }, () => !open);
+  await p.pass(300_000); p.CB.retry.lineBack(); await settle(); assert.equal(asked, 0);
+  open = false; await p.pass(60_000); assert.equal(asked, 1);
+});
+
+test('a quiet part shows nothing while it loads and a sentence when it fails', async () => {
+  const p = page(), {host} = part(p, {quiet: true, ask: async () => failed()});
+  assert.equal(host.textContent, ''); await settle(); assert.match(host.textContent, /^Could not load your to-dos/);
+});
+
+test('trouble that comes back a moment later on the same spot goes on with the same clock; another page begins a new one', async () => {
+  const p = page(); let asked = 0;
+  // The page is drawn well first, and a second later one of its cards says that it could not be read.
+  const again = async () => { asked++; clear(p.main); await null; setTimeoutIn(p, () => p.CB.retry.watch(p.main.appendChild(h('div')), again)); };
+  p.CB.retry.watch(p.main.appendChild(h('div')), again);
+  await p.pass(600_000); assert.equal(asked, 3, 'it ends');
+  clear(p.main); await p.fire('hashchange');
+  p.CB.retry.watch(p.main.appendChild(h('div')), async () => { asked++; });
+  await p.pass(10_000); assert.equal(asked, 4, 'ten seconds, as on any first trouble');
+});
+function setTimeoutIn(p, run) { p.timers.add({run, at: p.clock.now + 1000}); }

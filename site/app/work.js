@@ -219,25 +219,12 @@
     saver.over(e.theirs);
     host.append(h('div', {class: 'clash'}, h('p', {}, h('b', {text: e.message}), ' Your text is still here.'), look, other));
   }
-  // A failed section can retry independently. Ignore late results after a newer filter request.
-  function reader(section, load, render) {
+  // A part of a page that reads for itself (retry.js): placeholders, the answer, or one sentence with "Try again". what: as
+  // in "Could not load your to-dos". render(content, answer, refresh); refresh keeps what is there until the answer comes.
+  function reader(section, load, render, what) {
     const content = h('div', {}); section.appendChild(content);
-    let serial = 0;
-    async function refresh() {
-      const request = ++serial;
-      content.setAttribute('aria-busy','true');
-      CB.clear(content).appendChild(note('Loading…'));
-      try {
-        const result = await load();
-        if (request === serial) { CB.clear(content); render(content, result, refresh); }
-      } catch (e) {
-        if (request === serial) CB.clear(content).appendChild(h('div', {role: 'alert'}, note(e.message), button('Try again', refresh)));
-      } finally {
-        if (request === serial) content.removeAttribute('aria-busy');
-      }
-    }
-    refresh();
-    return refresh;
+    const part = CB.retry.load(content, {what:what || 'this part', ask:() => load(), draw:result => render(content, result, part.refresh)});
+    return part.refresh;
   }
   const get = (project, operation, data) => CB.work(project, operation, data || {});
   function write(project, operation, data) {
@@ -272,7 +259,7 @@
         ['Priority pages', pages.length ? h('div', {class: 'work-links'}, pages) : null]]),
         b.goal ? null : note('Add a goal and a priority page to guide the work.'),
         button(b.revision ? 'Edit brief' : 'Set project brief', () => briefEditor(project, b, refresh))));
-    });
+    }, 'your project brief');
     return box;
   };
   const states = [['open','Not started'], ['in_progress','In progress'], ['approved','Approved'], ['done','Done'], ['skipped','Dismissed']];
@@ -463,7 +450,7 @@
       onclick:() => { const open = searchRow.hidden; searchRow.hidden = !open; searchBtn.setAttribute('aria-expanded',String(open)); if (open) search.focus(); }},CB.icon('search'));
     const progress = h('div',{class:'todo-progress'}), chips = h('div',{class:'todo-chips'});
     const moreFilters = h('details',{class:'todo-more'},h('summary',{text:'More filters'}));
-    let items = [], refresh, enter = true, kind = 'all', who = 'all', missing = '';
+    let items = [], refresh, enter = true, kind = 'all', who = 'all', missing = '', half = false;
     const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count sr-only'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
     // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
@@ -521,8 +508,9 @@
     // The list still loads when findings cannot be read; tags then come from the action alone.
     async function load() {
       // A failed read must not look like an empty list: the card says so and offers "Try again".
-      const [list, found] = await Promise.all([get(project,'actions_list').catch(() => { throw new Error('Couldn’t load your to-dos.'); }),
-        Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[]}))]);
+      const [list, found] = await Promise.all([get(project,'actions_list'),
+        Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[], unread:true}))]);
+      half = !!found.unread;
       missing = [list.left_out ? (list.left_out === 1 ? 'One to-do' : list.left_out + ' to-dos') + ' could not be read. Nothing was deleted.' : '',
         list.not_listed ? 'The ' + list.not_listed + ' oldest finished to-dos are not in this list. The project download holds them.' : ''].filter(Boolean).join(' ');
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
@@ -537,7 +525,8 @@
       button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See findings'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
     search.oninput = draw;
-    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(...(missing ? [note(missing)] : []), tally, progress, chips, moreFilters, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(...(missing ? [note(missing)] : []), tally, progress, chips, moreFilters, results); draw();
+      if (half) CB.retry.watch(content, refresh); }, 'your to-dos');
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
@@ -870,7 +859,8 @@
     const box = h('section',{class:'project-alerts','aria-label':'Alerts'});
     if (fallback) box.appendChild(fallback);
     const session = CB.sessionId();
-    get(project,'alerts_list').then(result => {
+    // Home says above that the alerts could not be read. Here they come in by themselves once they can be.
+    const read = () => get(project,'alerts_list').then(result => {
       if (session !== CB.sessionId()) return;
       const list = ((result && result.alerts) || []).slice().sort((a,b)=>severity(a)[2]-severity(b)[2]);
       CB.clear(box);
@@ -894,7 +884,8 @@
         const when = row.planned_next_check ? ' on '+timestamp(row.planned_next_check,row.timezone) : '';
         box.appendChild(h('p',{class:'muted alerts-quiet'},'Tracking is on. Alerts start after the first scheduled check'+when+'. ',link('See schedule')));
       });
-    }, () => {});
+    }, () => { CB.retry.watch(box, read); });
+    read();
     return box;
   };
   // The active schedule that tracks Google positions or backlinks, or null (also when the list cannot be read).
@@ -924,9 +915,9 @@
             if (!batch.length || (page.total == null ? batch.length < 100 : offset >= page.total)) return schedules;
           }
         }, (el,old) => old.forEach(s => el.appendChild(row(heading('Earlier Apify schedule'),
-          note((s.isEnabled ? 'Enabled' : 'Paused') + ' · Managed in Apify Console'), source('https://console.apify.com/schedules/'+encodeURIComponent(s.id),'Manage in Console')))));
+          note((s.isEnabled ? 'Enabled' : 'Paused') + ' · Managed in Apify Console'), source('https://console.apify.com/schedules/'+encodeURIComponent(s.id),'Manage in Console')))), 'your earlier schedules');
       }
-    });
+    }, 'your automatic checks');
     return box;
   }
   // For Settings › Automatic checks: the existing schedule list, editor and confirmation windows. Nothing new is scheduled here.
@@ -959,7 +950,7 @@
               button('Review saved proposal', () => confirmSchedule('Confirm schedule',label,plan,
                 () => write(offeredProject,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}),
                 () => { CB.toast('Schedule saved'); location.hash = '#/schedules?project='+encodeURIComponent(offeredProject); },history.questions || []))));
-          });
+          }, 'this schedule');
       }
       main.appendChild(h('a',{class:'ext',href:'#/schedules',text:'View all automatic checks'}));
       return;
@@ -970,7 +961,7 @@
     function show() {
       const project = selector.value;
       CB.clear(results);
-      reader(results,()=>CB.history(project),(target,d) => target.appendChild(schedulesBox(project,d.questions || [],null,true,d.scheduled_alert)));
+      reader(results,()=>CB.history(project),(target,d) => target.appendChild(schedulesBox(project,d.questions || [],null,true,d.scheduled_alert)), 'this project');
     }
     selector.onchange = show; show();
   };
@@ -1021,7 +1012,7 @@
     const opportunities = card('Findings');
     const filter = fields([['channel','Channel','select',[['','All channels'],['answers','AI answers'],['technical','Site audit'],['off_page','Cited publishers'],['search','Google search']]],
       ['page','Page'],['question','Question'],['since','Observed since','date']],{});
-    let query = {}, enter = true;
+    let query = {}, enter = true, half = false;
     const reset = button('Clear filters',()=>{filterForm.reset();query={};reload();});
     reset.hidden = true;
     const filterForm = h('form',{class:'work-filters'}, filter.nodes);
@@ -1034,6 +1025,7 @@
       // The saved check knows the advice and the order of its problems. Without it the findings still show.
       const [result, saved, kept] = await Promise.all([get(project,'opportunities_list', query), CB.history(project).catch(() => null),
         get(project,'actions_list').catch(() => null)]);
+      half = !saved || !kept;
       const once = rows => CB.siteFindings.grouped(rows, saved && saved.latest_audit, selectedRecord(project,'evidence'), kept && kept.actions);
       result.opportunities = once(result.opportunities);
       if (!query.channel) return {...result, everyKind: result.opportunities};
@@ -1054,7 +1046,8 @@
         empty:filtered ? 'No saved findings match these filters.' : 'No findings yet. A saved site check or AI check can surface the first opportunity.',
         row:o=>opportunityRow(project,o)});
       enter = false;
-    });
+      if (half) CB.retry.watch(el, reload);
+    }, 'your findings');
     filterForm.onsubmit = e => { e.preventDefault(); query = Object.fromEntries(Object.entries(filter.data()).filter(([,v]) => v)); reload(); };
     return opportunities;
   }
@@ -1104,7 +1097,7 @@
       engine.onchange = movement.onchange = draw;
       el.append(h('div',{class:'record-toolbar'},field('AI tool',engine),field('What changed',movement)),results);
       draw();
-    });
+    }, 'the changes');
     date.onchange = reloadChanges;
     return weekly;
   }
@@ -1114,7 +1107,7 @@
       recordList(el,data.runs || [],{noun:'run',empty:'No saved run attributed to this project.',
         row:v=>row(heading(v.snapshot ? CB.roundName(v) : v.id),details([['Status',words(v.status)], ['Date',v.observed_on],
           ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'See the source')]]))});
-    });
+    }, 'your past checks');
     return runs;
   }
   UI.evidence = function (body,d,project) {
@@ -1230,7 +1223,7 @@
         }),button('Copy client preview', e=>F.copy([v.whatChanged,v.needsDecision,v.nextCheck].filter(Boolean).join('\n'),e.currentTarget)),
         sectionLink(project,'evidence','Review the signed-in evidence')),
         (result.archive || []).length ? h('div',{},heading('Weekly archive'),result.archive.map(issue=>issueRow(project,issue,result))) : null));
-    });
+    }, 'the weekly summary');
     return box;
   }
   const assistants = [['claude','Claude'],['claude_code','Claude Code'],['chatgpt','ChatGPT'],['cursor','Cursor'],['codex','Codex']];
@@ -1242,7 +1235,7 @@
     box.append(note('Your assistant can do the outreach for this project once a week: log replies, send approved emails and tell you about alerts. It sends every approved email from your own mail without asking again, so approve only what you want sent. If you turned on autopilot, it can also approve emails itself, inside your daily limit.'),
       h('div',{class:'record-toolbar'},field('Assistant',who),field('Day',day),field('Time',time)));
     const refresh = reader(box,() => {
-      if (!/^\d{2}:\d{2}$/.test(time.value)) throw new Error('Choose a time, such as 09:00.');
+      if (!/^\d{2}:\d{2}$/.test(time.value)) throw Object.assign(new Error('Choose a time, such as 09:00.'), {own:true});
       return get(project,'assistant_tasks',{assistant:who.value,weekday:Number(day.value),time:time.value});
     },(el,result) => {
       const list = result.assistants || [], chosen = list.find(a=>a.id === who.value) || list[0];
@@ -1252,7 +1245,7 @@
         chosen && chosen.mail_app ? note(chosen.mail_app) : null,
         actions(button('Copy task',e=>F.copy(task,e.currentTarget),true)),
         group('Show task',heading('Task to paste'), text)));
-    });
+    }, 'the weekly task');
     who.onchange = refresh; day.onchange = refresh; time.onchange = refresh;
     return box;
   };
@@ -1281,7 +1274,7 @@
             try { await write(project,'offer_dismiss',{id:offer.id}); refresh(); }
             catch(err) { b.disabled=false; CB.toast(err.message,true); }
           }))));
-    });
+    }, 'the suggestion');
   };
 
 })();

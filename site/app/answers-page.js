@@ -139,8 +139,8 @@
     var brand = d.brand || {};
     var ctx = { brand: brand.name, domain: brand.domain, rivals: ((d.rivals && d.rivals.brands) || []).filter(function (b) { return !b.you; }).map(function (b) { return b.name; }),
       gapSites: (d.citation_gap && d.citation_gap.sites) || [], outreachHref: CB.hasProjectWork && CB.nav ? CB.nav.href(slug, 'outreach') : '' };
-    var state = { answers: [], next: 0, filter: 'all', shown: PAGE, busy: false, failed: '' };
-    var list = h('ul', { class: 'c4-ans-list' }), status = h('p', { class: 'note c4-ans-status', role: 'status' });
+    var state = { answers: [], next: 0, filter: 'all', shown: PAGE, busy: false };
+    var list = h('ul', { class: 'c4-ans-list' }), trouble = h('div', {}), slow = null, status = h('p', { class: 'note c4-ans-status', role: 'status' });
     var more = h('button', { type: 'button', class: 'btn ghost small c4-ans-more', text: 'Show more answers' });
     var seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Filter answers' }, FILTERS.map(function (f) {
       return h('button', { type: 'button', 'aria-pressed': String(f[0] === 'all'), text: f[1], onclick: function () {
@@ -169,24 +169,36 @@
       var rows = state.answers.filter(keep);
       list.replaceChildren.apply(list, rows.slice(0, state.shown).map(row));
       var filtered = state.filter !== 'all' || !!view.engines;
-      status.textContent = state.failed || (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
+      status.textContent = trouble.firstChild ? '' : (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
         ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.');
       status.hidden = !status.textContent;
       var hadFocus = document.activeElement === more;
-      more.hidden = !(rows.length > state.shown || state.next != null);
+      more.hidden = !!trouble.firstChild || !(rows.length > state.shown || state.next != null);
       // aria-disabled, not disabled: a disabled button drops keyboard focus while the answers load.
       more.setAttribute('aria-disabled', String(state.busy));
       if (hadFocus && more.hidden) { var last = list.querySelector('li:last-child button'); if (last) last.focus(); }
     }
+    var turn = 0;
     function load() {
-      if (state.busy || state.next == null) return;
+      if (state.busy || state.next == null) return Promise.resolve();
+      return read();
+    }
+    // The next answers. Asked a second time because the first question took long, the first answer to arrive counts.
+    function read() {
+      var mine = ++turn, from = state.next;
       state.busy = true; draw();
-      CB.tool('get_history', { project: d.project, answer_review: { snapshot: facts.snapshot, offset: state.next } }).then(function (r) {
+      if (slow) slow.stop();
+      slow = CB.retry.slowly(status, read);
+      return CB.tool('get_history', { project: d.project, answer_review: { snapshot: facts.snapshot, offset: from } }).then(function (r) {
+        if (state.next !== from) return;
+        CB.clear(trouble); CB.retry.forget(trouble);
         var review = (r && r.answer_review) || {};
         state.answers = state.answers.concat(review.answers || []);
         state.next = review.next_offset == null ? null : review.next_offset;
-      }, function (e) { state.next = null; state.failed = e.message || 'Could not read the saved answers.'; })
-        .then(function () { state.busy = false; if (box.isConnected) draw(); });
+      }, function (e) {
+        if (mine !== turn || state.next !== from || !box.isConnected || e.message === 'signed out') return;
+        CB.clear(trouble).appendChild(CB.retry.note(e, 'the saved answers', read)); CB.retry.watch(trouble, read);
+      }).then(function () { if (mine !== turn && state.next === from) return; state.busy = false; slow.stop(); if (box.isConnected) draw(); });
     }
     more.addEventListener('click', function () {
       if (state.busy) return;
@@ -194,7 +206,7 @@
       state.shown += PAGE;
       if (rows.length > state.shown - PAGE) draw(); else load();
     });
-    box.append(h('div', { class: 'ans-controls' }, seg), list, status, more);
+    box.append(h('div', { class: 'ans-controls' }, seg), list, trouble, status, more);
     load();
     return { node: box, sync: function () { state.shown = PAGE; draw(); } };
   }

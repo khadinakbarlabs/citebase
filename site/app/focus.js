@@ -136,7 +136,8 @@
     body.appendChild(h('section', {id: 'project-focus', class: 'project-focus', 'aria-labelledby': heading.id},
       h('div', {class: 'focus-head'}, heading, picker), content, announce));
     const responses = new Map();
-    let request = 0;
+    let request = 0, slow = {stop() {}};
+    const again = () => load('again');
     function show(result, filter) {
       draw(result, filter);
       if (result.leftOut.length) content.appendChild(h('p', {class: 'focus-left', text: 'Could not be read and is not in this list: ' +
@@ -197,8 +198,7 @@
     }
     async function load(event) {
       const current = ++request, filter = select.value;
-      const retry = event && event.type === 'click';
-      if (retry) heading.focus({preventScroll: true});
+      const retry = event === 'again', pressed = retry && content.contains(document.activeElement);
       const cached = !retry && cachedGroup(filter);
       if (cached) {
         content.setAttribute('aria-busy', 'false');
@@ -206,8 +206,11 @@
         return;
       }
       content.setAttribute('aria-busy', 'true');
-      content.replaceChildren(h('div', {class: 'focus-message focus-loading', text: 'Loading next steps…'}));
-      announce.textContent = 'Loading next steps.';
+      if (!retry) {
+        content.replaceChildren(h('div', {class: 'focus-message focus-loading', text: 'Loading next steps…'}));
+        announce.textContent = 'Loading next steps.';
+        slow.stop(); slow = CB.retry.slowly(content, again);
+      }
       try {
         const query = {limit: MAX_ITEMS};
         if (filter !== 'all') query.priority = filter;
@@ -219,14 +222,15 @@
         if (previous && (previous.asOf !== result.asOf || groups.some(group => previous.counts[group.key] !== result.counts[group.key])))
           responses.clear();
         responses.set(filter, result);
+        slow.stop(); CB.retry.forget(content);
+        if (pressed) heading.focus({preventScroll: true});
         show(result, filter);
       } catch (error) {
         if (current !== request) return;
-        const message = 'The project queue is unavailable. Try again or open To-do and Findings to check your saved records.';
-        content.replaceChildren(h('div', {class: 'focus-message'}, h('p', {text: message}),
-          h('div', {class: 'focus-recovery'}, h('button', {type: 'button', class: 'focus-more', text: 'Try again', onclick: load}),
-            sectionLinks(project))));
-        announce.textContent = message;
+        slow.stop();
+        content.replaceChildren(CB.retry.note(error, 'your next steps', again), sectionLinks(project));
+        announce.textContent = '';
+        CB.retry.watch(content, again);
       } finally {
         if (current === request) content.setAttribute('aria-busy', 'false');
       }

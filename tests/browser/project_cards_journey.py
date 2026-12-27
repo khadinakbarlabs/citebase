@@ -182,7 +182,7 @@ def check_follow_up_retry(page, base, shots=None):
 
     page.route(base + "/run", refuse)
     page.goto(base + "/app/#/p/clinic/outreach")
-    failed = page.get_by_role("alert").filter(has_text="Couldn’t load your follow-ups.")
+    failed = page.get_by_role("alert").filter(has_text="Could not load your follow-ups")
     expect(failed).to_be_visible()
     mark = page.get_by_label("How sending works")
     for size in (WIDE, PHONE):

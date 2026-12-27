@@ -15,14 +15,16 @@ function node(tag, attrs, ...children) {
     addEventListener(type, run) { this.on[type] = run; }, setAttribute() {}, focus() {}, querySelector: () => null};
   if (attrs && attrs.onclick) el.on.click = attrs.onclick;
   el.append(...children);
+  el.contains = other => all(el).includes(other);
   return el;
 }
 const all = el => typeof el === 'object' ? [el, ...el.children.flatMap(all)] : [];
 const text = el => typeof el === 'object' ? [el.textContent, ...el.children.map(text)].filter(Boolean).join(' ') : String(el);
 function load(file, CB) {
   const window = {CB: {h: node, s: node, num: String, day: String, nav: {href: (p, s) => '#/p/' + p + '/' + s}, ...CB}};
+  require('./browser/_retry.cjs').small(window.CB);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'),
-    vm.createContext({window, URL, setTimeout, clearTimeout, console, fetch: null, location: {}}), {filename: file});
+    vm.createContext({window, document: {activeElement: null}, URL, setTimeout, clearTimeout, console, fetch: null, location: {}}), {filename: file});
   return window.CB;
 }
 const item = (n, extra) => ({id: 'a' + n, record_id: 'a' + n, kind: 'action', section: 'todo', title: 'Job ' + n, priority: 'open', reason: 'It is open.', next_step: 'Do it.', ...extra});
@@ -46,7 +48,7 @@ test('the queue shows every sound entry and names what was left out', async () =
 test('a queue that could not be loaded is an error with Try again, not a damaged project', async () => {
   let down = true;
   const body = await queue(async () => { if (down) throw new Error('Could not reach Citebase.'); return reply([item(1)]); });
-  assert.match(text(body), /unavailable.*Try again/);
+  assert.match(text(body), /Could not load your next steps.*Try again/);
   assert.doesNotMatch(text(body), /Could not be read|damaged/);
   down = false;
   const again = all(body).find(el => el.textContent === 'Try again');

@@ -220,11 +220,12 @@
     var holder = h('div', { class: 'fv-ib' }), pills = h('div', { class: 'fv-pills', role: 'group', 'aria-label': 'Filter by kind' });
     var status = h('p', { class: 'fv-status muted', role: 'status', 'aria-live': 'polite' });
     var title = h('h1', { 'aria-describedby': 'fv-safety', text: 'Inbox: needs your yes' }), lead = h('p', { class: 'fv-lead' });
-    var retry = h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: function () {
+    var retry = h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: function () { again(); } });
+    function again() {
       list.forEach(function (p) { var hit = cache.rows[p.project]; if (hit && !hit.ok) delete cache.rows[p.project]; });
-      start(true);
-    } });
-    var first = true;
+      return start(true);
+    }
+    var first = true, waits = h('div', {}), slow = null;
     function draw() {
       fresh();
       var entries = list.slice(0, FD.RULES.loadMost).map(entry);
@@ -246,7 +247,7 @@
       if (full.failed.length) holder.appendChild(h('section', { class: 'card fv-failed', role: 'alert' },
         h('p', {}, h('b', { text: 'Could not read ' + full.failed.length + (full.failed.length === 1 ? ' project: ' : ' projects: ') }), full.failed.map(function (p, i) {
           return [i ? ', ' : '', h('a', { href: url(p.slug, 'home'), text: p.name })];
-        })), retry));
+        }), '.'), retry));
       var seen = false;
       m.projects.forEach(function (p) {
         var head = h('div', { class: 'fv-ib-head' }, CB.journey.badge(p.name, 'sm'),
@@ -263,15 +264,18 @@
       else if (!m.projects.length && !full.failed.length) holder.appendChild(h('section', { class: 'card hq-done is-done fv-ib-empty' },
         h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
         h('h2', { text: full.total ? 'Nothing of this kind' : 'All caught up' })));
+      if (full.failed.length) CB.retry.watch(holder, again);
       status.textContent = list.length > FD.RULES.loadMost ? 'Reading the first ' + FD.RULES.loadMost + ' projects only.' : '';
       updateBadge(list);
     }
     function start(force) {
       if (force) draw();
-      read(list, function () { if (holder.isConnected) draw(); }).then(function () { if (holder.isConnected) draw(); });
+      if (slow) slow.stop();
+      slow = CB.retry.slowly(waits, again);
+      return read(list, function () { if (holder.isConnected) draw(); }).then(function () { slow.stop(); if (holder.isConnected) draw(); });
     }
     main.appendChild(h('header', { class: 'portfolio-head fv-head' }, h('div', {}, title, lead), h('div', { class: 'portfolio-head-actions' }, densitySwitch())));
-    main.appendChild(pills); main.appendChild(status); main.appendChild(holder);
+    main.appendChild(pills); main.appendChild(status); main.appendChild(holder); main.appendChild(waits);
     draw();
     start(false);
   }

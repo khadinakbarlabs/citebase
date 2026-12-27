@@ -116,7 +116,7 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     mount(page, None)
     expect(page.get_by_role("heading", name="Connect Search Console to fill this page")).to_be_visible()
     mount(page, FULL, failing=True)
-    expect(page.get_by_text("Your Google Search report could not be loaded.", exact=False)).to_be_visible()
+    expect(page.get_by_text("Could not load your Google Search report", exact=False)).to_be_visible()
 
     page.set_viewport_size({"width": 360, "height": 780})
     page.emulate_media(color_scheme="dark")

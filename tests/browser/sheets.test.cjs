@@ -33,6 +33,7 @@ test('a sheet that was made and not filled yet is no export', () => {
 });
 
 const {h, byText, all, settle} = require('./_dom.cjs');
+const {small} = require('./_retry.cjs');
 const SHEET = 'https://docs.google.com/spreadsheets/d/' + 'a'.repeat(44) + '/edit';
 function screen(answers, opts) {
   const sent = [], states = [];
@@ -42,9 +43,9 @@ function screen(answers, opts) {
     if (answer instanceof Error) throw answer;
     return {ok: answer.status === undefined || answer.status < 400, status: answer.status || 200, json: async () => { if (!answer.data) throw Error('no JSON'); return answer.data; }};
   };
-  const Own = {...PLAIN_WORDS, h, day: d => d, token: 't', sessionId: () => 1};
+  const Own = small({...PLAIN_WORDS, h, day: d => d, token: 't', sessionId: () => 1});
   runInNewContext(readFileSync(join(__dirname, '../../site/app/sheets.js'), 'utf8'), {window: {CB: Own}, fetch});
-  return {box: Own.sheetsUI.controls('shop', {setState: s => states.push(s), ...opts}), sent, states};
+  return {box: Own.sheetsUI.controls('shop', {setState: s => states.push(s), ...opts}), sent, states, watched: Own.retry.watched};
 }
 const ON = {data: {configured: true, connected: true, sheet: null}};
 
@@ -86,4 +87,13 @@ test('only a Google Sheets link is ever shown', () => {
   assert.equal(ui.safeSheetUrl('https://docs.google.com/spreadsheets/d/' + id + '/edit'), 'https://docs.google.com/spreadsheets/d/' + id + '/edit');
   for (const bad of ['javascript:alert(1)', 'https://evil.test/spreadsheets/d/' + id + '/edit',
     'https://docs.google.com/spreadsheets/d/short/edit', null, 42]) assert.equal(ui.safeSheetUrl(bad), null, String(bad));
+});
+
+test('on Reports the card asks again by itself, also after an answer that is not one', async () => {
+  const answers = {status: {}}, at = screen(answers, {compact: true}); await settle();
+  assert.equal(at.states.at(-1).unchecked, true);
+  assert.equal(at.watched.length, 1);
+  answers.status = ON; await at.watched[0][1](); await settle();
+  assert.equal(at.states.at(-1).connected, true);
+  assert.deepEqual([...new Set(at.sent.map(b => b.action))], ['status'], 'only ever a look');
 });
