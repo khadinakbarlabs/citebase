@@ -4,6 +4,7 @@ A problem has one name everywhere: the check. Its to-do has the finding id "audi
 gives it (site/app/site-findings.js). To-dos from before that carry the check's own name, or the id of one page."""
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 
 import fix_rules
@@ -14,10 +15,12 @@ MAX_SLUG = 120
 CLOSED = frozenset({"done", "skipped"})
 
 
+@lru_cache(maxsize=4096)
 def finding_id(check: str) -> str:
     return PREFIX + re.sub(r"[^a-z0-9]+", "-", str(check).lower())[:MAX_SLUG]
 
 
+@lru_cache(maxsize=4096)
 def title(check: str) -> str:
     """What to do about it in one plain sentence, or the check's own name when no rule knows it."""
     rule = fix_rules.rule_for(check)
@@ -36,7 +39,12 @@ def reason(check: str) -> str:
 
 def _plain(text: object) -> str:
     """A title without "Fix: ", spare spaces and numbers: the limits in a check's name can change."""
-    words = " ".join(str(text or "").split()).lower().removeprefix("fix: ")
+    return _plain_text(str(text or ""))
+
+
+@lru_cache(maxsize=8192)
+def _plain_text(text: str) -> str:
+    words = " ".join(text.split()).lower().removeprefix("fix: ")
     return re.sub(r"\d+", "#", words).rstrip(".")
 
 

@@ -26,8 +26,9 @@ function load(work) {
       copy(value) { copied.push(value); }, aboutLink: () => CB.h('a', {text: 'About this check'})
     }
   };
+  require('./browser/_retry.cjs').real(CB);
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
-  for (const file of ['settings-models.js', 'record-save.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
+  for (const file of ['settings-models.js', 'record-save.js', 'alerts.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
   // The Outreach page is drawn by outreach-page.js from the forms work.js shares; its side panel is a small stand-in here.
   const panels = [];
   CB.sidePanel = {open(opts) {
@@ -148,12 +149,12 @@ test('outreach says so when follow-ups cannot be read, keeps the sites, and trie
   await settle();
   const sites = body.children[1], extras = body.children[2];
   assert(sites.textContent.includes('editor@site.example'));
-  assert(sites.textContent.includes('Couldn’t load your follow-ups.'));
+  assert(sites.textContent.includes('Could not load your follow-ups'));
   assert(!extras.textContent.includes('Follow-ups due'));
   broken = false;
   await byText(sites, 'Try again').fire('click');
   await settle();
-  assert(!sites.textContent.includes('Couldn’t load'));
+  assert(!sites.textContent.includes('Could not load'));
   assert(extras.textContent.includes('Follow-ups due'));
 });
 
@@ -163,7 +164,7 @@ test('outreach never shows an empty list when the sites cannot be read', async (
   const body = new El('div');
   UI.outreach(body, {}, 'cafe');
   await settle();
-  assert(body.children[1].textContent.includes('Couldn’t load your sites to contact.'));
+  assert(body.children[1].textContent.includes('Could not load your sites to contact'));
   assert(byText(body.children[1], 'Try again'));
   assert(!body.children[1].textContent.includes('No sites yet'));
 });
@@ -548,8 +549,8 @@ test('why the last automatic check went wrong is in view on both pages, with the
   try {
     for (const [last, shown] of [[wrong, true], [{...wrong, fix: undefined}, false], [{...wrong, plan_id: 'older'}, false], [{status: 'completed', plan_id: 'p0'}, false]]) {
       const {CB, dialogs} = load(op => op === 'schedule_list' ? {schedules: [entry(last)]} : {});
-      Object.assign(CB, {hasProjectWork: true, icon: () => new El('svg'), short: d => String(d)});
-      for (const file of ['settings-ui.js', 'pages.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window: {CB}, location: {hash: ''}, URLSearchParams, Intl});
+      Object.assign(CB, {hasProjectWork: true, late: {load: async () => {}}, icon: () => new El('svg'), short: d => String(d)});
+      for (const file of ['schedule-health.js', 'settings-ui.js', 'pages.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window: {CB}, location: {hash: ''}, URLSearchParams, Intl});
       const settings = new El('div'), page = new El('main');
       CB.settingsUI.automatic(settings, {questions: []}, 'acme', () => {});
       CB.pages.schedules(page, [{project: 'acme'}]);
@@ -602,9 +603,9 @@ test('Connections: replies that cannot be read say so with a retry, never "not u
   assert.equal(failed().attrs.role, 'alert');
   assert.match(failed().textContent, /^Couldn\u2019t load your replies\./);
   assert.equal(all(card).find(n => n.attrs.class === 'cn-more').hidden, false, 'the line shows without opening the card');
-  // An unread card is not counted as "not set up": nobody knows yet.
+  // An unread card is not counted as "not set up": nobody knows yet, and the line says so.
   const others = all(body).filter(n => n.attrs['data-connection'] && n !== card && n.dataset.tone === 'off').length;
-  assert.equal(total(), '1 ready \u00b7 ' + others + ' not set up');
+  assert.equal(total(), '1 ready \u00b7 ' + others + ' not set up \u00b7 1 not checked');
 
   down = false;
   await byText(card, 'Try again').fire('click');
@@ -619,7 +620,7 @@ test('Connections: a project store that cannot be opened is said once at the top
   const {CB} = load(() => ({prospects: []}));
   let store = 'refused', drawn = 0;
   Object.assign(CB, require('./browser/_plain_words.cjs'), {hasProjectWork: true, journey: {icon: () => new El('svg')}, logo: null,
-    connectSteps: {here() {}, problem: () => null, trouble: () => null},
+    connectSteps: {here() {}, problem: () => null, trouble: () => null, over: () => false, whenEnded() {}},
     googleUI: {panel: (slug, opts) => { opts.onState({error: SAYS, store, unchecked: true}); return new El('div'); },
       gmail: {status: async () => { if (store) throw Object.assign(Error(SAYS), {store}); return {configured: true, connected: true, account: 'me@shop.example'}; }}}});
   Object.defineProperty(El.prototype, 'isConnected', {value: true, configurable: true});

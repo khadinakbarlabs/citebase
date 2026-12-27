@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import glossary_page  # it adds connector/ to the import path
 import fix_rules
+from kept_releases import keep_releases
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "site"
@@ -42,19 +43,22 @@ HEADERS = {"headers": [{"source": "/(.*)", "headers": [
     {"key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()"}]}]}
 
 
-BUNDLE_CACHE = {"source": "/app/bundle.(.*)", "headers": [
-    {"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]}
-PAGE_SCRIPT = re.compile(r'<script src="(?!config\.js")([a-z0-9-]+\.js)"></script>\n?')
+# Files of their own: boot.js has to run without the bundle, and config.js is written for each site.
+PAGE_SCRIPT = re.compile(r'<script src="(?!(?:config|boot)\.js")([a-z0-9-]+\.js)"></script>\n?')
+# The scripts between these lines of the page are one part that is fetched when it is first needed (site/app/late.js).
+LATE_PARTS = re.compile(r"<!--LATE (\w+)-->\n(.*?)(?=<!--LATE |<!--END-->)", re.S)
 PAGE_SHEET = re.compile(r'<link rel="stylesheet" href="([a-z0-9-]+\.css)">\n?')
 SHEET_IMPORT = re.compile(r'@import url\("([a-z0-9-]+\.css)"\);\n?')
 
 
 # The website's own functions and the parts they load. api/mcp.js is written with the site's address in it, see build().
 FUNCTIONS = (*GITHUB_FILES, *SHOPIFY_API,
+             "api/_lib/access.js",
              "api/_lib/balance.js",
              "api/_lib/bing-webmaster.js",
              "api/_lib/connect-return.js",
              "api/_lib/draft-text.js",
+             "api/_lib/google-analytics.js",
              "api/_lib/google-business.js",
              "api/_lib/google-busy.js",
              "api/_lib/google-doc-text.js",
@@ -68,6 +72,7 @@ FUNCTIONS = (*GITHUB_FILES, *SHOPIFY_API,
              "api/_lib/mail-send.js",
              "api/_lib/outlook-mail.js",
              "api/_lib/outlook-replies.js",
+             "api/_lib/problem-count.js",
              "api/_lib/reply-words.js",
              "api/_lib/settings.js",
              "api/_lib/slack-alerts.js",
@@ -78,6 +83,7 @@ FUNCTIONS = (*GITHUB_FILES, *SHOPIFY_API,
              "api/bing.js",
              "api/google.js",
              "api/microsoft.js",
+             "api/problem.js",
              "api/slack.js",
              "api/webflow.js",
              "api/wordpress.js")
@@ -96,18 +102,36 @@ def data_tools() -> list[str]:
     return sorted(names)
 
 
+def content_hash(*texts: str) -> str:
+    return hashlib.sha256("\n".join(texts).encode()).hexdigest()[:12]
+
+
+def bundle_headers(names: list[str]) -> list[dict]:
+    """A bundle that exists is kept by browsers for a year. A name that does not exist is never kept: an answer
+    "not found" that was kept for a year would lock a person out until they clear their browser."""
+    known = "|".join(re.escape(name.removeprefix("bundle.")) for name in sorted(names))
+    return [{"source": source, "headers": [{"key": "Cache-Control", "value": value}]} for source, value in (
+        (rf"/app/bundle\.({known})", "public, max-age=31536000, immutable"),
+        (rf"/app/bundle\.((?!(?:{known})$).*)", "no-store"),
+        ("/app/version.json", "no-store"))]
+
+
 def bundle_dashboard(page: str, app_dir: Path) -> tuple[str, dict[str, str]]:
-    """Pack the dashboard's own scripts and stylesheets into one file each.
+    """Pack the dashboard's own stylesheets into one file, and its scripts into one for the first page and one for
+    each late part.
 
     The page lists about a hundred small files; a browser fetches the scripts one after another, so the dashboard
     stayed blank for a long time on a slow connection. The bundles keep the page's order, carry a content hash in
     their name and are cached for good, so a return visit asks the server for nothing but the page itself.
     Files outside app/ (appearance.css, appearance.js) stay as they are, and so does config.js: it is written per
-    site, so leaving it out keeps the bundle the same for every site.
+    site, so leaving it out keeps the bundle the same for every site. The page names the file of each late part in a
+    <meta> line, where late.js finds it.
     """
+    late = {part: PAGE_SCRIPT.findall(lines) for part, lines in LATE_PARTS.findall(page)}
+    page = LATE_PARTS.sub("", page).replace("<!--END-->\n", "")
     scripts = PAGE_SCRIPT.findall(page)
     sheets = PAGE_SHEET.findall(page)
-    if not scripts or not sheets:
+    if not scripts or not sheets or not late or not all(late.values()):
         raise SystemExit("site/app/index.html lists no dashboard scripts or stylesheets to bundle")
 
     def sheet_text(name: str) -> str:
@@ -116,19 +140,27 @@ def bundle_dashboard(page: str, app_dir: Path) -> tuple[str, dict[str, str]]:
         return SHEET_IMPORT.sub(lambda found: "" if found.group(1) in sheets else sheet_text(found.group(1)), text)
 
     # The leading semicolon keeps one file's top-level "use strict" from switching the whole bundle to strict mode.
-    bundles = {
-        "js": ";\n" + "\n;\n".join((app_dir / name).read_text() for name in scripts) + "\n",
-        "css": "\n".join(sheet_text(name) for name in sheets) + "\n",
-    }
+    def script_text(files: list[str]) -> str:
+        return ";\n" + "\n;\n".join((app_dir / name).read_text() for name in files) + "\n"
+
+    # late.js takes a part for good only when its last line has run.
+    def late_end(part: str) -> str:
+        return f';CB.late.came("{part}");\n'
+
+    bundles = {"js": script_text(scripts), "css": "\n".join(sheet_text(name) for name in sheets) + "\n",
+               **{f"{part}.js": script_text(files) + late_end(part) for part, files in late.items()}}
     names: dict[str, str] = {}
     for kind, text in bundles.items():
-        names[kind] = f"bundle.{hashlib.sha256(text.encode()).hexdigest()[:12]}.{kind}"
+        part, _, ending = kind.rpartition(".")
+        names[kind] = ".".join(filter(None, ("bundle", part, content_hash(text), ending)))
         (app_dir / names[kind]).write_text(text)
     first_script, first_sheet = f'<script src="{scripts[0]}"></script>', f'<link rel="stylesheet" href="{sheets[0]}">'
     page = page.replace(first_script, "<!--BUNDLE-JS-->", 1).replace(first_sheet, "<!--BUNDLE-CSS-->", 1)
     page = PAGE_SHEET.sub("", PAGE_SCRIPT.sub("", page))
     page = page.replace("<!--BUNDLE-JS-->", f'<script src="{names["js"]}"></script>')
     page = page.replace("<!--BUNDLE-CSS-->", f'<link rel="stylesheet" href="{names["css"]}">')
+    named = "".join(f'<meta name="late-{part}" content="{names[part + ".js"]}">\n' for part in late)
+    page = page.replace("</head>", named + "</head>", 1)
     return page, names
 
 
@@ -174,7 +206,7 @@ def forwards(hosts: list[str], site: str) -> list[dict]:
 
 
 def build(site: str, out: Path, client_id: str | None = None, api: str = API, *, history_only: bool = False,
-          local_static: bool = False, moved_from: list[str] | tuple[str, ...] = ()) -> list[str]:
+          local_static: bool = False, moved_from: list[str] | tuple[str, ...] = (), earlier: int = 0) -> list[str]:
     site = site.rstrip("/")
     address = urlsplit(site)
     loopback = address.hostname in ("127.0.0.1", "localhost", "::1")
@@ -250,9 +282,14 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
         if asset.suffix in (".css", ".js"):
             copy(f"app/{asset.name}")
     write("app/config.js", "window.__CB=" + json.dumps(config, indent=1) + ";\n")
-    page, bundles = bundle_dashboard(page, out / "app")
-    written.extend(f"app/{name}" for name in bundles.values())
-    write("app/index.html", page.replace("<!--CSP-->", f'<meta http-equiv="Content-Security-Policy" content="{policy}">'))
+    page, made = bundle_dashboard(page, out / "app")
+    bundles = [*made.values(), *(keep_releases(out / "app", earlier, ROOT) if earlier else [])]
+    written.extend(f"app/{name}" for name in bundles)
+    page = page.replace("<!--CSP-->", f'<meta http-equiv="Content-Security-Policy" content="{policy}">')
+    # What an open tab compares with to learn that a newer version is live (site/app/new-version.js).
+    version = content_hash(page, *((out / name).read_text() for name in ("app/config.js", "app/boot.js", "appearance.js", "appearance.css")))
+    write("app/index.html", page.replace("</head>", f'<meta name="version" content="{version}">\n</head>', 1))
+    write("app/version.json", json.dumps({"version": version}) + "\n")
     function = SRC / "api" / "session.js"
     if not local_static:
         (out / "api").mkdir(exist_ok=True)
@@ -261,7 +298,7 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     elif (out / "api/session.js").exists():
         (out / "api/session.js").unlink()
     hosting = dict(HEADERS)
-    hosting["headers"] = [*HEADERS["headers"], BUNDLE_CACHE]
+    hosting["headers"] = [*HEADERS["headers"], *bundle_headers(bundles)]
     hosting["redirects"] = [*forwarding, *SLASHES, {"source": "/landing.html", "destination": "/", "permanent": True}]
     if not local_static and not history_only:
         (out / "api" / "_lib").mkdir(parents=True, exist_ok=True)
@@ -296,7 +333,9 @@ if __name__ == "__main__":
     ap.add_argument("--history-only", action="store_true", help="Use the published project history API for signed-in accounts until the Actor supports project_work.")
     ap.add_argument("--moved-from", action="append", default=[], metavar="HOST",
                     help="Earlier host name that forwards its pages to --site. Repeat for more than one.")
+    ap.add_argument("--keep-releases", type=int, default=0, metavar="N",
+                    help="Also add the dashboard bundles of the last N releases, from git, for tabs that are still open. Use 2 for a deployment.")
     a = ap.parse_args()
     made = build(a.site, Path(a.out), a.client_id, a.api, history_only=a.history_only, local_static=a.local_static,
-                 moved_from=a.moved_from)
+                 moved_from=a.moved_from, earlier=a.keep_releases)
     print("wrote", ", ".join(made), "to", a.out)

@@ -61,9 +61,9 @@
   }
 
   function busy(btn, on, text) { btn.disabled = on; btn.textContent = text; }
-  function problem(e, retry) {
-    return h('div', { class: 'share-problem', role: 'alert' }, h('p', { text: (e && e.message) || 'That did not work.' }),
-      retry ? h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: retry }) : null);
+  function problem(e) { return h('div', { class: 'share-problem', role: 'alert' }, h('p', { text: (e && e.message) || 'That did not work.' })); }
+  function unread(host, e, what, again) {
+    CB.clear(host).appendChild(CB.retry.note(e, what, again)); CB.retry.watch(host, again);
   }
   function announce(project) { document.dispatchEvent(new CustomEvent('cb-share', { detail: { project: project } })); }
 
@@ -135,12 +135,12 @@
     }
     function load() {
       CB.clear(status); CB.clear(frame).appendChild(h('p', { class: 'share-wait', role: 'status', text: 'Preparing the preview…' }));
-      CB.work(project, 'share_get', { preview: true }).then(function (r) {
-        state = r; parts = r.parts || []; on = new Set(startingChoice(r));
+      return CB.work(project, 'share_get', { preview: true }).then(function (r) {
+        CB.retry.forget(frame); state = r; parts = r.parts || []; on = new Set(startingChoice(r));
         page = preview(r.html); CB.clear(frame).appendChild(page.el);
         drawLive(); drawRows(); draw();
         d.watch(project + '/share', rows); // the switches are here only now
-      }, function (e) { CB.clear(frame).appendChild(problem(e, load)); });
+      }, function (e) { unread(frame, e, 'the preview', load); });
     }
     function save(btn) {
       var keys = chosen(parts, on), had = !!reportLink(state);
@@ -192,13 +192,14 @@
     go.disabled = true;
     (function load() {
       CB.clear(frame).appendChild(h('p', { class: 'share-wait', role: 'status', text: 'Preparing the preview…' }));
-      CB.work(project, 'share_get', { preview: true, prospect: true }).then(function (r) {
+      return CB.work(project, 'share_get', { preview: true, prospect: true }).then(function (r) {
+        CB.retry.forget(frame);
         var page = preview(r.html);
         CB.clear(frame).appendChild(page.el);
         go.disabled = false;
       }, function (e) {
         CB.clear(frame);
-        if (!OLDER_SERVICE.test((e && e.message) || '')) { frame.appendChild(problem(e, load)); return; }
+        if (!OLDER_SERVICE.test((e && e.message) || '')) { unread(frame, e, 'the preview', load); return; }
         frame.appendChild(h('p', { class: 'share-wait', text: 'This page cannot be shown before you make it. It holds your brand name and your latest AI results as totals.' }));
         go.disabled = false;
       });
@@ -224,8 +225,14 @@
   }
 
   /* ---------- live links on the Reports page ---------- */
+  // Read again after a link was made or stopped in a window. One listener for the one card that is on the page.
+  var shown = null, listening = false;
+  function readAgain(event) {
+    if (shown && !shown.card.isConnected) shown = null;
+    if (shown && event.detail.project === shown.project) shown.load();
+  }
   function linksCard(project, brand) {
-    var list = h('div', { class: 'share-links' }), turn = 0;
+    var list = h('div', { class: 'share-links' });
     var card = h('section', { class: 'card share-card', 'aria-label': 'Live links' }, h('div', { class: 'card-top' }, h('h3', { text: 'Live links' })), list);
     function row(link) {
       var url = CB.safeUrl(link.url), title = link.kind === 'prospect' ? 'Prospect report' : 'Report';
@@ -236,24 +243,16 @@
           link.kind === 'report' ? h('button', { type: 'button', class: 'btn tiny ghost', text: 'Change', 'aria-label': 'Change what the report shows', onclick: function () { open(project, brand); } }) : null,
           h('button', { type: 'button', class: 'btn tiny ghost share-stop', text: 'Stop sharing', 'aria-label': 'Stop sharing: ' + title, onclick: function () { stop(project, link); } })));
     }
-    function draw(state) {
-      CB.clear(list);
+    var part = CB.retry.load(list, { what: 'your live links', ask: function () { return CB.work(project, 'share_get', {}); }, draw: function (state) {
       state.links.forEach(function (link) { list.appendChild(row(link)); });
       if (!state.links.length && state.prospects_checked !== false) list.appendChild(h('p', { class: 'share-none', text: 'No live links. Nothing in this project is public.' }));
-      if (state.prospects_checked === false) list.appendChild(problem({ message: 'Prospect links could not be checked, so one may be missing here.' }, load));
-    }
-    function load() {
-      var mine = ++turn; // a slow older answer never replaces a newer one
-      CB.clear(list).appendChild(h('p', { class: 'share-none', role: 'status', text: 'Reading your live links…' }));
-      CB.work(project, 'share_get', {}).then(function (state) { if (mine === turn) draw(state); },
-        function (e) { if (mine === turn) CB.clear(list).appendChild(problem(e, load)); });
-    }
-    // Reads again after a link was made or stopped in a window. Stops listening once the page has gone.
-    document.addEventListener('cb-share', function again(event) {
-      if (!card.isConnected) { document.removeEventListener('cb-share', again); return; }
-      if (event.detail.project === project) load();
-    });
-    load();
+      if (state.prospects_checked === false) {
+        list.appendChild(problem({ message: 'Prospect links could not be checked, so one may be missing here.' })).appendChild(CB.retry.button(part.refresh));
+        CB.retry.watch(list, part.refresh);
+      }
+    } });
+    shown = { card: card, project: project, load: part.refresh };
+    if (!listening) { document.addEventListener('cb-share', readAgain); listening = true; }
     return card;
   }
 

@@ -19,7 +19,7 @@ const no = (status, body) => ({refusal: status, body});
 
 async function card(replies) {
   const asked = [], windows = [], toasts = [];
-  const CB = {...PLAIN_WORDS, h, sessionId: () => 1, token: 't', safeUrl: u => u, day: d => d, toast: words => toasts.push(words), connectSteps: {},
+  const CB = {...PLAIN_WORDS, h, sessionId: () => 1, token: 't', safeUrl: u => u, day: d => d, toast: words => toasts.push(words),
     flows: {dialog: (title, body, buttons) => {
       const win = standInWindow(title, body, buttons);
       Object.defineProperty(win.foot, 'firstElementChild', {get() { return this.children[0]; }});
@@ -33,7 +33,7 @@ async function card(replies) {
       const reply = body.action === 'status' ? {configured: true, connected: true, shop: ITEMS.shop} : Array.isArray(list) ? list.length > 1 ? list.shift() : list[0] : list || {};
       return {ok: !reply.refusal, status: reply.refusal || 200, json: async () => reply.body || reply};
     }};
-  for (const file of ['live-page', 'shopify']) runInNewContext(readFileSync(join(__dirname, '../../site/app', file + '.js'), 'utf8'), context, {filename: file + '.js'});
+  for (const file of ['connect-steps', 'live-page', 'shopify']) runInNewContext(readFileSync(join(__dirname, '../../site/app', file + '.js'), 'utf8'), context, {filename: file + '.js'});
   const slot = h('div');
   CB.shopifyUI.mount({slot, set() {}}, 'shop');
   await settle();

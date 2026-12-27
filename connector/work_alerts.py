@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 
 import drop_diagnosis
 
@@ -10,10 +11,13 @@ import history
 import scheduled_import
 import scheduled_tracking
 import saved_records
+import schedule_health
+import shared_reads
 import storage
 import work_actions
 import work_schedules
 
+log = logging.getLogger("citebase")
 OPERATIONS = {"alerts_list", "assistant_tasks", "drop_diagnosis"}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -140,22 +144,51 @@ def day_words(when):
     return f"{day:%b} {day.day}, {day.year}"
 
 
-def schedule_alert(event):
-    status = event.get("status")
-    if status not in ("failed", "blocked", "partial"):
+async def schedule_trouble(be, slug):
+    """{health, last} of the automatic checks, with the words of the Settings page. Apify is asked only when the saved
+    records show trouble: a schedule that was paused, deleted or changed there must not get another answer here."""
+    try:
+        seen = await schedule_health.noted(be, slug)
+    except ValueError as err:  # a saved plan that cannot be read says so on its own page; the other alerts still come
+        log.info("The saved schedule could not be judged: %s", type(err).__name__)
         return None
-    return {"kind": "schedule_" + status, "severity": "medium" if status == "partial" else "high",
-            "title": {"failed": "The last scheduled check failed.", "blocked": "The last scheduled check did not start.",
-                      "partial": "The last scheduled check finished only in part."}[status],
-            "detail": f"Planned for {day_words(event.get('scheduled_at'))}. {event.get('reason') or ''}".strip(), "items": [], "since": None,
-            "checked_on": str(event.get("scheduled_at") or "")[:10] or None,
-            "next": "Open Automatic checks in the dashboard to see what to do. The runs are in Apify Activity."}
+    if not seen or seen["state"] == "waiting":
+        return None
+    if seen["state"] == "ok":
+        return {"health": seen, "last": seen["last"]}
+    try:
+        rows = (await work_schedules.execute(slug, "schedule_list", {}))["schedules"]
+    except Exception as err:  # a scheduled run has no signed-in person: the saved records are all it has
+        log.info("Apify was not asked about a schedule: %s", type(err).__name__)
+        return {"health": seen, "last": seen["last"]}
+    if not rows:
+        return None
+    now = rows[0]["health"]
+    return {"health": seen if now["state"] == "unknown" else now, "last": rows[0]["last_occurrence"]}
+
+
+def schedule_alert(found):
+    if not found:
+        return None
+    state, last = found["health"], found["last"] or {}
+    if state["state"] in ("paused", "unknown", "waiting"):
+        return None
+    ran = state["state"] in ("ok", "failed", "stuck")
+    if state["state"] == "ok" and (last.get("status") != "partial" or not last.get("reason")):
+        return None
+    planned = f"Planned for {day_words(last.get('scheduled_at'))}. " if ran else ""
+    status = last.get("status") if state["state"] in ("ok", "failed") else state["state"]
+    return {"kind": f"schedule_{status}", "severity": "medium" if state["state"] == "ok" else "high",
+            "title": "The last automatic check finished only in part." if state["state"] == "ok" else f"Automatic checks: {state['label']}.",
+            "detail": f"{planned}{state['reason'] or ''}".strip(), "items": [], "since": state["since"],
+            "checked_on": str(last.get("scheduled_at") or "")[:10] if ran else None,
+            "next": "Open Automatic checks in the dashboard settings. The reason and the button to put it right are there."}
 
 
 async def alerts(slug):
     be = await storage.get_backend()
     data = await history.load_project(slug)
-    snaps = await asyncio.to_thread(history.snapshot_trend, data) if history.asked(data)[0] else []
+    snaps = await shared_reads.trend(data, history.snapshot_trend) if history.asked(data)[0] else []
     ranks = await scheduled_tracking.signal_records(slug, "ranks")
     links = await scheduled_tracking.signal_records(slug, "backlinks")
     found = []
@@ -171,11 +204,7 @@ async def alerts(slug):
     low_index = index_alert(await index_record(be, slug))
     if low_index:
         found.append(low_index)
-    keys = sorted(await be.keys(storage.key(slug, "schedule-events") + "."))
-    last = await be.get(keys[-1]) if keys else None
-    current = (await be.get(storage.key(slug, "schedule")) or {}).get("plan_id")
-    # A schedule confirmed since then has not run yet, so an older problem is not its own.
-    stalled = schedule_alert(work_schedules.settled(last)) if last and current in (None, last.get("plan_id")) else None
+    stalled = schedule_alert(await schedule_trouble(be, slug))
     if stalled:
         found.append(stalled)
     found.sort(key=lambda a: SEVERITY[a["severity"]])

@@ -75,6 +75,7 @@ class Service:
 
     def __init__(self, page, url):
         self.down, self.falling, self.slipping, self.reads = set(), False, False, []
+        self.unread = set()  # projects whose waiting work the engine could not read
         page.route(url, self.answer)
 
     def answer(self, route):
@@ -84,6 +85,12 @@ class Service:
         self.reads.append(name)
         if name in self.down:
             route.fulfill(status=502, content_type="text/html", body="<h1>502 Bad Gateway</h1>")
+        elif name == "waiting_counts" and self.unread:
+            answer = route.fetch()
+            body = answer.json()
+            found = body["result"]["result"]
+            found["projects"] = [row for row in found["projects"] if row["project"] not in self.unread]
+            route.fulfill(response=answer, json=body)
         elif name == "research_get" or ((self.falling or self.slipping) and name == "get_history" and args.get("project")):
             answer = route.fetch()
             body = answer.json()
@@ -182,7 +189,7 @@ async def listed(prefix):
 
 def check_inbox(page, base, service, shot):
     """The Full view's inbox over all projects: a project whose queue could not be read is named, not counted as empty."""
-    service.down = {"outreach_queue"}
+    service.unread = {"desk"}
     page.evaluate("() => window.CitebasePrefs.set({...window.CitebasePrefs.get(), view: 'full'})")
     page.goto(base + "/app/#/inbox")
     page.reload()
@@ -190,6 +197,14 @@ def check_inbox(page, base, service, shot):
     expect(failed).to_contain_text(re.compile("Could not read .*Mail Otter"), timeout=15000)
     expect(page.get_by_text("All caught up")).to_have_count(0)
     shot("e1-inbox")
+    service.unread = set()
+    failed.get_by_role("button", name="Try again").click()
+    expect(failed).to_have_count(0, timeout=15000)
+    # No answer at all: said once, and never as an empty inbox.
+    service.down = {"waiting_counts"}
+    page.reload()
+    expect(page.locator("main").get_by_role("alert").first).to_contain_text("Could not", timeout=15000)
+    expect(page.get_by_text("All caught up")).to_have_count(0)
     service.down = set()
     page.evaluate("() => window.CitebasePrefs.reset()")
 
@@ -362,7 +377,7 @@ def check_webflow(page, base, call, shot, width):
     page.goto(base + "/app/#/")
     page.reload()
     page.goto(base + "/app/#/p/calm/settings/connections")
-    page.evaluate("() => CB.webflowUI.sendDialog('calm')")
+    page.evaluate("() => CB.late.load(['tools']).then(() => { CB.webflowUI.sendDialog('calm'); })")
     window = page.get_by_role("dialog", name="Send to Webflow")
     steps = [("Send to Webflow", "Change this page in Webflow?", "Send to Webflow", "send_fix", "Saved in Webflow."),
              ("Approve", "Approve this article?", "I read it, approve", "article_approve", "Approved."),

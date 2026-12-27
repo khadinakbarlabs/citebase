@@ -9,7 +9,6 @@
   var RULES = {
     suggestFrom: 3,     // the Full view is suggested once when the account has this many projects
     loadAtOnce: 4,      // projects read at the same time
-    loadMost: 40,       // projects read in the background; the rest keep a dash
     cacheMs: 60000      // how long a read project stays fresh before the inbox asks again
   };
   var SORTS = ['name', 'ai', 'change', 'place', 'health', 'waiting', 'last'];

@@ -340,7 +340,7 @@ test('the Google function serves docs only with a drive.file grant and passes pl
  const seen=[];
  t.mock.method(global,'fetch',async(url,opts)=>{
   url=String(url);seen.push(url);
-  if(url.includes('oauth2.googleapis.com/token')&&refresh!==200)return Response.json({},{status:refresh});
+  if(url.includes('oauth2.googleapis.com/token')&&refresh!==200)return Response.json(refresh===400?{error:'invalid_grant'}:{},{status:refresh});
   if(url.includes('oauth2.googleapis.com/token'))return Response.json({refresh_token:'fixture-refresh',access_token:'fixture-google',scope:grantScope});
   if(url.includes('apify.actor/run')){
    const {operation}=JSON.parse(opts.body).arguments;

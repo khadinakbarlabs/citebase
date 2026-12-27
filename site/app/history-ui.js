@@ -88,7 +88,8 @@
           h('h3', {text: row.title || row.name}), h('p', {text: (row.isEnabled ? 'Active' : 'Paused') +
             (row.isEnabled && row.nextRunAt ? ' · Next check ' + new Date(row.nextRunAt).toLocaleString() : '')})),
           consoleLink(row.id, 'Manage schedule ↗')));
-      } catch (error) { CB.clear(status).append(h('p', {role: 'alert', text: error.message}), button('Try again', load)); }
+        CB.retry.forget(status);
+      } catch (error) { CB.clear(status).append(CB.retry.note(error, 'your automatic checks', load)); CB.retry.watch(status, load); }
     }
     body.append(card('Automatic checks', status, projects.length ? h('div', {class: 'tools'}, select,
       button('Set a schedule', () => schedule(select.value, load))) : h('p', {text: 'Add a project to schedule its first recheck.'}),

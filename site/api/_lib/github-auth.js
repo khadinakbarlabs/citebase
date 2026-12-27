@@ -1,6 +1,7 @@
 'use strict';
 // GitHub App user-to-server sign-in: configuration, sealed records, token exchange and refresh-token rotation.
 const crypto = require('node:crypto');
+const {isRefusal} = require('./access');
 
 const OAUTH = 'https://github.com/login/oauth/';
 const API = 'https://api.github.com';
@@ -79,7 +80,7 @@ async function grant(cfg, params, now = Date.now()) {
     headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'},
     body: new URLSearchParams({client_id: cfg.clientId, client_secret: cfg.clientSecret, ...params})});
   if (reply?.error) throw new GitHubError('GitHub sign-in expired', 401, reply.error);
-  if (typeof reply?.access_token !== 'string' || !reply.access_token) throw new GitHubError('GitHub sign-in incomplete', 401);
+  if (typeof reply?.access_token !== 'string' || !reply.access_token) throw new GitHubError('GitHub sign-in incomplete', 502);
   const seconds = Number(reply.expires_in);
   const refreshSeconds = Number(reply.refresh_token_expires_in);
   return {access: reply.access_token,
@@ -103,8 +104,9 @@ async function liveToken(cfg, conn, {save, reload}, now = Date.now()) {
   catch (error) {
     const latest = await reload();
     if (usable(latest, now) && latest.refresh !== conn.refresh) return {conn: latest, token: latest.access};
-    // Only GitHub's own no ends a sign-in. GitHub being slow, busy or down does not.
-    if (!(error instanceof GitHubError && (error.status === 400 || error.status === 401))) throw error;
+    // Only GitHub's own no to this sign-in ends it. GitHub being slow, busy or down, or refusing Citebase itself, does not.
+    if (!(error instanceof GitHubError)) throw error;
+    if (!isRefusal(error)) throw error.status === 401 ? new GitHubError('GitHub refuses Citebase', 503, error.code) : error;
     throw new GitHubError('Reconnect GitHub', 401, error.code || 'reauth');
   }
   const next = {...conn, ...fresh, refresh: fresh.refresh || conn.refresh};

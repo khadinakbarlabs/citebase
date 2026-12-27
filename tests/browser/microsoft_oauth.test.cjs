@@ -92,7 +92,7 @@ test('Microsoft sign-in, rotation, one send and reply lookup stay bound to the r
  const done=await callback('code=x&state='+state);
  assert.equal(done.statusCode,303);assert.equal(done.headers.Location,'https://citebase.test/app/#/p/site-one/connections');
  assert.doesNotMatch(JSON.stringify([...records]),/fixture-refresh|owner@contoso/);
- assert.deepEqual(await post('status').then(r=>r.data),{configured:true,connected:true,account:'owner@contoso.test'});
+ assert.deepEqual(await post('status').then(r=>({...r.data,last_ok:!!r.data.last_ok})),{configured:true,connected:true,access:'ok',last_ok:true,account:'owner@contoso.test'});
 
  const first=records.get(RECORD).ciphertext;
  const draft={prospectId:'p'.repeat(64),version:'a'.repeat(32),to:'editor@example.test',subject:'Citation',body:'Body',confirm:true};
@@ -126,7 +126,7 @@ test('an expired Microsoft sign-in asks to reconnect',async t=>{
  records.set(RECORD,{ciphertext:Buffer.concat([iv,c.getAuthTag(),enc]).toString('base64url')});
  t.mock.method(global,'fetch',async()=>new Response('{"error":"invalid_grant"}',{status:400}));
  let r=await post('replies');
- assert.equal(r.statusCode,409);assert.deepEqual(r.data,{error:'Your Microsoft sign-in ended. Open Connections and choose Reconnect Outlook.',expired:true});
+ assert.equal(r.statusCode,409);assert.deepEqual(r.data,{error:'Your Microsoft sign-in ended. Open Connections and choose Sign in again.',expired:true});
  // A Microsoft that is only slow or down is not a sign-in that ended: nobody is sent to sign in again for that.
  for(const answer of [async()=>new Response('{}',{status:503}),async()=>new Response('{}',{status:429}),async()=>{throw new TypeError('fetch failed');}]){
   t.mock.method(global,'fetch',answer);

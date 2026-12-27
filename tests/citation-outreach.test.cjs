@@ -163,6 +163,7 @@ test('a Gmail send says it is marked sent and refreshes the page behind it', asy
   const {body,draft,changed,work} = await setup(() => ({status:'provider_accepted',messageId:'gmail001',receiptSaved:true,recorded:true}));
   await nodes(body).find(n=>n.text==='Send this email to '+draft.to).onclick();
   assert(says(body,'It is marked Sent'));
+  assert(!says(body,'gmail001') && !says(body,'Message ID'), 'a long code tells the person nothing when all went well');
   assert.equal(changed(),1);
   assert.deepEqual(finishes(work),[]);
 });

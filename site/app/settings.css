@@ -34,7 +34,6 @@
 .c6-card-foot{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.2rem}
 .c6-head-card{margin-bottom:1rem}
 .c6-head-card .btn{justify-self:start;margin-top:.3rem}
-.c6-head-card .btn+.btn{margin-left:8px}
 .c6-problem{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;padding:12px 16px;border-radius:var(--r-sm);background:var(--warn-soft);font-size:var(--fs-md);line-height:1.5}
 .c6-problem .ic{flex:none;width:16px;height:16px;margin-top:4px;color:var(--warn)}
 .c6-empty{display:flex;gap:.9rem;align-items:flex-start;margin-bottom:1rem}
@@ -127,3 +126,17 @@ a.ext .ic{width:14px;height:14px;vertical-align:-2px}
 /* Busy days: one scaled bar per day, split by status, so the chart never spills out of its box. */
 .act-stack.is-dense{gap:1px;min-height:0}
 .act-stack.is-dense .act-cell{height:auto;min-height:3px;flex:1 1 0}
+/* Automatic checks that need the person: the reason and the button, on Home, the project card and All automatic checks. */
+.sched-acts{display:flex;flex-wrap:wrap;gap:8px}
+.sched-acts .btn{white-space:nowrap}
+@media (max-width:600px){.hq-item>.sched-acts{grid-column:2}}
+.sched-why{margin:0 0 12px;max-width:68ch;color:var(--ink-2);font-size:var(--fs-md);line-height:1.5}
+.sched-glance-host>.sched-acts{margin:0 0 12px}
+.sched-trouble{display:grid;justify-items:start;gap:8px;min-width:0}
+.sched-trouble p{margin:0;overflow-wrap:anywhere}
+.sched-trouble-t{display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-md);font-weight:600;color:var(--ink)}
+.sched-trouble-t .ic{flex:none;width:16px;height:16px;margin-top:2px;color:var(--warn)}
+.sched-trouble-why{color:var(--ink-2);font-size:var(--fs-sm);font-weight:400;line-height:1.5}
+/* The whole card is one link; its button sits above that link. */
+.sched-trouble .btn{position:relative;z-index:2}
+.portfolio-table .sched-trouble{margin-top:8px}

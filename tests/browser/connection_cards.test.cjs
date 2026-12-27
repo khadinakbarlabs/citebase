@@ -8,6 +8,7 @@ const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 const {El, all, byText, settle, h, clear, standInWindow} = require('./_dom.cjs');
 const PLAIN_WORDS = require('./_plain_words.cjs');
+const retry = require('./_retry.cjs');
 const {STORE_PROBLEM} = require('../../site/api/actor.js');
 
 Object.defineProperty(El.prototype, 'isConnected', {value: true});
@@ -27,6 +28,7 @@ function page(answers, before) {
     safeUrl: u => u, icon: () => new El('svg'), logo: null, journey: {icon: () => new El('svg')}, nav: {href: (slug, tab) => '#/p/' + slug + '/' + tab},
     toast: (words, how) => toasts.push([words, how]), refresh() {}, work: async () => ({prospects: []}),
     flows: {dialog: (title, body, buttons) => { const win = standInWindow(title, body, buttons); win.foot.appendChild(h('button', {})); windows.push(win); return win; }}};
+  retry.real(CB);
   const context = {window: {CB}, location, URL, URLSearchParams, Date, performance: {now: () => -1e6}, setTimeout, document: {body: new El('body')},
     sessionStorage: {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)},
     fetch: async (url, request) => {
@@ -36,7 +38,7 @@ function page(answers, before) {
       const [status, reply] = Array.isArray(answer) ? answer : [200, answer];
       return {ok: status < 400, status, json: async () => reply};
     }};
-  for (const file of ['connect-steps', 'live-page', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'webflow', 'wordpress', 'replies', 'connections']) {
+  for (const file of ['connect-steps', 'live-page', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'shopify', 'webflow', 'wordpress', 'replies', 'connections']) {
     runInNewContext(readFileSync(join(__dirname, '../../site/app', file + '.js'), 'utf8'), context, {filename: file + '.js'});
   }
   CB.connectSteps.confirmDisconnect = (app, run) => disconnects.push(run);
@@ -129,18 +131,18 @@ test('a connected app can be signed in to again without disconnecting it first',
 });
 
 test('an export that finds the sign-in ended says so once, with the button for it, also outside Connections', async () => {
-  const ENDED = 'Your Google sign-in ended. Sign in again.';
+  const ENDED = 'Your Google sign-in ended. Open Connections and choose Sign in again.';
   const ui = page((card, action) => card === 'sheets' && (action === 'export' ? [409, {error: ENDED, expired: true}] : action === 'connect' ? {url: 'https://sign-in.example/sheets'} : {configured: true, connected: true}));
   await settle();
   await ui.press('sheets', 'Export to Google Sheets');
-  assert.equal(ui.words('sheets').split(ENDED).length, 2, ui.words('sheets'));
-  assert.ok(ui.buttons('sheets').includes('Reconnect Google Sheets'), ui.buttons('sheets'));
+  assert.equal(ui.words('sheets').split('sign-in ended').length, 2, ui.words('sheets'));
+  assert.deepEqual(ui.buttons('sheets'), ['Sign in again', 'Disconnect']);
   const tile = ui.CB.sheetsUI.overview('shop');
   await settle();
   for (let press = 0; press < 2; press++) { await byText(tile, 'Export to Google Sheets').fire('click'); await settle(); }
   assert.ok(tile.textContent.includes(ENDED));
-  assert.equal(all(tile).filter(n => n.tag === 'button' && n.textContent === 'Reconnect Google Sheets').length, 1);
-  await byText(tile, 'Reconnect Google Sheets').fire('click');
+  assert.equal(all(tile).filter(n => n.tag === 'button' && n.textContent === 'Sign in again').length, 1);
+  await byText(tile, 'Sign in again').fire('click');
   assert.deepEqual(ui.went, ['https://sign-in.example/sheets']);
 });
 
@@ -224,6 +226,7 @@ test('a Google sign-in started outside Connections comes back to the card that f
   ui.CB.work = async () => ({first_party: {gsc: {provenance: 'google_sync', clicks: 12, impressions: 340, rows: [], daily: []}}});
   const full = new El('div');
   await ui.CB.searchUI.render(full, {}, 'shop');
+  await settle();
   const fold = all(full).find(n => n.tag === 'details' && n.textContent.includes('Search Console connection'));
   fold.open = true;
   await fold.fire('toggle');
@@ -368,4 +371,147 @@ test('"Use another account" that cannot start says why in the chooser, which sta
   await settle();
   assert.ok(win.body.textContent.includes(STORE_PROBLEM), win.body.textContent);
   assert.ok(!win.closed);
+});
+
+/* ---------- access that ended at the other side ---------- */
+const WP_SITE = {name: 'Shop', url: 'https://shop.example', matches: true};
+// Every app as it looks when it is connected and in use, and a press that asks the service.
+const IN_USE = {
+  gsc: [{property: 'p', last_import: {observed_at: ago(1), count: 4}}, 'Import 28 days', 'Google'], ga4: [{property: 'p', last_import: {observed_at: ago(1), count: 4}}, 'Import 28 days', 'Google'],
+  gbp: [{property: 'p', last_import: {observed_at: ago(1), count: 4}}, 'Import 28 days', 'Google'], gmail: [{}, null, 'Google'], docs: [{}, null, 'Google'],
+  sheets: [{}, 'Export to Google Sheets', 'Google'], outlook: [{account: 'a@shop.example'}, null, 'Microsoft'], bing: [{site: 'p', last_import: {observed_at: ago(1), count: 4}}, 'Import 28 days', 'Bing'],
+  github: [{repo: 'shop/site'}, 'Change', 'GitHub'], slack: [{channel: '#seo'}, 'Send test message', 'Slack'], shopify: [{shop: 'shop.myshopify.com'}, 'Send to Shopify', 'Shopify'],
+  webflow: [{site: 'Shop'}, 'Send to Webflow', 'Webflow'], wordpress: [{site: WP_SITE, website: 'https://shop.example'}, null, 'WordPress']};
+const inUse = key => ({configured: true, connected: true, access: 'ok', last_ok: '2026-12-20T08:00:00.000Z', ...IN_USE[key][0]});
+async function signsInAgain(ui, key) {
+  await ui.press(key, 'Sign in again');
+  if (key === 'wordpress') assert.equal(ui.windows.at(-1).title, 'Connect your WordPress site');
+  else assert.equal(ui.went.pop(), 'https://sign-in.example/' + key, key);
+}
+
+test('an app whose access ended is amber from the first look, with the day it last worked and one way back', async () => {
+  const ui = page((card, action) => action === 'connect' ? {url: 'https://sign-in.example/' + card} : IN_USE[card] && {...inUse(card), access: 'ended', needs_reconnect: card === 'slack'});
+  await settle();
+  for (const key of Object.keys(IN_USE)) {
+    assert.equal(ui.card(key).dataset.tone, 'action', key);
+    assert.match(ui.words(key), new RegExp('Your ' + IN_USE[key][2] + ' (sign-in|connection) ended'), key);
+    assert.match(ui.words(key), /It last worked on 2026-12-20/, key);
+    assert.deepEqual(ui.buttons(key), ['Sign in again', 'Disconnect'], key);
+    assert.doesNotMatch(ui.words(key), /Reconnect|not connected|Not set up/, key);
+    await signsInAgain(ui, key);
+  }
+  assert.match(all(ui.body).find(n => n.classList.contains('cn-summary')).textContent, /13 need action/);
+  assert.ok(!ui.asked.some(([, action]) => action === 'sync'), 'no import is started with a sign-in that ended');
+});
+
+test('a press that finds the access ended turns that card amber at once, with the button beside it', async () => {
+  for (const [key, [, press, who]] of Object.entries(IN_USE)) {
+    if (!press) continue;
+    const ui = page((card, action) => action === 'connect' ? {url: 'https://sign-in.example/' + card} : card !== key ? null : action === 'status' || action === 'pulls' ? {...inUse(key), pulls: []}
+      : [409, {error: `Your ${who} sign-in ended. Open Connections and choose Sign in again.`, expired: true}]);
+    await settle();
+    assert.equal(ui.card(key).dataset.tone, 'good', key);
+    await ui.press(key, press);
+    assert.equal(ui.card(key).dataset.tone, 'action', key);
+    assert.match(ui.words(key), /It last worked on 2026-12-20/, key);
+    assert.deepEqual(ui.buttons(key), ['Sign in again', 'Disconnect'], key);
+    assert.equal(ui.words(key).split(/sign-in ended|connection ended/).length, 2, key + ' says it once: ' + ui.words(key));
+    await signsInAgain(ui, key);
+  }
+});
+
+test('ended access and a card that could not be checked are counted, by their kind only', async () => {
+  const told = [];
+  const ui = page((card, action) => action === 'status' ? card === 'slack' ? [503, {error: 'Slack is not answering.'}] : IN_USE[card] && inUse(card)
+    : [409, {error: 'The sign-in ended.', expired: true}], CB => { CB.report = (...given) => told.push(given); });
+  await settle();
+  await assert.rejects(ui.CB.googleUI.gmail.send('shop', {}));
+  await ui.press('gsc', 'Import 28 days');
+  await ui.press('bing', 'Import 28 days');
+  assert.deepEqual(told, [['unread'], ['ended'], ['ended'], ['ended']]);
+});
+
+test('an email or a draft that finds the access ended, sent from its own window, turns the card amber too', async () => {
+  const ui = page((card, action) => action === 'status' ? IN_USE[card] && inUse(card) : [409, {error: 'The sign-in ended.', expired: true}]);
+  await settle();
+  await assert.rejects(ui.CB.googleUI.gmail.send('shop', {}));
+  await assert.rejects(ui.CB.outlookUI.send('shop', {}));
+  await assert.rejects(ui.CB.googleDocs.exportDraft('shop', 'email', 'd1', {}));
+  for (const key of ['gmail', 'outlook', 'docs']) assert.deepEqual([ui.card(key).dataset.tone, ui.buttons(key)], ['action', ['Sign in again', 'Disconnect']], key);
+  await ui.press('wordpress', 'New WordPress draft');
+  await ui.windows.at(-1).buttons.at(-1).onclick(() => {}, new El('button'));
+  await settle();
+  assert.deepEqual([ui.card('wordpress').dataset.tone, ui.buttons('wordpress')], ['action', ['Sign in again', 'Disconnect']]);
+});
+
+test('a service that is only busy never turns a card into "ended"', async () => {
+  for (const [key, [, press, who]] of Object.entries(IN_USE)) {
+    if (!press) continue;
+    const ui = page((card, action) => card !== key ? null : action === 'status' || action === 'pulls' ? {...inUse(key), pulls: []} : [503, {error: who + ' is not answering. Nothing was changed. Try again in a minute.'}]);
+    await settle();
+    await ui.press(key, press);
+    assert.doesNotMatch(ui.words(key) + ui.buttons(key), /ended|Sign in again/, key);
+    assert.match(ui.words(key) + ui.windows.map(w => w.body.textContent), /is not answering\. Nothing was changed/, key);
+  }
+});
+
+test('a look that failed never says connect, not connected or nothing yet', async () => {
+  const ui = page(() => [502, {}]);
+  await settle();
+  for (const key of Object.keys(IN_USE)) {
+    assert.equal(ui.card(key).dataset.tone, 'unread', key);
+    assert.match(ui.words(key), /couldn.t check this connection just now/, key);
+    assert.doesNotMatch(ui.words(key) + ' ' + ui.buttons(key), /Connect |Reconnect|not connected|Not set up|removed|yet/i, key);
+    assert.deepEqual(ui.buttons(key), ['Try again'], key);
+  }
+  const total = all(ui.body).find(n => n.classList.contains('cn-summary')).textContent;
+  assert.match(total, /13 not checked/);
+  assert.doesNotMatch(total, /Nothing connected yet/);
+  const tile = ui.CB.sheetsUI.overview('shop');
+  await settle();
+  assert.doesNotMatch(tile.textContent, /Connect Google Sheets|Reconnect/);
+});
+
+test('an old return link says nothing beside an app that is connected, and stays when it is not', async () => {
+  const came = key => CB => { CB.connectSteps.problem = slug => ({project: slug, card: key, word: 'expired', at: Date.now()}); };
+  for (const key of Object.keys(IN_USE)) {
+    const ui = page(card => card === key && inUse(key), came(key));
+    await settle();
+    assert.equal(ui.card(key).dataset.tone, 'good', key);
+    assert.doesNotMatch(ui.words(key), /ran out/, key);
+  }
+  // Signed in, with the choice still open: the sign-in did work.
+  const choice = page(card => card === 'gsc' && {configured: true, connected: true, property: null}, came('gsc'));
+  await settle();
+  assert.doesNotMatch(choice.words('gsc'), /ran out/);
+  for (const state of [{configured: true, connected: false}, {...inUse('gsc'), access: 'ended'}]) {
+    const ui = page(card => card === 'gsc' && state, came('gsc'));
+    await settle();
+    assert.match(ui.words('gsc'), /ran out/);
+    assert.ok(ui.buttons('gsc').includes('Try again'));
+  }
+});
+
+test('hundreds of Analytics properties: the chooser asks Google for the name when the list did not hold it', async () => {
+  const looked = [];
+  const ui = page((card, action, body) => {
+    if (card !== 'ga4') return null;
+    if (action === 'status') return {configured: true, connected: true, property: null};
+    if (action === 'properties') { looked.push(body.search || '');
+      return body.search ? {website: 'shop.example', checked: 1, total: 812, unseen: 0, choices: [{id: 'properties/9', label: 'North Star (properties/9)'}], rest: []}
+        : {website: 'shop.example', checked: 480, total: 812, unseen: 332, choices: [], rest: [{label: 'Client 1', why: 'other'}]}; }
+    return {property: 'properties/9'}; });
+  await settle();
+  await ui.press('ga4', 'Choose property');
+  await settle();
+  const win = ui.windows.at(-1), words = () => win.body.textContent;
+  assert.match(words(), /looked at 480 of 812 properties/);
+  assert.doesNotMatch(words(), /This Google account has no property/, 'not everything was seen, so it does not say there is none');
+  const box = all(win.body).find(n => n.attrs.type === 'search');
+  box.value = 'north star';
+  await byText(win.body, 'Search').fire('click');
+  await settle();
+  assert.deepEqual(looked, ['', 'north star']);
+  assert.match(words(), /North Star/);
+  assert.equal(all(win.body).find(n => n.attrs.type === 'search').value, 'north star', 'the words stay in the box');
 });

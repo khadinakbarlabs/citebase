@@ -30,11 +30,11 @@
   function notes(list) { return list.length ? h('div', { class: 'sf-notes' }, list.map(function (n) { return h('p', { text: n.text }); })) : null; }
 
   /* ---------- to-dos ---------- */
-  // The saved to-dos, or null when they could not be read: then nothing is said about them.
+  // The saved to-dos. When they cannot be read nothing is said about them, and the page asks again by itself.
   function savedTodos(project, d) {
     var plain = (d.todo || []).map(function (t) { return { title: t.step, finding_id: t.finding_id, status: t.status }; });
     if (CB.demo || !CB.hasProjectWork) return Promise.resolve(plain);
-    return CB.work(project, 'actions_list').then(function (r) { return (r && r.actions) || []; }, function () { return null; });
+    return CB.work(project, 'actions_list').then(function (r) { return (r && r.actions) || []; });
   }
   function save(project, f, todo) {
     if (!CB.hasProjectWork) return CB.saveTodo(project, [{ step: f.title.slice(0, 200), status: 'open' }]);
@@ -67,7 +67,7 @@
   // One read of the to-dos for the whole page; everyone who watches hears of it, also after one was added.
   function todoList(project, d) {
     var heard = [], known = null;
-    function read() { return savedTodos(project, d).then(function (list) { if (list) { known = list; heard.forEach(function (tell) { tell(list); }); } }); }
+    function read() { return savedTodos(project, d).then(function (list) { known = list; heard.forEach(function (tell) { tell(list); }); }, function () { CB.retry.watch(document.getElementById('main'), read); }); }
     read();
     return { watch: function (tell) { heard.push(tell); if (known) tell(known); }, reload: read };
   }

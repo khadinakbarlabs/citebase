@@ -20,6 +20,7 @@ import re
 from typing import Any
 import urllib.parse
 
+import big_work
 import engine_report
 import fact_checks
 import insights
@@ -28,6 +29,7 @@ import rescore
 import same_business
 import saved_records
 import scheduled_import
+import shared_reads
 import storage as stg
 import tools
 import turns
@@ -1009,6 +1011,10 @@ async def load_project(project: str) -> dict[str, Any]:
     """Everything the project's pages read. `unreadable` names the saved records that were left out."""
     be = await stg.get_backend()
     slug = stg.clean_slug(project)
+    return await shared_reads.project(be, slug, lambda: _load_project(be, slug))
+
+
+async def _load_project(be, slug: str) -> dict[str, Any]:
     meta, bad = saved_records.meta(await _saved_project(slug), slug)
     runs_prefix = stg.key(slug, "runs")
     in_meta = list(meta.get("snapshots") or {})  # save order
@@ -1033,6 +1039,7 @@ async def load_project(project: str) -> dict[str, Any]:
     retired = [q for q in saved_records.panel(meta.get("retired"))[0] if q["prompt_id"] not in tracked]
     known, once = tracked | {q["prompt_id"] for q in retired}, []
     for label, rows in zip(labels, fetched[:len(labels)]):
+        await asyncio.sleep(0)  # the other requests get their turn between two checks
         rows, broken = saved_records.answers(rows, label)
         bad += broken
         in_check = [r for r in rows if r["prompt_id"] in known]
@@ -1184,7 +1191,8 @@ async def overview() -> dict:
                          "last_site_check": last_audit.get("date"), "health_score": last_audit.get("health_score"),
                          "pages_checked": last_audit.get("pages_checked"),
                          "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") in ("open", "in_progress", "approved")),
-                         "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta)})
+                         "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta),
+                         "scheduled": stg.key(name, "schedule") in keys})  # its automatic checks are worth a question to Apify
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)
     broken = [p["project"] for p in projects if p.get("unreadable")]
     lines = ["# Your saved projects"]
@@ -1204,6 +1212,14 @@ async def overview() -> dict:
             "citation_gap": None, "projects": projects, "markdown": "\n".join(lines), "next": nxt}
 
 
+def answer_views(data: dict, snaps: list[dict]) -> dict:
+    """The parts of a project's page that are counted from all its saved answers."""
+    brand = data["meta"].get("brand")
+    return {"questions": question_view(data, snaps), "engine_report": engine_report.engine_report(asked(data)[0], snaps, brand),
+            "rivals": insights.rivals(*asked(data), brand, [s["snapshot"] for s in snaps]),
+            "citation_gap": insights.citation_gap(data["runs"], data["panel"], brand, snaps[-1]["snapshot"] if snaps else None)}
+
+
 async def history(project: str | None = None, answer_review: dict | None = None) -> dict:
     if not str(project or "").strip():
         if answer_review is not None:
@@ -1217,7 +1233,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             raise ValueError("Send answer_review with a snapshot and optional offset.")
         snapshot = stg.clean_part(answer_review.get("snapshot"))
         review = await fact_checks.review_page(be, data, snapshot, answer_review.get("offset", 0))
-    snaps = await asyncio.to_thread(snapshot_trend, data)
+    snaps = await shared_reads.trend(data, snapshot_trend)
     rounds = data["meta"]["snapshots"]
     latest_round = sorted(rounds, key=rounds.get)[-1] if rounds else None
     try:
@@ -1287,6 +1303,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     left_out = saved_records.noted(bad)
     if left_out:
         lines += ["", saved_records.left_out_line(left_out)]
+    counted = await big_work.count(data, answer_views, data, snaps)
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
             "snapshots": snaps, "audits": audits, "latest_audit": latest_audit, "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
@@ -1295,14 +1312,10 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "ai_traffic": signals["traffic"][-1] if signals["traffic"] else None,
             "search_demand": signals["search"][-1] if signals["search"] else None,
             "ranks": ranks, "backlinks": backlinks, "rival_snapshot": rival_snapshot,
-            "questions": question_view(data, snaps),
-            "engine_report": engine_report.engine_report(asked(data)[0], snaps, meta.get("brand")),
+            **counted,
             "scheduled_alert": alert,
             "answer_review": review,
             "fact_check_summary": facts,
-            "rivals": insights.rivals(*asked(data), meta.get("brand"), [x["snapshot"] for x in snaps]),
-            "citation_gap": insights.citation_gap(data["runs"], data["panel"], meta.get("brand"),
-                                                  snaps[-1]["snapshot"] if snaps else None),
             **({"unreadable": left_out} if left_out else {}),
             "projects": None, "markdown": "\n".join(lines), "next": nxt}
 

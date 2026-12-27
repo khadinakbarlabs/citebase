@@ -65,6 +65,7 @@ function prospectWindow(work) {
   const windows = [];
   const CB = {h, clear, hasProjectWork: true, work, day: d => d, safeUrl: u => u,
     flows: {dialog: (title, body, buttons) => { const win = standInWindow(title, body, buttons); buttons.forEach(b => win.foot.appendChild(h('button', {text: b.label}))); windows.push(win); return win; }}};
+  require('./browser/_retry.cjs').real(CB);
   runInNewContext(readFileSync(join(__dirname, '../site/app/share.js'), 'utf8'),
     {window: {CB}, document: {dispatchEvent() {}, createTextNode: t => t}, CustomEvent: class {}, Set});
   CB.share.prospect('shop', 'Shop Co');
@@ -72,7 +73,7 @@ function prospectWindow(work) {
 }
 test('a prospect page cannot be made before the window could show it', async () => {
   const asked = [];
-  const {win} = prospectWindow(async (...sent) => { asked.push(sent); throw new Error('Save a round with buying-question answers before creating a prospect audit.'); });
+  const {win} = prospectWindow(async (...sent) => { asked.push(sent); throw Object.assign(new Error('Save a round with buying-question answers before creating a prospect audit.'), {raw: 'Save a round'}); });
   await settle();
   assert.deepEqual(plain(asked), [['shop', 'share_get', {preview: true, prospect: true}]]);
   assert.match(win.body.textContent, /Save a round with buying-question answers/);

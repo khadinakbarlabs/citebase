@@ -10,10 +10,12 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'GitHub publishing is not switched on for this Citebase website yet.' };
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'GitHub');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect GitHub to send the fixes you approve to your website code as a pull request. Your developer reviews it before anything goes live.' };
-    if (!state.repo) return { tone: 'action', label: 'Needs action', account: state.login,
+    if (!state.repo) return { tone: 'action', label: 'Needs action', signedIn: true, account: state.login,
       detail: 'Signed in to GitHub. Choose the repository that holds this website.' };
     var last = (state.pulls || [])[0];
     return { tone: 'good', label: 'Connected', account: state.repo,
@@ -35,7 +37,8 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var result = await response.json();
-    if (!response.ok) { var e = Error(result.error || 'GitHub is unavailable right now.'); e.data = result; e.store = result.store; throw e; }
+    if (result.expired && action !== 'status' && CB.connectSteps) CB.connectSteps.ended('github', project);
+    if (!response.ok) { var e = Error(result.error || 'GitHub is unavailable right now.'); e.data = result; e.store = result.store; e.expired = result.expired === true; throw e; }
     return result;
   }
   async function connect(project, back) {
@@ -152,30 +155,35 @@
   /* ---------- Connections card ---------- */
   function manage(card, project) {
     var h = CB.h, actions = h('div', { class: 'actions' }), pulls = h('ul', { class: 'gh-pulls' });
-    var active = function () { return actions.isConnected; };
+    var active = function () { return actions.isConnected; }, known = {};
     card.slot.append(actions, pulls);
     card.set(status(null));
     function button(text, run, ghost) {
       var b = h('button', { type: 'button', class: ghost ? 'btn ghost' : 'btn', text: text });
       b.addEventListener('click', async function () {
         actions.inert = true;
-        try { await run(); } catch (e) { card.set(status({ error: e.message, store: e.store })); } finally { actions.inert = false; }
+        try { await run(); } catch (e) { if (!e.expired) card.set(status({ error: e.message, store: e.store })); } finally { actions.inert = false; }
       });
       actions.appendChild(b);
     }
     async function load() {
       var state;
       try { state = await call(project, 'status'); } catch (e) { state = (e.data && e.data.configured === false) ? e.data : { error: e.message, store: e.store, unchecked: true }; }
-      if (!active()) return;
+      if (active()) draw(state);
+    }
+    function disconnect() {
+      CB.connectSteps.confirmDisconnect('github', async function () { await call(project, 'disconnect'); await load(); });
+    }
+    function draw(state) {
+      known = state;
       card.set(status(state)); actions.replaceChildren(); pulls.replaceChildren();
       if (state.configured === false) return;
+      if (CB.connectSteps.over(state)) { button('Sign in again', function () { return connect(project); }); button('Disconnect', disconnect, true); return; }
       if (!state.connected) { CB.connectSteps.arrived('github', project); button(state.error ? 'Reconnect GitHub' : 'Connect GitHub', function () { return connect(project); }); return; }
       if (state.repo) button('Publish approved fixes', function () { return publish(project, { onDone: load }); });
       button(state.repo ? 'Change' : 'Choose repository', function () { return chooseRepo(project, load); }, Boolean(state.repo));
       button('Reconnect GitHub', function () { return connect(project); }, true);
-      button('Disconnect', function () {
-        CB.connectSteps.confirmDisconnect('github', async function () { await call(project, 'disconnect'); await load(); });
-      }, true);
+      button('Disconnect', disconnect, true);
       // Straight back from GitHub's sign-in with no repository chosen yet: the chooser opens by itself.
       if (!state.repo && CB.connectSteps.arrived('github', project)) chooseRepo(project, load);
       (state.pulls || []).forEach(function (p) {
@@ -188,6 +196,7 @@
         }, function () {});
       }
     }
+    CB.connectSteps.whenEnded('github', project, function () { if (active()) draw(Object.assign({}, known, { access: 'ended' })); });
     load();
   }
 

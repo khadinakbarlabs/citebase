@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 from collections import Counter
 from urllib.parse import urlsplit
 
@@ -44,6 +45,9 @@ async def load_text(be, answers: dict) -> dict:
     return {ref: text for record in fetched if record for ref, text in record.items() if ref in wanted}
 
 
+UNSAFE_LINK = re.compile(r"[\s\\\x00-\x1f]")
+
+
 def clean_source(value: str) -> str:
     if not value:
         return ""
@@ -51,7 +55,7 @@ def clean_source(value: str) -> str:
         url = urlsplit(value)
         valid = (url.scheme == "https" and url.hostname and "." in url.hostname and not url.username
                  and not url.password and not url.query and not url.fragment and not url.port
-                 and not any(c.isspace() or c == "\\" or ord(c) < 32 for c in value))
+                 and not UNSAFE_LINK.search(value))
     except ValueError:
         valid = False
     if not valid:

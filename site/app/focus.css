@@ -48,6 +48,8 @@
   max-width: 100%;
   color: var(--ink-2);
 }
+/* Its place is kept while the list loads: on a phone it has a line of its own and would push the list down. */
+.focus-head:has(+ .focus-content > .focus-loading) .focus-picker[hidden] { display: inline-flex !important; visibility: hidden; }
 .focus-picker > svg { position: absolute; left: .72rem; width: .95rem; pointer-events: none; }
 .focus-picker select {
   min-height: 44px;

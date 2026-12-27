@@ -41,19 +41,19 @@
   }
   // The weekly summary is real text Citebase prepares (Outreach › Weekly client summary). This only reads and shows it.
   function previewSummary(slug) {
-    var body = h('div', {}, h('p', { class: 'note', role: 'status', text: 'Reading the weekly summary…' }));
-    var panel = CB.sidePanel.open({ title: 'Weekly summary preview', sub: 'The text Citebase prepares each week', cls: 'c4-mail-panel', body: body });
-    CB.work(slug, 'digest_get', {}).then(function (r) {
+    var body = h('div', {});
+    CB.sidePanel.open({ title: 'Weekly summary preview', sub: 'The text Citebase prepares each week', cls: 'c4-mail-panel', body: body });
+    CB.retry.load(body, { what: 'the weekly summary', ask: function () { return CB.work(slug, 'digest_get', {}); }, draw: function (r) {
       var v = (r && r.preview) || {}, rows = [['What changed', v.whatChanged], ['Needs a decision', v.needsDecision], ['Next check', v.nextCheck]].filter(function (x) { return x[1]; });
       var to = (r && r.recipients) || [];
-      panel.setBody(h('section', { class: 'c4-email', 'aria-label': 'Weekly summary' },
+      body.appendChild(h('section', { class: 'c4-email', 'aria-label': 'Weekly summary' },
         h('dl', { class: 'c4-email-meta' }, h('dt', { text: 'To' }), h('dd', { text: to.length ? to.join(', ') : 'No one yet' }),
           h('dt', { text: 'Status' }), h('dd', { text: r && r.enabled ? 'On' : 'Off' })),
         rows.length ? h('div', { class: 'c4-email-body' }, rows.map(function (x) { return h('p', {}, h('b', { text: x[0] + ': ' }), x[1]); }))
           : h('p', { class: 'note', text: 'Nothing to report yet. The summary fills in after your next check.' })),
         h('p', { class: 'note', text: 'Citebase prepares this text. You send it from your own email. Nothing goes out by itself.' }),
         h('a', { class: 'btn ghost small', href: CB.nav.href(slug, 'outreach'), text: 'Set it up in Outreach' }));
-    }, function (e) { panel.setBody(h('p', { class: 'note', text: e.message || 'The weekly summary could not be read.' })); });
+    } });
   }
 
   // Reports: the latest numbers, share a page, check someone else's site, preview the weekly summary and download the project.
@@ -71,15 +71,16 @@
         button('Make a report', function () { F.report(slug, true, brandName); }, true)));
     }
     if (CB.hasProjectWork && CB.sidePanel) {
-      var weekly = h('p', { class: 'report-line', hidden: true }, CB.icon('calendar', 'ic'), h('span', {}));
+      var weekly = h('div', {});
       grid.appendChild(tile('mail', 'Weekly summary', 'See the short weekly text Citebase prepares: what changed, what needs a decision and the next check.', weekly,
         button('Preview', function () { previewSummary(slug); }, true)));
       // One line: On or Off, and how many people get it.
-      CB.work(slug, 'digest_get', {}).then(function (r) {
-        var n = ((r && r.recipients) || []).length;
-        weekly.lastChild.textContent = (r && r.enabled ? 'Weekly · ' : 'Off · ') + (n === 1 ? '1 person' : n + ' people');
-        weekly.hidden = false;
-      }, function () {});
+      CB.retry.load(weekly, { what: 'the weekly summary', ask: function () { return CB.work(slug, 'digest_get', {}); },
+        look: function () { return h('div', {}, h('p', { class: 'report-line' }, CB.icon('calendar', 'ic'), h('span', { text: 'Checking…' }))); },
+        draw: function (r) {
+          var n = ((r && r.recipients) || []).length;
+          weekly.appendChild(h('p', { class: 'report-line' }, CB.icon('calendar', 'ic'), h('span', { text: (r && r.enabled ? 'Weekly · ' : 'Off · ') + (n === 1 ? '1 person' : n + ' people') })));
+        } });
     }
     grid.appendChild(tile('down', 'Download the project', 'Get everything saved for this project as one file (JSON): results, questions, keywords, sites to contact, email drafts and settings. App sign-ins are left out. Or get just the AI checks as a spreadsheet (CSV) with percent values.', null,
       button('Everything (JSON)', function (e) { tools.exportProject(slug, d, 'json', e.currentTarget); }, true),

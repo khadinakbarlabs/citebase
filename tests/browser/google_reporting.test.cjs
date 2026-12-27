@@ -50,7 +50,7 @@ test('an Analytics scan lists other web streams only when none covers the websit
  const api=async url=>url.includes('accountSummaries')?{accountSummaries:[{propertySummaries:[{property:'properties/12',displayName:'A'}]}]}
   :{dataStreams:[{name:'properties/12/dataStreams/9',type:'WEB_DATA_STREAM',webStreamData:{defaultUri:'https://featuredforge.com'}}]};
  const empty=await scan('ga4',api,'featuredforge.vercel.app');
- assert.deepEqual({...empty,choices:empty.choices.length},{website:'featuredforge.vercel.app',checked:1,choices:0,unverified:[],others:['https://featuredforge.com'],rest:[{label:'A',why:'other'}]});
+ assert.deepEqual({...empty,choices:empty.choices.length},{website:'featuredforge.vercel.app',checked:1,total:1,unseen:0,choices:0,unverified:[],others:['https://featuredforge.com'],rest:[{label:'A',why:'other'}]});
  const match=await scan('ga4',api,'https://featuredforge.com/');
  assert.deepEqual(match.choices.map(c=>c.id),['properties/12']);
  assert.deepEqual(match.others,[]);

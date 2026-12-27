@@ -159,17 +159,25 @@
     function drawPlain(error) {
       var about = card.about(context({ only: ALWAYS_KEPT }));
       parts = [about];
-      var why = error && CB.explainError(error);
-      tell(why ? 'What your website sells could not be loaded. ' + (why.kind === 'other' ? error.message : why.title + '.') : '', !!why);
-      root.replaceChildren(top(error ? '' : 'Citebase cannot list what you sell for this project yet.', error ? h('button', { type: 'button', class: 'btn ghost big', text: 'Try again', onclick: load }) : null), CB.waitNote(), note, block('Your business', about.el));
+      tell('');
+      var trouble = error ? CB.retry.note(error, 'what your website sells', load) : null;
+      root.replaceChildren.apply(root, [top(error ? '' : 'Citebase cannot list what you sell for this project yet.', null), trouble, CB.waitNote(), note, block('Your business', about.el)].filter(Boolean));
+      if (error) CB.retry.watch(root, load);
       resume(null, about);
     }
+    var loads = 0, loaded = false;
     async function load() {
-      root.replaceChildren(h('p', { class: 'bz-note', role: 'status', text: 'Loading what Citebase knows about your business…' }), CB.waitNote());
+      var turn = ++loads, slow = null;
+      if (!saver) { // asked again, the page keeps what it shows until the answer is there
+        root.replaceChildren(h('p', { class: 'bz-note', role: 'status', text: 'Loading what Citebase knows about your business…' }), CB.waitNote());
+        slow = CB.retry.slowly(root, load);
+      }
       var reply = null, trouble = null;
       if (CB.hasProjectWork) { try { reply = await CB.work(slug, 'business_get', {}); } catch (error) { trouble = CB.businessSaver.unsupported(error) ? null : error; } }
-      if (alive !== CB.sessionId()) return;
-      if (reply) { saver = CB.businessSaver.open(slug, reply, function (r) { return withProfile(factsOf(r, project), earlier, r.edited); }); draw(); }
+      if (slow) slow.stop();
+      if (alive !== CB.sessionId() || loaded) return;
+      if (!reply && turn !== loads) return; // a newer question is still on its way
+      if (reply) { loaded = true; CB.retry.forget(root); saver = CB.businessSaver.open(slug, reply, function (r) { return withProfile(factsOf(r, project), earlier, r.edited); }); draw(); }
       else { saver = CB.businessSaver.plain(slug, known(project)); drawPlain(trouble); }
     }
     // What the setup page read before business facts existed: shown where nothing better is saved yet.

@@ -6,6 +6,9 @@
   const CB = window.CB;
   const h = (...args) => CB.h(...args);
   const REFUSED = 'Apify did not start this check. Open your Apify account to see why.';
+  // The same refusal while somebody reads or saves: nobody started a check, so the word is not used.
+  const READING = 'Apify is not letting Citebase run right now. Your saved work is safe.';
+  const SAVING = 'Apify is not letting Citebase run right now. Nothing was saved. Your text is still here.';
   const TOO_LARGE = 'This check is larger than what your Apify account has left this month.';
   const NOTHING_LEFT = 'Your Apify account has nothing left for this month.';
   const CARD_TYPES = ['not-enough-usage-to-run-paid-actor','apify-plan-required-to-use-paid-actor','failed-to-charge-user',
@@ -38,15 +41,17 @@
     const short = !amount(cap) ? '' : smaller ? TOO_LARGE : NOTHING_LEFT;
     throw Object.assign(new Error(short || REFUSED),{refused:true,short,smaller});
   }
-  // The plain sentence when Apify itself refused a start for the account's plan, card or monthly limit; null for any other error.
+  // The plain sentence when Apify itself refused for the account's plan, card or monthly limit; null for any other error.
+  // error.doing (core.js) says whether somebody was reading, saving or starting a check.
   function refusal(error) {
     if (error?.refused) return error.short || REFUSED;
     if (!error || !Number.isInteger(error.status) || error.status < 400 || error.status >= 500) return null;
     const type = error.type || '', detail = error.raw || error.message || '';
-    if (CARD_TYPES.includes(type) || error.status === 402) return REFUSED;
+    const said = error.doing === 'read' ? READING : error.doing === 'save' ? SAVING : REFUSED;
+    if (CARD_TYPES.includes(type) || error.status === 402) return said;
     const limit = /(?:monthly|platform) usage|spend(?:ing)? limit|platform spend|usage credits?|prepaid usage|insufficient (?:credit|funds)/i.test(detail);
     return ['limit-reached','platform-feature-disabled','actor-run-failed',''].includes(type) &&
-      limit && /exceed|reach|exhaust|insufficient|hard limit/i.test(detail) ? REFUSED : null;
+      limit && /exceed|reach|exhaust|insufficient|hard limit/i.test(detail) ? said : null;
   }
   function openLink() {
     return h('a',{class:'ext',href:'https://console.apify.com/billing',target:'_blank',rel:'noopener noreferrer',text:'Open Apify'});
@@ -56,10 +61,11 @@
   function errorDetails(error, started = 0, total = 0, hint = '') {
     const message = refusal(error);
     if (!message) return null;
+    const starting = started || error.doing !== 'read' && error.doing !== 'save';
     return h('div',{class:'apify-refused',role:'alert'},
       h('p',{text:started ? 'Apify started ' + started + ' of ' + total + ' runs, then stopped. Open your Apify account to see why.' : message}),
       error.smaller && hint && h('p',{text:hint}),
-      h('p',{text:started ? 'Nothing else will start.' : 'Nothing was started.'}), openLink());
+      starting && h('p',{text:started ? 'Nothing else will start.' : 'Nothing was started.'}), openLink());
   }
   // The same check, before anyone presses start: the notice that it does not fit, or null.
   async function shortNote(cap, hint = '') {

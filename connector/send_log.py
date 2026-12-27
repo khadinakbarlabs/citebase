@@ -16,6 +16,7 @@ import datetime as dt
 import re
 
 import storage
+from kept_records import pooled
 import work_actions
 
 LOG = "account.sent-day."
@@ -23,7 +24,7 @@ SETTINGS = "account.sending"
 SHARED = ("dailyCap", "ramp")  # how fast one mailbox may send. Who says yes, and how often to follow up, stays per project.
 KEEP_DAYS = 30
 TRIES = 6  # other projects can be sending at the same moment
-WIDE = 12
+WIDE = work_actions.WIDE
 DAY = re.compile(r"\.sent-day\.(\d{4}-\d{2}-\d{2})(?:\.v\.|$)")
 COUNT_LOST = "Citebase cannot read how many emails went out today, so it sends no more today. Send the rest tomorrow."
 CROWDED = "Several projects are sending at this moment. Nothing was sent. Try again in a minute."
@@ -32,8 +33,9 @@ CROWDED = "Several projects are sending at this moment. Nothing was sent. Try ag
 class Listed:
     """The private store with its list of names read once. Asking Apify for that list again for each record is slow."""
 
-    def __init__(self, store, names):
-        self._store, self._names = store, names
+    def __init__(self, store, names, prefixes=("",)):
+        self._store, self._names, self._prefixes = store, names, tuple(prefixes)
+        self._there = frozenset(names)
 
     async def keys(self, prefix=""):
         start = bisect.bisect_left(self._names, prefix)
@@ -42,13 +44,20 @@ class Listed:
             end += 1
         return self._names[start:end]
 
+    async def get(self, name):
+        if name.startswith(self._prefixes) and name not in self._there:
+            return None  # the list says that there is none
+        return await self._store.get(name)
+
     def __getattr__(self, name):
         return getattr(self._store, name)
 
 
-async def listed(store, prefix=""):
-    """The same records, for reading many of them: names saved after this moment are not seen."""
-    private = Listed(store.private, sorted(await store.private.keys(prefix)))
+async def listed(store, *prefixes):
+    """The same records, for reading many of them: names under these prefixes saved after this moment are not seen."""
+    prefixes = prefixes or ("",)
+    found = await asyncio.gather(*(store.private.keys(prefix) for prefix in prefixes))
+    private = Listed(store.private, sorted({name for names in found for name in names}), prefixes)
     revisions = copy.copy(store.revisions)
     revisions.store = private
     return type(store)(private, revisions)
@@ -56,10 +65,7 @@ async def listed(store, prefix=""):
 
 async def together(jobs):
     """Many small reads, a few at a time."""
-    jobs, out = list(jobs), []
-    for start in range(0, len(jobs), WIDE):
-        out.extend(await asyncio.gather(*(job() for job in jobs[start:start + WIDE])))
-    return out
+    return await pooled(jobs, WIDE)
 
 
 def project_of(name):

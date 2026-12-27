@@ -303,12 +303,14 @@ class CallerBackend(storage.ApifyBackend):
         if value is None:
             await self.delete(key)
         else:
-            await self.resource.set_record(key, value, content_type=content_type)
+            with storage.changing():
+                await self.resource.set_record(key, value, content_type=content_type)
 
     async def delete(self, key):
         if self.read_only:
             raise ValueError("This project operation only reads saved records.")
-        await self.resource.delete_record(key)
+        with storage.changing():
+            await self.resource.delete_record(key)
 
     async def keys(self, prefix=""):
         if self.resource is None:

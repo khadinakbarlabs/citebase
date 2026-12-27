@@ -64,14 +64,14 @@
         s('circle', { class: 'jr-ring-value', cx: 24, cy: 24, r: r, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 24 24)' })),
       h('b', { text: score == null ? '–' : String(v) }));
   }
-  // tools(item): a small menu for this one project, or null.
-  function projectCard(item, url, tools) {
+  // tools(item): a small menu for this one project, or null. watch(item, card, name): says how its automatic checks do (schedule-health.js).
+  function projectCard(item, url, tools, watch) {
     var name = item.label || item.brand || item.project, sm = summary(item), host = item.site ? CB.host(item.site) : item.project;
     var stepsDone = sm.steps.filter(Boolean).length;
     var dots = h('span', { class: 'jr-dots', 'aria-hidden': 'true' }, sm.steps.map(function (on) { return h('i', { class: on ? 'on' : '' }); }));
     var label = 'Open ' + name + '. ' + (sm.health === null ? 'Site not checked.' : 'Site health ' + sm.health + ' of 100' + (sm.pages === null ? '' : ', from ' + plural(sm.pages, 'page', 'pages')) + '.') + ' ' +
       plural(sm.rounds, 'AI check', 'AI checks') + '. Next: ' + sm.next + '.';
-    return h('li', { class: 'pc' + (sm.due ? ' is-due' : '') },
+    var card = h('li', { class: 'pc' + (sm.due ? ' is-due' : '') },
       h('a', { class: 'pc-link', href: url(item.project, 'overview'), 'aria-label': label }),
       h('div', { class: 'pc-top' }, badge(name), h('div', { class: 'pc-name' }, h('h3', { text: name }), h('span', { text: host })),
         sm.due ? h('span', { class: 'pc-flag', text: plural(sm.due, 'check due', 'checks due') }) : null, tools ? tools(item) : null),
@@ -83,9 +83,11 @@
       // Dots show the steps; the count in words is the dots' text alternative. The next move keeps its words and an arrow.
       h('div', { class: 'pc-progress', role: 'img', 'aria-label': stepsDone + ' of 4 steps done', title: stepsDone + ' of 4 steps done' }, dots),
       h('p', { class: 'pc-next', title: 'Next: ' + sm.next }, icon('arrow-right', 'jr-icon sm'), h('span', { class: 'pc-next-v', text: sm.next })));
+    if (watch) watch(item, card, name);
+    return card;
   }
-  function cards(list, url, onNew, tools) {
-    var grid = h('ul', { class: 'pc-grid', 'aria-label': 'Saved projects' }, list.map(function (item) { return projectCard(item, url, tools); }));
+  function cards(list, url, onNew, tools, watch) {
+    var grid = h('ul', { class: 'pc-grid', 'aria-label': 'Saved projects' }, list.map(function (item) { return projectCard(item, url, tools, watch); }));
     if (onNew) {
       var add = h('button', { type: 'button', class: 'pc-link', 'aria-label': 'Add a new project' });
       add.addEventListener('click', onNew);

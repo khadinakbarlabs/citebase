@@ -28,7 +28,19 @@ test('Slack: connected shows the channel and last message', () => {
 });
 test('Slack: a removed channel needs action', () => {
   const s = status({configured: true, connected: true, channel: '#seo', needs_reconnect: true});
-  assert.equal(s.tone, 'action'); assert.match(s.detail, /Reconnect Slack/);
+  assert.equal(s.tone, 'action'); assert.match(s.detail, /Sign in again\.$/);
+});
+test('Slack: waiting alerts are sent when a project is opened, although this file arrives after the page', () => {
+  for (const ready of ['complete', 'interactive']) {
+    const heard = {}, timers = [];
+    const CB = {...PLAIN_WORDS, token: 't', hasProjectWork: true, day: d => d};
+    const context = {window: {CB, addEventListener: (type, run) => { heard[type] = run; }}, document: {readyState: ready}, location: {hash: '#/p/acme-payroll/home'},
+      setTimeout: run => { timers.push(run); }};
+    runInNewContext(readFileSync(join(__dirname, '../../site/app/slack.js'), 'utf8'), context);
+    assert.equal(timers.length, ready === 'complete' ? 1 : 0);
+    if (heard.load && ready !== 'complete') heard.load();
+    assert.equal(timers.length, 1, ready);
+  }
 });
 test('Slack: errors suggest reconnecting', () => {
   assert.match(status({error: 'Sign in again.'}).detail, /Sign in again\. .*Reconnect Slack/);

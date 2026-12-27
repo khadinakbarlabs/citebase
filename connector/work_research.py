@@ -8,6 +8,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
+import big_work
 import history
 import insights
 import keyword_map
@@ -201,15 +202,20 @@ class LongLists:
         self.brand = project["meta"].get("brand") or {}
         self.imported = {k: list(record.get(k, [])) for k in LONG_LISTS}
         self.cells = answer_cells(project, self.imported["ai"])
+        known = getattr(getattr(project, "reading", None), "known", {})  # counted once for all questions of this moment
+        self.sizes, self.urls = known.get(tuple(self.cells)) or known.setdefault(tuple(self.cells), self.counted())
+
+    def counted(self):
         rivals = [r.casefold() for r in self.brand.get("competitors", [])]
-        self.sizes, self.urls, public = {"ai": {}, "citations": {}}, {}, {}
+        sizes, shown, public = {"ai": {}, "citations": {}}, {}, {}
         for cell, answers in self.cells.items():
             seen = {item for r in answers for field in ("monitored_competitors", "competitors") for item in insights._items(r.get(field))}
-            self.sizes["ai"][cell] = 1 + sum(rival in seen for rival in rivals)
+            sizes["ai"][cell] = 1 + sum(rival in seen for rival in rivals)
             urls = {url for r in answers for url in r.get("cited_urls") or [] if isinstance(url, str)}
-            public.update((url, bool(source_url(url))) for url in urls - public.keys())  # the same pages come back every week
-            self.urls[cell] = sorted(url for url in urls if public[url])
-            self.sizes["citations"][cell] = len(self.urls[cell])
+            public.update((url, bool(source_url(url))) for url in urls if url not in public)  # the same pages come back every week
+            shown[cell] = sorted(url for url in urls if public[url])
+            sizes["citations"][cell] = len(shown[cell])
+        return sizes, shown
 
     def total(self, kind):
         return len(self.imported[kind]) + sum(self.sizes[kind].values())
@@ -658,18 +664,19 @@ async def execute(project, operation, data, *, links=False):
         # A save operation (for example plays_import or link_check) may read research on its writable connection.
         writable = write or getattr(be, "read_only", True) is False
         private = await be.private_store() if writable else await be.existing_private_store()
-        content["runs"] = [dict(row) for row in content["runs"]]
         mutation = work.tag(json.dumps([operation, data], sort_keys=True))
         store = await work.RevisionStore.open(be, private, mutation) if private is not None else None
         key = work.prefix(be, slug) + ".research"
-        current = await store.get(key) if store else None
-        content["onboarding"] = await store.get(work.prefix(be, slug) + ".onboarding") if store else None
-        ranks = await history.latest_signal(be, slug, "ranks")
-        content["ranks"] = [ranks] if ranks else []
         brand = content["meta"].get("brand") or {}
         site = brand.get("site") or brand.get("domain")
         services = ("gsc", "ga4")
-        signals = await asyncio.gather(*(first_party_signal(be, slug, site, service) for service in services))
+
+        async def record_of(name):
+            return await store.get(name) if store else None
+        current, content["onboarding"], ranks, *signals = await asyncio.gather(
+            record_of(key), record_of(work.prefix(be, slug) + ".onboarding"), history.latest_signal(be, slug, "ranks"),
+            *(first_party_signal(be, slug, site, service) for service in services))
+        content["ranks"] = [ranks] if ranks else []
         content["first_party"] = dict(zip(services, signals))
         gsc = content["first_party"].get("gsc")
         pairs = gsc.pop("page_queries", None) if isinstance(gsc, dict) else None
@@ -700,11 +707,11 @@ async def execute(project, operation, data, *, links=False):
             long, _, about = part_of_long_lists(content, record)
             return reply(record, long, long.imported, about)
         if not write:
-            long, picked, about = part_of_long_lists(content, current or {}, *long_list_request(data))
+            long, picked, about = await big_work.count(content, part_of_long_lists, content, current or {}, *long_list_request(data))
             if links:
-                return reply(current or {}, long, {"ai": [], "citations": long.links()}, about)
+                return await big_work.count(content, lambda: reply(current or {}, long, {"ai": [], "citations": long.links()}, about))
             await historical_ranks(content, private, [r for cell in picked["ai"] if isinstance(cell, tuple) for r in long.cells[cell]])
-            return reply(current or {}, long, {k: long.build(k, picked[k]) for k in LONG_LISTS}, about)
+            return await big_work.count(content, lambda: reply(current or {}, long, {k: long.build(k, picked[k]) for k in LONG_LISTS}, about))
         view = report(content, current or {}, chosen={"ai": [], "citations": []})
         if "run_id" in data:
             work.valid_keys(data, ("run_id", "expected_revision"))

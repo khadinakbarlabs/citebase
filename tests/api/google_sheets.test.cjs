@@ -211,7 +211,8 @@ test('Sheets asks only for drive.file, on its own grant, and exports the project
  assert.equal(back.headers.Location,'https://citebase.test/app/#/p/site-one/overview');
  assert.ok(records.get('key-value-stores/store1/records/oauth.google.site-one.sheets').ciphertext);
  assert.equal(records.has('key-value-stores/store1/records/oauth.google.site-one.gsc'),false,'separate from Search Console');
- assert.deepEqual((await post('status')).data,{configured:true,connected:true,sheet:null});
+ const {last_ok,...seen}=(await post('status')).data;
+ assert.deepEqual(seen,{configured:true,connected:true,access:'ok',sheet:null});assert.ok(last_ok);
 
  const first=await post('export');
  assert.equal(first.statusCode,200);

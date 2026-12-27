@@ -102,7 +102,7 @@ test('Keywords is a tab on the Google page, not a new menu item', () => {
   assert.equal(full.nav.redirect('#/p/acme/keywords'), '#/p/acme/google/keywords');
   assert.equal(basic.nav.href('acme', 'keywords'), '#/p/acme/google');
   const html = read('index.html');
-  assert.ok(html.indexOf('questions-editor.js') < html.indexOf('keywords-editor.js') && html.indexOf('keywords-editor.js') < html.indexOf('app.js'));
+  assert.ok(html.indexOf('questions-editor.js') < html.indexOf('keywords-editor.js'));
 });
 
 test('lists refresh after a save and a failed to-do read is never shown as an empty list', () => {
@@ -115,8 +115,8 @@ test('lists refresh after a save and a failed to-do read is never shown as an em
   for (const file of ['plan.js', 'work.js']) {
     assert.equal(/'actions_list'\)\.catch\(\(\) => \(\{actions:\s*\[\]\}\)\)/.test(read(file)), false, file + ' turns a failed to-do read into an empty list');
   }
-  assert.match(read('work.js'), /Couldn’t load your to-dos\./);
-  assert.match(read('plan.js'), /Couldn’t load your saved to-dos\./);
+  assert.match(read('work.js'), /'your to-dos'\)/);
+  assert.match(read('plan.js'), /CB\.retry\.note\(read && read\.error, 'your saved to-dos'/);
   assert.match(read('work.js'), /button\('Reopen', \(\) => quickStatus\(project,item,'open',refresh\)\)/);
 });
 

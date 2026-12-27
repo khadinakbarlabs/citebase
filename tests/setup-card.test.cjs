@@ -132,6 +132,9 @@ test('each follow-on step ticks from real data', () => {
   assert.equal(CB.setupCard.weekDone({gscEmpty: false}).gsc, true);
   assert.equal(CB.setupCard.weekDone({schedules: [{enabled: true, check_status: 'active'}]}).schedule, true);
   assert.equal(CB.setupCard.weekDone({schedules: [{enabled: false, check_status: 'active'}, {enabled: true, check_status: 'paused'}]}).schedule, false);
+  for (const check_status of ['changed', 'unknown', 'allowance_reached', 'allowance_unverified'])
+    assert.equal(CB.setupCard.weekDone({schedules: [{enabled: check_status === 'unknown' ? null : true, check_status}]}).schedule, true, check_status + ' was turned on');
+  assert.equal(CB.setupCard.weekDone({schedules: [{enabled: false, check_status: 'gone'}]}).schedule, false);
 });
 
 test('follow-on steps go to the real place, and the email step opens the first waiting draft', () => {

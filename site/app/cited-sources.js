@@ -84,7 +84,7 @@
     CB._srcFindings = CB._srcFindings || {};
     if (!CB._srcFindings[project]) {
       CB._srcFindings[project] = CB.work(project, 'opportunities_list', {channel: 'off_page'})
-        .then(r => (r && r.opportunities) || [], () => []);
+        .then(r => (r && r.opportunities) || [], () => { delete CB._srcFindings[project]; return []; });
     }
     return CB._srcFindings[project].then(list => list.find(f => f.title === 'Review coverage on ' + site) || null);
   }

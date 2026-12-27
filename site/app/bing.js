@@ -14,9 +14,11 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Bing connections are not switched on for this Citebase website yet.' };
-    if (state.error) return (CB.connectSteps && CB.connectSteps.trouble(state, 'Bing')) || CB.connectionTrouble(state, 'Reconnect');
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Bing');
+    if (over) return over;
+    if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect to import a read-only report of the last 28 days from Bing.' };
-    if (!state.site) return { tone: 'action', label: 'Needs action',
+    if (!state.site) return { tone: 'action', label: 'Needs action', signedIn: true,
       detail: 'Signed in to Bing. Choose site to pick the one that matches this website.' };
     var last = state.last_import, day = CB.day;
     return { tone: 'good', label: 'Connected', account: state.site,
@@ -42,7 +44,7 @@
       headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action: action, project: project }, extra || {})) });
     var result = await response.json();
-    if (!response.ok) { var error = Error(result.error || 'Bing reporting is unavailable.'); error.expired = result.expired === true; error.store = result.store; throw error; }
+    if (!response.ok) { var error = Error(result.error || 'Bing reporting is unavailable.'); error.expired = result.expired === true; error.store = result.store; if (error.expired && CB.report) CB.report('ended'); throw error; }
     return result;
   }
 
@@ -54,7 +56,7 @@
     var statusLine = h('p', { 'aria-live': 'polite' }), steps = h('div', { class: 'cs-slot' }), note = h('p', { class: 'cs-note', 'aria-live': 'polite' });
     var help = h('div', { class: 'google-help' }), actions = h('div', { class: 'actions' });
     box.append(h('h4', { text: 'Bing Webmaster Tools' }), statusLine, steps, note, help, actions);
-    var autoTried = false, recovering = false, chosen = null;
+    var autoTried = false, recovering = false, chosen = null, known = {};
     function report(state) { if (opts.onState) opts.onState(state); }
     function connect() {
       return call(project, 'connect', opts.returnTo ? { return_to: opts.returnTo } : {}).then(function (r) { S.leave('bing', project); location.assign(r.url); });
@@ -62,12 +64,17 @@
     // A failed step keeps its reason in view and offers the way out: try again, or sign in again when the sign-in ended.
     function failed(e) {
       if (e.store) return unread(e);
-      statusLine.textContent = e.message; report({ error: e.message, expired: e.expired });
-      // Nothing else works after a sign-in that ended, so nothing else is offered.
-      if (e.expired) { actions.replaceChildren(); button('Sign in again', connect, true); button('Disconnect', disconnect); return; }
+      if (e.expired) return ended(Object.assign({}, known, { access: 'ended' }));
+      statusLine.textContent = e.message; report({ error: e.message });
       if (recovering) return;
       recovering = true;
       button('Retry', load); button('Reconnect', connect);
+    }
+    // Nothing else works after a sign-in that ended, so nothing else is offered.
+    function ended(state) {
+      actions.replaceChildren(); help.replaceChildren(); steps.replaceChildren(); note.textContent = ''; report(state);
+      statusLine.textContent = opts.returnTo === 'connections' ? '' : S.trouble(state, 'Bing').detail;
+      button('Sign in again', connect, true); button('Disconnect', disconnect);
     }
     // A check that failed says nothing about the sign-in: it only offers to check again.
     function unread(e) {
@@ -102,8 +109,9 @@
     }
     async function load() {
       var state = await call(project, 'status');
-      actions.replaceChildren(); help.replaceChildren(); steps.replaceChildren(); note.textContent = ''; recovering = false; report(state);
-      chosen = state.site || null;
+      actions.replaceChildren(); help.replaceChildren(); steps.replaceChildren(); note.textContent = ''; recovering = false; known = state; chosen = state.site || null;
+      if (state.configured && S.over(state)) { S.arrived('bing', project); return ended(state); }
+      report(state);
       statusLine.textContent = state.configured ? (state.site || (state.connected ? 'Choose a Bing site.' : 'Connect to import a read-only report.')) : state.error;
       if (!state.configured) return;
       if (!state.connected) { S.arrived('bing', project); button('Connect Bing', connect, true); return; }
@@ -121,6 +129,7 @@
         return;
       }
       button('Import 28 days', async function () {
+        statusLine.textContent = 'Bringing in the last 28 days…';
         var r = await call(project, 'sync');
         statusLine.textContent = 'Imported ' + r.count + (r.count === 1 ? ' search' : ' searches') + ' from Bing · ' + CB.day(r.startDate) + ' to ' + CB.day(r.endDate) + '.';
         await imported();

@@ -108,6 +108,15 @@ test('a failed read is named in plain words', () => {
   for (const text of Object.values(Q.READS)) assert.doesNotMatch(text, /_|undefined/);
 });
 
+test('trouble with the automatic checks blocks "All done" and is not told twice', () => {
+  const done = {complete: true}, d = {audits: [{}], snapshots: []};
+  assert.equal(Q.emptyState(d, done, {missed: [], falls: [{key: 'schedule'}], drops: []}), 'fell');
+  const alerts = {alerts: [{kind: 'schedule_failed', severity: 'high', title: 'Automatic checks: Failed on Dec 3.', detail: 'It broke.'}]};
+  const next = falls => H.nextSteps(d, {alerts, falls, projectWork: true}).top.find(x => /^Automatic checks/.test(x.title));
+  assert.equal(next([{key: 'schedule'}]), undefined, 'the card above says it');
+  assert.equal(next([]).action.section, 'schedules', 'the page with the button, not the AI answers');
+});
+
 /* ---------- home.js: what a failed read becomes ---------- */
 const ANSWERS = {outreach_queue: {to_approve: [], to_send: []}, prospects_list: {prospects: []}, actions_list: {actions: []}, research_get: {first_party: {gsc: null}},
   project_focus: {items: []}, alerts_list: {alerts: []}, schedule_list: {schedules: []}};
@@ -122,7 +131,7 @@ test('the reads that failed are listed, also when the service answers with somet
   assert.deepEqual(plain((await home({}).load('shop', {})).missed), []);
   const some = await home({outreach_queue: down, alerts_list: {ok: true}}).load('shop', {});
   assert.deepEqual(plain(some.missed), ['outreach_queue', 'alerts_list']);
-  const none = await home({outreach_queue: down, prospects_list: down, actions_list: down, research_get: down, project_focus: down, alerts_list: down}).load('shop', {});
+  const none = await home({outreach_queue: down, prospects_list: down, actions_list: down, research_get: down, project_focus: down, alerts_list: down, schedule_list: down}).load('shop', {});
   assert.deepEqual(plain(none.missed), Object.keys(Q.READS));
   // What was read still arrives.
   const part = await home({alerts_list: down, outreach_queue: {to_approve: [{prospectId: 'a', email: 'a@site.example'}]}}).load('shop', {});

@@ -89,9 +89,8 @@
 .cn-page .cn-manage .btn:not(.ghost):not(.danger){background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:none}
 .cn-page .cn-manage .btn:not(.ghost):not(.danger):hover{background:var(--card-2);border-color:var(--muted)}
 .cn-page .cn-summary{font-size:var(--fs-md);color:var(--muted);font-weight:500}
-/* What works comes first; what is not switched on yet goes last and stays quiet. */
-.cn-card[data-tone="good"],.cn-card[data-tone="action"]{order:-1}
-.cn-card.is-unavailable{order:1;background:transparent;box-shadow:none}
+/* Every card keeps its place while the apps answer one by one. What is not switched on yet stays quiet. */
+.cn-card.is-unavailable{background:transparent;box-shadow:none}
 .cn-card.is-unavailable .cn-name,.cn-card.is-unavailable .cn-badge{color:var(--muted)}
 .cn-card.is-unavailable .cn-word{font-weight:500;white-space:nowrap}
 .cn-card.is-unavailable .cn-dot{display:none}
@@ -120,6 +119,7 @@
 .cs-empty{font-weight:600}
 .cs-practice{justify-self:start;margin:0;padding:.15rem .6rem;border-radius:var(--r-pill);background:var(--warn-soft);color:var(--warn);font-size:var(--fs-xs);font-weight:600}
 .cs-box{display:grid;gap:.5rem}
+.cs-find{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
 .cs-list{display:grid;gap:.35rem;max-height:min(46vh,340px);overflow:auto;padding:2px}
 .cs-row{display:flex;align-items:center;gap:.6rem;min-height:44px;padding:.45rem .7rem;border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);cursor:pointer;font-size:var(--fs-md)}
 .cs-row:hover{border-color:var(--muted)}

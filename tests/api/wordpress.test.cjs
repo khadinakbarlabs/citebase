@@ -527,10 +527,10 @@ test('publishing whose answer got lost: the draft status tells whether it is liv
  assert.equal(r.data.lost,true);assert.equal((await post('draft_status',{post_id:41})).data.status,'publish');
 });
 
-test('WordPress refusing the password asks to reconnect',async t=>{
+test('WordPress refusing a request says so and asks to connect again',async t=>{
  fakeWordPress(t,{refuse:true});
  const r=await post('draft',{draft:{title:'A',content:'B'},confirm:true});
- assert.equal(r.statusCode,409);assert.match(r.data.error,/Reconnect WordPress/);
+ assert.equal(r.statusCode,409);assert.match(r.data.error,/Nothing was changed\. .*connect WordPress again/);
 });
 
 test('a changed project website blocks writes until reconnected',async t=>{

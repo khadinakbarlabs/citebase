@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from functools import partial
 import hashlib
 import json
 import re
@@ -12,6 +13,7 @@ import fact_checks
 import history
 import saved_records
 import send_log
+import shared_reads
 import storage
 import tools
 import work_actions
@@ -181,16 +183,22 @@ def readable(row):
 
 async def rows_for(store, slug, left_out=None):
     """Every saved contact. One that is half saved or damaged is skipped and its key goes into `left_out`."""
+    rows, skipped = await shared_reads.contacts(store.private, slug, lambda: _rows_for(store, slug))
+    if left_out is not None:
+        left_out.extend(skipped)
+    return rows
+
+
+async def _rows_for(store, slug):
     prefix = slug + ".prospect."
-    store = await send_log.listed(store, prefix)
+    store = await send_log.listed(store, prefix, "suppressed.", hold_key(""))
     keys = await store.prospect_keys(prefix)
-    results = []
-    for start in range(0, len(keys), 12):
-        rows = await asyncio.gather(*(store.read(key) for key in keys[start:start + 12]))
-        if left_out is not None:
-            left_out.extend(key for key, row in zip(keys[start:start + 12], rows) if not readable(row))
-        results.extend(await asyncio.gather(*(view(store, slug, row) for row in rows if readable(row))))
-    return results
+
+    async def one(key):
+        row = await store.read(key)
+        return await view(store, slug, row) if readable(row) else None
+    found = await send_log.together([partial(one, key) for key in keys])
+    return [row for row in found if row is not None], [key for key, row in zip(keys, found) if row is None]
 
 
 MAX_ASKED = 20

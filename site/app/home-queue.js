@@ -246,7 +246,7 @@
   /* ---------- reads that failed ---------- */
   // Every read behind the queue and the next steps, in the order they are named, with the words used on screen.
   var READS = { outreach_queue: 'outreach emails', prospects_list: 'email details', actions_list: 'to-dos', research_get: 'Google numbers',
-    project_focus: 'suggested steps', alerts_list: 'alerts' };
+    project_focus: 'suggested steps', alerts_list: 'alerts', schedule_list: 'automatic checks' };
   var MOST_NAMED = 3; // more than this and the list says less than "your saved work"
   function unreadText(missed) {
     var names = Object.keys(READS).filter(function (op) { return list(missed).indexOf(op) >= 0; }).map(function (op) { return READS[op]; });
@@ -255,6 +255,9 @@
     return 'Couldn’t load your ' + what + '. Something may be waiting for you.';
   }
 
-  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
+  // The reads that fill the queue itself: without one of them its number is only "at least".
+  var FEEDS = ['outreach_queue', 'prospects_list', 'actions_list', 'research_get'];
+
+  CB.homeQueue = { RULES: QUEUE_RULES, FEEDS: FEEDS, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
     prompts: prompts, runBelongs: runBelongs, hostOf: hostOf };
 })();

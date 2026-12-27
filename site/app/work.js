@@ -219,25 +219,12 @@
     saver.over(e.theirs);
     host.append(h('div', {class: 'clash'}, h('p', {}, h('b', {text: e.message}), ' Your text is still here.'), look, other));
   }
-  // A failed section can retry independently. Ignore late results after a newer filter request.
-  function reader(section, load, render) {
+  // A part of a page that reads for itself (retry.js): placeholders, the answer, or one sentence with "Try again". what: as
+  // in "Could not load your to-dos". render(content, answer, refresh); refresh keeps what is there until the answer comes.
+  function reader(section, load, render, what, question) {
     const content = h('div', {}); section.appendChild(content);
-    let serial = 0;
-    async function refresh() {
-      const request = ++serial;
-      content.setAttribute('aria-busy','true');
-      CB.clear(content).appendChild(note('Loading…'));
-      try {
-        const result = await load();
-        if (request === serial) { CB.clear(content); render(content, result, refresh); }
-      } catch (e) {
-        if (request === serial) CB.clear(content).appendChild(h('div', {role: 'alert'}, note(e.message), button('Try again', refresh)));
-      } finally {
-        if (request === serial) content.removeAttribute('aria-busy');
-      }
-    }
-    refresh();
-    return refresh;
+    const part = CB.retry.load(content, {what:what || 'this part', question, ask:() => load(), draw:result => render(content, result, part.refresh)});
+    return part.refresh;
   }
   const get = (project, operation, data) => CB.work(project, operation, data || {});
   function write(project, operation, data) {
@@ -272,7 +259,7 @@
         ['Priority pages', pages.length ? h('div', {class: 'work-links'}, pages) : null]]),
         b.goal ? null : note('Add a goal and a priority page to guide the work.'),
         button(b.revision ? 'Edit brief' : 'Set project brief', () => briefEditor(project, b, refresh))));
-    });
+    }, 'your project brief');
     return box;
   };
   const states = [['open','Not started'], ['in_progress','In progress'], ['approved','Approved'], ['done','Done'], ['skipped','Dismissed']];
@@ -463,7 +450,7 @@
       onclick:() => { const open = searchRow.hidden; searchRow.hidden = !open; searchBtn.setAttribute('aria-expanded',String(open)); if (open) search.focus(); }},CB.icon('search'));
     const progress = h('div',{class:'todo-progress'}), chips = h('div',{class:'todo-chips'});
     const moreFilters = h('details',{class:'todo-more'},h('summary',{text:'More filters'}));
-    let items = [], refresh, enter = true, kind = 'all', who = 'all', missing = '';
+    let items = [], refresh, enter = true, kind = 'all', who = 'all', missing = '', half = false;
     const results = h('div', {}), summary = h('div', {}), tally = h('p', {class:'record-count sr-only'}), kinds = h('div', {}), whos = h('div', {class:'c4-who'});
     const PM = CB.pageModels;
     // "Who can do it" tabs, from the rule in page-models.js. Hidden when no open to-do can be sorted.
@@ -521,8 +508,9 @@
     // The list still loads when findings cannot be read; tags then come from the action alone.
     async function load() {
       // A failed read must not look like an empty list: the card says so and offers "Try again".
-      const [list, found] = await Promise.all([get(project,'actions_list').catch(() => { throw new Error('Couldn’t load your to-dos.'); }),
-        Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[]}))]);
+      const [list, found] = await Promise.all([get(project,'actions_list'),
+        Promise.resolve().then(() => get(project,'opportunities_list')).catch(() => ({opportunities:[], unread:true}))]);
+      half = !!found.unread;
       missing = [list.left_out ? (list.left_out === 1 ? 'One to-do' : list.left_out + ' to-dos') + ' could not be read. Nothing was deleted.' : '',
         list.not_listed ? 'The ' + list.not_listed + ' oldest finished to-dos are not in this list. The project download holds them.' : ''].filter(Boolean).join(' ');
       const byId = new Map((found.opportunities || []).map(o => [o.id, o]));
@@ -537,7 +525,8 @@
       button('New to-do', () => actionEditor(project, {}, refresh)),sectionLink(project,'evidence','See findings'),
       CB.githubUI ? CB.githubUI.publishButton(project) : null), searchRow);
     search.oninput = draw;
-    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(...(missing ? [note(missing)] : []), tally, progress, chips, moreFilters, results); draw();});
+    refresh = reader(box, load, (content,data) => {items = data; moreFilters.append(whos, kinds); content.append(...(missing ? [note(missing)] : []), tally, progress, chips, moreFilters, results); draw();
+      if (half) CB.retry.watch(content, refresh); }, 'your to-dos');
     if (CB.seoPlan) CB.seoPlan.render(body, project);
     if ((d.experiments || []).length) body.appendChild(card('Logged changes', h('ol',{class:'timeline'}, d.experiments.slice().reverse().map(v =>
       h('li',{},h('span',{class:'when',text:CB.day(v.date)}),h('b',{text:v.action}),note(v.mechanism || ''))))));
@@ -692,7 +681,9 @@
   // Which check "Turn on" was pressed for: the window opens with that check ticked and says what is being turned on.
   const TURN_ON_TITLES = {ai:'Turn on AI check',positions:'Turn on search positions',links:'Turn on backlinks',rivals:'Turn on rival snapshot'};
   function scheduleEditor(project, done, current, questions, targetPage, turnOn) {
-    const initial = current || {};
+    const initial = {...(current || {})}, told = CB.settingsModels.health(current), gone = !!told && told.state === 'gone';
+    // A last day that has passed would stop the new plan before it starts.
+    if (initial.stop_date && initial.stop_date < new Date().toISOString().slice(0,10)) initial.stop_date = '';
     const form = fields([
       ['frequency','Frequency','select',[['monthly','Monthly'],['weekly','Weekly'],['daily','Daily']]],
       ['weekday','Day of the week','select',weekdays.map((day,i)=>[String(i),day])],
@@ -742,12 +733,13 @@
     const showLimit = () => { counts.hidden = keepsLimit(); kept.hidden = !counts.hidden; lost.hidden = !hadLimit || counts.hidden; };
     [controls.include_ai,...tracking.boxes].forEach(box => { box.addEventListener('change',showLimit); }); showLimit();
     const parts = [current && targetPage ? note('This project already has a schedule. Confirming the revision changes its starting page and coverage.') : null,
+      gone ? note('It was deleted in Apify. Check your old choices, then turn it on again. The deleted one is forgotten.') : null,
       heading('When to run'),form.nodes[0],dayFields.weekday,dayFields.month_day,
       h('div',{class:'record-form-pair'},form.nodes[3],form.nodes[4]),heading('What to check'),...form.nodes.slice(5,8),
       aiFields,heading('Track over time'),...tracking.track,
       heading('Limits'),lost,counts,kept,form.nodes[9]];
     const typed = project + '/schedule/' + (turnOn || targetPage || 'plan');
-    const editor = formDialog(TURN_ON_TITLES[turnOn] || (current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
+    const editor = formDialog(TURN_ON_TITLES[turnOn] || (gone ? 'Turn on again' : current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
       const data = form.data();
       for (const name of ['stop_date','url','monthly_allowance']) if (!controls[name].value.trim()) delete data[name];
       Object.assign(data, tracking.data());
@@ -768,15 +760,17 @@
       }
       return preview;
     }, plan => {
-      confirmSchedule('Confirm schedule', current ? 'Apply revised schedule' : 'Enable this schedule', plan,
+      confirmSchedule('Confirm schedule', current && !gone ? 'Apply revised schedule' : 'Enable this schedule', plan,
         () => write(project,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}), () => {if (CB.typed) CB.typed.drop(typed); CB.toast('Schedule saved'); if (done) done();},questions,
-        hadLimit && plan.monthly_budget_usd == null ? limitLost() : null);
+        [plan.changed_in_apify ? note(CB.plainText(plan.changed_in_apify)+' Your new plan replaces that.') : null, hadLimit && plan.monthly_budget_usd == null ? limitLost() : null]);
     },{typed, goesOn:true, busy:'Preparing…', recovery:e => /needs a Restricted project store/i.test(e.message) ? storageRecovery(project) : null});
     addAbout(editor);
   }
   // The same two confirmation windows are used by the schedule details and by Settings › Automatic checks.
-  function pauseSchedule(project, entry, refresh, questions) {
-    return formDialog('Pause schedule?', [note('Pausing stops future starts. A check already in progress can finish.'),planFacts(entry,questions)], 'Pause schedule', () =>
+  // off: "Turn off" on a schedule that was changed in Apify. What Citebase planned is not what runs there, so only the change is named.
+  function pauseSchedule(project, entry, refresh, questions, off) {
+    return formDialog(off ? 'Turn off automatic checks?' : 'Pause schedule?', [note((off ? 'This stops' : 'Pausing stops')+' future starts. A check already in progress can finish.'),
+      off ? note(CB.settingsModels.health(entry).reason) : planFacts(entry,questions)], off ? 'Turn off' : 'Pause schedule', () =>
       write(project,'schedule_pause',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh);
   }
   function resumeSchedule(project, entry, refresh, questions) {
@@ -784,21 +778,21 @@
       write(project,'schedule_resume',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh,questions);
   }
   function scheduleRow(project, entry, refresh, questions) {
-    const label = entry.enabled ? 'Pause' : 'Resume';
-    const statuses = {active:'Active',paused:'Paused',ended:'End date reached',allowance_reached:'Used up this month',
-      allowance_unverified:'Needs a look'};
+    const label = entry.enabled ? 'Pause' : 'Resume', told = CB.settingsModels.health(entry);
+    // Nothing to pause or resume here: these three have their own button.
+    const own = ['gone','changed','unknown'].includes(told.state);
     const checkStatus = entry.check_status || (entry.enabled ? 'active' : 'paused');
     const last = entry.last_occurrence;
     const check = entry.planned_next_check || (!entry.check_status ? entry.next_run : null);
     const next = check ? timestamp(check,entry.timezone)+' · '+entry.timezone :
-      checkStatus === 'paused' ? 'Paused' : checkStatus === 'ended' ? 'End date reached' :
+      own || checkStatus === 'paused' || checkStatus === 'ended' ? told.label :
       checkStatus === 'allowance_unverified' ? 'Citebase could not count this month’s checks' :
       'No eligible check date reported';
     const checks = entry.checks_remaining == null ? null : CB.num(entry.checks_remaining)+' of '+amountLabel(entry.monthly_allowance,'check')+' remaining'+
       (checkStatus === 'allowance_reached' && entry.checks_remaining > 0 ? '. One set needs '+CB.num(entry.checks_per_occurrence) : '');
     const runHistory = h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=runs',text:'Open project run history'});
-    return row(heading(entry.enabled ? 'Scheduled checks' : 'Paused checks'),
-      h('div',{class:'record-meta'},h('strong',{class:'record-state',text:statuses[checkStatus] || words(checkStatus)}),
+    return row(heading(entry.enabled || own ? 'Scheduled checks' : 'Paused checks'),
+      h('div',{class:'record-meta'},h('strong',{class:'record-state',text:told.label}),
         h('span',{text:calendarRule(entry)+' · '+entry.timezone})), details([
       ['Next eligible check',next], ['Next Apify trigger',entry.enabled && entry.next_run && (entry.next_run !== check || checkStatus !== 'active') ?
         timestamp(entry.next_run,entry.timezone)+' · '+entry.timezone : null],
@@ -807,7 +801,7 @@
       ['This UTC month',checks], ['Starts again',checkStatus === 'allowance_reached' && entry.allowance_resets_at ?
         timestamp(entry.allowance_resets_at,'UTC')+' UTC' : null],
       ['Last check',last ? timestamp(last.scheduled_at,entry.timezone)+' · '+CB.settingsModels.resultWord(last.status) : CB.settingsModels.resultWord(entry.last_outcome) || 'No recorded check'],
-      ['Why',last && CB.plainText(last.reason) || null],
+      ['Why',told.reason || last && CB.plainText(last.reason) || null],
       ['AI answers saved',last && last.snapshot ? (last.expected_answers != null ?
         (last.matched_answers == null ? last.saved_answers : last.matched_answers)+' of '+last.expected_answers+' planned' : last.saved_answers) : null],
       ['AI datasets with matching answers',last && last.expected_datasets != null ? last.saved_datasets+' of '+last.expected_datasets : null]
@@ -816,6 +810,7 @@
       group('What runs, and how often',planFacts(entry,questions)),actions(runHistory,
         last && last.run_id ? source('https://console.apify.com/view/runs/'+encodeURIComponent(last.run_id),'View last run in Apify') : null),
       CB.demo ? note('This is a sample schedule. Sign in to manage checks for your website.') :
+      own ? actions(...CB.scheduleHealth.buttons(project,entry,{questions,reload:refresh,ghost:true}),told.state === 'changed' ? button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions)) : null) :
       actions((entry.enabled || checkStatus !== 'ended') ? button(label+' schedule', () =>
       entry.enabled ? pauseSchedule(project,entry,refresh,questions) : resumeSchedule(project,entry,refresh,questions)) : null,
       button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions))));
@@ -845,65 +840,7 @@
       (alert.examples || []).length ? h('ul',{},alert.examples.map(example=>h('li',{text:example}))) : null,
       actions(proof,sectionLink(project,'questions','Open saved questions')));
   }
-  const severities = {high:['Needs attention','bad',0], medium:['Worth a look','warn',1], good:['Good news','good',2]};
-  const severity = alert => severities[alert.severity] || severities.medium;
-  function alertLinks(project, alert) {
-    if (alert.kind === 'ai_lost') return actions(h('a',{class:'ext',href:recordRoute(project,'evidence')+'?view=changes',text:'Review changes'}));
-    if (/^schedule_/.test(alert.kind || '')) return actions(sectionLink(project,'schedules','Open schedule'));
-    return null;
-  }
-  function alertRow(project, alert) {
-    const [label, tone] = severity(alert), items = alert.items || [];
-    return h('article',{class:'alert-row alert-'+tone,'data-severity':alert.severity || 'medium'},
-      h('div',{class:'record-meta'},h('span',{class:'badge-s '+tone,text:label}),
-        alert.checked_on ? h('span',{text:'Checked '+CB.day(alert.checked_on)}) : null),
-      heading(alert.title || 'Something changed'),
-      items.length ? h('ul',{},items.slice(0,5).map(item=>h('li',{text:String(item)}))) : null,
-      items.length > 5 ? note('And '+(items.length-5)+' more.') : null,
-      alert.detail || alert.next ? h('details',{class:'alert-more'},h('summary',{text:'What to do'}),
-        serviceNote(alert.detail),
-        CB.plainText(alert.next) ? h('p',{class:'record-next'},h('strong',{text:'Next step. '}),CB.plainText(alert.next)) : null) : null,
-      alertLinks(project,alert));
-  }
-  // Replaces the single AI-loss notice once the full list loads; keeps it if the list cannot load.
-  UI.alerts = function (project, fallback) {
-    const box = h('section',{class:'project-alerts','aria-label':'Alerts'});
-    if (fallback) box.appendChild(fallback);
-    const session = CB.sessionId();
-    get(project,'alerts_list').then(result => {
-      if (session !== CB.sessionId()) return;
-      const list = ((result && result.alerts) || []).slice().sort((a,b)=>severity(a)[2]-severity(b)[2]);
-      CB.clear(box);
-      if (list.length) { list.forEach(alert=>box.appendChild(alertRow(project,alert))); return; }
-      const t = (result && result.tracked) || {};
-      const tracked = t.ranks_saved_on || t.backlinks_saved_on || t.ai_rounds;
-      if (tracked) {
-        // Home puts a big fall first on the page: this line must not say the opposite under it.
-        const fell = CB.homeUI && CB.homeUI.falls ? CB.homeUI.falls(project) : Promise.resolve([]);
-        return fell.catch(() => []).then(falls => {
-          if (session === CB.sessionId()) box.appendChild(h('p',{class:'muted alerts-quiet',text:falls.length ? 'No other alerts.' : 'No alerts.'}));
-        });
-      }
-      return scheduledTracking(project).then(row => {
-        if (session !== CB.sessionId()) return;
-        const link = text => h('a',{class:'ext',href:'#/schedules?project='+encodeURIComponent(project),text});
-        if (!row) {
-          box.appendChild(h('p',{class:'muted alerts-quiet'},'No alerts yet. Turn on Google position or backlink tracking in a schedule to get them. ',link('Set up tracking')));
-          return;
-        }
-        const when = row.planned_next_check ? ' on '+timestamp(row.planned_next_check,row.timezone) : '';
-        box.appendChild(h('p',{class:'muted alerts-quiet'},'Tracking is on. Alerts start after the first scheduled check'+when+'. ',link('See schedule')));
-      });
-    }, () => {});
-    return box;
-  };
-  // The active schedule that tracks Google positions or backlinks, or null (also when the list cannot be read).
-  function scheduledTracking(project) {
-    return get(project,'schedule_list').then(result => ((result && result.schedules) || []).find(row => {
-      const tr = row.tracking || {};
-      return row.check_status === 'active' && ((tr.search_terms || []).length > 0 || tr.linking_sites > 0 || (tr.rivals || []).length > 0);
-    }) || null, () => null);
-  }
+  UI.alerts = CB.projectAlerts;   // alerts.js: Home shows them before this file is here
   function schedulesBox(project, questions, done, listLegacy, alert) {
     const box = card('Next check');
     const change = changeAlert(project,alert); if (change) box.appendChild(change);
@@ -924,14 +861,14 @@
             if (!batch.length || (page.total == null ? batch.length < 100 : offset >= page.total)) return schedules;
           }
         }, (el,old) => old.forEach(s => el.appendChild(row(heading('Earlier Apify schedule'),
-          note((s.isEnabled ? 'Enabled' : 'Paused') + ' · Managed in Apify Console'), source('https://console.apify.com/schedules/'+encodeURIComponent(s.id),'Manage in Console')))));
+          note((s.isEnabled ? 'Enabled' : 'Paused') + ' · Managed in Apify Console'), source('https://console.apify.com/schedules/'+encodeURIComponent(s.id),'Manage in Console')))), 'your earlier schedules');
       }
-    });
+    }, 'your automatic checks');
     return box;
   }
   // For Settings › Automatic checks: the existing schedule list, editor and confirmation windows. Nothing new is scheduled here.
   UI.scheduleTools = {list: project => get(project,'schedule_list'), digest: project => get(project,'digest_get'),
-    editor: scheduleEditor, pause: pauseSchedule, resume: resumeSchedule};
+    editor: scheduleEditor, pause: pauseSchedule, resume: resumeSchedule, confirm: confirmSchedule, write};
   UI.schedule = function (project, done) {
     const session = CB.sessionId();
     CB.history(project).then(d => {
@@ -959,7 +896,7 @@
               button('Review saved proposal', () => confirmSchedule('Confirm schedule',label,plan,
                 () => write(offeredProject,'schedule_apply',{plan_id:plan.plan_id,confirmed:true}),
                 () => { CB.toast('Schedule saved'); location.hash = '#/schedules?project='+encodeURIComponent(offeredProject); },history.questions || []))));
-          });
+          }, 'this schedule');
       }
       main.appendChild(h('a',{class:'ext',href:'#/schedules',text:'View all automatic checks'}));
       return;
@@ -970,7 +907,7 @@
     function show() {
       const project = selector.value;
       CB.clear(results);
-      reader(results,()=>CB.history(project),(target,d) => target.appendChild(schedulesBox(project,d.questions || [],null,true,d.scheduled_alert)));
+      reader(results,()=>CB.history(project),(target,d) => target.appendChild(schedulesBox(project,d.questions || [],null,true,d.scheduled_alert)), 'this project');
     }
     selector.onchange = show; show();
   };
@@ -1021,7 +958,7 @@
     const opportunities = card('Findings');
     const filter = fields([['channel','Channel','select',[['','All channels'],['answers','AI answers'],['technical','Site audit'],['off_page','Cited publishers'],['search','Google search']]],
       ['page','Page'],['question','Question'],['since','Observed since','date']],{});
-    let query = {}, enter = true;
+    let query = {}, enter = true, half = false;
     const reset = button('Clear filters',()=>{filterForm.reset();query={};reload();});
     reset.hidden = true;
     const filterForm = h('form',{class:'work-filters'}, filter.nodes);
@@ -1034,6 +971,7 @@
       // The saved check knows the advice and the order of its problems. Without it the findings still show.
       const [result, saved, kept] = await Promise.all([get(project,'opportunities_list', query), CB.history(project).catch(() => null),
         get(project,'actions_list').catch(() => null)]);
+      half = !saved || !kept;
       const once = rows => CB.siteFindings.grouped(rows, saved && saved.latest_audit, selectedRecord(project,'evidence'), kept && kept.actions);
       result.opportunities = once(result.opportunities);
       if (!query.channel) return {...result, everyKind: result.opportunities};
@@ -1054,7 +992,8 @@
         empty:filtered ? 'No saved findings match these filters.' : 'No findings yet. A saved site check or AI check can surface the first opportunity.',
         row:o=>opportunityRow(project,o)});
       enter = false;
-    });
+      if (half) CB.retry.watch(el, reload);
+    }, 'your findings');
     filterForm.onsubmit = e => { e.preventDefault(); query = Object.fromEntries(Object.entries(filter.data()).filter(([,v]) => v)); reload(); };
     return opportunities;
   }
@@ -1104,7 +1043,7 @@
       engine.onchange = movement.onchange = draw;
       el.append(h('div',{class:'record-toolbar'},field('AI tool',engine),field('What changed',movement)),results);
       draw();
-    });
+    }, 'the changes', () => date.value);
     date.onchange = reloadChanges;
     return weekly;
   }
@@ -1114,7 +1053,7 @@
       recordList(el,data.runs || [],{noun:'run',empty:'No saved run attributed to this project.',
         row:v=>row(heading(v.snapshot ? CB.roundName(v) : v.id),details([['Status',words(v.status)], ['Date',v.observed_on],
           ['Run ID',v.id],['Evidence',projectEvidence(project,v.evidence_url,'See the source')]]))});
-    });
+    }, 'your past checks');
     return runs;
   }
   UI.evidence = function (body,d,project) {
@@ -1230,7 +1169,7 @@
         }),button('Copy client preview', e=>F.copy([v.whatChanged,v.needsDecision,v.nextCheck].filter(Boolean).join('\n'),e.currentTarget)),
         sectionLink(project,'evidence','Review the signed-in evidence')),
         (result.archive || []).length ? h('div',{},heading('Weekly archive'),result.archive.map(issue=>issueRow(project,issue,result))) : null));
-    });
+    }, 'the weekly summary');
     return box;
   }
   const assistants = [['claude','Claude'],['claude_code','Claude Code'],['chatgpt','ChatGPT'],['cursor','Cursor'],['codex','Codex']];
@@ -1242,7 +1181,7 @@
     box.append(note('Your assistant can do the outreach for this project once a week: log replies, send approved emails and tell you about alerts. It sends every approved email from your own mail without asking again, so approve only what you want sent. If you turned on autopilot, it can also approve emails itself, inside your daily limit.'),
       h('div',{class:'record-toolbar'},field('Assistant',who),field('Day',day),field('Time',time)));
     const refresh = reader(box,() => {
-      if (!/^\d{2}:\d{2}$/.test(time.value)) throw new Error('Choose a time, such as 09:00.');
+      if (!/^\d{2}:\d{2}$/.test(time.value)) throw Object.assign(new Error('Choose a time, such as 09:00.'), {own:true});
       return get(project,'assistant_tasks',{assistant:who.value,weekday:Number(day.value),time:time.value});
     },(el,result) => {
       const list = result.assistants || [], chosen = list.find(a=>a.id === who.value) || list[0];
@@ -1252,7 +1191,7 @@
         chosen && chosen.mail_app ? note(chosen.mail_app) : null,
         actions(button('Copy task',e=>F.copy(task,e.currentTarget),true)),
         group('Show task',heading('Task to paste'), text)));
-    });
+    }, 'the weekly task', () => [who.value, day.value, time.value].join());
     who.onchange = refresh; day.onchange = refresh; time.onchange = refresh;
     return box;
   };
@@ -1281,7 +1220,7 @@
             try { await write(project,'offer_dismiss',{id:offer.id}); refresh(); }
             catch(err) { b.disabled=false; CB.toast(err.message,true); }
           }))));
-    });
+    }, 'the suggestion');
   };
 
 })();

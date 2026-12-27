@@ -6,6 +6,7 @@ const {dispatch}=require('./_lib/google-mail');
 const mail=require('./_lib/mail-send');
 const reporting=require('./_lib/google-reporting');
 const {pageFilter}=reporting;
+const analytics=require('./_lib/google-analytics');
 const {saveMonths,savedKeys}=require('./_lib/google-months');
 const business=require('./_lib/google-business');
 // Each service has its own Google consent. Business Profile stays off until Google approves API access for the Cloud project.
@@ -14,8 +15,9 @@ const gbpEnabled=()=>process.env.CITEBASE_GOOGLE_GBP_ENABLED==='1';
 const {indexReport}=require('./_lib/google-indexing');
 const sheets=require('./_lib/google-sheets');
 const {docsAction}=require('./_lib/google-docs');
-const {busy,client,plainly,twice,nothingChanged}=require('./_lib/google-busy');
+const {busy,client,passing,plainly,twice,nothingChanged}=require('./_lib/google-busy');
 const signIn=require('./_lib/connect-return');
+const access_=require('./_lib/access');
 const nonce=()=>crypto.randomBytes(32).toString('base64url');
 const tokenUrl='https://oauth2.googleapis.com/token';
 function crypt(key,binding,value,open=false){
@@ -28,10 +30,13 @@ function crypt(key,binding,value,open=false){
  return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64url');
 }
 async function request(url,options){
- const {timeout,readError,...init}=options||{};
+ const {timeout,readError,readCode,...init}=options||{};
  const res=await fetch(url,{...init,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeout||20000)});
  // A Citebase input error (400) carries a plain message for the user; read it instead of failing blind.
- if(!res.ok&&!(readError&&res.status===400)){await res.body?.cancel();const error=Error('Upstream unavailable');error.status=res.status;throw error;}
+ if(!res.ok&&!(readError&&res.status===400)){
+  const code=readCode?await access_.codeOf(res):await res.body?.cancel();
+  throw Object.assign(Error('Upstream unavailable'),{status:res.status,code});
+ }
  const chunks=[];let size=0;
  for await(const chunk of res.body){
   size+=chunk.byteLength;
@@ -51,7 +56,7 @@ module.exports=async function(req,res){
  try{
   if(!callback && (req.method!=='POST'||!trustedPost(req)))return json(403,{error:'Open your Citebase dashboard.'});
   if(callback&&!visit.flow)return visit.back(visit.reason);
-  const access=callback?googleCallbackCredential(req):actorCredential(req);
+  const access=callback?await googleCallbackCredential(req,res):actorCredential(req);
   if(!access)return stop('signed-out',401,{error:'Sign in again.'});
   const client_id=process.env.CITEBASE_GOOGLE_CLIENT_ID, client_secret=process.env.CITEBASE_GOOGLE_CLIENT_SECRET;
   const redirect_uri=process.env.CITEBASE_GOOGLE_REDIRECT_URI;
@@ -75,7 +80,8 @@ module.exports=async function(req,res){
   if(!site) return stop('failed',409,{error:'Save the project website first.'});
   const binding=store.id+'|'+project+'|'+service;
   const record=base+'oauth.google.'+project+'.'+service;
-  const grant=params=>request(tokenUrl,{method:'POST',body:new URLSearchParams({client_id,client_secret,...params})});
+  const note=access_.notes(api,record);
+  const grant=params=>request(tokenUrl,{method:'POST',readCode:true,body:new URLSearchParams({client_id,client_secret,...params})});
   const save=value=>api(record,{method:'PUT',body:{ciphertext:crypt(key,binding,value)}});
   if(callback){
    if(binding!==flow.binding)return visit.back('account');
@@ -83,6 +89,7 @@ module.exports=async function(req,res){
    if(!reply.scope?.split(' ').includes(scopes[service]))return visit.back('access');
    if(!reply.refresh_token)return visit.back('failed');
    await save({refresh:reply.refresh_token,property:null});
+   await note.began();
    const back=['connections','search','overview'].includes(flow.back)?'/'+flow.back:service==='gmail'?'/outreach':service==='docs'?'/connections':'/setup';
    res.statusCode=303;res.setHeader('Location',redirect.origin+'/app/#/p/'+project+back);return res.end();
   }
@@ -93,7 +100,7 @@ module.exports=async function(req,res){
    const params=new URLSearchParams({client_id,redirect_uri,response_type:'code',scope:scopes[service],state,code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',access_type:'offline',prompt:'consent'});
    return json(200,{url:'https://accounts.google.com/o/oauth2/v2/auth?'+params});
   }
-  const stored=await api(record);
+  const [stored,noted]=await Promise.all([api(record),body.action==='status'?note.look():null]);
   // A sign-in sealed for another store or with an older key cannot be opened: the same as none, so it can be connected again.
   let conn=null;try{conn=stored?.ciphertext?crypt(key,binding,stored.ciphertext,true):null;}catch{conn=null;}
   // Each encrypted credential write has a fresh IV. Its fingerprint also identifies pre-generation grants.
@@ -109,7 +116,7 @@ module.exports=async function(req,res){
   const sheetRecord=base+'p.'+project+'.sheets-export';
   if(body.action==='status'&&service==='sheets'){
    const saved=conn?.refresh?await api(sheetRecord):null;
-   return json(200,{configured:true,connected:!!conn?.refresh,sheet:sheets.ID.test(saved?.spreadsheetId||'')?{url:sheets.urlOf(saved.spreadsheetId),exported_at:saved.exported_at}:null});
+   return json(200,{configured:true,connected:!!conn?.refresh,...note.view(noted,stored,!!conn?.refresh),sheet:sheets.ID.test(saved?.spreadsheetId||'')?{url:sheets.urlOf(saved.spreadsheetId),exported_at:saved.exported_at}:null});
   }
   if(body.action==='status'){
    const picked=generation?await api(selectionRecord):null;
@@ -117,23 +124,26 @@ module.exports=async function(req,res){
    const last=property && service!=='gmail'?await api(lastImportKey):null;
    // The name shown in the chooser when this property was picked, so the card can say it instead of an id.
    const property_label=property&&picked?.property===property&&typeof picked.label==='string'?picked.label.slice(0,200):null;
-   return json(200,{configured:true,connected:!!conn?.refresh,property,property_label,last_import:last?.property===property?last:null});
+   return json(200,{configured:true,connected:!!conn?.refresh,...note.view(noted,stored,!!conn?.refresh),property,property_label,last_import:last?.property===property?last:null});
   }
   if(body.action==='disconnect'){await save({});return json(200,{disconnected:true,googlePermissionRevoked:false});}
   if(!conn?.refresh)return json(409,{error:'Connect your Google account.'});
-  // Google answers 400 or 401 when the saved sign-in was removed or ran out: say so, so the page can offer "Sign in again".
+  // Google answers 400 or 401 when the saved sign-in was removed or ran out: say so and remember it, so the page can offer
+  // "Sign in again".
   const token=await grant({grant_type:'refresh_token',refresh_token:conn.refresh}).catch(error=>{
-   if(error?.status===400||error?.status===401)return null;
+   if(access_.isRefusal(error))return null;
    if(service==='docs'||service==='sheets')return {unreachable:true};
    throw error;
   });
   if(token?.unreachable)return json(503,{error:busy('Google')});
-  if(!token)return json(409,{error:'Your Google sign-in ended. Sign in again.',expired:true});
+  if(!token){await note.ended(stored);return json(409,access_.over('Google'));}
   if(!token.access_token)throw Error('Grant expired');
+  await note.good();
   const google=(url,payload)=>request(url,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined});
   // Docs and Sheets: what went wrong as one sentence for the person, and what the page can offer next.
-  const refused=problem=>{
+  const refused=async problem=>{
    const error=plainly(problem),{status=409,expired,gone,unsure,look,google_doc}=error;
+   if(expired)await note.ended(stored);
    return json(error.userMessage?status:409,{error:error.userMessage||error.message,expired,gone,unsure,look,google_doc});
   };
   if(service==='sheets'){
@@ -162,11 +172,11 @@ module.exports=async function(req,res){
    try{
     if([history,plan,prospects].every(part=>part instanceof Error))throw nothingChanged('Citebase');  // the last export stays as it is
     await requireActive();
-    const before=await twice(()=>api(sheetRecord)).catch(()=>{throw nothingChanged('Citebase');}),note=(spreadsheetId,exported_at)=>api(sheetRecord,{method:'PUT',body:{spreadsheetId,exported_at}});
+    const before=await twice(()=>api(sheetRecord)).catch(()=>{throw nothingChanged('Citebase');}),keep=(spreadsheetId,exported_at)=>api(sheetRecord,{method:'PUT',body:{spreadsheetId,exported_at}});
     const done=await sheets.exportSheet(client(token.access_token),{title:sheets.sheetTitle(site),tabs:sheets.buildTabs({history,gsc,ga4,plan,prospects,contacts:body.contacts===true}),
-     savedId:before?.spreadsheetId,made:id=>note(id,null)});
+     savedId:before?.spreadsheetId,made:id=>keep(id,null)});
     const exported_at=new Date().toISOString();
-    await twice(()=>note(done.spreadsheetId,exported_at)).catch(()=>{});  // the sheet is filled and its link is saved: only the date would be missing
+    await twice(()=>keep(done.spreadsheetId,exported_at)).catch(()=>{});  // the sheet is filled and its link is saved: only the date would be missing
     return json(200,{url:done.url,created:done.created,tabs:done.tabs,exported_at});
    }catch(problem){return refused(problem);}
   }
@@ -199,17 +209,23 @@ module.exports=async function(req,res){
    }catch(error){return json(...mail.trouble(error));}
    return json(...mail.reply(outcome));
   }
-  const found=service==='gbp'?await business.scan(google,site):await reporting.scan(service,google,site),choices=found.choices;
+  // Every question to Google below comes before anything is saved, so its own no, or no answer, is said as it is.
+  const asked=(url,payload)=>google(url,payload).catch(error=>{throw Object.assign(error,{asked:true});});
+  const search=body.action==='properties'&&body.search!==undefined?body.search:'';
+  if(typeof search!=='string'||search.length>100)return json(400,{error:'Search with a shorter name.'});
+  // A long list is read only to choose from it. The chosen Analytics property is asked for by itself.
+  const only=service==='ga4'&&body.action!=='properties'?await analytics.find(asked,site,body.action==='select'?body.property:await selectedProperty()):undefined;
+  const found=only!==undefined?{choices:only?[only]:[]}:service==='gbp'?await business.scan(asked,site):await reporting.scan(service,asked,site,{search:search.trim()}),choices=found.choices;
   await requireActive();
   if(body.action==='properties')return json(200,{choices:choices.map(({id,label,other})=>({id,label,...(other?{other}:{})})),
-   website:found.website,checked:found.checked,unverified:found.unverified,others:found.others,rest:found.rest||[]});
+   website:found.website,checked:found.checked,unverified:found.unverified,others:found.others,rest:found.rest||[],...(found.total===undefined?{}:{total:found.total,unseen:found.unseen})});
   const property=body.action==='select'?body.property:await selectedProperty();
   const selected=choices.find(p=>p.id===property);
   if(!selected)return json(409,{error:'Select an accessible property for this project.'});
   if(body.action==='select'){await api(selectionRecord,{method:'PUT',body:{property,label:String(selected.label||property).slice(0,200)}});await requireActive();return json(200,{property});}
   if(body.action==='inspect'){
    if(service!=='gsc')return json(400,{error:'Indexing checks use Search Console.'});
-   const result=await indexReport(property,google,new URL(site.includes('://')?site:'https://'+site));
+   const result=await indexReport(property,asked,new URL(site.includes('://')?site:'https://'+site));
    await requireActive();
    const observed_at=new Date().toISOString().slice(0,10);
    await api(base+'p.'+project+'.google.gsc-index.'+observed_at,{method:'PUT',body:{service:'gsc',source:'Google Search Console URL Inspection',website:site,property,observed_at,...result}});
@@ -217,8 +233,8 @@ module.exports=async function(req,res){
    return json(200,{...summary,observed_at,not_indexed:rows.filter(r=>!r.indexed&&r.verdict!=='UNKNOWN').slice(0,15)});
   }
   if(body.action!=='sync')return json(400,{error:'Unknown action.'});
-  const {observations,extra,summary:profileSummary,...summary}=service==='gbp'?await business.report(property,google,site)
-   :await reporting.report(service,property,google,site,selected.streams);
+  const {observations,extra,summary:profileSummary,...summary}=service==='gbp'?await business.report(property,asked,site)
+   :await reporting.report(service,property,asked,site,selected.streams);
   await requireActive();
   if(await selectedProperty()!==property)return json(409,{error:'Selected property changed. Review the connection.'});
   const source={gsc:'Google Search Console',ga4:'Google Analytics 4',gbp:'Google Business Profile'}[service];
@@ -241,5 +257,8 @@ module.exports=async function(req,res){
  }catch(error){
   if(callback)return visit.fail(error);
   if(error?.store)return json(error.status,{error:error.message,store:error.store});
-  if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});return json(400,{error:'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.'});}
+  if(error?.code==='GRANT_CHANGED')return json(409,{error:error.message});
+  if(error?.asked&&passing(error))return json(503,{error:busy('Google')});
+  if(error?.asked&&error.status===403)return json(409,{error:'Google did not allow this. Nothing was changed. Check that this Google account can still open it, then try again.'});
+  return json(400,{error:'Could not confirm this Google operation. Check project history before retrying an import, or reconnect Google.'});}
 };

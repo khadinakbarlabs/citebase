@@ -6,7 +6,7 @@ const {join} = require('node:path');
 
 function load(proof) {
   const window = {CB: proof ? {proof} : {}};
-  for (const file of ['days.js', 'compare.js', 'page-models.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window});
+  for (const file of ['days.js', 'compare.js', 'settings-models.js', 'page-models.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window});
   return window.CB.pageModels;
 }
 const M = load();
@@ -166,7 +166,7 @@ test('one meaning of open to-do: open, in progress or approved; ideas are counte
 test('schedule glance reads state, rule, next date and checks left', () => {
   const g = M.scheduleGlance({enabled: true, frequency: 'weekly', weekday: 6, local_time: '09:00', timezone: 'UTC', planned_next_check: '2026-12-20T09:00:00Z',
     checks_remaining: 2, monthly_allowance: 4, check_status: 'active'});
-  assert.deepEqual(plain(g), {state: 'Active', tone: 'good', rule: 'Every Sunday at 09:00', next: '2026-12-20T09:00:00Z', zone: 'UTC', left: 2, total: 4, text: '2 of 4 checks left this month'});
+  assert.deepEqual(plain(g), {state: 'On', tone: 'good', rule: 'Every Sunday at 09:00', next: '2026-12-20T09:00:00Z', zone: 'UTC', left: 2, total: 4, reason: '', open: false, text: '2 of 4 checks left this month'});
   assert.equal(M.scheduleGlance({enabled: false, frequency: 'monthly', month_day: 3}).tone, 'off');
   assert.equal(M.scheduleGlance({check_status: 'allowance_reached', cadence: 'Weekly'}).tone, 'action');
   assert.equal(M.scheduleGlance(null), null);

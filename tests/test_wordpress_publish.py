@@ -31,7 +31,7 @@ class WordPressPublishTests(unittest.TestCase):
                 self.assertTrue((out / rel).is_file(), rel)
             page = (ROOT / "site/app/index.html").read_text()
             self.assertLess(page.index('src="wordpress.js"'), page.index('src="connections.js"'))
-            bundle = next((out / "app").glob("bundle.*.js")).read_text()
+            bundle = "".join(path.read_text() for path in (out / "app").glob("bundle.*.js"))
             self.assertIn((ROOT / "site/app/wordpress.js").read_text(), bundle)
             functions = list((out / "api").glob("*.js"))
             self.assertLessEqual(len(functions), 12, "Vercel Hobby allows 12 functions")

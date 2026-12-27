@@ -46,11 +46,11 @@
    const report=state=>{if(opts.onState)opts.onState(state);};
    const section=h('div',{class:'google-service'}),status=h('p',{'aria-live':'polite'}),steps=h('div',{class:'cs-slot'}),note=h('p',{class:'cs-note','aria-live':'polite'}),help=h('div',{class:'google-help'}),actions=h('div',{class:'actions'});
    section.append(withLogo(h('h4',{text:label}),LOGOS[service]),status,steps,note,help,actions);box.append(section);
-   let autoTried=false,recovering=false,chosen=null;
+   let autoTried=false,recovering=false,chosen=null,known={};
    async function call(action,extra){
     const response=await fetch('/api/google/',{method:'POST',credentials:'same-origin',headers:{'X-Citebase-Session':'1',Authorization:'Bearer '+CB.token,'Content-Type':'application/json'},body:JSON.stringify({action,project,service,...extra})});
     const result=await response.json();
-    if(!response.ok){const error=Error(result.error||'Google reporting is unavailable.');error.expired=result.expired===true;error.store=result.store;throw error;}
+    if(!response.ok){const error=Error(result.error||'Google reporting is unavailable.');error.expired=result.expired===true;error.store=result.store;if(error.expired&&CB.report)CB.report('ended');throw error;}
     return result;
    }
    const signIn=async()=>{const {url}=await call('connect',{return_to:opts.returnTo||'connections'});S.leave(service,project);location.assign(url);};
@@ -58,12 +58,17 @@
    // A failed step keeps its reason in view and offers the way out: try again, or sign in again when the sign-in ended.
    function failed(e){
     if(e.store)return unread(e);
-    status.textContent=opts.onState?'':CB.plainMessage(e.message);report({error:e.message,expired:e.expired});
-    // Nothing else works after a sign-in that ended, so nothing else is offered.
-    if(e.expired){actions.replaceChildren();button('Sign in again',signIn,'primary');button('Disconnect',disconnect);return;}
+    if(e.expired)return ended({...known,access:'ended'});
+    status.textContent=opts.onState?'':CB.plainMessage(e.message);report({error:e.message});
     if(recovering)return;
     recovering=true;
     button('Retry',load);button('Reconnect',signIn,'logo-google');
+   }
+   // Nothing else works after a sign-in that ended, so nothing else is offered.
+   function ended(state){
+    actions.replaceChildren();help.replaceChildren();steps.replaceChildren();note.textContent='';report(state);
+    status.textContent=opts.onState?'':S.trouble(state,'Google').detail;
+    button('Sign in again',signIn,'primary');button('Disconnect',disconnect);
    }
    // A check that failed says nothing about the sign-in: it only offers to check again.
    function unread(e){
@@ -80,12 +85,13 @@
    }
    // The chooser lists everything the account holds; only what matches this project's website can be picked.
    const choosing=extra=>({app:LOGOS[service],title:'Choose '+noun,noun,nouns,account:'Google account',current:chosen,
-    load:()=>call('properties'),save:id=>call('select',{property:id}),help:found=>emptyHelp(service,found),switchAccount:signIn,
+    load:()=>call('properties'),...(service==='ga4'?{find:search=>call('properties',{search})}:{}),save:id=>call('select',{property:id}),help:found=>emptyHelp(service,found),switchAccount:signIn,
     onSaved:async row=>{await load().catch(unread);note.textContent='Connected: '+row.label;},...extra});
    const choose=()=>{S.choose(choosing());};
    async function load(){
-    const state=await call('status');actions.replaceChildren();help.replaceChildren();steps.replaceChildren();note.textContent='';recovering=false;report(state);
-    chosen=state.property||null;
+    const state=await call('status');actions.replaceChildren();help.replaceChildren();steps.replaceChildren();note.textContent='';recovering=false;known=state;chosen=state.property||null;
+    if(state.configured&&S.over(state)){S.arrived(service,project);return ended(state);}
+    report(state);
     const shown=service==='gbp'&&state.last_import&&state.last_import.summary&&state.last_import.summary.name||state.property;
     status.textContent=state.configured?(shown|| (state.connected?'Choose a '+noun+'.':'Connect to import a read-only report.')):state.error;
     if(state.last_import)status.textContent+=' · Last import covered '+state.last_import.start_date+' to '+state.last_import.end_date+' ('+state.last_import.count+' rows).';
@@ -102,6 +108,7 @@
      return;
     }
     button('Import 28 days',async()=>{
+     status.textContent='Bringing in the last 28 days…';
      // The import is in. A check after it that gets no answer does not undo that.
      const r=await call('sync');CB.refresh();if(opts.onState)await call('status').then(report,()=>{});
      status.textContent=r.measure+' · '+r.startDate+' to '+r.endDate+' · '+r.count+' rows'+(r.saved?' imported.':'. No data to import.');
@@ -129,6 +136,7 @@
  async function mail(project,action,draft,returnTo){
   const response=await fetch('/api/google/',{method:'POST',credentials:'same-origin',headers:{'X-Citebase-Session':'1',Authorization:'Bearer '+CB.token,'Content-Type':'application/json'},body:JSON.stringify({project,service:'gmail',action,draft,return_to:returnTo})});
   const data=await response.json();
+  if(data.expired&&action!=='status')CB.connectSteps.ended('gmail',project);
   if(!response.ok)throw Object.assign(Error(data.error||'Gmail is unavailable.'),{store:data.store,expired:data.expired===true,answered:true,outcome:data.status,released:data.released===true});
   return data;
  }

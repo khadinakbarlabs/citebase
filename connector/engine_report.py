@@ -34,7 +34,7 @@ def _top_sites(rows: list[dict], brand: dict) -> list[dict]:
     for row in rows:
         counts.update({insights._host(d) for d in insights._items(row.get("cited_domains"))})
     return [{"site": site, "answers": n, "yours": insights.is_own_site(site, brand)}
-            for site, n in counts.most_common(TOP_SITES) if site]
+            for site, n in sorted(counts.items(), key=lambda row: (-row[1], row[0]))[:TOP_SITES] if site]
 
 
 def engine_report(runs: list[dict], snaps: list[dict], brand: dict | None) -> dict | None:

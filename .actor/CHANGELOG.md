@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.22
+- Big projects open fast. What a finished check adds up to is worked out once and kept, saved answers are read piece by piece instead of all at once, and several questions about the same project share one reading. A project with many saved checks no longer gets slower with each one.
+- One very large project no longer holds up a small one that is opened at the same moment.
+- New operation `waiting_counts`: how many emails, replies and tasks wait for a decision, in every project, however many projects there are.
+- `schedule_list` says whether the automatic checks really run. A missed check comes with its date, a reason and the one step that repairs it, also when the schedule was changed, switched off or deleted in Apify.
+- Pages that are cited equally often now always come in the same order.
+- Dashboard: a page that could not be read says so in one sentence, tries again by itself and has a "Try again" button. "Could not be read" is never shown as "not connected" or as a zero.
+- Dashboard: a click in the menu answers at once. After six seconds the page says that it is still working.
+- Dashboard: the first visit loads about half as much, and pages jump less while they fill.
+- Dashboard: when access ended at Google or another app, its card says "Sign in again" with the last date it worked. A missing permission has its own sentence.
+- Dashboard: a long list of Google Analytics properties can be searched.
+- Dashboard: when a new version is out, a line offers to load it. Switched-off cookies and files that did not arrive are explained, and a signed-in person never sees the sample projects.
+- Dashboard: errors are counted by kind and page, without names, addresses or texts.
+- Dashboard: Esc no longer closes a window that is still saving, and a keyboard stays on the same button when a page repairs itself.
+
 ## 0.5.21
 - Your live page is never replaced unseen. Before a title or description goes to WordPress, Shopify or Webflow, the window shows the words that are on the page now next to the new ones. Only the search title and description change unless you tick more, a page that changed in the meantime is shown again, and "Put the old words back" undoes it.
 - A lost answer makes no second copy. A WordPress, Shopify or Webflow draft, a Google Doc and a GitHub change are looked for first, and only then made.

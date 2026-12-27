@@ -9,6 +9,8 @@
     if (!state) return { tone: 'checking', label: 'Checking…', detail: 'Checking this connection.' };
     if (state.configured === false) return { tone: 'off', label: 'Not available',
       detail: 'Google Sheets export is not switched on for this Citebase website yet.' };
+    var over = CB.connectSteps && CB.connectSteps.trouble(state, 'Google');
+    if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect to copy this project into a Google Sheet you own. Citebase can only open sheets it made.' };
@@ -27,7 +29,11 @@
         headers: { 'X-Citebase-Session': '1', Authorization: 'Bearer ' + CB.token, 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ project: project, service: 'sheets', action: action }, extra || {})) });
     } catch (e) { throw unsure ? Object.assign(Error(unsure), { unsure: true }) : e; }
-    try { data = await response.json(); } catch (e) { data = unsure ? { error: unsure, unsure: true } : {}; }
+    try { data = await response.json(); } catch (e) {
+      if (!unsure && response.ok) throw Error('Google Sheets gave an answer that could not be read.');
+      data = unsure ? { error: unsure, unsure: true } : {};
+    }
+    if (data.expired && action !== 'status' && CB.connectSteps) CB.connectSteps.ended('sheets', project);
     if (!response.ok || data.error === unsure && unsure) throw Object.assign(Error(data.error || 'Google Sheets is unavailable.'),
       { status: response.status, store: data.store, expired: data.expired === true, unsure: data.unsure === true, look: data.look });
     return data;
@@ -53,7 +59,7 @@
   function controls(project, opts) {
     opts = opts || {};
     var h = CB.h, box = h('div', { class: 'sheets-export' }), note = h('p', { class: 'small-note', 'aria-live': 'polite' });
-    var actions = h('div', { class: 'actions' }), link = h('p', { class: 'sheets-link' }), again = null;
+    var actions = h('div', { class: 'actions' }), link = h('p', { class: 'sheets-link' }), known = {};
     // Other people's addresses stay out unless this box is ticked, and it is off again after every export.
     var tick = h('input', { type: 'checkbox' });
     var contacts = h('label', { class: 'check', hidden: true }, tick, h('span', { text: 'Include contacts and their email addresses' }));
@@ -78,23 +84,37 @@
         if (next) note.appendChild(next);
         return;
       }
+      if (e.expired) return draw(Object.assign({}, known, { access: 'ended' }), e.message);
       note.textContent = opts.compact ? e.message : '';
-      if (opts.compact && e.expired && !(again && again.isConnected)) again = reconnect();
       report({ error: e.message, store: e.store });
     }
-    function reconnect() { return button('Reconnect Google Sheets', function () { return api.connect(project, opts.returnTo); }, true); }
+    function reconnect(text, main) { return button(text, function () { return api.connect(project, opts.returnTo); }, !main); }
     function showLink(url) { link.replaceChildren(); var a = sheetLink(url); if (a) link.appendChild(a); }
+    var turn = 0, answered = 0; // two looks may be on their way: once one has answered, an older one changes nothing
     async function load() {
-      var state;
-      try { state = await api.status(project); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
-      report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url); contacts.hidden = !state.connected; tick.checked = false;
+      var state, mine = ++turn;
+      if (opts.compact) CB.retry.watch(box, load); // Reports shows this card only once Google Sheets has answered
+      try { state = await api.status(project); CB.retry.forget(box); } catch (e) { state = { error: e.message, store: e.store, unchecked: true }; }
+      if (mine < answered) return;
+      if (!state.unchecked) answered = turn + 1;
+      draw(state);
+    }
+    // why: what a press just heard, in place of the line that a look gives.
+    function draw(state, why) {
+      var over = CB.connectSteps.over(state);
+      known = state;
+      report(state); actions.replaceChildren(); showLink(state.sheet && state.sheet.url); contacts.hidden = !state.connected || over; tick.checked = false;
       note.textContent = '';
       if (state.configured === false) { if (opts.compact) note.textContent = sheetsStatus(state).detail; return; }
-      if (state.error && opts.compact) note.textContent = state.error;
-      if (!state.connected) {
-                button(state.error ? 'Reconnect Google Sheets' : 'Connect Google Sheets', function () { return api.connect(project, opts.returnTo); }, opts.compact);
+      // Not looked at is not the same as not connected, so nothing here offers to connect.
+      if (state.unchecked) { if (opts.compact) { note.textContent = CB.checkFailed(state); button('Try again', load, true); } return; }
+      if (over) {
+        if (opts.compact) note.textContent = why || sheetsStatus(state).detail;
+        reconnect('Sign in again', !opts.compact);
+        if (!opts.compact) disconnect();
         return;
       }
+      if (!state.connected) { reconnect('Connect Google Sheets', !opts.compact); return; }
       button('Export to Google Sheets', async function () {
         note.textContent = 'Copying your project into Google Sheets…';
         var wanted = tick.checked;
@@ -104,8 +124,10 @@
         showLink(r.url);
         report(await api.status(project).catch(function () { return state; }));
       }, opts.compact);
-      if (!opts.compact) reconnect();
-      if (!opts.compact) button('Disconnect', function () {
+      if (!opts.compact) { reconnect('Reconnect Google Sheets'); disconnect(); }
+    }
+    function disconnect() {
+      button('Disconnect', function () {
         CB.connectSteps.confirmDisconnect('sheets', async function () { await api.disconnect(project); await load(); });
       }, true);
     }

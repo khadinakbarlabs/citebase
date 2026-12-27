@@ -142,7 +142,7 @@ test('a refusal, a busy GitHub, an ended sign-in and Citebase itself are four di
   assert.match((await send()).data.error, /^GitHub did not accept this\. Nothing was changed\.$/);
   w.mode.pulls = null;
   for (const [down, status, words, headers] of [[503, 503, /^GitHub is not answering\. Nothing was changed/], ['drop', 503, /^GitHub is not answering/], [429, 503, /^GitHub is not answering/],
-    [403, 503, /^GitHub is not answering/, {'x-ratelimit-remaining': '0'}], [403, 409, /did not accept/], [401, 401, /Sign in to GitHub again/]]) {
+    [403, 503, /^GitHub is not answering/, {'x-ratelimit-remaining': '0'}], [403, 409, /did not accept/], [401, 401, /GitHub sign-in ended\. .*Sign in again/]]) {
     w.mode.down = down; w.mode.headers = headers;
     const r = await post('preview');
     assert.equal(r.statusCode, status, String(down)); assert.match(r.data.error, words);

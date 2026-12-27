@@ -33,6 +33,7 @@ from urllib.parse import unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "connector"))
 
 import tools  # noqa: E402, F401  (first: it puts scripts/ on the path for the others)
+import shared_reads  # noqa: E402
 import turns  # noqa: E402
 import history  # noqa: E402
 import scheduled_import  # noqa: E402
@@ -48,6 +49,9 @@ PERSON, ENGINE = "person", "engine"
 SCHEMA = json.loads((Path(__file__).resolve().parents[1] / ".actor" / "input_schema.json").read_text(encoding="utf-8"))
 PICKERS = [field for field, about in SCHEMA["properties"].items() if about.get("editor") == "resourcePicker"]
 _ids = itertools.count(1)  # across accounts, so nothing the connector remembers by id fits two of them
+
+
+DISTANCE = 0  # seconds each call to Apify takes. A walk that measures how long a customer waits sets a real one.
 
 
 class Refused(Exception):
@@ -210,6 +214,7 @@ class Account:
             if storage.TURNS_QUEUE in (queue.name or ""):  # and the turn of a save that was cut off has run out
                 for receipt in queue.records.values():
                     receipt.user_data.at = (dt.datetime.fromisoformat(receipt.user_data.at) - dt.timedelta(days=1)).isoformat()
+        shared_reads.forget_all()
         turns._process = turns.Process()
 
     @contextmanager
@@ -363,7 +368,7 @@ class Client:
         return Row(get=get, list_items=list_items)
 
     async def _get_or_create(self, kind, name):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         table = self.account.stores if kind == "store" else self.account.queues
         found = next((r for r in table.values() if name and r.name == name), None)
         if found is None:
@@ -408,12 +413,12 @@ class Handle:
         return found
 
     async def get(self):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         found = self.find()
         return public(found) if found else None
 
     async def update(self, *, name=None, general_access=None):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         found = self.need("update")
         table = self.client.account.stores if self.kind == "store" else self.client.account.queues
         if name and any(r.name == name and r is not found for r in table.values()):
@@ -427,21 +432,21 @@ class Handle:
 
     # Key-value records.
     async def get_record(self, key):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         records = self.need("read", key).records
         return {"key": key, "value": copy.deepcopy(records[key])} if key in records else None
 
     async def set_record(self, key, value, content_type=None):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         found = self.need("write", key)
         found.records[key], found.modified_at = copy.deepcopy(value), dt.datetime.now(dt.timezone.utc)
 
     async def delete_record(self, key):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         self.need("delete", key).records.pop(key, None)
 
     async def list_keys(self, limit=1000, exclusive_start_key=None, prefix=None):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         keys = sorted(k for k in self.need("list").records
                       if k.startswith(prefix or "") and (exclusive_start_key is None or k > exclusive_start_key))
         more = len(keys) > limit
@@ -455,7 +460,7 @@ class Handle:
     async def add_request(self, request):
         from apify.storage_clients._apify._utils import unique_key_to_request_id
 
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         records, ident = self.need("vote", request["uniqueKey"]).records, unique_key_to_request_id(request["uniqueKey"])
         if ident in records:
             return Row(was_already_present=True, request_id=ident)
@@ -464,7 +469,7 @@ class Handle:
         return Row(was_already_present=False, request_id=ident)
 
     async def get_request(self, ident):
-        await asyncio.sleep(0)
+        await asyncio.sleep(DISTANCE)
         return self.need("read vote", ident).records.get(ident)
 
     async def delete_request(self, ident):

@@ -75,14 +75,18 @@
   };
 
   /* ---------- page loading: shaped like the page that is coming ---------- */
-  function bones(shape) {
+  // 'part': one card inside a page. 'page': the inside of a project page, below its menu and tabs.
+  var bones = CB.bones = function (shape) {
+    if (shape === 'part') return h('div', { class: 'bones part', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
+    if (shape === 'page') return h('div', { class: 'bones inner', 'aria-hidden': 'true' },
+      h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i')), h('i', { class: 'bone-panel' }), h('div', { class: 'bone-rows' }, h('i'), h('i')));
     var stats = h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i'));
     var rows = h('div', { class: 'bone-rows' }, h('i'), h('i'), h('i'), h('i'));
     if (shape === 'project') return h('div', { class: 'bones project', 'aria-hidden': 'true' },
       h('i', { class: 'bone-title' }), h('div', { class: 'bone-split' }, h('i', { class: 'bone-nav' }),
         h('div', {}, stats, h('i', { class: 'bone-panel' }))));
     return h('div', { class: 'bones', 'aria-hidden': 'true' }, h('i', { class: 'bone-title' }), stats, rows);
-  }
+  };
   // "Apify is still opening your account. Trying again.": a line a screen can hold. It shows itself while requests wait
   // for that (CB.accountWait in core.js).
   function showWait(el, on) { el.classList.toggle('is-on', on); el.textContent = on ? CB.accountWait.text : ''; }
@@ -91,8 +95,9 @@
     showWait(el, CB.accountWait.active());
     return el;
   };
-  var SLOW_MS = 6000, VERY_SLOW_MS = 16000;
-  CB.loadingView = function (host, text, shape) {
+  var SLOW_MS = 6000, VERY_SLOW_MS = 16000, STUCK_MS = 30000;
+  // again: asks once more, for the button that shows when no answer came for a long time. The first one may still come.
+  CB.loadingView = function (host, text, shape, again) {
     var note = h('span', { class: 'load-note' });
     var box = h('div', { class: 'loading2', role: 'status', 'aria-live': 'polite' },
       h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.waitNote(),
@@ -104,7 +109,10 @@
     var t2 = setTimeout(function () {
       if (box.isConnected) note.textContent = 'This is taking longer than usual. Keep this tab open; it continues on its own.';
     }, VERY_SLOW_MS);
-    return { el: box, stop: function () { clearTimeout(t1); clearTimeout(t2); } };
+    var t3 = again ? setTimeout(function () {
+      if (box.isConnected) box.insertBefore(h('div', { class: 'load-slow' }, CB.retry.button(again)), box.lastChild);
+    }, STUCK_MS) : null;
+    return { el: box, stop: function () { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); } };
   };
 
   /* ---------- errors: say what happened and what to do ---------- */
@@ -177,9 +185,10 @@
     var msg = String((err && err.message) || err || ''), status = err && (err.status || err.statusCode);
     if (CB.usage && CB.usage.refusal(err))
       return { kind: 'apify', title: 'Apify did not start Citebase', hint: 'Open your Apify account to see why. Your projects are safe.' };
+    if (err && err.unread) return { kind: 'unread', title: 'The answer could not be read', hint: 'If you are on a guest Wi-Fi, open any other website first. Then try again.' };
     if (/could not reach (citebase|apify)|failed to fetch|networkerror|network request failed|load failed/i.test(msg))
       return { kind: 'offline', title: 'No connection to Citebase', hint: 'Check your internet connection, then try again.' };
-    if (/timed? ?out|timeout/i.test(msg))
+    if ((err && err.late) || /timed? ?out|timeout|did not answer in time/i.test(msg))
       return { kind: 'slow', title: 'Citebase took too long to answer', hint: 'Your Apify account may still be starting Citebase. Wait a moment and try again.' };
     if (status === 403)
       return { kind: 'refused', title: 'Apify did not let Citebase read this account', hint: 'You are signed in. Wait a minute, then try again. If it keeps happening, check in Apify that this account can run Actors.' };
@@ -191,16 +200,38 @@
       return { kind: 'server', title: 'Citebase could not finish that request', hint: 'This is usually temporary. Try again in a moment.' };
     return { kind: 'other', title: 'That did not work', hint: 'Try again. If it keeps happening, the details below explain why.' };
   };
+  // The one sentence of a card that could not be read. what: as in "Could not load your keywords".
+  var WHY = { offline: 'there is no connection to Citebase', slow: 'Citebase took too long to answer', refused: 'Apify did not let Citebase read this account',
+    auth: 'your sign-in ended', busy: 'Citebase is busy right now', server: 'Citebase is not answering right now', unread: 'the answer could not be read' };
+  CB.readTrouble = function (err, what) {
+    var kind = CB.explainError(err).kind, msg = String((err && err.message) || ''), start = 'Could not load ' + (what || 'this part');
+    if (kind === 'apify') return { kind: kind, text: CB.usage.refusal(err) };
+    // A refusal in the service's own words says more than any reason of ours.
+    if (kind === 'other' && err && (err.raw || err.own) && msg) {
+      var said = CB.plainMessage(msg);
+      return { kind: kind, text: /could ?n[o’'‘]t/i.test(said) ? said : start + ': ' + said };
+    }
+    return { kind: kind, text: start + (WHY[kind] ? ': ' + WHY[kind] : '') + '.' };
+  };
+  // "Sign in again" always comes with its button.
+  CB.signInButton = function () {
+    return h('button', { type: 'button', class: 'btn small', text: 'Sign in again', onclick: function () { CB.signIn(); } });
+  };
   CB.errorView = function (err, retry) {
     var e = CB.explainError(err), msg = String((err && err.message) || err || '');
     var actions = h('div', { class: 'err-actions' });
-    if (retry) actions.appendChild(h('button', { class: 'btn', type: 'button', onclick: retry }, icon('refresh', 'fb-icon sm'), h('span', { text: 'Try again' })));
+    if (e.kind === 'auth') actions.appendChild(CB.signInButton());
+    if (retry) {
+      var again = CB.retry.button(retry);
+      again.className = e.kind === 'auth' ? 'btn ghost' : 'btn';
+      actions.appendChild(again);
+    }
     if (e.kind === 'apify') actions.appendChild(CB.usage.openLink());
     if (location.hash && location.hash !== '#/') actions.appendChild(h('a', { class: 'btn ghost', href: '#/', text: 'Back to projects' }));
     return h('section', { class: 'err2 is-' + e.kind },
       h('div', { class: 'err-mark' }, icon(e.kind === 'offline' ? 'wifi-off' : 'alert')),
       h('div', { class: 'err-body' }, h('h2', { text: e.title }), h('p', { text: e.hint }), actions,
-        msg && msg !== e.title && e.kind !== 'apify' ? h('details', { class: 'err-more' }, h('summary', { text: 'Technical details' }), h('code', { text: msg })) : null));
+        msg && msg !== e.title && e.kind === 'other' ? h('details', { class: 'err-more' }, h('summary', { text: 'Technical details' }), h('code', { text: msg })) : null));
   };
 
   /* ---------- no connection ---------- */
@@ -209,7 +240,11 @@
   // function). Its first answer takes the strip away. The sample asks no server, so it never shows one there.
   function watchConnection(send, show, hide, wait) {
     var misses = 0, asking = false, next = null;
-    function reached() { clearTimeout(next); if (misses > 1) hide(); misses = 0; }
+    function reached() {
+      var was = misses;
+      clearTimeout(next); misses = 0;
+      if (was) hide(was > 1);
+    }
     function look() {
       if (asking) return;
       asking = true; clearTimeout(next);
@@ -225,7 +260,10 @@
   var lost = h('div', { class: 'net-lost' }, icon('wifi-off', 'fb-icon sm'), h('span', { text: 'No connection. Changes will not save until it is back.' }));
   if (!CB.demo && window.fetch) {
     var ask = window.fetch.bind(window);
-    var net = watchConnection(ask, function () { strip.appendChild(lost); }, function () { lost.remove(); CB.toast('Back online'); }, setTimeout.bind(window));
+    var net = watchConnection(ask, function () { strip.appendChild(lost); }, function (told) {
+      if (told) { lost.remove(); CB.toast('Back online'); }
+      CB.retry.lineBack();
+    }, setTimeout.bind(window));
     document.querySelector('.app-main').prepend(strip);
     // On phones it sticks right below the top bar, whose height depends on the page.
     if (window.ResizeObserver) new ResizeObserver(function () { strip.style.top = innerWidth <= 600 ? topBar.offsetHeight + 'px' : ''; }).observe(topBar);
