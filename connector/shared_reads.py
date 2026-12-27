@@ -116,6 +116,12 @@ def _trend(data, work_out):
     return known
 
 
+def forget_all():
+    """What a new instance of the Actor knows: nothing."""
+    _readings.clear()
+    _trends.clear()
+
+
 async def trend(data, work_out):
     """`work_out(data)` in a thread, once for one state of a project. Only for one nobody changed since it was loaded."""
     reading = getattr(data, "reading", None)

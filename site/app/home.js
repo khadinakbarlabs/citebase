@@ -482,5 +482,5 @@
     });
   }
 
-  CB.homeUI = { render: render, load: load, counts: counts, side: side, queueFor: queueFor, falls: fallsOf };
+  CB.homeUI = { render: render, load: load, counts: counts, side: side, queueFor: queueFor, mailState: mailState, falls: fallsOf };
 })();
