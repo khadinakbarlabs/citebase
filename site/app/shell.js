@@ -95,7 +95,9 @@
       links.push(link); nav.appendChild(link);
     });
     var sw = switcher(name, site);
-    sideProject.appendChild(sw.node); sideNav.appendChild(nav);
+    // A bookmark opens a project whose name is still being read: the switcher keeps its room until then (places.css).
+    if (name) sideProject.appendChild(sw.node);
+    sideNav.appendChild(nav);
     state.project = { slug: slug, name: name }; state.tab = null; state.badges = {}; state.links = links;
     document.body.classList.add('in-project');
     workspace('projects');
@@ -185,8 +187,11 @@
 
   // Signed out: no menu, only the brand and the look controls in a slim top bar (shell.css).
   // `shell-ready` says that the buttons of the sidebar work (see shell.css).
-  function signedIn() { document.body.classList.add('is-in', 'shell-ready'); }
+  // This browser was signed in once: the next visit starts with the frame of the dashboard (boot.js).
+  function remember(yes) { try { if (yes) localStorage.setItem('cb.frame', '1'); else localStorage.removeItem('cb.frame'); } catch (_) { /* The page starts without the frame then. */ } }
+  function signedIn() { document.body.classList.add('is-in', 'shell-ready'); if (!CB.demo) remember(true); }
   function signedOut() {
+    remember(false);
     clearProject(); CB.clear(crumbs); CB.clear(bottomSlot); setTools([]);
     document.body.classList.remove('is-in');
     document.body.classList.add('shell-ready');

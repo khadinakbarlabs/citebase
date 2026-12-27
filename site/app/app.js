@@ -67,6 +67,21 @@
 
   /* ---------- top bar ---------- */
   // The workspace links (Projects, Activity, Schedules, Account) live in the sidebar (shell.js).
+  // Every saved project, and what each is called, so opening one shows its name at once.
+  var known = {};
+  function savedProjects() {
+    return CB.history().then(function (r) {
+      (r.projects || []).forEach(function (p) { known[p.project] = { name: p.label || p.brand || p.project, site: p.site ? CB.host(p.site) : '' }; });
+      return r;
+    });
+  }
+  function pageTitle(where) { return where.section === CB.nav.first(where.page) ? where.page.label : where.label; }
+  // While a project is being read, and when it cannot be read: its menu with the right entry, and the title of the tab.
+  function openingProject(slug, where) {
+    var name = (known[slug] || {}).name || '';
+    CB.shell.project(slug, name, (known[slug] || {}).site || '').show(where.page.key);
+    document.title = pageTitle(where) + ' · ' + (name || 'Your project') + ' · Citebase';
+  }
   function topbar(section) { CB.shell.workspace(section); }
   function accountBar() {
     CB.clear(who); CB.shell.signedIn();
@@ -169,6 +184,7 @@
   }
   function failed(err, retry) {
     if (err.message === 'signed out') return;
+    if (access !== 'in' && access !== 'demo') document.title = 'Could not open · Citebase';
     page(); CB.retry.watch(main.appendChild(CB.errorView(err, retry)), retry, CB.redraw.free);
   }
   // The page asks again after a failed read. An open window or menu is never disturbed, and the page stays where it was.
@@ -284,7 +300,7 @@
   function overview() {
     var current = currentRequest();
     topbar('projects'); document.title = 'Projects · Citebase';
-    var read = CB.retry.first(function () { return CB.history(); });
+    var read = CB.retry.first(savedProjects);
     loading('Opening Citebase in your Apify account… the first look can take a few seconds.', '', read.again);
     return read.answer.then(function (r) {
       if (!current()) return;
@@ -329,7 +345,7 @@
   function inbox() {
     var current = currentRequest();
     topbar('inbox'); document.title = 'Inbox · Citebase';
-    var read = CB.retry.first(function () { return CB.history(); });
+    var read = CB.retry.first(savedProjects);
     loading('Opening your projects…', '', read.again);
     return read.answer.then(function (r) {
       if (!current()) return;
@@ -372,13 +388,15 @@
     var open = mountedProject && mountedProject.slug === slug ? mountedProject : null, framed = null, wasFree = repairing && CB.redraw.free();
     if (!open) {
       topbar('projects');
-      loading('Loading ' + slug + '…', 'project', read.again);
+      var name = (known[slug] || {}).name;
+      loading(name ? 'Opening ' + name + '…' : 'Opening your project…', 'project', read.again);
+      openingProject(slug, where);
     } else {
       main.setAttribute('aria-busy', 'true');
       if (open.tab !== where.section) framed = setTimeout(function () { if (current() && open === mountedProject) waitingFrame(open, where, read.again); }, FRAME_MS);
     }
     // The project can render while the independent project switcher is still loading.
-    var directory = CB.history().then(function (r) { return r.projects || []; });
+    var directory = savedProjects().then(function (r) { return r.projects || []; });
     directory.catch(function () { /* Said to the switcher below. */ });
     return read.answer.then(function (d) {
       clearTimeout(framed);
@@ -399,14 +417,14 @@
       if (openCheckFor === slug) { openCheckFor = null; journeyActions(slug, d).aiCheck(); }
       function others(list) { if (shell === mountedProject) projectSwitcher(shell, list); }
       directory.then(others, function () {
-        if (shell === mountedProject) CB.retry.watch(shell.switcher, function () { return CB.history().then(function (r) { others(r.projects || []); }); });
+        if (shell === mountedProject) CB.retry.watch(shell.switcher, function () { return savedProjects().then(function (r) { others(r.projects || []); }); });
       });
     }, function (e) {
       clearTimeout(framed);
       if (!current() || e.message === 'signed out') return;
       main.removeAttribute('aria-busy');
       if (/^No saved project called/i.test(String(e && e.message))) notFound();
-      else if (open && open === mountedProject) notRead(open, where, e); else failed(e, routeAgain);
+      else if (open && open === mountedProject) notRead(open, where, e); else { failed(e, routeAgain); openingProject(slug, where); }
     });
   }
   var heights = {}; // how tall a page was when it was left, so its placeholders take the same room
@@ -596,7 +614,7 @@
   }
   // The frame of a page: its menu entry, title and tabs. Gives the place for its content.
   function sectionFrame(shell, where) {
-    var page = where.page, tab = where.section, title = tab === CB.nav.first(page) ? page.label : where.label;
+    var page = where.page, tab = where.section, title = pageTitle(where);
     if (shell.tab && !shell.wait && !shell.unread) heights[shell.slug + '/' + shell.tab] = shell.body.offsetHeight;
     if (shell.wait) shell.wait.stop();
     shell.wait = null; shell.unread = false; CB.retry.forget(shell.body);
@@ -1143,7 +1161,7 @@
       if (/^#\/./.test(path) && path !== '#/new' && path !== '#/') history.replaceState(history.state, '', location.pathname + location.search + '#/');
       return overview();
     }
-    topbar(section); document.title = section.charAt(0).toUpperCase() + section.slice(1) + ' · Citebase';
+    topbar(section); document.title = { activity: 'Activity', schedules: 'Automatic checks', account: 'Account' }[section] + ' · Citebase';
     var current = currentRequest();
     function mount(list) {
       if (!current()) return;
@@ -1153,7 +1171,7 @@
     }
     if (section === 'account') mount();
     else {
-      var read = CB.retry.first(function () { return CB.history(); });
+      var read = CB.retry.first(savedProjects);
       loading('Loading…', '', read.again);
       return read.answer.then(function (r) { mount(r.projects || []); }, function (e) { if (current()) failed(e, routeAgain); });
     }

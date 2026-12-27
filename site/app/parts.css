@@ -119,3 +119,8 @@ a.p-bars-row:focus-visible { outline: 2px solid var(--solid); outline-offset: 2p
 }
 @media (prefers-reduced-motion: reduce) { .p-btn { transition: none; } }
 @media (forced-colors: active) { .p-bar { border: 1px solid; } .p-bar-fill { background: Highlight; } }
+
+/* Stands in index.html for a page whose scripts all stayed away. boot.js takes it off the page, the clock brings it into sight. */
+.load-lost { display: grid; justify-items: start; gap: 8px; margin-bottom: 24px; animation: load-lost 1ms 15s backwards !important; }
+.booted .load-lost { display: none; }
+@keyframes load-lost { from { visibility: hidden; } to { visibility: visible; } }

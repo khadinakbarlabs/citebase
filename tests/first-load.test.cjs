@@ -166,20 +166,21 @@ test('only ?demo=1 opens the sample, also when the settings file is missing', ()
 });
 
 /* ---------- boot.js ---------- */
-function bootLab() {
+function bootLab(kept = {}, search = '') {
   const heard = {}, timers = [], made = [];
   const element = tag => ({tag, children: [], attrs: {}, style: {}, append(...kids) { this.children.push(...kids); }, appendChild(kid) { this.children.push(kid); },
     setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(kind, run) { this['on' + kind] = run; }});
   const note = {textContent: ''};
-  const document = {readyState: 'loading', body: {replaceChildren(...kids) { made.push(kids); }, className: ''}, createElement: element,
+  const root = new Set(), frame = new Set(['is-in']), box = {getItem: key => kept[key] || null};
+  const document = {readyState: 'loading', documentElement: {classList: root}, body: {replaceChildren(...kids) { made.push(kids); }, className: '', classList: {remove: name => frame.delete(name)}}, createElement: element,
     addEventListener(kind, run) { (heard[kind] ||= []).push(run); }, querySelector: () => note, title: 'Citebase dashboard'};
-  const window = {addEventListener(kind, run) { (heard[kind] ||= []).push(run); }, __CB: {}, CB: {}};
+  const window = {addEventListener(kind, run) { (heard[kind] ||= []).push(run); }, __CB: {}, CB: {}, MutationObserver: class { constructor(run) { this.run = run; } observe() { this.run(); } disconnect() {} }};
   let reloads = 0;
-  vm.runInNewContext(read('boot.js'), {window, document, location: {reload() { reloads++; }}, setTimeout: (run, ms) => { timers.push({run, ms}); return timers.length; }, clearTimeout() {}});
+  vm.runInNewContext(read('boot.js'), {window, document, MutationObserver: window.MutationObserver, localStorage: box, sessionStorage: box, location: {hash: '', search, reload() { reloads++; }}, setTimeout: (run, ms) => { timers.push({run, ms}); return timers.length; }, clearTimeout() {}});
   const say = (kind, event = {}) => (heard[kind] || []).forEach(run => run(event));
   const words = node => typeof node === 'string' ? node : (node.textContent || '') + (node.children || []).map(words).join(' ');
   const find = (node, tag) => node.tag === tag ? node : (node.children || []).map(kid => find(kid, tag)).find(Boolean);
-  return {window, document, say, timers, note, made, shown: () => made.map(kids => kids.map(words).join(' ')).join(' '), button: () => made.flat().map(kid => find(kid, 'button')).find(Boolean), reloads: () => reloads};
+  return {window, document, root, frame, say, timers, note, made, shown: () => made.map(kids => kids.map(words).join(' ')).join(' '), button: () => made.flat().map(kid => find(kid, 'button')).find(Boolean), reloads: () => reloads};
 }
 const script = {tagName: 'SCRIPT', dataset: {}, src: 'https://citebase.example/app/bundle.1.js'};
 
@@ -224,6 +225,19 @@ test('a slow page says so, and later offers Reload while it goes on waiting', ()
   lab.window.CB.started = true;
   lab.timers[1].run();
   assert.equal(lab.shown(), '');
+});
+
+test('somebody who was never signed in here starts without the menu, everybody else with it', () => {
+  assert.deepEqual([...bootLab().frame], []);
+  for (const [kept, search] of [[{'cb.frame': '1'}, ''], [{'cb.t': 'x'}, ''], [{}, '?demo=1'], [{}, '?code=1&state=2']]) assert.deepEqual([...bootLab(kept, search).frame], ['is-in']);
+  assert.match(read('shell.js'), /function signedOut\(\) \{\s+remember\(false\)/);
+});
+
+test('a page whose scripts all stay away ends in a sentence and a button', () => {
+  assert.match(read('index.html'), /<main id="main"[^>]*><div class="load-lost"><h2>The dashboard did not load<\/h2><p>[^<]+<\/p><a class="btn" href="">Reload<\/a>/);
+  assert.match(read('parts.css'), /\.load-lost \{[^}]*animation: load-lost 1ms 15s backwards !important/); // also with less motion
+  assert.ok(bootLab().root.has('booted'));
+  assert.match(read('parts.css'), /\.booted \.load-lost \{ display: none; \}/);
 });
 
 test('boot.js is tiny and needs nothing of the dashboard', () => {
