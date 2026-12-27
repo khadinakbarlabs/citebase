@@ -604,7 +604,7 @@ test('Connections: replies that cannot be read say so with a retry, never "not u
     return {prospects: [{outcome: 'contacted', lastReply: {date: '2026-12-09', classification: 'interested', observedOn: '2026-12-10'}}]};
   });
   Object.assign(CB, {hasProjectWork: true, journey: {icon: () => new El('svg')}});
-  ['replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+  ['parts.js', 'replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
     {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
   const body = new El('div');
   CB.connectionsUI.render(body, {ai_traffic: {date: '2026-12-01'}}, 'acme');
@@ -639,7 +639,7 @@ test('Connections: a project store that cannot be opened is said once at the top
       gmail: {status: async () => { if (store) throw Object.assign(Error(SAYS), {store}); return {configured: true, connected: true, account: 'me@shop.example'}; }}}});
   Object.defineProperty(El.prototype, 'isConnected', {value: true, configurable: true});
   try {
-    ['replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+    ['parts.js', 'replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
       {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
     const body = new El('div');
     CB.connectionsUI.render(body, {}, 'acme', () => { drawn++; });

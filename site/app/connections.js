@@ -296,7 +296,7 @@
     var traffic = card({ key: 'traffic', manage: true, name: 'Analytics export', icon: 'traffic', short: 'Monthly AI visits', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
     traffic.set(savedStatus('traffic', d && d.ai_traffic));
     [bots, traffic].forEach(function (c) {
-      c.slot.appendChild(h('button', { type: 'button', class: 'btn ghost small', text: 'Choose a file', onclick: function () { CB.fileUpload.open(slug, c.key, reload); } }));
+      c.slot.appendChild(CB.parts.button('Choose a file', function () { CB.fileUpload.open(slug, c.key, reload); }, { small: true }));
     });
 
     // Email replies: the user's own assistant reads their mail; Citebase never does (site/app/replies.js).
