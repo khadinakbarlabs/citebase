@@ -153,6 +153,10 @@
 /* Inbox: one line per item (tile, title, kind chip, button); the count is a big number. */
 .fv-lead{display:flex;align-items:baseline;gap:.4rem;margin:.2rem 0 0;color:var(--muted);font-size:var(--fs-md)}
 .fv-bignum{font:600 var(--fs-display)/1 var(--display);color:var(--ink);font-variant-numeric:tabular-nums}
+/* While the answer is on its way: as high as the filled lines, so nothing below them moves. */
+.fv-lead:empty{min-height:30px}
+.fv-pills:empty{min-height:32px}
+@media (max-width:768px){.fv-pills:empty{min-height:86px}}
 .fv-pill .ic{width:14px;height:14px}
 .fv-line{grid-template-columns:32px minmax(0,1fr) auto auto auto;min-height:48px;padding-block:6px}
 .fv-group{padding-top:0}
