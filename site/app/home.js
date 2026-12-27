@@ -25,7 +25,7 @@
         row.addEventListener('click', function () { CB.flows.copy(p.prompt, null, 'Copied. Paste it into your AI assistant.'); });
         return h('li', {}, row);
       })),
-      h('p', { class: 'note', text: 'A prompt only prepares things. Nothing is sent or published until you click yes here.' }));
+      h('p', { class: 'note', text: 'A prompt only prepares things. Every email waits for your yes, unless you turn on autopilot.' }));
     CB.flows.dialog('Ask your assistant', body, [{ label: 'Close', ghost: true }]);
   }
 

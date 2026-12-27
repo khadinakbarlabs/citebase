@@ -1,0 +1,19 @@
+/* The To-do page (page-todo.js, todo-row.js, todo-extras.js): where the parts stand. How they look is in parts.css. */
+.todo-tools { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 12px; }
+.todo-list, .todo-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
+.todo-list > *, .todo-item { width: 100%; }
+.todo-more { margin-top: 12px; }
+.todo-item { scroll-margin: 80px; }
+.todo-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: start; }
+.todo-words, .todo-lines { display: grid; gap: 4px; min-width: 0; }
+.todo-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.todo-go, .todo-buttons { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: flex-end; }
+.todo-more .todo-buttons { justify-content: flex-start; }
+.todo-none { display: grid; gap: 12px; justify-items: start; }
+.todo-table { max-width: 100%; overflow-x: auto; }
+@media (max-width: 768px) {
+  .todo-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .todo-tools > :first-child { grid-column: 1 / -1; }
+  .todo-top { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .todo-go { justify-content: flex-start; }
+}

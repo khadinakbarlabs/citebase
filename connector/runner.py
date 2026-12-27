@@ -41,7 +41,7 @@ ALLOWED_ARGS = {
     "what_next": {"project"},
     **{name: {"project", "operation", "data"} for name in agent_front.STAGE_TOOLS},
     "audit_site": {"url", "max_pages", "project", "ai_reading"},
-    "quote_cost": {"items", "pack", "project", "platforms"},
+    "quote_cost": {"items", "pack", "project", "platforms", "repeats"},
     "next_steps": {"audit", "report", "max_steps", "project"},
     "measure_recommendation_share": {"panel", "runs", "baseline", "current", "experiments", "brand", "project"},
     "save_results": {"project", "runs", "panel", "experiments", "brand", "audit", "replace", "append", "settings",
@@ -95,11 +95,13 @@ def room_left(held: int) -> list[str]:
 
 
 async def quote(items: list[dict] | None, pack: str | None, project: str | None = None,
-                platforms: list[str] | None = None) -> dict:
+                platforms: list[str] | None = None, repeats: int | None = None) -> dict:
     """Prices jobs. For the AI check of a saved project it prices that project's own question list and returns the
     exact Actor inputs (ready_runs), so the assistant never has to invent questions or inputs that would later
-    fail to match on import."""
+    fail to match on import. `repeats`: the person chose how often each question is asked, in a round of its own."""
     if not str(project or "").strip():
+        if repeats is not None:
+            raise ValueError("repeats works only with a project and pack 'ai_check' or 'ai_check_pilot'.")
         if platforms:
             raise ValueError("platforms works only with a project and pack 'ai_check' or 'ai_check_pilot'.")
         return await asyncio.to_thread(tools.quote_cost, items, pack)
@@ -117,10 +119,11 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
     if platforms and rounds and set(engines) != set(rounds[0]["engines"]):
         notes = [*notes, "These engines differ from the first saved round, so the overall numbers will not be fully "
                          "comparable with it. Each engine's own numbers still are."]
-    repeats, round_name = AI_PACK_REPEATS[name], None
+    chosen = repeats is not None
+    repeats, round_name = tools.clean_repeats(repeats) if chosen else AI_PACK_REPEATS[name], None
     # A top-up only adds repeats to engines the last round already holds; a newly chosen engine needs a full round.
     assistants_chosen = [e for e in engines if e in tools.ASSISTANT_ENGINES]
-    if name == "ai_check" and rounds and assistants_chosen and set(engines) <= set(rounds[-1]["engines"]):
+    if name == "ai_check" and not chosen and rounds and assistants_chosen and set(engines) <= set(rounds[-1]["engines"]):
         # A first look is repeat 1 of this check. Top it up instead of buying those answers again: ask the
         # assistants only for the missing repeats, and leave out Google (one answer per search is already saved).
         last = rounds[-1]["snapshot"]
@@ -941,8 +944,9 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
         if tool == "measure_recommendation_share":
             return await measure(args.get("project"), args.get("panel"), args.get("runs"), args.get("baseline", ""),
                                  args.get("current", ""), args.get("experiments"), args.get("brand"))
-        if tool == "quote_cost" and (str(args.get("project") or "").strip() or args.get("platforms")):
-            return await quote(args.get("items") or [], args.get("pack"), args.get("project"), args.get("platforms"))
+        if tool == "quote_cost" and (str(args.get("project") or "").strip() or args.get("platforms") or args.get("repeats") is not None):
+            return await quote(args.get("items") or [], args.get("pack"), args.get("project"), args.get("platforms"),
+                               args.get("repeats"))
         if tool == "make_report":
             return await make_report(args.get("project", ""), flag(args, "prospect"), args.get("show"))
         if tool == "save_results":

@@ -38,6 +38,10 @@ button[aria-busy="true"]>.ic:first-child{display:none}
 
 /* page loading */
 .loading2{padding:.4rem 0}
+/* Stands in index.html for a page whose scripts all stayed away. boot.js takes it off the page, the clock brings it into sight. */
+.load-lost { display: grid; justify-items: start; gap: 8px; margin-bottom: 24px; animation: load-lost 1ms 15s backwards !important; }
+.booted .load-lost { display: none; }
+@keyframes load-lost { from { visibility: hidden; } to { visibility: visible; } }
 .load-line{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .1rem;color:var(--ink-2);font-weight:500;margin:0 0 1.2rem}
 .load-note{flex-basis:100%;padding-left:1.75rem;color:var(--muted);font-weight:500;font-size:var(--fs-md);min-height:1.3em}
 .bones i{display:block;border-radius:var(--r);border:1px solid var(--line);

@@ -108,14 +108,14 @@
     return 'Edits brought back and marked “Edited in Google Docs”. ' + checksText(result.checks) + ' ';
   }
   function buttons(project, kind, id, link, onChange) {
-    const box = h('div', {class: 'work-buttons gdoc-buttons'}), status = h('p', {class: 'muted', role: 'status'});
+    const look = kind === 'content' ? 'p-btn is-quiet is-small' : 'btn tiny', box = h('div', {class: 'work-buttons gdoc-buttons'}), status = h('p', {class: 'muted', role: 'status'});
     const wrap = h('div', {class: 'gdoc'}, box, status);
     let current = link || null;
     const say = (text, extra) => { status.replaceChildren(h('span', {text})); if (extra) status.appendChild(extra); };
     const changed = () => { if (onChange) setTimeout(onChange, 2500); };
     function failed(e, again) {
       if (e.google_doc) { current = Object.assign({}, current, e.google_doc); draw(); }
-      const small = (text, run) => h('button', {type: 'button', class: 'btn tiny', text, onclick: run});
+      const small = (text, run) => h('button', {type: 'button', class: look, text, onclick: run});
       say(e.message + ' ', e.look ? h('a', {class: 'ext', href: CB.safeUrl(e.look.url), target: '_blank', rel: 'noopener noreferrer', text: e.look.label})
         : e.unsure ? small('Look again', again)
           : e.expired || needsConnect(e.message) ? small(e.expired ? 'Sign in again' : 'Connect Google Docs',
@@ -129,7 +129,7 @@
       finally { box.inert = false; }
     }
     function btn(label, run) {
-      const b = h('button', {type: 'button', class: 'btn tiny', text: label});
+      const b = h('button', {type: 'button', class: look, text: label});
       b.addEventListener('click', () => press(run));
       return b;
     }
@@ -177,10 +177,10 @@
     return wrap;
   }
 
-  /* ---------- Content drafts card (Actions page) ---------- */
+  /* ---------- Content drafts card (To-do page) ---------- */
   function contentCard(project) {
-    const kit = CB.workUI.kit, box = kit.card('Content drafts');
-    box.appendChild(kit.note('Answer articles, comparison pages and page refreshes you are writing. Open one in Google Docs to edit it there, then bring the edits back.'));
+    const kit = CB.workUI.kit, P = CB.parts, small = (label, run) => P.button(label, run, {small: true}), list = h('div', {class: 'todo-list'});
+    let again;
     function editor(draft, refresh) {
       const form = kit.fields([['type', 'Type', 'select', TYPES], ['title', 'Title'], ['target_search', 'Search it should answer (optional)'],
         ['page_url', 'Page on your site (optional)'], ['body', 'Draft text', 'textarea']], draft || {type: 'answer_article'});
@@ -199,25 +199,25 @@
       return {...d, ...(await kit.get(project, 'doc_draft_get', {kind: 'content', id: d.id})).draft};
     }
     function row(d, refresh) {
-      const facts = kit.details([['Type', d.label], ['Status', STATUS[d.status] || d.status],
-        ['Edited in', d.edited_in === 'google_docs' ? 'Google Docs' : null], ['Search', d.target_search],
-        ['Checks', d.checks ? checksText(d.checks) : null]]);
-      const own = kit.actions(kit.button('Edit', () => whole(d).then(full => editor(full, refresh), err => CB.toast(err.message, true))),
-        d.status !== 'approved' ? kit.button('Check and approve', async e => {
+      const line = [d.label, STATUS[d.status] || d.status, d.edited_in === 'google_docs' ? 'Edited in Google Docs' : '', d.target_search ? 'For the search “' + d.target_search + '”' : ''].filter(Boolean).join(' · ');
+      const own = [small('Edit', () => whole(d).then(full => editor(full, refresh), err => CB.toast(err.message, true))),
+        d.status !== 'approved' ? small('Check and approve', async e => {
           const b = e.currentTarget; b.disabled = true;
           try { await kit.write(project, 'content_draft_save', {id: d.id, status: 'approved', expected_revision: (await whole(d)).revision}); refresh(); }
           catch (err) { CB.toast(err.message, true); } finally { b.disabled = false; }
-        }) : null);
-      return kit.row(kit.heading(d.title), facts, own, buttons(project, 'content', d.id, d.google_doc, refresh));
+        }) : null].filter(Boolean);
+      return h('article', {class: 'todo-item'}, h('div', {class: 'todo-top'},
+        h('div', {class: 'todo-words'}, h('h3', {class: 'p-row-title', text: d.title}), h('p', {class: 'p-note', text: line}), d.checks ? h('p', {class: 'p-note', text: checksText(d.checks)}) : null),
+        h('div', {class: 'todo-go'}, own)), buttons(project, 'content', d.id, d.google_doc, refresh));
     }
-    kit.reader(box, () => kit.get(project, 'content_drafts_list'), (el, data, refresh) => {
-      el.appendChild(kit.button('New content draft', () => editor(null, refresh), true));
+    again = kit.reader(list, () => kit.get(project, 'content_drafts_list'), (el, data, refresh) => {
       if (data.left_out) el.appendChild(kit.note((data.left_out === 1 ? 'One draft' : data.left_out + ' drafts')
         + ' could not be read. It may not have been saved completely. Your other drafts are below.'));
       if (!data.drafts.length) el.appendChild(kit.note('No content drafts yet.'));
-      data.drafts.forEach(d => el.appendChild(row(d, refresh)));
+      else el.appendChild(P.rows(data.drafts, d => row(d, refresh)));
     });
-    return box;
+    return P.card({title: 'Content drafts', sub: 'Articles and page texts you are writing. Edit one in Google Docs, then bring the edits back.',
+      action: small('New content draft', () => editor(null, () => again()))}, list);
   }
 
   /* ---------- Connections card ---------- */

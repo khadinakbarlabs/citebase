@@ -84,6 +84,30 @@ def check_fields(page, base):
             fits_viewport(page)
 
 
+def check_activity(page, base):
+    """Every check shows its status, its start and how long it took without scrolling sideways."""
+    runs = [{"id": "actFixtureRun00001", "actId": "monitor", "status": "SUCCEEDED", "meta": {"origin": "API"},
+             "startedAt": "2026-12-20T09:00:00.000Z", "finishedAt": "2026-12-20T09:07:00.000Z"}]
+    def answer(route):
+        item = {"items": runs} if "actor-runs" in route.request.url else {"id": "monitor", "username": "khadinakbar",
+                "name": "ai-search-brand-monitor", "title": "AI Search Brand Monitor for brands, rivals and sources"}
+        route.fulfill(json={"data": item}, headers={"access-control-allow-origin": "*"})
+    sources = ("https://api.apify.com/v2/actor-runs?*", "https://api.apify.com/v2/acts/monitor")
+    for source in sources:
+        page.context.route(source, answer)
+    for width in (390, 320):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.goto(base + "/app/#/")
+        page.goto(base + "/app/#/activity")
+        took = page.get_by_text("took 7 min")
+        expect(took).to_be_visible()
+        box = took.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width, (width, box)
+        fits_viewport(page)
+    for source in sources:
+        page.context.unroute(source, answer)
+
+
 def check_connection(page, base):
     page.set_viewport_size({"width": 375, "height": 812})
     strip = page.get_by_text("No connection. Changes will not save until it is back.", exact=True)
@@ -150,6 +174,7 @@ def walk(page, base, call, ops):
     check_tour(page.context.browser, base)
     check_windows(page, base)
     check_fields(page, base)
+    check_activity(page, base)
     page.goto(base + "/app/#/p/zero/home")
     first = page.get_by_role("region", name="AI tools do not recommend you yet.")
     expect(first).to_be_visible()

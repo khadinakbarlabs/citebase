@@ -228,10 +228,8 @@
 .speed-verdict { display: inline-block; border-radius: var(--r-xs); padding: .05rem .4rem; font-size: var(--fs-sm); font-weight: 600; }
 .speed-verdict.muted { color: var(--muted); }
 .speed-fixes { margin: 0; padding-left: 1rem; font-size: var(--fs-md); }
-.speed-pages { margin: .2rem 0 .6rem; padding-left: 1.2rem; font-size: var(--fs-md); }
-.speed-import { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .8rem; }
-.speed-import input { min-width: 14rem; }
-.speed-import .note { flex-basis: 100%; margin: 0; }
+.speed-pages { margin: 0; padding-left: 16px; }
+.speed-now { display: grid; gap: 12px; justify-items: start; margin-top: 12px; }
 .drop-verdict { margin: 0 0 .7rem; font-weight: 600; }
 .drop-checks { display: grid; gap: .45rem; margin: 0 0 .9rem; padding-left: 1.2rem; font-size: var(--fs-md); }
 .drop-check b { display: block; }

@@ -109,13 +109,13 @@ def check_public_journey(page, base):
     expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
     expect(page.get_by_role("heading", name="Visibility snapshot")).to_have_count(0)
     page.locator("summary", has_text="Project tools").press("Enter")
-    page.get_by_role("button", name="Next steps", exact=True).click()
-    steps = page.get_by_role("dialog", name="Next steps")
-    # Next steps lists the café sample's own open to-dos (the menu fix is already done).
-    expect(steps.get_by_text("Pitch timeout.com for its brunch round-up", exact=True)).to_be_visible()
+    # The menu has one way to the work: the To-do page, with the café sample's own open to-dos (the menu fix is done).
+    expect(page.get_by_role("button", name="Next steps", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="To-do list", exact=True).click()
+    expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/home/todo")
+    steps = page.locator("#main")
+    expect(steps.locator("article[data-record-id]").get_by_text("Pitch timeout.com for its brunch round-up", exact=True)).to_be_visible()
     expect(steps).not_to_contain_text("payroll")
-    steps.press("Escape")
-    expect(steps).to_have_count(0)
 
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(base)
@@ -163,10 +163,13 @@ def check_public_journey(page, base):
     sections.get_by_role("link", name="Home").click()
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo")
-    focus = page.get_by_role("region", name="What to do next")
-    focus.get_by_label("Filter by priority").select_option("opportunity")
+    # A site problem opens at that problem, and the finding it came from keeps its own address.
+    problem = page.locator('article[data-idea="Image alt text"]')
+    problem.get_by_role("link", name="See the problem").click()
+    expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/site?problem=Image%20alt%20text")
+    expect(page.locator("#main").get_by_text("Some pictures have no description").first).to_be_in_viewport()
     finding_href = "#/p/acme-payroll/answers/evidence?record=sample%2Fsite%2FUnique%20title%20tags"
-    focus.locator(f'a[href="{finding_href}"]').click()
+    page.goto(base + "/app/?demo=1" + finding_href)
     expect(page).to_have_url(base + "/app/?demo=1" + finding_href)
     expect(selected.get_by_role("heading")).to_have_text("Several pages share the same title")
     expect(selected).to_have_attribute("data-record-id", "sample/site/Unique title tags")

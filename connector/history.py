@@ -25,6 +25,7 @@ import engine_report
 import fact_checks
 import insights
 import like_for_like
+import open_todos
 import rescore
 import same_business
 import saved_records
@@ -1107,7 +1108,7 @@ def snapshot_trend(data: dict) -> list[dict]:
                         "reputation_share": s["reputation_share"], "reputation_prompts": s["reputation_prompts"],
                         "metric_version": s["metric_version"], "older_metric": s["older_metric"],
                         "judged": s["judged"], "unjudged": s["unjudged"], "read_in_full": s["read_in_full"],
-                        "no_ai_answer": silent,
+                        "asked_times": s["min_repeats_checked"], "no_ai_answer": silent,
                         "since_last": like_for_like.since(rounds[earlier], rows, panel, (earlier, label)) if earlier else None,
                         "by_engine": _by_engine(rows, panel, label, sorted(context))})
     return out
@@ -1128,7 +1129,8 @@ def _by_engine(runs: list[dict], panel: dict, label: str, engines: list[str]) ->
 def question_view(data: dict, snaps: list[dict]) -> list[dict]:
     """Each test question in the latest round, with how many answers recommended the brand there and in the round
     before. Lets a page show which questions were won, lost or never won. `before` counts only the AI tools both rounds
-    asked, with the matching numbers of the latest round as now_answers and now_recommended."""
+    asked, with the matching numbers of the latest round as now_answers and now_recommended. `without_you` says which
+    tools name a rival there and not the brand."""
     if not snaps:
         return []
     latest = snaps[-1]["snapshot"]
@@ -1139,10 +1141,11 @@ def question_view(data: dict, snaps: list[dict]) -> list[dict]:
     old, new = ([r for r in rows if not cl.not_judged(r)] for rows in (old, new))
     before, again = ({q["prompt_id"]: q for q in insights.question_breakdown(rows, data["panel"], label)}
                      for rows, label in ((old, previous), (new, latest)))
+    missed = insights.without_you(data["runs"], data["panel"], data["meta"].get("brand"), latest)
     out = []
     for q in now[:MAX_QUESTION_VIEW]:
         prev, same = before.get(q["prompt_id"]), again.get(q["prompt_id"])
-        out.append({**q, "before": {"answers": prev["answers"], "recommended": prev["recommended"],
+        out.append({**q, "without_you": missed.get(q["prompt_id"]), "before": {"answers": prev["answers"], "recommended": prev["recommended"],
                                     "now_answers": same["answers"], "now_recommended": same["recommended"]}
                     if prev and same else None})
     return out
@@ -1175,11 +1178,15 @@ async def overview() -> dict:
     keys = await be.keys(stg.KEY_PREFIX)
     names = project_names(keys)
     metas = await asyncio.gather(*[be.get(stg.key(n, "meta")) for n in names])
-    projects = []
+    projects, read = [], {}
     for name, meta in zip(names, metas):
         try:
-            meta, _ = saved_records.meta(meta, name) if meta is not None else ({}, [])
-        except saved_records.Unreadable as err:  # it stays on the list under its own name, so it can be deleted
+            read[name] = None, saved_records.meta(meta, name)[0] if meta is not None else {}
+        except saved_records.Unreadable as err:
+            read[name] = err, {}
+    todos = await open_todos.counted(be, {name: meta for name, (err, meta) in read.items() if not err})
+    for name, (err, meta) in read.items():
+        if err:  # it stays on the list under its own name, so it can be deleted
             projects.append({"project": name, "site": None, "brand": None, "label": None, "rounds": 0, "updated": None,
                              "due": [], "imported_dataset_ids": [], "attributed_runs": {}, "last_round_saved": None,
                              "last_site_check": None, "health_score": None, "pages_checked": None, "open_todos": 0,
@@ -1200,7 +1207,7 @@ async def overview() -> dict:
                          "last_round_saved": max(rounds.values()) if any(rounds.values()) else None,
                          "last_site_check": last_audit.get("date"), "health_score": last_audit.get("health_score"),
                          "pages_checked": last_audit.get("pages_checked"),
-                         "open_todos": sum(1 for t in meta.get("todo") or [] if t.get("status") in ("open", "in_progress", "approved")),
+                         "open_todos": todos[name],
                          "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta),
                          "scheduled": stg.key(name, "schedule") in keys})  # its automatic checks are worth a question to Apify
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)
@@ -1242,7 +1249,8 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         if not isinstance(answer_review, dict):
             raise ValueError("Send answer_review with a snapshot and optional offset.")
         snapshot = stg.clean_part(answer_review.get("snapshot"))
-        review = await fact_checks.review_page(be, data, snapshot, answer_review.get("offset", 0))
+        review = await fact_checks.review_page(be, data, snapshot, answer_review.get("offset", 0),
+                                               answer_review.get("question"), answer_review.get("engine"))
     snaps = await shared_reads.trend(data, snapshot_trend)
     rounds = data["meta"]["snapshots"]
     latest_round = sorted(rounds, key=rounds.get)[-1] if rounds else None

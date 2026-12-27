@@ -56,7 +56,8 @@ test('a fold is one line that opens, and a field has its name above the box', ()
   const fold = P.fold('What stayed the same', 'Site health');
   assert.equal(fold.tag, 'details');
   assert.deepEqual([fold.children[0].tag, fold.children[0].textContent, fold.children[1].textContent], ['summary', 'What stayed the same', 'Site health']);
-  assert.equal(P.field('Compare with').tag, 'label');
+  const box = h('input', {}), field = P.field('Compare with', box);
+  assert.deepEqual([field.tag, field.children[0].textContent, field.children[1] === box, box.classList.contains('p-field')], ['label', 'Compare with', true, true]);
 });
 
 test('parts.css keeps to the text sizes, spaces and corners of the design', () => {

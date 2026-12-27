@@ -765,8 +765,8 @@ test('a check that fits in the account starts without another question, and a re
   });
   const {buttons,inputs}=checkDialog(env);
   env.cb.flows.aiCheck('coffee',{}); await turn();
-  assert.deepEqual(inputs.map(input=>input.type), inputs.map(()=>'checkbox'));
-  assert.equal(inputs.length, env.cb.ENGINES.length, 'the only ticks are the AI tools');
+  // The only choices are the AI tools and how often each question is asked. No tick asks to accept anything.
+  assert.deepEqual(inputs.map(input=>input.type).sort(), [...env.cb.ENGINES.map(()=>'checkbox'),'radio','radio']);
   await buttons.get('Start the AI check').click(); assert.equal(starts,1);
   assert.equal(JSON.parse(env.values.get('cb.pending') || '[]').length,0);
   assert.equal(jobs.record('coffee').job,null);

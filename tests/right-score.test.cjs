@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {El, all, h, settle} = require('./browser/_dom.cjs');
+const {todoPage, engine} = require('./browser/_todo_page.cjs');
 
 const APP = path.join(__dirname, '../site/app');
 const read = name => fs.readFileSync(path.join(APP, name), 'utf8');
@@ -31,37 +32,14 @@ const round = (name, share, more) => ({snapshot: name, saved_on: '2026-12-01', p
 
 /* ---------- bars ---------- */
 test('a bar beside a percentage fills that part of its track, on every page', () => {
-  const CB = load(['days.js', 'compare.js', 'proof.js', 'page-models.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'first-result.js', 'answers-page.js']);
+  const CB = load(['days.js', 'compare.js', 'proof.js', 'page-models.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'first-result.js', 'parts.js', 'answers-models.js', 'page-competitors.js']);
   assert.deepEqual([0, .005, .5, 1, 2].map(CB.compare.barWidth), ['0%', '1%', '50%', '100%', '100%']);
-  const table = CB.answersPage.rivalsBoard(rivals), older = CB.proof.leaderboard(rivals, pct, () => null);
-  for (const board of [table, older]) assert.deepEqual(cls(board, 'board-bar').map(n => n.style.width), ['57%', '50%', '0%']);
+  assert.deepEqual(cls(CB.competitorsPage.table(rivals), 'p-bar-fill').map(n => n.style.width), ['57%', '50%', '0%']);
   const first = CB.firstResult.panel(CB.firstResult.model({snapshots: [round('baseline', .3)], rivals}), {practice: true});
   assert.deepEqual(cls(first, 'fr-bar-fill').map(n => n.style.width), ['57%', '50%', '0%']);
   for (const file of fs.readdirSync(APP).filter(f => f.endsWith('.js'))) {
     assert.doesNotMatch(read(file), /share \/ (top|scale|max)\b/, file + ' draws a percentage against the biggest one');
   }
-});
-
-/* ---------- competitors ---------- */
-async function competitors(d) {
-  const body = h('div', {}), seen = [];
-  const CB = load(['days.js', 'compare.js', 'competitors.js'], {addBox: {guard: () => ({changed: () => false, saved() {}, discard() {}, stop() {}}), free() {}, unsure: () => false},
-    loadingView: () => ({stop() {}}), work: async () => null, safeUrl: x => x});
-  CB.competitorsUI.render(body, d, 'shop', {rivalsCard: got => { seen.push(got); return h('div', {class: 'ranking'}); }, gapCard: () => h('i', {}), aiCheck() {}});
-  await settle();
-  return {body, seen};
-}
-test('Competitors hands the whole project to its ranking, on one scale from 0 to 100 with the You marker', async () => {
-  const d = {rivals, snapshots: [round('baseline', .3)], brand: {competitors: ['Gusto', 'Deel']}}, {body, seen} = await competitors(d);
-  assert.equal(seen[0], d, 'the card needs the project, not only its rivals');
-  assert.equal(cls(body, 'cx-grid')[0].style['--you'], '0.5');
-  assert.deepEqual(cls(body, 'cx-bar-fill').map(n => n.style['--cx-w']), ['0.57', '0']);
-  assert.match(cls(body, 'cx-you-head')[0].textContent, /Named in AI answers.*You 50%/);
-});
-test('a rival named as often as you is level, not behind', async () => {
-  const same = {brands: [{name: 'Acme', you: true, share: .502}, {name: 'Gusto', share: .498}, {name: 'Deel', share: .1}]};
-  const {body} = await competitors({rivals: same, brand: {competitors: ['Gusto', 'Deel']}});
-  assert.deepEqual(cls(body, 'cx-lead').map(n => n.children[1].textContent), ['Level', 'You lead']);
 });
 
 /* ---------- what a number counts ---------- */
@@ -75,18 +53,8 @@ test('the share is said as a part of the answers, not as a number of questions',
 });
 test('Home and Competitors say named beside a named share', () => {
   assert.match(read('page-home.js'), /'How often AI names you and your rivals'/);
-  assert.match(read('competitors.js'), /stat\('AI names you'/);
+  assert.match(read('page-competitors.js'), /'How often each brand is named in answers to buying questions, from 0 to 100%\.'/);
 });
-test('the range under the big number is called likely, with one line on why, and named is never under recommended', () => {
-  const CB = load(['days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'page-models.js', 'answers-page.js']);
-  const card = (share, named) => CB.answersPage.leadCard({snapshots: [round('baseline', share, {rs_low: .16, rs_high: .44})],
-    rivals: {brands: [{name: 'Acme', you: true, share: named}, {name: 'Gusto', share: .2}]}}, {}, () => {}).node;
-  assert.equal(cls(card(.3, .5), 'c4-range')[0].textContent, 'Likely 16% to 44%');
-  assert.match(cls(card(.3, .5), 'c4-why')[0].textContent, /answer a little differently each time/);
-  assert.match(cls(card(.3, .5), 'c4-yard')[0].textContent, /^Named in 50%/);
-  assert.equal(cls(card(.67, .4), 'c4-yard').length, 0, 'recommended counts per question and named per answer: two sums that do not fit on one card');
-});
-
 /* ---------- one verdict ---------- */
 test('the first result never praises a place beside "AI tools do not recommend you yet"', () => {
   const {firstResult} = load(['days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'first-result.js']);
@@ -144,15 +112,12 @@ test('a table with fewer questions than the tracked list says so', () => {
 });
 
 /* ---------- to-dos ---------- */
-test('a to-do has one state: the next steps say the same one as its own row', async () => {
-  const body = h('div', {}), item = (id, more) => ({kind: 'action', record_id: id, title: 'Fix ' + id, reason: 'Why', next_step: 'Do it', priority: 'review', ...more});
-  const items = [item('a', {status: 'approved'}), item('b')];
-  const CB = load(['days.js', 'focus.js'], {clear: el => el.replaceChildren(), workUI: {actionState: s => ({approved: 'Approved'})[s]},
-    work: async () => ({items, total: 2, matched_total: 2, counts: {review: 2, overdue: 0, open: 0, opportunity: 0}, as_of: null})});
-  await CB.focusUI.mount(body, {}, 'shop'); await settle();
-  const states = all(body).filter(n => String(n.attrs.class || '').startsWith('focus-state'));
-  assert.deepEqual(states.map(n => n.textContent), ['Approved', 'Page change']);
-  assert.doesNotMatch(read('focus.js'), /Needs review/);
+test('a to-do has one state: its row says the same words as its own window', async () => {
+  const wording = {page_url: 'https://example.com/a', after_title: 'New'};
+  const page = await todoPage(engine([{id: 'a', title: 'Fix a', status: 'approved', ...wording}, {id: 'b', title: 'Fix b', ...wording}, {id: 'c', title: 'Fix c', status: 'in_progress'}, {id: 'd', title: 'Fix d', status: 'done'}]));
+  const tags = id => cls(page.row(id), 'p-tag').map(n => n.textContent);
+  assert.deepEqual(['a', 'b', 'c', 'd'].map(tags), [['Approved'], ['Needs your yes'], ['In progress'], ['Done']]);
+  assert.doesNotMatch(read('page-todo.js') + read('todo-row.js'), /Needs review/);
   assert.match(read('work.js'), /\['done','Done'\]/);
 });
 
@@ -175,6 +140,15 @@ test('the page says for how many questions Google showed an AI answer', () => {
   assert.equal(said({searches: 3, without: 3}), 'Google showed no AI answer for any of your 3 questions.');
   assert.equal(said({searches: 1, without: 1}), 'Google showed no AI answer for your question.');
   assert.equal(said(null), '');
+});
+
+test('the result says how often each question was asked, and nothing for a usual check', () => {
+  const CB = load(['days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'page-models.js']);
+  const said = n => CB.compare.askedText({asked_times: n});
+  assert.equal(said(3), 'Each question was asked 3 times. The likely range uses all answers.');
+  assert.deepEqual([said(1), said(null), said(undefined), CB.compare.askedText(null)], ['', '', '', '']);
+  const d = {snapshots: [{snapshot: 'a', saved_on: '2026-12-01', prompts: 20, engines: ['chatgpt'], recommendation_share: .5, asked_times: 3, by_engine: {}}]};
+  assert.match(CB.homeData.scores(d)[0].note, /Each question was asked 3 times/);
 });
 
 test('a report strip and the projects table follow the same rule', () => {

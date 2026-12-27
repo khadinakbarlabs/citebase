@@ -147,6 +147,7 @@
     }
     return {
       key, signature,
+      since: entry => entry.expires - receiptTtl,   // when this start was written down
       read() {
         verify();
         const pending = read(key);
@@ -183,6 +184,11 @@
     };
   }
 
+  // Whether this browser waits for a run it started, of any account. It says so without asking who is signed in.
+  function receiptOpen() {
+    try { return Object.keys(localStorage).some(key => /^cb\.research\.[0-9a-f]+$/.test(key)); } catch { return false; }
+  }
+
   // One unfinished project setup per account: public website facts and the person's corrections, never a sign-in key.
   // Kept under an opaque name, so the account is not written down. setup-draft.js decides what is in it and for how long.
   async function setupDraft(account) {
@@ -216,7 +222,7 @@
   const markOf = account => digest([account, 'place']);
 
   window.CitebaseSession = {
-    request, cookiesOff, start: endpoint + '?start', stored, store, researchReceipt, setupDraft, typed, forgetTyped, forgetTypedOfOthers, markOf,
+    request, cookiesOff, start: endpoint + '?start', stored, store, researchReceipt, receiptOpen, setupDraft, typed, forgetTyped, forgetTypedOfOthers, markOf,
     typedLeft: () => typedKeys().map(stored),
     onChange(listen) { listeners.add(listen); }
   };

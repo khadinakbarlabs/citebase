@@ -172,7 +172,7 @@
         text: (same ? 'Clicks held steady: ' : 'Clicks ' + way + percent(c.pct) + ', which is normal: ') + fmt(now.clicks) + ', against ' + fmt(prev.clicks) + ' in ' + period + '.' });
     } else {
       var page = part.full ? mainPage(model, c.diff) : null;
-      out.push({ tone: c.diff > 0 ? 'good' : 'bad', big: (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: 'clicks' + (page ? ', mostly from ' + pathOf(page.page) : ''), text: 'Clicks ' + (c.diff > 0 ? 'up ' : 'down ') + percent(c.pct) + ' vs ' + period +
+      out.push({ tone: c.diff > 0 ? 'good' : 'bad', big: (c.diff > 0 ? '▲ ' : '▼ ') + percent(c.pct), label: 'clicks on the whole site' + (page ? ', mostly from ' + pathOf(page.page) : ''), text: 'Clicks ' + (c.diff > 0 ? 'up ' : 'down ') + percent(c.pct) + ' vs ' + period +
         ' (' + fmt(prev.clicks) + ' → ' + fmt(now.clicks) + ')' + (page ? ', mostly from ' + pathOf(page.page) : '') + '.' });
     }
     var v = change(now.impressions, prev.impressions);

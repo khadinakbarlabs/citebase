@@ -1,0 +1,7 @@
+/* The window that takes a file, and the form that marks one sentence of an answer: they only place shared parts. */
+.up-box, .up-state { display: grid; gap: 16px; justify-items: start; }
+.up-state .p-rows-box { width: 100%; }
+.up-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.up-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.fc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.fc-slot { margin-top: 12px; }

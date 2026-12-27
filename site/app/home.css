@@ -1,9 +1,4 @@
 /* The 7-page project menu, section tabs, Reports and the account menu. Colours come from appearance.css tokens. */
-
-/* Saved AI answers: long links and words wrap on phones instead of widening the page. */
-.ans-list { grid-template-columns: minmax(0, 1fr); }
-.ans-card { overflow-wrap: anywhere; }
-
 /* ---------- small tabs inside a page ---------- */
 .section-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 1.1rem; padding: .25rem; width: fit-content; max-width: 100%;
   background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-pill); }
@@ -11,11 +6,6 @@
 .section-tabs a:hover { color: var(--ink); background: var(--card); }
 .section-tabs a[aria-current="page"] { background: var(--card); color: var(--brand); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
 .section-tabs a:focus-visible { outline:2px solid var(--solid); outline-offset: 2px; }
-
-.home-help { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 1px solid var(--line); background: var(--card-2); color: var(--ink-2);
-  font:600 var(--fs-sm)/1 var(--sans); cursor: pointer; }
-.home-help:hover, .home-help[aria-expanded="true"] { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
-.home-help:focus-visible { outline:2px solid var(--solid); outline-offset: 2px; }
 
 .jr-badge.hq { width: 32px; height: 32px; border-radius: var(--r-sm); font-size: var(--fs-xs); }
 

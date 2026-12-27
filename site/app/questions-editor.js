@@ -89,7 +89,7 @@
     var h = CB.h, slug = opts.slug, state = opts.state, busy = false, open = null, after = null;
     var note = h('p', { class: 'qe-note', role: 'status' }), top = h('div', { class: 'card-top qe-top' }), rest = h('div', { class: 'qe-rest' });
     // The boxes stay in the page while everything around them is drawn again: what is typed in them is never lost.
-    var boxes = CB.addBox.create({ key: slug + '/questions', maxlength: MAX_LENGTH, split: '\n', error: wordingError, known: known, summary: linesSummary, tell: tell,
+    var boxes = CB.addBox.create({ key: slug + '/questions', maxlength: MAX_LENGTH, quiet: opts.quiet, split: '\n', error: wordingError, known: known, summary: linesSummary, tell: tell,
       words: { one: 'New question', placeholder: 'Add a buyer question', add: 'Add question', several: 'Questions, one per line', perLine: 'One question per line', known: 'That question is already on the list.' },
       parse: function (text) { return parseLines(text, state.questions); }, room: function () { return room(state.questions); },
       add: function (lines, from) { save(chunks(lines.map(tidy), PER_SAVE).map(function (part) { return { add: part }; }), null, { from: from }); } });

@@ -42,7 +42,7 @@
     var word = !moved ? ['First check', 'none'] : change == null ? ['New check', 'none'] : !moved.clear ? ['No clear change', 'warn']
       : change > 0 ? ['Growing', 'good'] : ['Dropping', 'bad'];
     return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), word: word[0], tone: word[1], change: change, clear: !!(moved && moved.clear),
-      from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur)].filter(Boolean).join(' '),
+      from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur), C.askedText(cur)].filter(Boolean).join(' '),
       changeText: !moved ? 'First AI check, nothing to compare yet' : change == null ? 'Not compared with the last check'
         : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
       // The line joins only checks that asked the same AI tools and were counted the same way as the newest one, or it would move for that reason alone.
@@ -374,7 +374,7 @@
     var waiting = sources.waiting, n = waiting ? waiting.total : 0;
     if (n) {
       var first = waiting.groups[0].items[0];
-      return [{ id: 'yes', kind: 'idea', score: POINTS.waiting, title: n === 1 ? '1 thing needs your yes' : n + ' things need your yes', why: 'Nothing is sent or published until you click.', action: first.action }];
+      return [{ id: 'yes', kind: 'idea', score: POINTS.waiting, title: n === 1 ? '1 thing needs your yes' : n + ' things need your yes', why: 'Every email waits for your yes, unless you turn on autopilot.', action: first.action }];
     }
     if ((sources.missed || []).length || CB.setupCard.weekDone(sources).schedule) return [];
     return [{ id: 'again', kind: 'idea', score: POINTS.again, title: 'Keep a regular check schedule', why: 'A schedule checks again on its own, so changes show up here without you starting them.',

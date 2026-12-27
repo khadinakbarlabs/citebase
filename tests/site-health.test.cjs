@@ -23,7 +23,7 @@ function load(work) {
   const calls = [];
   const CB = {h:(tag, attrs, ...children) => new Node(tag, attrs || {}, children), safeUrl:u => u,
     work:async (slug, op, data) => { calls.push([slug, op, data]); return work(op, data); }, refresh() {},
-    flows:{copyBox:text => new Node('div', {text}, [])}};
+    day:d => 'Dec 15, 2026', speedCheck:() => new Node('div', {text:'Check page speed'}, [])};
   require('./browser/_retry.cjs').small(CB);
   vm.runInNewContext(fs.readFileSync('site/app/site-health.js', 'utf8'), {window:{CB}, URL});
   return {CB, calls};
@@ -37,27 +37,9 @@ test('speed card lists saved pages with scores, Core Web Vitals and fixes', asyn
   await tick();
   const all = texts(card).join(' | ');
   assert.deepEqual(calls[0].slice(0, 2), ['acme', 'speed_get']);
-  for (const want of ['/pricing', '41', 'Failed', '4.2 s', '900 ms', 'Reduce unused JavaScript']) assert.ok(all.includes(want), want);
+  for (const want of ['/pricing', '41', 'Failed', '4.2 s', '900 ms', 'Reduce unused JavaScript', 'Checked Dec 15, 2026', 'Check page speed']) assert.ok(all.includes(want), want);
 });
 
-test('speed card never starts a run itself: it only lists the pages when opened, and names no amounts', async () => {
-  const {CB, calls} = load(op => op === 'speed_get' ? {tested:0, pages:[]} :
-    {jobs:[{maxTotalChargeUsd:0.02, platform_usage_separate:true}], pages:['https://acme.io/'], next:''});
-  const card = CB.siteHealth.speed('acme');
-  await tick();
-  assert.deepEqual(calls.map(c => c[1]), ['speed_get']);
-  const find = node => node.tag === 'details' ? node : node.children.filter(c => c instanceof Node).map(find).find(Boolean);
-  const details = find(card);
-  details.open = true;
-  const status = details.children.find(c => c.tag === 'p');
-  status.replaceWith = (...nodes) => { details.shown = nodes; };
-  await details.listeners.toggle();
-  assert.deepEqual(calls.map(c => c[1]), ['speed_get', 'speed_plan']);
-  const shown = details.shown.map(texts).flat().join(' | ');
-  assert.match(shown, /Tests 1 page on mobile/);
-  assert.match(shown, /ask me before running it/);
-  assert.doesNotMatch(shown + texts(card).join(' '), /charge|cost|paid|spend|bill|usage|\$/i);
-});
 
 test('drop card shows the verdict, each check and what to do', async () => {
   const {CB} = load(() => ({verdict:'Most likely the season.', checks:[{check:'Is it the season?', status:'ok',

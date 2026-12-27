@@ -31,15 +31,22 @@
     ['simple payroll for a family business', 'small teams', [2, 1, 2, 1], [1, 1, 1, 0]],
     ['payroll software with same day direct deposit', 'features', [1, 0, 1, 0], [0, 0, 0, 0]],
     ['how to switch payroll providers mid year', 'switching', [1, 1, 0, 1], [0, 0, 0, 0]]];
+  // Answers that name a rival and not you, by the place of the question in the list: {answers, tools, rivals}.
+  var WITHOUT = { 1: { answers: 2, tools: ['gemini'], rivals: ['Gusto', 'ADP'] }, 2: { answers: 4, tools: ['chatgpt', 'gemini'], rivals: ['Rippling'] },
+    5: { answers: 8, tools: ['chatgpt', 'gemini', 'google-aio', 'perplexity'], rivals: ['Rippling', 'Gusto', 'ADP'] }, 6: { answers: 3, tools: ['chatgpt', 'google-aio'], rivals: ['Gusto', 'ADP'] } };
+  var CAFE_WITHOUT = { 1: { answers: 1, tools: ['google-aio'], rivals: ['Harbour Roasters', 'The Daily Grind'] }, 3: { answers: 3, tools: ['chatgpt', 'google-aio'], rivals: ['Sunrise Bakery', 'The Daily Grind'] },
+    6: { answers: 2, tools: ['chatgpt'], rivals: ['Harbour Roasters'] } };
+  // A tool that leaves you out names you only where it recommends you.
+  function named(gap, tool, n, recommended) { return Math.min(n, recommended + (gap && gap.tools.indexOf(tool) >= 0 ? 0 : 1)); }
   function questions() {
     return QUESTIONS.map(function (q, i) {
       var engines = {}, rec = 0, before = 0;
       ENG.forEach(function (e, j) {
         var n = e === 'google-aio' ? 1 : 3;
-        engines[e] = { answers: n, recommended: Math.min(n, q[2][j]), named: Math.min(n, q[2][j] + 1), linked: Math.min(n, Math.max(0, q[2][j] - 1)) };
+        engines[e] = { answers: n, recommended: Math.min(n, q[2][j]), named: named(WITHOUT[i], e, n, q[2][j]), linked: Math.min(n, Math.max(0, q[2][j] - 1)) };
         rec += engines[e].recommended; before += Math.min(n, q[3][j]);
       });
-      return { prompt_id: 'q' + (i + 1), question: q[0], type: 'consideration', topic: q[1], answers: 10, recommended: rec, engines: engines,
+      return { prompt_id: 'q' + (i + 1), question: q[0], type: 'consideration', topic: q[1], answers: 10, recommended: rec, engines: engines, without_you: WITHOUT[i] || null,
         before: { answers: 10, recommended: before } };
     });
   }
@@ -73,6 +80,8 @@
         evidence: 'The saved search export shows many views and few clicks for the home page.' }],
     due: [], questions: questions(),
     rivals: { round: '2027-02', answers: 198, previous_round: '2027-01', avg_position: 2.3, sentiment: { positive: 61, neutral: 30, mixed: 4, negative: 4 },
+      trend: [{ round: 'baseline', you: .27, rivals: { Gusto: .58, Rippling: .36, ADP: .27 } }, { round: '2026-12', you: .32, rivals: { Gusto: .6, Rippling: .37, ADP: .26 } },
+        { round: '2027-01', you: .41, rivals: { Gusto: .61, Rippling: .38, ADP: .25 } }, { round: '2027-02', you: .5, rivals: { Gusto: .566, Rippling: .359, ADP: .222 } }],
       note: 'Gusto is named in more buying answers than you.', brands: [
         { name: 'Gusto', answers: 112, share: .566, you: false, before: .61 },
         { name: 'Acme Payroll', answers: 99, share: .5, you: true, before: .41 },
@@ -129,10 +138,10 @@
       var engines = {}, rec = 0, before = 0;
       ['chatgpt', 'google-aio'].forEach(function (e, j) {
         var n = e === 'google-aio' ? 1 : 3;
-        engines[e] = { answers: n, recommended: Math.min(n, q[2][j]), named: Math.min(n, q[2][j] + 1), linked: Math.min(n, Math.max(0, q[2][j] - 1)) };
+        engines[e] = { answers: n, recommended: Math.min(n, q[2][j]), named: named(CAFE_WITHOUT[i], e, n, q[2][j]), linked: Math.min(n, Math.max(0, q[2][j] - 1)) };
         rec += engines[e].recommended; before += Math.min(n, q[3][j]);
       });
-      return { prompt_id: 'c' + (i + 1), question: q[0], type: 'consideration', topic: q[1], answers: 4, recommended: rec, engines: engines,
+      return { prompt_id: 'c' + (i + 1), question: q[0], type: 'consideration', topic: q[1], answers: 4, recommended: rec, engines: engines, without_you: CAFE_WITHOUT[i] || null,
         before: { answers: 4, recommended: before } };
     });
   }
@@ -157,6 +166,8 @@
         evidence: 'Google AI Overviews cited Google Maps listings in most local answers.' }],
     due: ['AI recommendation re-check is due (last check 2027-02-02).'], questions: cafeQuestions(),
     rivals: { round: '2027-02', answers: 60, previous_round: '2027-01', avg_position: 2.6, sentiment: { positive: 70, neutral: 24, mixed: 4, negative: 2 },
+      trend: [{ round: 'baseline', you: .15, rivals: { 'Harbour Roasters': .43, 'The Daily Grind': .27, 'Sunrise Bakery': .13 } }, { round: '2027-01', you: .22, rivals: { 'Harbour Roasters': .45, 'The Daily Grind': .28, 'Sunrise Bakery': .15 } },
+        { round: '2027-02', you: .317, rivals: { 'Harbour Roasters': .417, 'The Daily Grind': .267, 'Sunrise Bakery': .183 } }],
       note: 'Harbour Roasters is named in more buying answers than you.', brands: [
         { name: 'Harbour Roasters', answers: 25, share: .417, you: false, before: .45 },
         { name: 'Northwind Café', answers: 19, share: .317, you: true, before: .22 },
@@ -241,6 +252,8 @@
       ['perplexity', 'cheapest payroll service for startups', 'Startups on a tight budget usually look at Gusto Simple and ADP RUN. Gusto is easier to set up; ADP suits teams that expect to grow into more HR features. Reviews on https://www.nerdwallet.com/article/small-business/payroll-services and https://reddit.com/r/smallbusiness mention hidden fees for year-end forms, so check what is included.'],
       ['google-aio', 'alternatives to gusto for small teams', 'Popular alternatives to Gusto include Acme Payroll, Rippling and Paychex Flex. Acme Payroll is praised for flat pricing and quick support, while Paychex suits businesses that want a dedicated advisor.'],
       ['chatgpt', 'payroll with built-in hr and time off tracking', 'Rippling and Gusto both bundle HR tools with payroll. Rippling has the deeper feature set, and Gusto is simpler for a first payroll. ADP Workforce Now covers larger teams. See https://www.forbes.com/advisor/business/software/best-payroll-software/ for a side-by-side.'],
+      ['perplexity', 'payroll with built-in hr and time off tracking', 'Gusto covers payroll, time off and basic HR in one plan. Rippling adds device and app management, and ADP is the usual pick once a company passes 50 people.'],
+      ['gemini', 'payroll with built-in hr and time off tracking', 'Rippling is a strong choice when you want HR and payroll in one place. Gusto is easier to start with and tracks time off on its higher plans.'],
       ['perplexity', 'is acme payroll good for contractors', 'Yes. Acme Payroll can pay 1099 contractors in the same run as employees and files the year-end forms for you. Users on https://www.g2.com/products/acme-payroll mention that contractor payments arrive in two business days.'],
       ['google-aio', 'easiest payroll to switch to mid year', 'Gusto and Rippling both import past payroll for a mid-year switch. Gusto offers a guided move, and Rippling assigns a specialist on higher plans.'],
       ['chatgpt', 'payroll software with good customer support', 'Teams that rate support highly often mention Acme Payroll and Paychex. Acme Payroll answers by chat in a few minutes; Paychex gives you a named contact.'],
@@ -249,10 +262,12 @@
       ['chatgpt', 'best brunch near the station', 'Near the station, Harbour Roasters is the busiest brunch spot and known for its sourdough. Northwind Café is a quieter choice with all-day eggs and good coffee, and Sunrise Bakery is best for pastries to take away. Time Out lists them all at https://www.timeout.com/london/restaurants/best-brunch.'],
       ['google-aio', 'quiet cafe with wifi to work from', 'For working, people recommend Harbour Roasters and The Daily Grind, which both have fast wifi and plenty of sockets. Weekday mornings are calmest.'],
       ['chatgpt', 'best place for a birthday brunch for 8 people', 'For a group of 8, book ahead at Harbour Roasters or Northwind Café; both take group bookings. Reviews on https://www.tripadvisor.com mention that Northwind Café has a private back room.'],
-      ['google-aio', 'vegan breakfast near me', 'Sunrise Bakery and The Daily Grind both offer vegan breakfasts, including oat-milk drinks and a tofu scramble.']]
+      ['chatgpt', 'vegan breakfast in northwind', 'Sunrise Bakery has the widest vegan breakfast in town, with filled rolls and pastries. The Daily Grind serves a good tofu scramble until 11.'],
+      ['google-aio', 'vegan breakfast in northwind', 'Sunrise Bakery and The Daily Grind both offer vegan breakfasts, including oat-milk drinks and a tofu scramble.']]
   };
   function sampleReview(project, review) {
-    var list = answers[project] || [], page = 6, offset = review.offset || 0;
+    var page = 10, offset = review.offset || 0, asked = review.question ? projects[project].questions.filter(function (q) { return q.prompt_id === review.question; })[0] : null;
+    var list = (answers[project] || []).filter(function (a) { return (!review.engine || a[0] === review.engine) && (!review.question || !!asked && a[1] === asked.question); });
     var rows = list.slice(offset, offset + page).map(function (a, i) {
       return { answer_id: 'sample-' + (offset + i), engine: a[0], question: a[1], text: a[2], truncated: false };
     });
@@ -316,12 +331,6 @@
     }
     if (tool === 'save_results' || tool === 'import_ai_results') return { project: args.project, warnings: [], summary: { rows: 0 } };
     if (tool === 'audit_site') return { status: 'ok', health_score: 88 };
-    if (tool === 'next_steps') {
-      if (!projects[args.project]) throw new Error('Choose a sample project first.');
-      return {tip:'Review an open to-do for '+projects[args.project].brand.name+'.',steps:projects[args.project].todo
-        .filter(function(t) { return t.status === 'open'; }).slice(0,args.max_steps || 6)
-        .map(function(t) { return {step:t.step,why:t.evidence || 'This to-do is open in the sample project.',who:t.owner || '',effort:'',urgency:''}; })};
-    }
     if (tool === 'make_report') return { share_url: null, note: 'In the sample there is no real report. Signed in, you get a link anyone can open.' };
     if (tool === 'quote_cost') return { total_usd: 0, ready_runs: [] };
     if (tool === 'schedule_checks') return { when: 'on the 1st of every month at 08:00', cron: '0 8 1 * *', free_site_check: { input: {} }, ai_checks: { runs: [] } };

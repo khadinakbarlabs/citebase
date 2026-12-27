@@ -106,7 +106,7 @@
 .act-imp[data-state="imported"]{color:var(--good)}
 .act-imp .ic{width:12px;height:12px}
 a.ext .ic{width:14px;height:14px;vertical-align:-2px}
-
+@media (max-width:768px){.scroll.act-table tr{padding:12px 0;border-top:1px solid var(--line)}.scroll.act-table td{height:auto;padding:0;border:0}}
 /* Automatic checks: one glance line; the full details sit under "Details". */
 .sched-glance{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .9rem;margin:.2rem 0 .6rem;font-size:var(--fs-md);color:var(--ink-2)}
 .sched-state{display:inline-flex;align-items:center;gap:.4rem;font-weight:600;color:var(--ink)}

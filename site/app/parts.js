@@ -70,6 +70,11 @@
 
   function tag(text, tone) { return h('span', { class: 'p-tag' + (tone ? ' is-' + tone : ''), text: text }); }
 
+  // Something people may open: one line, and the rest below it.
+  function fold(title) { return h('details', { class: 'p-fold' }, h('summary', { text: title }), h('div', { class: 'p-fold-body' }, Array.prototype.slice.call(arguments, 1))); }
+  // A box to type or choose in, with its name above it.
+  function field(label, control) { control.classList.add('p-field'); return h('label', { class: 'p-label' }, h('span', { text: label }), control); }
+
   // The first rows, then "Show all 60". draw(item, index) gives the content of one row.
   function rows(items, draw, opts) {
     opts = opts || {};
@@ -85,11 +90,6 @@
     }
     return box;
   }
-
-  // Something people may open: one line, and the rest below it.
-  function fold(title) { return h('details', { class: 'p-fold' }, h('summary', { text: title }), h('div', { class: 'p-fold-body' }, Array.prototype.slice.call(arguments, 1))); }
-  // A box to type or choose in, with its name above it.
-  function field(label, control) { return h('label', { class: 'p-field' }, h('span', { text: label }), control); }
 
   // The one next step of a page. step: {title, why, proof: [[label, text or node]], action (a main button), more (a text button)}.
   function step(step, opts) {

@@ -182,7 +182,7 @@ def check_damaged(page, base, call, shot, width):
     assert not [k for k in dashboard.in_engine(listed("p.broken.")) if k], "the damaged project left records behind"
 
     page.goto(base + "/app/#/p/calm/todo")
-    drafts = page.locator(".work-card, .card").filter(has=page.get_by_role("heading", name="Content drafts", exact=True)).last
+    drafts = page.get_by_role("region", name="Content drafts", exact=True)
     expect(drafts).to_contain_text("One draft could not be read.", timeout=15000)
     expect(page.locator(".livebox").filter(has_text="Some saved results cannot be read")).to_contain_text("AI check baseline")
     shot("g2-damaged-records", True)
@@ -356,7 +356,7 @@ def check_drafts(page, base, call, shot, width):
     shot("r2-new-draft")
     window.get_by_role("button", name="Save draft").click()
     expect(window).to_have_count(0)
-    row = page.locator("article.work-row", has=page.get_by_role("heading", name=title))
+    row = page.locator("article.todo-item", has=page.get_by_role("heading", name=title))
     expect(row).to_be_visible()
     row.get_by_role("button", name="Edit", exact=True).click()
     window = page.get_by_role("dialog", name="Edit content draft")
@@ -445,7 +445,7 @@ def check_webflow(page, base, call, shot, width):
         "title": f"Clearer pricing title {width}", "page_url": PAGE, "after_title": fix["after_title"], "status": "approved"}})
     page.goto(base + "/app/#/p/desk/home/todo")
     page.reload()
-    row = page.locator("article.work-row", has=page.get_by_role("heading", name=f"Clearer pricing title {width}"))
+    row = page.locator("article.todo-item", has=page.get_by_role("heading", name=f"Clearer pricing title {width}"))
     row.get_by_role("button", name="Send to Webflow").dblclick()
     ask = page.get_by_role("dialog", name="Change this page in Webflow?")
     expect(ask).to_contain_text(fix["after_title"])

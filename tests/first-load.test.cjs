@@ -235,9 +235,9 @@ test('somebody who was never signed in here starts without the menu, everybody e
 
 test('a page whose scripts all stay away ends in a sentence and a button', () => {
   assert.match(read('index.html'), /<main id="main"[^>]*><div class="load-lost"><h2>The dashboard did not load<\/h2><p>[^<]+<\/p><a class="btn" href="">Reload<\/a>/);
-  assert.match(read('parts.css'), /\.load-lost \{[^}]*animation: load-lost 1ms 15s backwards !important/); // also with less motion
+  assert.match(read('feedback.css'), /\.load-lost \{[^}]*animation: load-lost 1ms 15s backwards !important/); // also with less motion
   assert.ok(bootLab().root.has('booted'));
-  assert.match(read('parts.css'), /\.booted \.load-lost \{ display: none; \}/);
+  assert.match(read('feedback.css'), /\.booted \.load-lost \{ display: none; \}/);
 });
 
 test('boot.js is tiny and needs nothing of the dashboard', () => {

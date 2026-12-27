@@ -53,7 +53,7 @@
     var unread = v.missed.length ? h('div', { class: 'home-row', role: 'alert' }, line(HQ.unreadText(v.missed)), tryAgain(v, !q.total && !v.next)) : null;
     if (q.total) {
       var items = q.groups.reduce(function (all, g) { return all.concat(g.items); }, []);
-      return P.card({ title: 'Needs your yes (' + (few ? 'at least ' : '') + q.total + ')', sub: 'Nothing is sent or published until you click.' }, unread,
+      return P.card({ title: 'Needs your yes (' + (few ? 'at least ' : '') + q.total + ')', sub: 'Every email waits for your yes, unless you turn on autopilot.' }, unread,
         P.rows(items, function (item) { return yesRow(item, v.slug); }, { first: items.length === SHOWN.yes + 1 ? items.length : SHOWN.yes }), v.google ? h('p', { class: 'p-note', text: v.google }) : null);
     }
     var setup = CB.setupCard.state(v.d, CB.hasProjectWork), kind = HQ.emptyState(v.d, setup, v);

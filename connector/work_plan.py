@@ -19,7 +19,7 @@ import work_research
 
 GUIDELINES = {
     "on_page": [
-        "Put the page's main search words at the start of the title, the address, the H1 and the first sentence.",
+        "Put the page's main search words at the start of the title, the address, the main heading and the first sentence.",
         "Write a short description for the home page and the pages that sell; other pages do not need one.",
         "Answer each tracked buyer question on a real page, with prices, limits and named sources an assistant can quote.",
         "Add a visible author and updated date to long pages, and valid structured data that matches the page.",
@@ -43,10 +43,10 @@ PRIORITY = {"fail": "high", "warn": "medium"}
 
 
 def _item(slug, bucket, title, why, how, *, source, observed_on=None, pages=None, url=None, priority="medium",
-          next_step=None, ident=None):
-    return {"id": ident or work_insights._id(slug, "plan", bucket, title, *(pages or [])), "title": title, "why": why,
+          next_step=None, ident=None, **same_job):
+    return {"id": ident or work_insights.plan_id(slug, bucket, title, *(pages or [])), "title": title, "why": why,
             "how": how, "source": source, "observed_on": observed_on, "pages": pages or [], "evidence_url": url,
-            "priority": priority, "next_step": next_step}
+            "priority": priority, "next_step": next_step, **same_job}
 
 
 def _audit_items(slug, audit):
@@ -75,20 +75,22 @@ def _answer_items(slug, data, label):
         url, observed = proofs["off_page", site["site"]]
         count = site["answers_for_rivals_without_you"]
         off_page.append(_item(
-            slug, "off_page", "Get included on " + site["site"],
+            slug, "off_page", work_insights.job_title("off_page", site["site"]),
             f"AI answers cited this site {count} time{'s' if count != 1 else ''} for competitors but not for you.",
             "Open the cited article, confirm it fits your product, find the author or editor, then review a short pitch.",
             source="Cited domains", observed_on=observed, url=url, priority="high" if count >= 3 else "medium",
-            next_step="citation_contact"))
+            next_step="citation_contact", site=site["site"],
+            finding_id=work_insights._id(slug, "off_page", "Review coverage on " + site["site"], None, None)))
     for q in insights.question_breakdown(data["runs"], data["panel"], label):
         judged = q["answers"] - q["unjudged"]
         if q["type"] in insights.BUYING and judged and not q["recommended"]:
             url, observed = proofs["answers", q["prompt_id"]]
             on_page.append(_item(
-                slug, "on_page", "Answer: " + q["question"],
+                slug, "on_page", work_insights.job_title("answers", q["question"]),
                 f"No assistant recommended you in {judged} saved answer{'s' if judged != 1 else ''}.",
                 "Point one page at this question. State who it is for, prices and limits, with sources an assistant can cite.",
-                source="AI answers", observed_on=observed, url=url, priority="medium", next_step="action_save"))
+                source="AI answers", observed_on=observed, url=url, priority="medium", next_step="action_save",
+                prompt_id=q["prompt_id"], finding_id=work_insights._id(slug, "answers", "Review a buyer question", None, q["question"])))
     return on_page, off_page
 
 
@@ -123,12 +125,13 @@ def build(slug, data, demand, gsc=None, index=None, rollout=None):
         plan["off_page"].extend(off_page)
     for gap in (demand or {}).get("gaps", [])[:10]:
         plan["on_page"].append(_item(
-            slug, "on_page", "Improve the result for “" + gap["query"] + "”",
-            f"{int(gap['impressions'])} Google impressions but few clicks.",
+            slug, "on_page", work_insights.job_title("search", gap["query"]),
+            f"Shown {int(gap['impressions']):,} times in Google, with few clicks.",
             ("Add these exact words to the opening lines or a heading of the page that ranks for it, or build a "
-             "page for it if that page is about something else. Change the title, H1 and first lines together, "
+             "page for it if that page is about something else. Change the title, the main heading and the first lines together, "
              "never the title alone."),
-            source="Search Console", observed_on=demand.get("date"), priority="medium", next_step="action_save"))
+            source="Search Console", observed_on=demand.get("date"), priority="medium", next_step="action_save",
+            finding_id=work_insights._id(slug, "search", "Review a low-click search", None, gap["query"])))
     brand = data["meta"].get("brand") or {}
     site = brand.get("site") or brand.get("domain") or ""
     kmap = keyword_map.build((gsc or {}).get("page_queries") or [], data["panel"], set(insights.BUYING),
@@ -144,7 +147,7 @@ def build(slug, data, demand, gsc=None, index=None, rollout=None):
     for row in kmap["to_build"][:10]:
         plan["on_page"].append(_item(
             slug, "on_page", "Build a page for “" + row["term"] + "”", row["why"],
-            "One page for this search, with the words at the start of the title, address, H1 and first sentence, "
+            "One page for this search, with the words at the start of the title, address, main heading and first sentence, "
             "and the facts a buyer needs (who it is for, price, limits).",
             source="Tracked questions", priority="high" if _buying(row["term"]) else "medium",
             next_step="action_save"))

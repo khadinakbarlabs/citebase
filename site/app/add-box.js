@@ -22,7 +22,7 @@
   function create(opts) {
     var h = CB.h, isOpen = false;
     var one = h('input', { type: 'text', class: 'qe-new', maxlength: String(opts.maxlength), 'aria-label': opts.words.one });
-    var add = h('button', { type: 'button', class: 'btn small', text: 'Add', 'aria-label': opts.words.add, onclick: addOne });
+    var add = h('button', { type: 'button', class: 'btn small' + (opts.quiet ? ' ghost' : ''), text: 'Add', 'aria-label': opts.words.add, onclick: addOne });
     var several = h('button', { type: 'button', class: 'btn small ghost qe-several', text: 'Paste several', 'aria-expanded': 'false',
       onclick: function () { show(!isOpen); (isOpen ? area : several).focus(); } });
     var area = h('textarea', { rows: '4', 'aria-label': opts.words.several, placeholder: opts.words.perLine });

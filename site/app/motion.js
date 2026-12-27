@@ -9,7 +9,7 @@
   var COUNT_MS = 700;
   var SETTLE_MS = 40;
   var MIN_VALUE = 2;
-  var TARGETS = '.home-big, .pc-big, .board-val, .home-bar-val, .home-eng-val, .c4-bar-val';
+  var TARGETS = '.home-big, .pc-big, .home-bar-val, .home-eng-val';
   var counted = new WeakSet();
 
   // Animates the first whole number in the element's own text and always ends on the exact original text.
