@@ -43,3 +43,12 @@ test('the sentence about the to-dos', () => {
   assert.equal(J.sentence([{status: 'open', due_date: '2026-12-26'}], '2026-12-27'), 'You have 1 open to-do, 1 is late.');
   assert.equal(J.sentence([{status: 'open', due_date: '2026-12-27'}, {}], '2026-12-27'), 'You have 2 open to-dos.');
 });
+
+test('two saved to-dos with the same words are two to-dos, and each still covers its idea', () => {
+  const jobs = [job('1', 'todo', 50, {title: 'Fix the title'}), job('2', 'todo', 49, {title: 'Fix the title'}), job('2', 'todo', 49, {title: 'Fix the title'}), job('i', 'idea', 90, {title: 'fix the title.'})];
+  assert.deepEqual(plain(J.once(jobs).map(j => j.id)), ['1', '2']);
+});
+
+test('a to-do saved from the page of a question takes the place of the idea about that question', () => {
+  assert.deepEqual(plain(J.once([job('i', 'idea', 90, {prompt: 'q1'}), job('t', 'todo', 5, {finding: 'question/q1'}), job('k', 'idea', 9, {prompt: 'q2'})]).map(j => j.id)), ['t', 'k']);
+});

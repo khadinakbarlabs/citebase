@@ -41,7 +41,7 @@
     var moved = C.since(d.snapshots), change = moved ? moved.change : null;
     var word = !moved ? ['First check', 'none'] : change == null ? ['New check', 'none'] : !moved.clear ? ['No clear change', 'warn']
       : change > 0 ? ['Growing', 'good'] : ['Dropping', 'bad'];
-    return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), word: word[0], tone: word[1], change: change, clear: !!(moved && moved.clear),
+    return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), share: cur.recommendation_share, had: C.everRecommended(d.snapshots), word: word[0], tone: word[1], change: change, clear: !!(moved && moved.clear),
       from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur), C.askedText(cur)].filter(Boolean).join(' '),
       changeText: !moved ? 'First AI check, nothing to compare yet' : change == null ? 'Not compared with the last check'
         : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
@@ -73,13 +73,7 @@
       trend: trend.length > 1 ? trend : [], max: Math.max(1, rows.length), date: ranks.saved_on,
       help: 'How many of your ' + plural(rows.length, 'tracked search', 'tracked searches') + ' show you on the first page of Google.' });
   }
-  // The newest check could not read the site: {title, next, date}. The service keeps that note apart (site_unread), so the last
-  // check that did read it stays. null: the site was read.
-  function unreadSite(d) {
-    if (!CB.siteFindings) return null;
-    var note = d.site_unread ? Object.assign({ status: 'unreadable' }, d.site_unread) : d.latest_audit, said = CB.siteFindings.unreadable(note);
-    return said && Object.assign({ date: note.date }, said);
-  }
+  function unreadSite(d) { return CB.siteFindings ? CB.siteFindings.unread(d) : null; }
   function siteScore(d) {
     var audits = (d.audits || []).filter(function (a) { return finite(a.health_score); }), cur = last(audits);
     var base = { key: 'site', label: 'Site health', unit: '/100' };
@@ -117,12 +111,12 @@
     if (days.every(function (x) { return x[1] === days[0][1]; })) return 'Last check ' + CB.day(days[0][1]);
     return days.filter(function (x, i) { return i === 0 || x[0] === 'AI check'; }).map(function (x, i) { return (i ? 'last ' : 'Last ') + x[0] + ' ' + CB.day(x[1]); }).join(' · ');
   }
-  function pct(v) { return Math.round(v * 100); }
+  function pct(v) { return CB.compare.point(v); }
   // Who AI names most, and where you stand. '' when there is nobody to compare with.
   function namedSentence(d) {
     var brands = ranking(d), you = brands.find(function (b) { return b.you; }), others = brands.filter(function (b) { return !b.you; }), top = others[0];
     if (!top || !pct(brands[0].share)) return '';
-    var theirs = pct(top.share), mine = you ? pct(you.share) : -1, in_ = function (n) { return ', in ' + n + '%'; };
+    var theirs = pct(top.share), mine = you ? pct(you.share) : -1, in_ = function (n) { return ', in ' + CB.compare.pointWords(n); };
     if (mine > theirs) return 'You are named most' + in_(mine) + ' of answers. ' + (theirs ? top.name + ' is next' + in_(theirs) + '.' : '');
     var level = others.filter(function (b) { return pct(b.share) === theirs; }).length;
     if (mine === theirs) return 'You and ' + (level === 1 ? top.name : level + ' rivals') + ' are named most' + in_(theirs) + ' of answers.';
@@ -137,8 +131,8 @@
   }
   function aiSentence(ai) {
     var by = ai.clear && ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') + ' since the check before' : '';
-    if (ai.value) return 'AI tools recommend you in ' + ai.value + '% of their answers to buying questions' + by + '.';
-    return by ? 'AI tools do not recommend you in any of their answers to buying questions now' + by + '.' : 'AI tools do not recommend you in any of their answers to buying questions yet.';
+    if (ai.share > 0) return 'AI tools recommend you in ' + CB.compare.shareWords(ai.share) + ' of their answers to buying questions' + by + '.';
+    return by ? 'AI tools do not recommend you in any of their answers to buying questions now' + by + '.' : 'AI tools do not recommend you in any of their answers to buying questions ' + (ai.had ? 'any more.' : 'yet.');
   }
   /* The verdict: how am I doing, in one to three short sentences. The first is about AI, the next about what matters most now:
      a big fall, a site nobody can read, stopped checks, or else who AI names most.
@@ -187,7 +181,7 @@
   function tiles(d, seen) {
     seen = seen || {};
     var list = scores(d), ai = list[0], google = list[1], site = list[2], none = '–';
-    var out = [{ key: 'ai', label: ai.label, section: 'answers', value: ai.has ? ai.value + '%' : ai.none || none, of: ai.has ? 'of answers' : '',
+    var out = [{ key: 'ai', label: ai.label, section: 'answers', value: ai.has ? (pct(ai.share) === 0.5 ? '<1' : ai.value) + '%' : ai.none || none, of: ai.has ? 'of answers' : '',
       move: ai.has && (ai.change != null || ai.word === 'First check') ? { by: ai.change, clear: ai.clear } : null,
       note: ai.has ? ai.word === 'New check' ? 'Not compared with the check before' : '' : ai.none ? 'The wording could not be judged' : seen.checking ? 'Your first AI check is running' : 'Shows after your first AI check' }];
     var turned = [google.gained ? google.gained + ' new' : '', google.lost ? google.lost + ' lost' : ''].filter(Boolean).join(', ');
@@ -350,7 +344,7 @@
   function focusJobs(sources) {
     return focusRows(sources).map(function (x, i) {
       var mine = x.kind === 'action';
-      return { id: 'focus-' + x.record_id, record: x.record_id, finding: x.finding_id, check: x.check, kind: mine ? 'todo' : 'idea', score: POINTS[FOCUS[x.priority]] - i * 0.01,
+      return { id: 'focus-' + x.record_id, record: x.record_id, finding: x.finding_id, check: x.check, prompt: x.prompt_id, kind: mine ? 'todo' : 'idea', score: POINTS[FOCUS[x.priority]] - i * 0.01,
         title: x.title, why: CB.days.spoken(x.reason || x.next_step), proof: proofOf(x),
         action: mine ? Object.assign({ label: 'Open to-do' }, toRecord('todo', x.record_id))
           : x.check ? { label: 'See the fix', section: 'site', query: 'problem=' + encodeURIComponent(x.check) }
@@ -363,32 +357,36 @@
       return { id: 'todo-' + i, kind: 'todo', score: POINTS.open - i * 0.01, title: t.step, why: t.evidence || '', action: { label: 'Open to-do', section: 'todo' } };
     });
   }
-  function dueJobs(d) {
-    return (d.due || []).slice(0, 1).map(function (message) {
-      var ai = /\bAI\b|recommend/i.test(message), last = /\d{4}-\d{2}-\d{2}/.exec(message);
+  function isAi(message) { return /\bAI\b|recommend/i.test(message); }
+  function dueJobs(d, running) {
+    return (d.due || []).filter(function (message) { return !(running && isAi(message)); }).slice(0, 1).map(function (message) {
+      var ai = isAi(message), last = /\d{4}-\d{2}-\d{2}/.exec(message);
       return { id: 'due', kind: 'idea', score: POINTS.due, title: ai ? 'Your next AI check is due' : 'Your next site check is due',
         why: (last ? 'The last one was on ' + CB.short(last[0]) + '. ' : '') + 'A new one shows whether your numbers moved.',
         action: ai ? { label: 'Run AI check', run: 'aiCheck' } : { label: 'Check my site', run: 'checkSite' } };
     });
   }
   // Nothing else to do: what waits for a yes, or a schedule when none runs. Offered only when every read worked.
-  function lastJobs(sources) {
+  function lastJobs(d, sources) {
     var waiting = sources.waiting, n = waiting ? waiting.total : 0;
     if (n) {
       var first = waiting.groups[0].items[0];
-      return [{ id: 'yes', kind: 'idea', score: POINTS.waiting, title: n === 1 ? '1 thing needs your yes' : n + ' things need your yes', why: 'Every email waits for your yes, unless you turn on autopilot.', action: first.action }];
+      return [{ id: 'yes', kind: 'idea', score: POINTS.waiting, title: n === 1 ? '1 thing needs your yes' : n + ' things need your yes', why: waiting.groups.every(function (g) { return g.key === 'emails'; }) ? 'Every email waits for your yes, unless you turn on autopilot.' : n === 1 ? first.title + (first.where ? ' (' + first.where + ')' : '') + '.' : 'Citebase does nothing with them until you decide.', action: first.action }];
     }
+    // After an AI check nothing waits for the list of rivals any more, but it is still the one step left of the setup.
+    var left = CB.setupCard.state(d, sources.projectWork).steps.find(function (st) { return st.key === 'rivals' && !st.done; });
+    if (left && (d.snapshots || []).length) return [{ id: 'rivals', kind: 'idea', score: POINTS.again, title: left.label, why: left.hint || '', action: Object.assign({ label: SETUP_WORDS.rivals }, left.where) }];
     if ((sources.missed || []).length || CB.setupCard.weekDone(sources).schedule) return [];
     return [{ id: 'again', kind: 'idea', score: POINTS.again, title: 'Keep a regular check schedule', why: 'A schedule checks again on its own, so changes show up here without you starting them.',
       action: { label: 'Plan checks', section: 'schedules' } }];
   }
-  /* sources: what Home read (home.js load) with {projectWork, falls, trouble, checking, waiting: the "Needs your yes" list, queuedRecords}.
+  /* sources: what Home read (home.js load) with {projectWork, falls, trouble, checking: the first AI check runs now, running: any AI check runs now, waiting: the "Needs your yes" list, queuedRecords}.
      Returns what CB.jobs.plan() does, {next, rest, todos, ideas}, with all: every job in order. next is null when there is nothing to do. */
   function nextSteps(d, sources) {
     sources = sources || {};
     var jobs = [].concat(fallJobs(sources.falls), troubleJobs(sources.trouble), unreadJobs(d), setupJobs(d, sources), alertJobs(sources.alerts, sources.falls, sources.trouble),
-      siteJobs(d, sources), sources.projectWork ? focusJobs(sources) : todoJobs(d), dueJobs(d));
-    var plan = CB.jobs.plan(jobs.length ? jobs : lastJobs(sources), sources.actions);
+      siteJobs(d, sources), sources.projectWork ? focusJobs(sources) : todoJobs(d), dueJobs(d, sources.running));
+    var plan = CB.jobs.plan(jobs.length ? jobs : lastJobs(d, sources), sources.actions);
     return Object.assign(plan, { all: plan.next ? [plan.next].concat(plan.rest) : [] });
   }
 

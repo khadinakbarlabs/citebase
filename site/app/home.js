@@ -8,7 +8,7 @@
   'use strict';
   var CB = window.CB, h = CB.h, HD = CB.homeData, HQ = CB.homeQueue, PH = CB.pageHome;
 
-  // The first AI check of this project runs now: say so in words.
+  // An AI check of this project runs now.
   function checking(slug) {
     try { return !!(CB.flows && CB.flows.pending && CB.flows.pending().some(function (x) { return x.project === slug; })); }
     catch (_) { return false; }
@@ -128,7 +128,7 @@
   function fallsOf(slug) { return onScreen && onScreen.slug === slug ? onScreen.falls : Promise.resolve([]); }
   function render(body, d, slug, ctx) {
     ctx = Object.assign({ slug: slug, run: {} }, ctx || {});
-    var scores = HD.scores(d), now = today(d), first = !!checking(slug) && !scores[0].has, work = CB.hasProjectWork;
+    var scores = HD.scores(d), now = today(d), running = checking(slug), first = running && !scores[0].has, work = CB.hasProjectWork;
     var name = (d.brand && d.brand.name) || slug, state = { queue: null, plan: null, seen: {} };
     function openAsk() {
       var site = (d.brand && (d.brand.domain || HQ.hostOf(d.brand.site))) || name;
@@ -152,7 +152,7 @@
       put(step, job ? PH.nextStep(job, ctx, fixes) : null);
     }
     // What the project itself says is on the page at once. A fall or a setup step cannot be overtaken by anything the reads bring.
-    var known = HD.nextSteps(d, { projectWork: work, falls: HD.bigFalls(d, null), checking: first }), early = known.next && /^(alarm|setup)$/.test(known.next.kind) ? known.next : null;
+    var known = HD.nextSteps(d, { projectWork: work, falls: HD.bigFalls(d, null), checking: first, running: running }), early = known.next && /^(alarm|setup)$/.test(known.next.kind) ? known.next : null;
     lead({ falls: HD.bigFalls(d, null), checking: first });
     if (early) showStep(early); else put(step, PH.stepWaiting());
     put(queueEl, h('p', { class: 'p-text', text: 'Checking what is waiting for you…' }));
@@ -164,7 +164,7 @@
       var entry = CB.scheduleHealth && CB.scheduleHealth.trouble(src.schedules), trouble = entry ? CB.settingsModels.health(entry) : null;
       var falls = HD.bigFalls(d, src.gsc), drops = HD.drops(d, src.gsc, src.alerts), rows = HQ.week(d, src, now);
       state.queue = HQ.queue(d, src);
-      var plan = state.plan = HD.nextSteps(d, Object.assign({}, src, { falls: falls, trouble: trouble, checking: first, waiting: state.queue, queuedRecords: state.queue.records }));
+      var plan = state.plan = HD.nextSteps(d, Object.assign({}, src, { falls: falls, trouble: trouble, checking: first, running: running, waiting: state.queue, queuedRecords: state.queue.records }));
       lead({ falls: falls, trouble: trouble, checking: first, gsc: src.gsc, actions: src.actions });
       showStep(plan.next, plan.next && plan.next.id === 'schedule' ? CB.scheduleHealth.buttons(slug, entry, { questions: d.questions || [], parts: true, reload: again_ }) : null);
       put(queueEl, PH.needsYes({ q: state.queue, d: d, slug: slug, rows: rows, missed: src.missed, falls: trouble ? falls.concat({ key: 'schedule' }) : falls, drops: drops, next: plan.next, retry: again_, google: src.gscNote }));

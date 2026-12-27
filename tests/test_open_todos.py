@@ -120,6 +120,22 @@ class OpenTodos(unittest.IsolatedAsyncioTestCase):
         await self.be.private_store()
         self.assertEqual(await self.counts(), {"shop": 0})
 
+    async def test_older_to_dos_that_newer_ones_pushed_out_still_count(self):
+        await self.make("shop", todo=[{"step": f"Older {n}", "status": "open"} for n in range(5)])
+        await work_actions.execute("shop", "actions_list", {})  # each gets a record of its own
+        meta = self.be.data[storage.key("shop", "meta")]
+        await self.be.set(storage.key("shop", "meta"), {**meta, "todo": [{"step": f"Newer {n}", "status": "open"} for n in range(40)]})
+        rows = (await work_actions.execute("shop", "actions_list", {}))["actions"]
+        self.assertEqual((await self.counts(), len(rows)), ({"shop": 45}, 45))
+
+    async def test_a_project_without_to_dos_gets_its_zero_once(self):
+        await self.make("shop")
+        await work_actions.execute("shop", "actions_list", {})
+        self.assertEqual(self.be.data[storage.key("shop", "meta")][open_todos.FIELD], {"open": 0})
+        Counting.calls = 0
+        self.assertEqual(await self.counts(), {"shop": 0})
+        self.assertLessEqual(Counting.calls, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@ from insights import brand_scope
 
 MOST = 4  # lines for one next step
 NAMED_PAGES = 2
-EDITS = (("after_title", "title"), ("after_description", "description"), ("technical_check", "technical fix"))
+EDITS = (("after_title", "title"), ("after_description", "description"))  # a technical check only looks: nothing is written for it
 
 
 def line(kind: str, label: str, text: str, url: str = "") -> dict:
@@ -39,7 +39,8 @@ def _named(rows: list[dict], mine: set[str]) -> dict | None:
     if not names:
         return None
     name, count = min(names.values(), key=lambda entry: (-entry[1], entry[0].lower()))
-    return line("rival", "Named instead", f"{name}, {_of(count, len(rows))}.")
+    beside = any(insights._truthy(row.get("mentioned")) for row in rows)  # you were named too, only not recommended
+    return line("rival", "Also named" if beside else "Named instead", f"{name}, {_of(count, len(rows))}.")
 
 
 def _quoted(rows: list[dict], safe, wanted) -> tuple[str, int] | None:
@@ -51,10 +52,10 @@ def _quoted(rows: list[dict], safe, wanted) -> tuple[str, int] | None:
     return None
 
 
-def _question(finding, rows, safe, is_own, mine) -> list[dict]:
+def _question(finding, rows, safe, plain, is_own, mine) -> list[dict]:
     total = len(rows)
     page = _quoted(rows, safe, lambda url: not is_own(url))
-    said = f"“{finding['question']}” 0 of {total} answer{'s recommend' if total != 1 else ' recommends'} you."
+    said = f"“{plain(finding['question'])}” 0 of {total} answer{'s recommend' if total != 1 else ' recommends'} you."
     return [line("question", "The question you lose", said), _named(rows, mine),
             line("page", "The page AI quotes", f"{_short(page[0])}, {_of(page[1], total)}.", page[0]) if page else None]
 
@@ -67,8 +68,8 @@ def _site(finding, rows, safe, mine) -> list[dict]:
             line("page", "The page AI quotes", _short(page[0]), page[0]) if page else None]
 
 
-def of_findings(findings: list[dict], data: dict, safe) -> list[dict]:
-    """The findings of the newest AI check and of the search report with their proof. The answers are gone through once, not once per finding."""
+def of_findings(findings: list[dict], data: dict, safe, plain) -> list[dict]:
+    """The findings of the newest AI check and of the search report with their proof. `plain` takes addresses and phone numbers out of a text. The answers are gone through once, not once per finding."""
     asked = {f["prompt_id"] for f in findings if f.get("prompt_id")}
     sites = {f["site"] for f in findings if f.get("site")}
     brand = data["meta"].get("brand") or {}
@@ -88,7 +89,7 @@ def of_findings(findings: list[dict], data: dict, safe) -> list[dict]:
         if finding["channel"] == "search":
             return [line("seen", "Seen in Google", f"Shown {finding['observations']:,} times for this search, with few clicks.")]
         if by_question.get(finding.get("prompt_id")):
-            return _question(finding, by_question[finding["prompt_id"]], safe, is_own, mine)
+            return _question(finding, by_question[finding["prompt_id"]], safe, plain, is_own, mine)
         return _site(finding, by_site[finding["site"]], safe, mine) if by_site.get(finding.get("site")) else []
     return [{**f, **with_lines(proof(f))} for f in findings]
 

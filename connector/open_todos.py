@@ -29,8 +29,9 @@ def _step(text) -> str:
 
 
 def of(records) -> dict:
-    """The count to keep, from every to-do of a project. One that only stands in the project's record is not in it."""
-    saved = [row for row in records if row.get("revision")]
+    """The count to keep, from every to-do of a project. One that only stands in the project's record is not in it: it carries
+    no mark of a save. An older to-do put away as it was has one, at revision 0."""
+    saved = [row for row in records if row.get("revision") or "_mutation" in row]
     older = {_step(row["legacy_step"]): [row.get("_legacy_status"), is_open(row)] for row in saved if row.get("legacy_step")}
     return {"open": sum(is_open(row) for row in saved if not row.get("legacy_step")), **({"older": older} if older else {})}
 
@@ -50,9 +51,9 @@ def total(count, todo) -> int:
 
 
 async def keep(be, slug, meta, records) -> None:
-    """Write the count down when it moved. `meta`: the project's record as it is saved, read under the project's turn."""
+    """Write the count down when it moved, also a first 0: a project without one has its to-dos looked up on every list. `meta`: the project's record as it is saved, read under the project's turn."""
     count = of(records)
-    if meta.get(FIELD) != count and (records or FIELD in meta):
+    if meta.get(FIELD) != count:
         await be.set(storage.key(slug, "meta"), {**meta, FIELD: count})
 
 

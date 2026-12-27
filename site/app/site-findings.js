@@ -131,5 +131,11 @@
     });
   }
 
-  CB.siteFindings = { list: list_, grouped: grouped, of: of, notes: notes, unreadable: unreadable, todoId: todoId, todoFor: todoFor, todo: todo, plainReason: plainReason };
+  // The newest check could not read the site: {title, next, date}. The service keeps that note apart (site_unread), so the last
+  // check that did read it stays readable. null when the newest check read the site.
+  function unread(d) {
+    var note = d.site_unread ? Object.assign({ status: 'unreadable' }, d.site_unread) : d.latest_audit, said = unreadable(note);
+    return said && Object.assign({ date: note.date }, said);
+  }
+  CB.siteFindings = { unread: unread, list: list_, grouped: grouped, of: of, notes: notes, unreadable: unreadable, todoId: todoId, todoFor: todoFor, todo: todo, plainReason: plainReason };
 })();

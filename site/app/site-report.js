@@ -159,17 +159,19 @@
   // ui: what the page shares with the rest of the dashboard: {ring, arrow, card, stackedBar, refresh}.
   function tab(body, d, project, ui) {
     var brand = d.brand || {}, website = brand.site || (brand.domain ? 'https://' + brand.domain : ''), audits = d.audits || [], audit = d.latest_audit || audits[audits.length - 1];
-    var read = audit && Number.isInteger(audit.pages_checked) && audit.pages_checked > 0 ? ' · ' + count(audit.pages_checked, 'page', 'pages') + ' checked' : '';
-    body.appendChild(h('header', { class: 'audit-heading' }, h('div', {}, h('h2', { text: 'Site audit' }), h('p', { text: audit ? 'Last checked ' + day(CB.days.saved(audit.date)) + read : 'Check how search engines and AI assistants can read your website.' })),
+    var stopped = CB.siteFindings.unread(d), seen = stopped && stopped.date || audit && audit.date;
+    var read = !stopped && audit && Number.isInteger(audit.pages_checked) && audit.pages_checked > 0 ? ' · ' + count(audit.pages_checked, 'page', 'pages') + ' checked' : '';
+    body.appendChild(h('header', { class: 'audit-heading' }, h('div', {}, h('h2', { text: 'Site audit' }), h('p', { text: seen ? 'Last checked ' + day(CB.days.saved(seen)) + read : 'Check how search engines and AI assistants can read your website.' })),
       h('button', { type: 'button', class: 'btn', text: 'Run site audit', onclick: function () { CB.flows.checkSite(project, website, ui.refresh); } })));
     var extras = CB.hasProjectWork ? [CB.workUI.pageReview(project, website)].concat(!CB.demo && CB.siteHealth && audit ? [CB.siteHealth.speed(project)] : []) : [];
     function add(parts) { parts.filter(Boolean).forEach(function (part) { body.appendChild(part); }); }
     if (!audit) {
-      add([h('section', { class: 'audit-first' }, h('h3', { text: 'No site audit yet' }), h('p', { text: 'Your first audit gives you a health score and the pages behind each finding.' }))].concat(extras));
+      add([stopped ? unreadable(stopped) : h('section', { class: 'audit-first' }, h('h3', { text: 'No site audit yet' }), h('p', { text: 'Your first audit gives you a health score and the pages behind each finding.' }))].concat(extras));
       return;
     }
     var unread = CB.siteFindings.unreadable(audit);
     if (unread) { add([unreadable(unread)].concat(extras, audits.length ? history(d, ui) : null)); return; }
+    if (stopped) add([unreadable(stopped), h('p', { class: 'audit-coverage', text: 'What follows is from ' + day(CB.days.saved(audit.date)) + ', the last check that could read your site.' })]);
     var partial = audit.status === 'partial' ? h('p', { class: 'audit-coverage' }, h('b', { text: 'Partial coverage' }), ' Reading stopped at the time limit. These results cover the pages Citebase could read.') : null;
     var problems = Array.isArray(audit.problems) ? findings(audit, project, todoList(project, d), ui.stackedBar) : ui.card('Site findings', 'This older check was saved without its problems. The jobs it led to are in your to-dos.', null,
       h('a', { class: 'btn ghost small', href: CB.nav.href(project, 'todo'), text: 'Open your to-dos' }));

@@ -10,7 +10,7 @@ const APP = path.join(__dirname, '../site/app');
 const NAMES = {chatgpt: 'ChatGPT', gemini: 'Gemini', perplexity: 'Perplexity', claude: 'Claude'};
 const window = {CB: {engine: k => NAMES[k] || k, day: d => 'day ' + d, short: String}};
 const context = vm.createContext({window, Intl, URL, console});
-for (const file of ['days.js', 'compare.js', 'page-models.js', 'answers-models.js']) vm.runInContext(fs.readFileSync(path.join(APP, file), 'utf8'), context, {filename: file});
+for (const file of ['days.js', 'compare.js', 'jobs.js', 'page-models.js', 'answers-models.js']) vm.runInContext(fs.readFileSync(path.join(APP, file), 'utf8'), context, {filename: file});
 const A = window.CB.answersModels, plain = v => JSON.parse(JSON.stringify(v));
 
 const check = (name, share, tools = ['chatgpt', 'gemini', 'perplexity'], more = {}) => ({snapshot: name, saved_on: '2026-12-0' + (name === 'baseline' ? 1 : 2), prompts: 20,
@@ -84,7 +84,7 @@ test('Competitors opens with who is named most and your place', () => {
   assert.equal(say(brand('Zentro', .57), you(.3), brand('Pipely', .1)), 'Zentro is named most, in 57% of answers. You are 2nd of 3, in 30%.');
   assert.equal(say(you(.6), brand('Zentro', .4)), 'You are named most, in 60% of answers. Zentro is next, in 40%.');
   assert.equal(say(you(.5), brand('Zentro', .5)), 'You and Zentro are named most, each in 50% of answers.');
-  assert.equal(say(brand('Zentro', .57), you(0)), 'Zentro is named most, in 57% of answers. You are not named yet.');
+  assert.equal(say(brand('Zentro', .57), you(0)), 'Zentro is named most, in 57% of answers. You are not named.');
   assert.equal(say(brand('Zentro', 0), you(0)), 'AI answers name neither you nor your competitors yet.');
 });
 test('the catching up starts at a site that quotes rivals, never at a rival’s own', () => {
@@ -97,7 +97,7 @@ test('the catching up starts at a site that quotes rivals, never at a rival’s 
   assert.equal(A.catchUp(project([q('a', ['chatgpt'])]), () => 'other').kind, 'question');
 });
 test('after a check without rivals the page says the true reason', () => {
-  assert.match(A.noRivals({snapshots: [check('baseline', .3)], rivals: {brands: [you(.3)], note: 'No other brand was named.'}}, 2).text, /^No other brand was named\./);
+  assert.match(A.noRivals({snapshots: [check('baseline', .3)], rivals: {brands: [you(.3)], note: 'No other brand was named.'}}, 0).text, /^No other brand was named\./);
   assert.match(A.noRivals({snapshots: [check('baseline', .3)], rivals: null}, 0).text, /no competitors on your list/);
   assert.match(A.noRivals({snapshots: [check('baseline', .3)], rivals: null}, 2).text, /named none of the 2 competitors on your list/);
   assert.equal(A.noRivals({snapshots: []}, 2), null, 'no check yet is another story');
@@ -107,4 +107,44 @@ test('real changes come first and what did not change is folded', () => {
   const rows = [{name: 'a', by: 0}, {name: 'b', by: -3}, {name: 'c', by: null}, {name: 'd', by: 20, clear: true}, {name: 'e', by: 9}];
   const parts = A.splitMoves(rows, r => r.by, r => r.clear);
   assert.deepEqual([parts.moved.map(r => r.name).join(''), parts.same.map(r => r.name).join('')], ['deb', 'ac']);
+});
+
+test('more than nothing is never told as nothing, and a fall to nothing is never told as "not yet"', () => {
+  assert.match(A.verdict({snapshots: [check('baseline', .004)]}).text, /recommend you in less than 1% of answers to buying questions\.$/);
+  const fell = A.verdict({snapshots: [check('baseline', .3), check('b', 0, undefined, {since_last: moved(.3, 0, true)})]}).text;
+  assert.equal(fell, 'ChatGPT, Gemini and Perplexity do not recommend you any more when buyers ask. That is down 30 points since the check before.');
+  const say = (...brands) => A.rivalsVerdict({rivals: {round: 'baseline', brands}, snapshots: [check('baseline', .3)]}).text;
+  assert.equal(say(brand('Zentro', .004), you(0)), 'Zentro is named most, in less than 1% of answers. You are not named.');
+  assert.equal(say(you(.3), brand('Zentro', 0)), 'You are named most, in 30% of answers. No competitor is named.');
+});
+test('competitors that are level are named together', () => {
+  const say = (...brands) => A.rivalsVerdict({rivals: {round: 'baseline', brands}, snapshots: [check('baseline', .3)]}).text;
+  assert.equal(say(brand('Deel', .4), brand('Gusto', .4), you(.1)), 'Deel and Gusto are named most, each in 40% of answers. You are 3rd of 3, in 10%.');
+  assert.equal(say(brand('Deel', .4), brand('Gusto', .4), you(.4)), 'You, Deel and Gusto are named most, each in 40% of answers.');
+  assert.equal(say(you(.5), brand('Deel', .4), brand('Gusto', .4)), 'You are named most, in 50% of answers. Deel and Gusto are next, each in 40%.');
+  assert.match(say(...['A', 'B', 'C', 'D'].map(n => brand(n, .4)), you(0)), /^4 competitors are named most, each in 40%/);
+});
+test('competitors on the list whom nobody named are no reason to ask for competitors', () => {
+  const alone = {rivals: {brands: [you(.3)], note: 'No rival was named in these answers, so there is nothing to compare.'}, brand: {competitors: ['A', 'B', 'C']}};
+  assert.equal(A.step(project([q('a', [], 3, {recommended: 0})], alone)).kind, 'question');
+  assert.equal(A.step(project([q('a', [])], {...alone, brand: {}})).kind, 'rivals');
+  assert.match(A.noRivals(project([], alone), 3).text, /^The last AI check named none of the 3 competitors on your list\./);
+  assert.match(A.noRivals(project([], alone), 1).text, /^The last AI check did not name the competitor on your list\./);
+});
+test('nothing is said about answers per question when the check has none', () => {
+  assert.equal(A.step(project([])).title, 'Ask more buying questions');
+  assert.doesNotMatch(A.step(project([])).why, /no AI tool/);
+  assert.equal(A.step(project([q('a', [], 3, {recommended: 1})])).title, 'Ask harder questions');
+});
+test('the list of sites stops at 15, so a full list says "or more"', () => {
+  const sites = n => ({citation_gap: {sites: Array.from({length: n}, (_, i) => ({site: i + '.example'}))}});
+  assert.deepEqual([A.siteCount(sites(14)).text, A.siteCount(sites(15)).text, A.siteCount({}).text], ['14', '15+', '0']);
+});
+test('the to-do about a question is found under every name it was saved with, an open one first', () => {
+  const found = [{id: 'find-a', plan_id: 'plan-a', channel: 'answers', prompt_id: 'a'}, {id: 'find-b', channel: 'answers', prompt_id: 'b'}];
+  const id = saved => (A.todoOf('a', saved, found) || {}).id;
+  assert.equal(id([{id: '1', finding_id: 'question/a'}]), '1');
+  assert.equal(id([{id: '1', finding_id: 'question/a', status: 'done'}, {id: '2', finding_id: 'plan-a'}]), '2');
+  assert.equal(id([{id: '1', finding_id: 'find-a', status: 'skipped'}]), '1');
+  assert.equal(id([{id: '1', finding_id: 'find-b'}]), undefined);
 });

@@ -461,6 +461,8 @@
       if (place && !place.ready) { footer(); return; }
       plan.insertBefore(says, plan.firstChild);   // beside the ticks: on a phone the end of a long list of questions is out of sight
       var smaller = times > 1 && mostTimes(runs) > 1 ? 'Ask each question once to make it smaller.' : quotedEngines(runs).length > 1 ? 'Untick some AI tools to make it smaller.' : '';
+      // Said before the press, with the way to make it fit. The start checks it once more.
+      if (startCount(runs) > J.MAX_RUNS) { says.appendChild(h('p', { role: 'alert', text: tooLarge(smaller) })); footer(); return; }
       var go = h('button', { type: 'button', class: 'btn', text: START });
       go.addEventListener('click', async function () {
         // A plan that is no longer the newest one never starts anything.
@@ -525,9 +527,11 @@
       if (job) reviewStart(project, job, done); else F.aiCheck(project, d, done);
     }, function () { if (account === CB.sessionId()) reviewStart(project, prior, done); });
   }
+  function startCount(runs) { return runs.reduce(function (n, r) { return n + (r.times || 1); }, 0); }
+  function tooLarge(advice) { return 'This check is too large to start here. ' + (advice || 'Track fewer questions.'); }
   // Saves the receipt before anything is started. {} means it is recorded; otherwise nothing may start.
   async function recordStart(job, count, advice) {
-    if (count > J.MAX_RUNS) return { error: 'This check is too large to start here. ' + (advice || 'Pick fewer AI tools.') };
+    if (count > J.MAX_RUNS) return { error: tooLarge(advice) };
     try { J.remember(job); }
     catch (_) { return { error: 'Your browser could not record the confirmation. Enable tab storage before starting.' }; }
     var reply = null;

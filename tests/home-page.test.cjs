@@ -216,3 +216,34 @@ test('Home remembers why the last check could not read the site, and makes it th
   assert.equal(first.next.title, 'A robot check stopped Citebase');
   assert.ok(!first.all.some(j => j.id === 'setup-site'));
 });
+
+test('Home never says "none" for a few, and "yet" only when there was nothing before', () => {
+  assert.match(say({snapshots: [round('2027-02-01', .004)]}), /^AI tools recommend you in less than 1% of their answers/);
+  assert.equal(H.tiles({snapshots: [round('2027-02-01', .004)]})[0].value, '<1%');
+  assert.match(say({snapshots: [round('2027-01-01', .04), round('2027-02-01', 0)]}), /in any of their answers to buying questions any more\./);
+  assert.match(say({snapshots: [round('2027-02-01', .3)], rivals: brands(['Gusto', .004], ['Acme', 0, true])}), /Gusto is named most, in less than 1% of answers\. You are not named\.$/);
+});
+
+test('an AI check that runs now is not due', () => {
+  const d = {...ready, due: ['AI recommendation check is due (last round saved 2027-01-01).', 'Site check is due (last one 2027-01-01).']};
+  assert.equal(next(d).next.title, 'Your next AI check is due');
+  assert.deepEqual(plain(next(d, {running: true}).all.map(j => j.title)), ['Your next site check is due']);
+});
+
+test('a setup with only the competitors left still has a next step', () => {
+  const plan = next({...ready, brand: {...ready.brand, competitors: []}}, {schedules: []});
+  assert.deepEqual([plan.next.id, plan.next.action.label], ['rivals', 'Add rivals']);
+});
+
+test('one thing that needs a yes says what it is', () => {
+  const waiting = (...groups) => ({total: groups.reduce((n, g) => n + g.items.length, 0), groups});
+  const fix = {title: 'New title for the pricing page', where: '/pricing', action: {label: 'Review fix', section: 'todo'}};
+  assert.equal(next(ready, {waiting: waiting({key: 'fixes', items: [fix]})}).next.why, 'New title for the pricing page (/pricing).');
+  assert.match(next(ready, {waiting: waiting({key: 'emails', items: [fix]})}).next.why, /^Every email waits for your yes/);
+  assert.doesNotMatch(next(ready, {waiting: waiting({key: 'emails', items: [fix]}, {key: 'fixes', items: [fix]})}).next.why, /email/);
+});
+
+test('a finding about a question gives way to the to-do saved on the page of that question', () => {
+  const items = [{kind: 'opportunity', priority: 'opportunity', record_id: 'o1', prompt_id: 'q1', title: 'Answer: q'}, {kind: 'action', priority: 'open', record_id: 'a1', finding_id: 'question/q1', title: 'Write a page'}];
+  assert.deepEqual(plain(next(ready, {focus: {items}}).all.map(j => j.id)), ['focus-a1']);
+});

@@ -115,13 +115,15 @@ test('Home never talks about what a check costs', () => {
   assert.equal(H.scores(empty)[0].empty, 'Shows up after your first AI check: how often AI tools recommend you.');
   const due = {...empty, questions: [{}], snapshots: [{snapshot: 'baseline'}], audits: [{date: '2026-01-01', health_score: 70}], due: ['AI recommendation check is due (last round saved 2026-01-01).']};
   const again = {...due, due: []};
-  const site = {brand: {name: 'New', site: 'https://new.example/'}}, waiting = {total: 1, groups: [{items: [{action: {label: 'Read and approve', section: 'outreach'}}]}]};
+  const site = {brand: {name: 'New', site: 'https://new.example/'}}, waiting = {total: 1, groups: [{key: 'emails', items: [{title: 'Email', action: {label: 'Read and approve', section: 'outreach'}}]}]};
   // Every setup step in its turn, then a check that is due, then what waits for a yes.
   const rivals = {questions: [{}], brand: {...site.brand, competitors: ['Rival']}};
   const setup = [empty, {...empty, ...site}, {...empty, ...site, questions: [{}]}, {...empty, ...rivals}, {...empty, ...rivals, audits: due.audits}];
   const items = [...setup, {...due, ...site}, {...again, ...site}].flatMap(d => H.nextSteps(d, {projectWork: true, waiting}).all);
   assert.deepEqual([...new Set(items.map(x => x.id))].sort(), ['due', 'setup-ai', 'setup-questions', 'setup-rivals', 'setup-site', 'setup-website', 'yes']);
   items.push(...H.nextSteps({...again, ...site}, {projectWork: true, schedules: []}).all);
+  assert.equal(items.at(-1).id, 'rivals', 'the one step of the setup that is left');
+  items.push(...H.nextSteps({...again, ...rivals}, {projectWork: true, schedules: []}).all);
   assert.equal(items.at(-1).id, 'again');
   for (const item of items) {
     assert.equal('cost' in item, false, item.id);

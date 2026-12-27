@@ -34,7 +34,8 @@
   }
   // found: the findings. plan: the plan, or null. saved: every to-do, also the finished ones: a job on that list is no idea.
   function ideas(found, plan, audit, saved) {
-    const planned = list(plan && plan.sections).flatMap(s => list(s.items).map(p => ({p, area: s.area})));
+    const questionOf = p => (list(found).find(o => o.channel === 'answers' && o.prompt_id && (o.id === p.finding_id || o.plan_id === p.id)) || {}).prompt_id;
+    const planned = list(plan && plan.sections).flatMap(s => list(s.items).map(p => ({p: {...p, prompt_id: p.prompt_id || questionOf(p)}, area: s.area})));
     const rows = CB.siteFindings.grouped(list(found), audit, null, saved);
     const twinOf = o => (planned.find(({p}) => o.finding ? p.check === o.finding.check : p.finding_id === o.id || p.id === o.plan_id) || {}).p;
     const done = rows.filter(o => o.finding && o.todo).map(o => 'check:' + o.finding.check);
@@ -94,7 +95,7 @@
       const m = model({saved, found, plan, audit: d.latest_audit, today});
       const proof = new Map(list(focus.items).filter(x => x && x.proof).map(x => [x.record_id, x.proof]));
       const proofFor = job => proof.get(job.record) || (list(focus.items).find(x => x && x.kind !== 'action' && job.check && x.check === job.check) || {}).proof || [];
-      const byName = new Map(found.flatMap(o => [[o.id, o], [o.plan_id, o]]).filter(([id]) => id));
+      const byName = new Map(found.flatMap(o => [[o.id, o], [o.plan_id, o], [o.channel === 'answers' && o.prompt_id && 'question/' + o.prompt_id, o]]).filter(([id]) => id));
       if (saved) for (const item of saved) {
         const from = byName.get(item.finding_id), tags = CB.actionTags.describe(item, from, today), same = list(focus.items).find(x => x && x.record_id === item.id) || {};
         const check = same.check || (from && from.channel === 'technical' ? from.title : (CB.siteFindings.list(d.latest_audit).find(f => CB.siteFindings.todoId(f.check) === item.finding_id) || {}).check);

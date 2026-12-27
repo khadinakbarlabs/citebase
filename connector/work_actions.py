@@ -590,7 +590,7 @@ async def action_operation(be, slug, store, key, op, data, meta):
     if op == "actions_list":
         valid_keys(data, ())
         records, unsaved, left_out = await listed(store, key, legacy)
-        if unsaved or records and open_todos.of(records.values()) != meta.get(open_todos.FIELD):
+        if unsaved or open_todos.of(records.values()) != meta.get(open_todos.FIELD):
             async def keep():
                 raw = await be.get(storage.key(slug, "meta"))
                 records, unsaved, left_out = await listed(store, key, legacy_actions(saved_records.meta(raw, slug)[0], key))

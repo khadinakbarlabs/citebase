@@ -21,17 +21,20 @@
   function keysOf(job) {
     var keys = [job.id, job.record, job.finding].filter(Boolean).map(String);
     if (job.check) keys.push('check:' + job.check);
+    if (job.prompt) keys.push('question/' + job.prompt); // the name under which AI answers saves a to-do about a question
     var title = text(job.title).toLowerCase().replace(/[\s.]+$/, '');
     return keys.concat(title ? 'title:' + title : []);
   }
-  // Highest score first; the first of two equal jobs stays. todos before ideas when they tie.
+  // Highest score first; the first of two equal jobs stays. todos before ideas when they tie. A saved to-do only makes way for
+  // itself: two to-dos with the same words are two to-dos.
   function once(jobs) {
-    var seen = Object.create(null), rank = { alarm: 0, setup: 1, todo: 2, idea: 3 };
+    var seen = Object.create(null), todos = Object.create(null), rank = { alarm: 0, setup: 1, todo: 2, idea: 3 };
     return list(jobs).filter(function (j) { return j && text(j.title); }).map(function (j, i) { return { j: j, i: i }; })
       .sort(function (a, b) { return (rank[a.j.kind] - rank[b.j.kind]) || (b.j.score || 0) - (a.j.score || 0) || a.i - b.i; })
       .filter(function (x) {
         var keys = keysOf(x.j);
-        if (keys.some(function (k) { return seen[k]; })) return false;
+        if (x.j.kind === 'todo' ? todos[x.j.id] : keys.some(function (k) { return seen[k]; })) return false;
+        if (x.j.kind === 'todo') todos[x.j.id] = true;
         keys.forEach(function (k) { seen[k] = true; });
         return true;
       }).map(function (x) { return x.j; });

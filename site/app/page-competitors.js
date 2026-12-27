@@ -37,12 +37,12 @@
 
   function tiles(d, slug) {
     var P = CB.parts, spot = M.place(d.rivals), me = spot.rows.find(function (r) { return r.you; }), top = spot.rows.find(function (r) { return !r.you; }), shift = CB.proof.placeShift(d.rivals);
-    var sites = d.citation_gap && d.citation_gap.sites, sure = function (n) { return n != null && Math.abs(n) >= SURE_POINTS; }, answers = CB.nav.href(slug, 'answers');
+    var sites = d.citation_gap && d.citation_gap.sites, first = !CB.compare.since(d.snapshots), sure = function (n) { return n != null && Math.abs(n) >= SURE_POINTS; }, answers = CB.nav.href(slug, 'answers');
     return [
-      { key: 'you', label: 'You', value: CB.pct(me.share), of: 'of answers', href: answers, change: me.change == null ? P.change(null) : P.change(me.change, { clear: sure(me.change) }) },
+      { key: 'you', label: 'You', value: CB.pct(me.share), of: 'of answers', href: answers, change: me.change == null ? (first ? P.change(null) : null) : P.change(me.change, { clear: sure(me.change) }) },
       { key: 'top', label: top.name, value: CB.pct(top.share), of: 'of answers', change: top.change == null ? null : P.change(top.change, { clear: false }) },
       { key: 'place', label: 'Your place', value: A.rank(spot), of: 'of ' + spot.of, change: shift ? P.change(shift.delta, { unit: ['place', 'places'], clear: sure(me.change) }) : null },
-      sites ? { key: 'sites', label: 'Sites that quote rivals, not you', value: String(sites.length), href: sites.length ? CB.nav.href(slug, 'outreach') : null } : null
+      sites ? { key: 'sites', label: 'Sites that quote rivals, not you', value: A.siteCount(d).text, href: sites.length ? CB.nav.href(slug, 'outreach') : null } : null
     ];
   }
   function rivalNames(d) {

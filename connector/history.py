@@ -1324,7 +1324,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     counted = await big_work.count(data, answer_views, data, snaps)
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
             "snapshots": snaps, "audits": audits, "latest_audit": latest_audit,
-            "site_unread": meta.get("site_unread") or None, "experiments": data["experiments"],
+            "site_unread": site_unread(meta), "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
             "recount_due": rescore.is_due(meta, meta.get("brand")),
             "ai_bot_visits": signals["bots"][-1] if signals["bots"] else None,
@@ -1337,6 +1337,12 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "fact_check_summary": facts,
             **({"unreadable": left_out} if left_out else {}),
             "projects": None, "markdown": "\n".join(lines), "next": nxt}
+
+
+def site_unread(meta: dict) -> dict | None:
+    """Why the newest site check could not read the site. An older engine keeps the note when a later check did read it."""
+    note, read = meta.get("site_unread") or None, (meta.get("last_audit") or {}).get("date")
+    return None if note and str(note.get("date") or "") < str(read or "") else note
 
 
 def measure_loaded(data: dict, baseline: str = "", current: str = "") -> dict:

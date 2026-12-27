@@ -129,6 +129,37 @@ class Proof(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((line["label"], line["text"]), (label, "22 pages. Stoves for sale Stoves"))
         self.assertEqual(next_step_proof.of_action({"finding_id": ""}, "[link]", []), [None])
 
+    async def test_a_search_without_an_ai_answer_is_no_lost_answer(self):
+        silent = {"platform": "google-aio", "no_answer": True, "snapshot": "later", "date": "2026-12-24"}
+        await history.save_results("alpha", [answer("tools", 1, "Gustav", snapshot="later", date="2026-12-24"),
+                                             {**answer("tools", 1), **silent}, {**answer("small", 1), **silent}])
+        items = await self.items()
+        lost = next(i for i in items if "Which payroll tool" in i["title"])
+        self.assertEqual(lost["proof"][0]["text"], "“Which payroll tool is best?” 0 of 1 answer recommends you.")
+        self.assertFalse([i for i in items if "suits a cafe" in i["title"]])
+
+    async def test_named_instead_is_said_only_when_you_were_not_named(self):
+        await history.save_results("alpha", [answer("tools", 1, "Gustav", snapshot="later", date="2026-12-24", mentioned=True)])
+        self.assertEqual((await self.question())["proof"][1], {"kind": "rival", "label": "Also named", "text": "Gustav, in 1 of 1 answer."})
+
+    async def test_a_question_with_an_address_in_it_is_shown_without(self):
+        await history.save_results("beta", [answer("odd", 1)], brand={"name": "Acme", "domain": "acme.example"},
+                                   panel=[{"prompt_id": "odd", "prompt": "Is sam@example.com at https://x.example/?token=abc good at payroll?", "type": "consideration"}])
+        rows = (await project_work.execute("beta", "project_focus", {"limit": 20}))["result"]["items"]
+        item = next(i for i in rows if "good at payroll" in i["title"])
+        self.assertNotRegex(json.dumps(item["proof"]), "sam@example|token=")
+
+    async def test_a_to_do_that_only_checks_a_page_has_no_draft(self):
+        await work_actions.execute("alpha", "action_save", {"title": "Page answers", "page_url": "https://acme.example/pricing", "technical_check": "http_status", "expected_value": "200"})
+        item = next(i for i in await self.items() if i["title"] == "Page answers")
+        self.assertFalse([p for p in item.get("proof", []) if p["kind"] == "draft"])
+
+    async def test_a_to_do_saved_on_the_page_of_a_question_takes_the_place_of_its_finding(self):
+        saved = (await work_actions.execute("alpha", "action_save", {"title": "Write a page about it", "finding_id": "question/tools"}))["action"]
+        self.assertFalse([i for i in await self.items() if "Which payroll tool" in i["title"]])
+        item = next(i for i in await self.items() if i["record_id"] == saved["id"])
+        self.assertEqual((item["prompt_id"], item["proof"][0]["kind"]), ("tools", "question"))
+
 
 if __name__ == "__main__":
     unittest.main()

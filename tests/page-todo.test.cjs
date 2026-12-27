@@ -37,7 +37,7 @@ test('a job that is a finding and a plan item is one idea, the worst first', () 
 });
 
 test('a job on your list is no idea any more, whichever name it was saved under, also when it is done', () => {
-  for (const saved of [{finding_id: 'find-q'}, {finding_id: 'plan-q'}, {title: 'Answer: best payroll app'}])
+  for (const saved of [{finding_id: 'find-q'}, {finding_id: 'plan-q'}, {finding_id: 'question/q1'}, {title: 'Answer: best payroll app'}])
     for (const status of ['open', 'done']) assert.ok(!titles(model([{id: 'a1', title: 'x', status, ...saved}])).includes('Answer: best payroll app'), JSON.stringify([saved, status]));
   assert.ok(!titles(model([{id: 'a1', title: 'x', finding_id: 'audit/unique-title-tags'}])).includes('Several pages share the same title'));
   assert.ok(!titles(model([{id: 'a1', title: 'x', finding_id: 'site-a'}])).includes('Several pages share the same title'), 'an older to-do of one of its pages');

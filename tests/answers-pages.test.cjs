@@ -35,7 +35,7 @@ function load(hash = '#/p/shop/answers', more = {}) {
   require('./browser/_retry.cjs').real(CB);
   const context = vm.createContext({window, location, history: {state: null, replaceState(a, b, url) { location.hash = url.slice(url.indexOf('#')); }}, document: {activeElement: null, addEventListener() {}},
     URLSearchParams, URL, Intl, console, setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref(); return t; }, clearTimeout, Event: class {}});
-  for (const file of ['days.js', 'compare.js', 'proof.js', 'page-models.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'parts.js', 'answers-models.js', 'cited-sources.js', 'competitors.js', 'answers-page.js',
+  for (const file of ['days.js', 'compare.js', 'jobs.js', 'proof.js', 'page-models.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'parts.js', 'answers-models.js', 'cited-sources.js', 'competitors.js', 'answers-page.js',
     'answers-trend.js', 'answers-compare.js', 'page-answers.js', 'page-competitors.js', 'questions-editor.js', 'page-questions.js']) vm.runInContext(read(file), context, {filename: file});
   if (!more.questionsEditor) window.CB.questionsEditor.mount = () => h('section', {'aria-label': 'Tracked questions'});
   return {CB: window.CB, location, calls, charts};
@@ -221,4 +221,25 @@ test('no entrance animation touches a bar, so a bar is never left empty', () => 
   // A bar that starts at no width and grows stayed unpainted in Chrome inside a track that hides what sticks out.
   assert.doesNotMatch(read('motion.css'), /board-bar|p-bar/);
   assert.doesNotMatch(read('parts.css'), /\.p-bar-fill[^}]*animation/);
+});
+
+/* ---------- the to-do about a question ---------- */
+const kit = (actions, opportunities = []) => ({workUI: {kit: {get: async (slug, op) => op === 'actions_list' ? {actions} : {opportunities}}}});
+const hash = '#/p/shop/answers?question=b2';
+test('a question that is on your list already opens that to-do instead of saving a second one', async () => {
+  const {main} = await draw('answersView', project(), hash, kit([{id: 'act-1', finding_id: 'find-b', status: 'open'}], [{id: 'find-b', channel: 'answers', prompt_id: 'b2'}]));
+  assert.deepEqual([main[0].textContent, main[0].attrs.href], ['See it in your To-do', '#/p/shop/todo?record=act-1']);
+});
+test('a finished to-do is put back on the list, and only then the page says it is there', async () => {
+  const app = await draw('answersView', project(), hash, kit([{id: 'act-1', finding_id: 'question/b2', status: 'done', revision: 4}]));
+  app.CB.work = async (slug, operation, data) => { app.calls.push([operation, data]); return {action: {id: 'act-1', status: 'open'}}; };
+  assert.equal(app.main[0].textContent, 'Put it back on your To-do');
+  await app.main[0].fire('click'); await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(app.calls.at(-1))), ['action_save', {id: 'act-1', expected_revision: 4, status: 'open'}]);
+  assert.equal(cls(app.body, 'is-main')[0].attrs.href, '#/p/shop/todo?record=act-1');
+});
+test('a later check with other AI tools is not called the first one', async () => {
+  const d = project({snapshots: [round('baseline', .3), round('2026-12-20', .3)]});
+  const {tile} = await draw('competitorsPage', d, '#/p/shop/competitors');
+  assert.doesNotMatch(tile('you').textContent, /First check/);
 });

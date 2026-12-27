@@ -23,7 +23,7 @@
     var me = spot && spot.rows.find(function (r) { return r.you; }), shift = spot && CB.proof.placeShift(d.rivals), sure = !!me && me.change != null && Math.abs(me.change) >= SURE_POINTS;
     var rivals = CB.hasProjectWork ? to(slug, 'competitors') : null, first = !top || !CB.compare.since(d.snapshots);
     return [
-      top ? { key: 'recommended', label: 'Recommended', value: top.pct == null ? 'Not judged' : top.pct + '%', href: to(slug, 'questions'),
+      top ? { key: 'recommended', label: 'Recommended', value: top.pct == null ? 'Not judged' : CB.pct(top.value), href: to(slug, 'questions'),
         change: top.pct == null ? null : first ? P.change(null) : top.change == null ? null : P.change(top.change, { clear: top.clear }),
         note: top.low != null && top.high != null ? P.range(top.low * 100, top.high * 100) : null } : null,
       // Named counts answers and recommended counts questions: when the two do not fit in one strip, only the score is shown.
@@ -83,7 +83,7 @@
   function details(d, slug, tools, changes, reload) {
     var P = CB.parts, sites = (d.citation_gap && d.citation_gap.sites) || [], compare = CB.answersCompare.body(d, tools);
     var rows = [compare ? fold('Compare two AI checks', 'What moved, for each AI tool', compare) : null, changes ? fold('Your changes and what happened next', null, changes) : null, facts(d, reload), tone(d),
-      sites.length && CB.hasProjectWork ? h('div', { class: 'pa-link-row' }, h('span', { text: P.plural(sites.length, 'site', 'sites') + ' quoted for rivals, not you' }), P.button('See the sites', to(slug, 'competitors'), { look: 'text' })) : null].filter(Boolean);
+      sites.length && CB.hasProjectWork ? h('div', { class: 'pa-link-row' }, h('span', { text: A.siteCount(d).text + (sites.length === 1 ? ' site' : ' sites') + ' quoted for rivals, not you' }), P.button('See the sites', to(slug, 'competitors'), { look: 'text' })) : null].filter(Boolean);
     return rows.length ? P.card({ title: 'Details' }, P.rows(rows, function (r) { return r; })) : null;
   }
 
@@ -113,15 +113,31 @@
   function todoButton(d, slug, q) {
     var P = CB.parts;
     if (!CB.hasProjectWork) return P.button('See your questions', to(slug, 'questions'), { look: 'main' });
-    return P.button('Add to your To-do', function (event) {
-      var btn = event.currentTarget;
+    var K = CB.workUI && CB.workUI.kit, ADD = 'Add to your To-do', known = null;
+    function see(todo) { return P.button('See it in your To-do', to(slug, 'todo', todo && todo.id ? 'record=' + encodeURIComponent(todo.id) : ''), { look: 'main' }); }
+    // The same question can be on the list already, also under the name of the finding on the To-do page.
+    function look() {
+      return Promise.all(['actions_list', 'opportunities_list'].map(function (op) { return K.get(d.project, op).catch(function () { return {}; }); }))
+        .then(function (r) { known = A.todoOf(q.id, r[0].actions, r[1].opportunities); return known; });
+    }
+    function show(todo) {
+      if (todo && CB.jobs.isOpen(todo)) btn.replaceWith(see(todo));
+      else if (todo) { btn.textContent = 'Put it back on your To-do'; }
+    }
+    var btn = P.button(ADD, function () {
       if (CB.demo) { CB.toast('This is sample data, so nothing is saved. Signed in, this adds the page to your To-do list.', { tone: 'info' }); return; }
       if (btn.getAttribute('aria-disabled') === 'true') return;
+      var label = btn.textContent;
       btn.setAttribute('aria-disabled', 'true'); btn.textContent = 'Adding…';
-      CB.work(d.project, 'action_save', { title: ('Write a page that answers “' + q.question + '”').slice(0, 200), finding_id: 'question/' + q.id, evidence: q.text + (q.why ? ' ' + q.why : ''), rationale: 'AI tools quote pages that answer the question in plain words.' }).then(function () {
-        btn.replaceWith(P.button('See it in your To-do', to(slug, 'todo'), { look: 'main' })); CB.refresh();
-      }, function (e) { btn.removeAttribute('aria-disabled'); btn.textContent = 'Add to your To-do'; CB.toast(e.message || 'Could not save. Try again.', true); });
+      ready.then(function () {
+        if (known && CB.jobs.isOpen(known)) return { action: known };
+        return CB.work(d.project, 'action_save', known ? { id: known.id, expected_revision: known.revision, status: 'open' } : { title: ('Write a page that answers “' + q.question + '”').slice(0, 200), finding_id: 'question/' + q.id, evidence: q.text + (q.why ? ' ' + q.why : ''), rationale: 'AI tools quote pages that answer the question in plain words.' });
+      }).then(function (r) {
+        var link = see(r && r.action); btn.replaceWith(link); link.focus(); CB.refresh();
+      }, function (e) { btn.removeAttribute('aria-disabled'); btn.textContent = label; CB.toast(e.message || 'Could not save. Try again.', true); });
     }, { look: 'main' });
+    var ready = CB.demo || !K ? Promise.resolve() : look().then(show);
+    return btn;
   }
 
   /* ---------- the page ---------- */

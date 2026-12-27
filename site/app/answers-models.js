@@ -6,7 +6,10 @@
   var CB = window.CB = window.CB || {};
 
   function list(v) { return Array.isArray(v) ? v : []; }
-  function pct(share) { return Math.round(share * 100) + '%'; }
+  function pct(share) { return CB.compare.shareWords(share); }
+  // The engine lists at most this many sites (MAX_GAP_SITES of insights.py), so a full list means "or more".
+  var MOST_SITES = 15;
+  function siteCount(d) { var n = list(d && d.citation_gap && d.citation_gap.sites).length; return { n: n, text: n >= MOST_SITES ? MOST_SITES + '+' : String(n) }; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function words(names) { return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
   function tools(keys) { return words(list(keys).map(CB.engine)); }
@@ -29,7 +32,8 @@
     if (top.pct == null) return { text: top.note, note: when(d, top.snapshot), extra: '' };
     var asked = CB.pageModels.toolBars(d.snapshots).map(function (b) { return b.key; }).sort(), one = asked.length === 1, moved = CB.compare.since(d.snapshots);
     var who = !asked.length ? 'AI tools' : asked.length > 3 ? 'The ' + asked.length + ' AI tools you asked' : tools(asked);
-    var text = top.pct ? who + (one ? ' recommends' : ' recommend') + ' you in ' + top.pct + '% of answers to buying questions.' : who + (one ? ' does' : ' do') + ' not recommend you yet when buyers ask.';
+    var text = top.value > 0 ? who + (one ? ' recommends' : ' recommend') + ' you in ' + pct(top.value) + ' of answers to buying questions.'
+      : who + (one ? ' does' : ' do') + ' not recommend you ' + (CB.compare.everRecommended(d.snapshots) ? 'any more' : 'yet') + ' when buyers ask.';
     return { text: [text, moveText(top, moved ? moved.from : null)].filter(Boolean).join(' '), note: when(d, top.snapshot), extra: top.note };
   }
 
@@ -52,16 +56,27 @@
     return m.rivals.length ? who + (one ? ' names ' : ' name ') + words(m.rivals) + ' there, and not you.' : who + (one ? ' answers' : ' answer') + ' it without naming you.';
   }
   function questionStep(m) { return { kind: 'question', question: m.id, title: 'Get into the answers to “' + m.question + '”', why: missedWhy(m) }; }
+  function trackedBy(d) { return list(d && d.brand && d.brand.competitors).length; }
   function step(d) {
-    if (!rivalsOf(d).length) return { kind: 'rivals', title: 'Add the competitors buyers compare you with', why: 'The next AI check then looks for their names, and you see where they are named and you are not.' };
+    // Competitors on the list whom no answer names are no reason to ask for competitors again.
+    if (!rivalsOf(d).length && !trackedBy(d)) return { kind: 'rivals', title: 'Add the competitors buyers compare you with', why: 'The next AI check then looks for their names, and you see where they are named and you are not.' };
     var gap = missed(d)[0];
     if (gap) return questionStep(gap);
     var never = list(d.questions).filter(function (q) { return q.type !== 'control' && !q.recommended && CB.compare.judgedAnswers(q) > 0; })
       .sort(function (a, b) { return CB.compare.judgedAnswers(b) - CB.compare.judgedAnswers(a); })[0];
     if (never) return { kind: 'question', question: never.prompt_id, title: 'Get recommended for “' + never.question + '”', why: 'No AI tool recommends you for this question yet.' };
-    return { kind: 'more', title: 'Ask harder questions', why: 'On the questions you ask today, no AI tool names a competitor and leaves you out.' };
+    // An older check has no answers per question: then nothing is said about them.
+    if (!list(d.questions).some(function (q) { return q.type !== 'control' && CB.compare.judgedAnswers(q) > 0; })) return { kind: 'more', title: 'Ask more buying questions', why: 'The more questions you track, the more of what buyers hear from AI tools you see.' };
+    return { kind: 'more', title: 'Ask harder questions', why: rivalsOf(d).length ? 'On the questions you ask today, no AI tool names a competitor and leaves you out.' : 'Every question you ask today has an AI tool that recommends you.' };
   }
 
+  // The saved to-do about a question: made here, or from the finding of that question. An open one before a finished one.
+  function todoOf(id, saved, found) {
+    var names = list(found).filter(function (o) { return o && o.channel === 'answers' && o.prompt_id === id; })
+      .reduce(function (all, o) { return all.concat(o.id, o.plan_id); }, ['question/' + id]).filter(Boolean);
+    var mine = list(saved).filter(function (t) { return t && names.indexOf(t.finding_id) >= 0; });
+    return mine.find(CB.jobs.isOpen) || mine[0] || null;
+  }
   // One question with its answers per AI tool. null when the project does not have it (any more).
   function question(d, id) {
     var q = list(d && d.questions).find(function (x) { return x.prompt_id === id; });
@@ -76,14 +91,18 @@
   }
 
   /* ---------- Competitors ---------- */
+  var MOST_NAMED = 3;
   function rivalsVerdict(d) {
     var spot = CB.pageModels.place(d && d.rivals);
     if (!spot) return null;
-    var me = spot.rows.find(function (r) { return r.you; }), top = spot.rows.find(function (r) { return !r.you; }), text;
+    var me = spot.rows.find(function (r) { return r.you; }), others = spot.rows.filter(function (r) { return !r.you; }), top = others[0], point = CB.compare.point, text;
+    // Competitors whose share reads the same are named together, or counted when there are many.
+    var level = others.filter(function (r) { return point(r.share) === point(top.share); }).map(function (r) { return r.name; }), many = level.length > 1;
+    var who = level.length > MOST_NAMED ? [level.length + ' competitors'] : level, each = many ? ', each in ' : ', in ';
     if (!me.share && !top.share) text = 'AI answers name neither you nor your competitors yet.';
-    else if (pct(me.share) === pct(top.share)) text = 'You and ' + top.name + ' are named most, each in ' + pct(me.share) + ' of answers.';
-    else if (me.share > top.share) text = 'You are named most, in ' + pct(me.share) + ' of answers. ' + top.name + ' is next, in ' + pct(top.share) + '.';
-    else text = top.name + ' is named most, in ' + pct(top.share) + ' of answers. ' + (me.share ? spot.head.slice(0, -1) + ', in ' + pct(me.share) + '.' : 'You are not named yet.');
+    else if (point(me.share) === point(top.share)) text = words(['You'].concat(who)) + ' are named most, each in ' + pct(me.share) + ' of answers.';
+    else if (me.share > top.share) text = 'You are named most, in ' + pct(me.share) + ' of answers.' + (top.share ? ' ' + words(who) + (many ? ' are' : ' is') + ' next' + each + pct(top.share) + '.' : ' No competitor is named.');
+    else text = words(who) + (many ? ' are' : ' is') + ' named most' + each + pct(top.share) + ' of answers. ' + (me.share ? spot.head.slice(0, -1) + ', in ' + pct(me.share) + '.' : 'You are not named.');
     return { text: text, note: when(d, d.rivals.round) };
   }
   // "2nd" out of the place of page-models.js.
@@ -101,8 +120,8 @@
   function noRivals(d, tracked) {
     if (!list(d && d.snapshots).length || rivalsOf(d).length) return null;
     var note = d.rivals && d.rivals.note;
-    return { title: 'Nobody to compare you with yet', text: note ? note + ' Add the businesses buyers compare you with, and the next AI check looks for their names.'
-      : tracked ? 'The last AI check named none of the ' + plural(tracked, 'competitor', 'competitors') + ' on your list. Add others that buyers compare you with.'
+    return { title: 'Nobody to compare you with yet', text: tracked ? (tracked === 1 ? 'The last AI check did not name the competitor on your list.' : 'The last AI check named none of the ' + tracked + ' competitors on your list.') + ' Add others that buyers compare you with.'
+      : note ? note + ' Add the businesses buyers compare you with, and the next AI check looks for their names.'
       : 'The last AI check had no competitors on your list to look for. Add them, and the next AI check looks for their names.' };
   }
 
@@ -114,5 +133,5 @@
       same: rows.filter(function (r) { return !by(r); }) };
   }
 
-  CB.answersModels = { verdict: verdict, step: step, missed: missed, question: question, rivalsVerdict: rivalsVerdict, catchUp: catchUp, noRivals: noRivals, splitMoves: splitMoves, rank: rank, rivalsOf: rivalsOf, when: when, words: words };
+  CB.answersModels = { siteCount: siteCount, todoOf: todoOf, verdict: verdict, step: step, missed: missed, question: question, rivalsVerdict: rivalsVerdict, catchUp: catchUp, noRivals: noRivals, splitMoves: splitMoves, rank: rank, rivalsOf: rivalsOf, when: when, words: words };
 })();

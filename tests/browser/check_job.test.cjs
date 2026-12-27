@@ -669,7 +669,8 @@ test('a check of more runs than one receipt can hold starts nothing and says how
   radio.checked = true; radio.attrs.onchange.call(radio);
   await new Promise(resolve => setTimeout(resolve, 500));
   for (let i = 0; i < 6; i++) await turn();
-  await one.buttons.get('Start the AI check').listeners.click();
+  // Told at once, not after the press: there is no button to start it with.
+  assert.ok(!nodes(one.dialogs[0].foot).some(n => n.textContent === 'Start the AI check'));
   assert.match(seen(one.dialogs[0].body), /This check is too large to start here\. Ask each question once to make it smaller\./);
   assert.deepEqual(world.started, []);
 });

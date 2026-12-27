@@ -168,6 +168,10 @@ async def quote(items: list[dict] | None, pack: str | None, project: str | None 
     priced["after_the_runs"] = (f"When every run has finished, call import_ai_results with project='{data['slug']}', "
                                 f"the runs' dataset ids as dataset_ids, save=true, and {where}. "
                                 + tools.IMPORT_ROUTE)
+    count = sum(run["times"] for run in ready)
+    if count > MAX_DATASETS:
+        priced["after_the_runs"] += (f" One import takes at most {MAX_DATASETS} runs and this check has {count}: import them in "
+                                     f"groups of at most {MAX_DATASETS} under the same round name, from the second group on with append=true.")
     priced["warnings"] = [*priced["warnings"], *plan["notes"]]
     return priced
 

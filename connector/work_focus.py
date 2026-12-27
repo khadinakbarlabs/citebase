@@ -137,7 +137,8 @@ async def evidence(be, slug, meta, left_out=None):
             rows, bad = saved_records.answers(rows, label)
             left_out += bad
             # Answers to questions that were since removed or reworded are left out, as everywhere else.
-            rows = [r for r in rows if r["prompt_id"] in prompt_ids]
+            # A search for which Google showed no AI answer is no answer.
+            rows = [r for r in rows if r["prompt_id"] in prompt_ids and not history.cl.no_answer(r)]
             if not rows:
                 continue
             day = max((day for r in rows if (day := work_insights._date(r.get("date")))), default=None)
@@ -150,7 +151,7 @@ async def evidence(be, slug, meta, left_out=None):
     dates = {latest: latest_day.isoformat()} if latest else {}
     project = {"slug": slug, "meta": {**meta, "snapshots": dates}, "panel": panel, "runs": latest_rows,
                "audits": [audit] if audit else []}
-    findings = next_step_proof.of_findings(work_insights._opportunities(project, demand, {}), project, source_url)
+    findings = next_step_proof.of_findings(work_insights._opportunities(project, demand, {}), project, source_url, excerpt)
     return with_problems(findings, audit, slug)
 
 
@@ -314,9 +315,14 @@ def same_jobs(findings, by_finding):
     for finding in findings:
         item = by_finding.get(finding["id"])
         whole = site_todos.finding_id(finding["title"]) if finding["channel"] == "technical" else finding.get("plan_id")
-        for ident in (whole, *finding.get("page_ids", ())) if item else ():
+        for ident in filter(None, (whole, question_id(finding), *finding.get("page_ids", ()))) if item else ():
             names.setdefault(ident, item)
     return {**names, **by_finding}
+
+
+def question_id(finding) -> str:
+    """The name under which the page of a question saves its to-do (site/app/page-answers.js)."""
+    return "question/" + finding["prompt_id"] if finding["channel"] == "answers" and finding.get("prompt_id") else ""
 
 
 def still_open(findings, by_finding, saved, slug):
@@ -328,7 +334,7 @@ def still_open(findings, by_finding, saved, slug):
         if finding["id"] in by_finding:
             if finding["channel"] == "technical":
                 problems[finding["title"]] += [finding["id"], *finding.get("page_ids", [])]
-            elif finding["id"] not in linked and finding.get("plan_id") not in linked:
+            elif not linked.keys() & {finding["id"], finding.get("plan_id"), question_id(finding)}:
                 items.append(by_finding[finding["id"]])
     first = {f["id"]: f for f in reversed(findings)}
     site = []
