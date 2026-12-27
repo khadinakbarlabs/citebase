@@ -18,7 +18,7 @@
     var foot = h('div', { class: 'dlg-foot' });
     var api = { close: close, el: dlg, foot: foot, typed: null, busy: busy, hold: hold, leave: leave, watch: watch };
     var asking = null, was = null, shut = false, saving = false, given = false, still = '', timers = [], waiting = h('p', { class: 'dlg-wait', role: 'alert' });
-    function close() { shut = true; busy(); if (api.typed) api.typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
+    function close() { shut = true; busy(); document.removeEventListener('keydown', escape); if (api.typed) api.typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
     // opts.leave(close): a window with its own question for unsaved work. opts.typed: the name under which typed.js keeps
     // what is typed here; such a window asks before X, Esc or Cancel, and fills the words in again when it is opened later.
     // then: what to do instead of closing the window, for a form inside it that is left.
@@ -116,7 +116,12 @@
     if (opts.typed) watch(opts.typed);
     // Chrome lets a page answer Esc through "cancel" only once in a while and then closes the window itself, so the key is
     // answered here. "cancel" stays for other ways to ask for it, and "close" for a window that is closed unasked.
-    dlg.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); leave(); } });
+    // On the whole page: while a window saves, its button is off and the keyboard is on nothing inside the window.
+    function escape(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (dlg.contains(e.target) || (e.target === document.body && Array.from(document.querySelectorAll('dialog[open]')).pop() === dlg)) { e.preventDefault(); leave(); }
+    }
+    document.addEventListener('keydown', escape);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); leave(); });
     dlg.addEventListener('close', routed);
     dlg.addEventListener('cb-route', routed);
