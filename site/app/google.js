@@ -108,6 +108,7 @@
      return;
     }
     button('Import 28 days',async()=>{
+     status.textContent='Bringing in the last 28 days…';
      // The import is in. A check after it that gets no answer does not undo that.
      const r=await call('sync');CB.refresh();if(opts.onState)await call('status').then(report,()=>{});
      status.textContent=r.measure+' · '+r.startDate+' to '+r.endDate+' · '+r.count+' rows'+(r.saved?' imported.':'. No data to import.');

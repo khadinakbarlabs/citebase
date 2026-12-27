@@ -90,7 +90,8 @@ test('a matching property can be selected and then imported',async()=>{
  assert.ok(texts(box).includes('Connected: sc-domain:featuredforge.com'));
  assert.deepEqual(buttons(),['Import 28 days','Check indexing','Change','Disconnect']);
  replies.sync={measure:'Up to 1,000 Google Search queries by clicks',startDate:'2026-10-21',endDate:'2026-11-17',count:12,saved:true};
- await click('Import 28 days');
+ const press=nodes(box).find(n=>n.tag==='button'&&n.text==='Import 28 days').onclick();
+ assert.ok(texts(box).includes('Bringing in the last 28 days…'),'the press is answered at once');await press;await settle();
  assert.ok(texts(box).includes('Up to 1,000 Google Search queries by clicks · 2026-10-21 to 2026-11-17 · 12 rows imported.'));
  await click('Change');
  assert.equal(asked.choose[1].current,'sc-domain:featuredforge.com','Change opens the chooser on the current property');

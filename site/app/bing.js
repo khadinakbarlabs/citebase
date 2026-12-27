@@ -129,6 +129,7 @@
         return;
       }
       button('Import 28 days', async function () {
+        statusLine.textContent = 'Bringing in the last 28 days…';
         var r = await call(project, 'sync');
         statusLine.textContent = 'Imported ' + r.count + (r.count === 1 ? ' search' : ' searches') + ' from Bing · ' + CB.day(r.startDate) + ' to ' + CB.day(r.endDate) + '.';
         await imported();
