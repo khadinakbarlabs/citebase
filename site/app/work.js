@@ -998,6 +998,12 @@
     return opportunities;
   }
   const movements = new Set(['gained','lost','increased','decreased']);
+  // Real changes first, a new or lost recommendation on top; what stayed the same or cannot be compared apart.
+  UI.changedFirst = questions => {
+    const order = ['lost','gained','decreased','increased'];
+    return {moved: questions.filter(q=>movements.has(q.status)).sort((a,b)=>order.indexOf(a.status) - order.indexOf(b.status)),
+      same: questions.filter(q=>!movements.has(q.status))};
+  };
   const comparisonLabels = {gained:'New recommendation',lost:'Recommendation lost',increased:'Recommended more often',
     decreased:'Recommended less often',unchanged:'Same recommendation count',missing_baseline:'No earlier answer',
     missing_current:'No recent answer',unsampled:'No saved answers',changed_coverage:'Different coverage',changed_panel:'Different questions'};
@@ -1038,7 +1044,15 @@
         const list = questions.filter(q=>(!engine.value || q.engine === engine.value) &&
           (!movement.value || (movement.value === 'changed' ? movements.has(q.status) :
             movement.value === 'coverage' ? !movements.has(q.status) && q.status !== 'unchanged' : q.status === 'unchanged')));
-        recordList(results,list,{noun:'comparison',row:q=>questionChange(project,q),empty:'No question and AI tool pairs match this selection.'});
+        const show = (host,items,empty) => recordList(host,items,{noun:'comparison',row:q=>questionChange(project,q),empty});
+        // A filter, or a first check with nothing to compare it with, shows one plain list.
+        if (movement.value || !r.previous_round || !list.length) { show(results,list,'No question and AI tool pairs match this selection.'); return; }
+        const {moved,same} = UI.changedFirst(list), first = h('div',{}), rest = h('div',{});
+        show(first,moved,'No recommendation changed between these AI checks.');
+        results.replaceChildren(first);
+        if (!same.length) return;
+        show(rest,same,'');
+        results.append(group(same.length+' without a change',rest));
       };
       engine.onchange = movement.onchange = draw;
       el.append(h('div',{class:'record-toolbar'},field('AI tool',engine),field('What changed',movement)),results);

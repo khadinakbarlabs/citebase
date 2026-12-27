@@ -1,4 +1,4 @@
-// Sources to outreach (site/app/cited-sources.js): site type tags, the type breakdown and the latest-answers checks.
+// Sources to outreach (site/app/cited-sources.js): site type tags, the list of sites and what one answer says.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -25,6 +25,9 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 const window = {CB: {h, engine: k => ({chatgpt: 'ChatGPT', perplexity: 'Perplexity'})[k] || k, ecls: () => 'e1',
   safeUrl: u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } }}};
+const h0 = h;
+window.CB.h = (tag, attrs, ...kids) => { const el = h0(tag, attrs, ...kids); el.appendChild = kid => { el.kids.push(kid); return kid; }; return el; };
+vm.runInNewContext(fs.readFileSync('site/app/parts.js', 'utf8'), {window, Object, Math, Array, Number});
 vm.runInNewContext(fs.readFileSync('site/app/cited-sources.js', 'utf8'), {window, URL, Set, Map, Math, Object, String, Number, RegExp});
 const S = window.CB.sources;
 
@@ -46,30 +49,23 @@ test('site types come from a fixed list, rivals from their names, everything els
   assert.equal(S.siteType('notreddit.com', rivals).key, 'other');
 });
 
-test('breakdown counts answers per type, biggest first', () => {
-  const sites = [
-    {site: 'capterra.com', answers_for_rivals_without_you: 7},
-    {site: 'g2.com', answers_for_rivals_without_you: 2},
-    {site: 'reddit.com', answers_for_rivals_without_you: 4},
-    {site: 'gusto.com', answers_for_rivals_without_you: 3}];
-  assert.deepEqual(plain(S.breakdown(sites, ['Gusto']).map(b => [b.key, b.sites, b.answers])),
-    [['review', 2, 9], ['community', 1, 4], ['rival', 1, 3]]);
-});
-
-test('the card lists every site with its tag, how to get in and an outreach button', () => {
+test('every site is listed, most answers first, with its kind, how to get in and a button for the to-do list', () => {
   const gap = {round: '2027-02', note: 'Earn it.', sites: [
-    {site: 'capterra.com', answers_for_rivals_without_you: 7, answers_that_recommend_you: 2, engines: ['perplexity'], rivals_named: ['Gusto'], example_questions: ['best payroll']},
-    {site: 'gusto.com', answers_for_rivals_without_you: 3, answers_that_recommend_you: 0, engines: ['chatgpt'], rivals_named: ['Gusto'], example_questions: []}]};
-  const el = S.gapBody(gap, {project: 'acme', rivals: ['Gusto'], demo: true});
-  const rows = find(el, 'src-row');
+    {site: 'gusto.com', answers_for_rivals_without_you: 1, answers_that_recommend_you: 0, engines: ['chatgpt'], rivals_named: ['Gusto'], example_questions: []},
+    {site: 'capterra.com', answers_for_rivals_without_you: 7, answers_that_recommend_you: 2, engines: ['perplexity'], rivals_named: ['Gusto'], example_questions: ['best payroll']}]};
+  const el = S.gapRows(gap, {project: 'acme', rivals: ['Gusto'], demo: true}), rows = find(el, 'cp-site');
   assert.equal(rows.length, 2);
   assert.match(text(rows[0]), /capterra\.com/);
   assert.match(text(rows[0]), /Review site/);
-  assert.match(text(rows[0]), /7 answers named a rival, not you/);
+  assert.match(text(rows[0]), /7 answers name a rival, not you: Gusto · Perplexity/);
   assert.match(text(rows[0]), /Ask happy customers/);
   assert.match(text(rows[1]), /Rival/);
-  assert.equal(find(el, 'src-add').length, 2);
-  assert.equal(find(el, 'src-seg').length, 2);
+  assert.match(text(rows[1]), /1 answer names a rival, not you/);
+  assert.deepEqual(rows.map(r => find(r, 'p-btn')[0].attrs['aria-label']), ['Add capterra.com to your To-do', 'Add gusto.com to your To-do']);
+  const many = {sites: Array.from({length: 14}, (_, i) => ({site: 'site' + i + '.example', answers_for_rivals_without_you: 14 - i}))};
+  const long = S.gapRows(many, {project: 'acme', rivals: []});
+  assert.equal(find(long, 'cp-site').length, 10);
+  assert.match(text(long), /Show all 14/);
 });
 
 test('answer checks: names you, rivals named and links, from the saved wording only', () => {
@@ -85,26 +81,4 @@ test('answer checks: names you, rivals named and links, from the saved wording o
   assert.equal(S.checkAnswer('Visit acmepayroll.example today.', {brand: 'Acme Payroll', domain: 'acmepayroll.example', rivals: []}).namesYou, true);
   // A brand name inside another word does not count.
   assert.equal(S.checkAnswer('The grindstone is old.', {brand: 'Grind', rivals: []}).namesYou, false);
-});
-
-test('answer card shows engine, question, the quote, the named badge and rival chips', () => {
-  const card = S.answerCard({engine: 'chatgpt', question: 'best payroll for 10 people', text: 'Gusto is popular. Acme Payroll is cheaper.', truncated: false},
-    {brand: 'Acme Payroll', rivals: ['Gusto']});
-  const t = text(card);
-  assert.match(t, /ChatGPT/);
-  assert.match(t, /best payroll for 10 people/);
-  assert.match(t, /Names you/);
-  assert.match(t, /Gusto/);
-  assert.equal(find(card, 'ans-quote').length, 1);
-  const out = S.answerCard({engine: 'perplexity', question: 'q', text: 'Gusto only.'}, {brand: 'Acme Payroll', rivals: ['Gusto']});
-  assert.match(text(out), /Leaves you out/);
-});
-
-test('long answers are cut at a word with a read-more toggle', () => {
-  const long = ('word '.repeat(120)).trim();
-  const card = S.answerCard({engine: 'chatgpt', question: 'q', text: long}, {brand: 'X', rivals: []});
-  const quote = find(card, 'ans-quote')[0];
-  assert.ok(text(quote).length < long.length);
-  assert.ok(text(quote).endsWith('…'));
-  assert.equal(find(card, 'ans-more').length, 1);
 });

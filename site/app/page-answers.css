@@ -1,0 +1,27 @@
+/* AI answers: where the parts of the page stand. How they look is in parts.css. */
+.pa-tool { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.pa-tools .pa-bar-cell { width: 40%; }
+.pa-tools .is-number { white-space: nowrap; }
+.pa-trend, .pa-answers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
+.pa-trend > .chart, .pa-scroll { width: 100%; }
+.pa-scroll { overflow-x: auto; }
+.pa-picks, .pa-pickers, .pa-start { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pa-answer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.pa-answer-words, .pa-fold-words { display: grid; gap: 4px; min-width: 0; }
+.pa-link-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+@media (max-width: 480px) {
+  .pa-tools .pa-bar-cell { width: 24%; }
+  .pa-pickers > select { flex: 1 1 100%; }
+}
+/* Questions: the table shows 10 rows and hides the columns per AI tool until they are asked for. */
+.pq-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.p-page .pq-search { width: 240px; }
+.pq-rate { display: grid; grid-template-columns: 64px 32px; align-items: center; justify-content: end; gap: 8px; }
+.pq-table.is-short tbody tr:nth-child(n+11), .pq-table.is-plain tr > :nth-child(n+3):nth-last-child(n+2) { display: none; }
+/* The words for a screen reader stand outside the flow: without this they widen the page instead of the table. */
+.pq-table .scroll { position: relative; }
+@media (max-width: 640px) {
+  .pq-table .qtext { min-width: 0; }
+  .pq-table th:first-child { width: 50%; }
+  .pq-rate { grid-template-columns: 40px; gap: 4px; }
+}

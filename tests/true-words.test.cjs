@@ -33,8 +33,8 @@ test('the dashboard promises a yes for emails only where autopilot is named', ()
 test('the rivals number counts how often a brand is named, so no page calls it picked or recommended', () => {
   assert.match(landing, /ranked by how often AI names them/);
   assert.doesNotMatch(landing, /how often AI recommends them|questions you lose\.|AI picks instead|picked instead/);
-  const rivals = read('site/app/competitors.js');
-  assert.match(rivals, /AI names them more often/);
+  const rivals = read('site/app/page-competitors.js');
+  assert.match(rivals, /How often each brand is named in answers/);
   assert.doesNotMatch(rivals, /AI picks|AI recommends/);
 });
 

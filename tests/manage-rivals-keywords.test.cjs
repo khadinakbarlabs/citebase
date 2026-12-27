@@ -119,17 +119,3 @@ test('lists refresh after a save and a failed to-do read is never shown as an em
   assert.match(read('plan.js'), /CB\.retry\.note\(read && read\.error, 'your saved to-dos'/);
   assert.match(read('work.js'), /button\('Reopen', \(\) => quickStatus\(project,item,'open',refresh\)\)/);
 });
-
-test('the Questions tile counts the tracked list, like the editor', () => {
-  const app = read('app.js');
-  assert.match(app, /stat\('Questions', String\(trackedCount == null \?/);
-  assert.match(app, /onLoad: counted/);
-  assert.match(read('questions-editor.js'), /opts\.onLoad\(state\)/);
-});
-
-test('the You marker is drawn only when a listed rival has a bar to compare with', () => {
-  const code = read('competitors.js');
-  assert.match(code, /var compared = !!you && rows\.some\(function \(r\) \{ return !!share\[String\(r\.name\)\.toLowerCase\(\)\]; \}\);/);
-  assert.match(code, /compared \? h\('li', \{ class: 'cx-you-head'/);
-  assert.equal(/you \? h\('li', \{ class: 'cx-you-head'/.test(code.replace(/compared \? h/g, '')), false);
-});

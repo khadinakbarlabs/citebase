@@ -17,7 +17,7 @@
       el => { if (el.tagName === 'BUTTON') { el.click(); setTimeout(() => { const box = $('input[type=checkbox]:not([disabled])'); if (box) box.click(); }, 300); } else el.click(); },
       'Citebase now compares answers against your pick. In your workspace it also suggests search terms, markets, buyer types and the questions to track.'],
     [project + 'answers/questions', 'Follow a buyer question', 'Type “10 person” in the highlighted search box. Read across the row to see which assistants recommended Acme.',
-      () => $('input.search'), 'input', el => el.value.trim().length >= 2,
+      () => $('input.pq-search'), 'input', el => el.value.trim().length >= 2,
       el => { el.value = '10 person'; fire(el, 'input'); }, 'Each row is one buyer question, checked in every assistant.'],
     [project + 'site', 'Inspect a website finding', 'Filter the list to “Fix first”, then open a problem to see its pages and what was found there.',
       () => $('select[aria-label="Filter findings"]'), 'change', el => el.value === 'fail',

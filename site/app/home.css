@@ -1,16 +1,5 @@
 /* Project Home, the 7-page project menu, section tabs, Reports and the account menu. Colours come from appearance.css tokens. */
 
-/* ---------- project menu ---------- */
-
-@media (max-width: 1000px) {
-  /* Phones and tablets: every page stays visible as a chip. The strip wraps instead of scrolling, so nothing is cut off. */
-
-}
-
-/* Saved AI answers: long links and words wrap on phones instead of widening the page. */
-.ans-list { grid-template-columns: minmax(0, 1fr); }
-.ans-card { overflow-wrap: anywhere; }
-
 /* ---------- small tabs inside a page ---------- */
 .section-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 1.1rem; padding: .25rem; width: fit-content; max-width: 100%;
   background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-pill); }
@@ -222,7 +211,6 @@ body .report-grid > .report-tile { margin-bottom: 0; }
   .home-next-go { grid-column: 2; justify-self: start; }
   .home-ask-copy span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .home-bar { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) 2.6rem; }
-
 }
 
 /* ---------- phone: project header stays short so Home shows sooner ---------- */

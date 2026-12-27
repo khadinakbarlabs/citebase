@@ -80,10 +80,16 @@
   function insightList(model, days) {
     var list = D.insights(model, days);
     if (!list.length) return null;
-    var c = card('What changed', 'Worked out from your Search Console numbers. Tap a row, or hover it, for the full sentence.', 'sr-insights');
-    c.append(h('ul', { class: 'sr-says' }, list.map(function (i) {
-      return h('li', { class: 'is-' + i.tone, title: i.text, 'aria-label': i.big + ' ' + i.label + '. ' + i.text }, h('b', { class: 'sr-big', text: i.big }), h('span', { class: 'sr-lbl', text: i.label }));
-    })));
+    // Only a real change stands under "What changed". What stayed normal, and facts that are no change, wait in one row.
+    var moved = list.filter(function (i) { return i.tone !== 'info'; }), rest = list.filter(function (i) { return i.tone === 'info'; });
+    function says(items) {
+      return h('ul', { class: 'sr-says' }, items.map(function (i) {
+        return h('li', { class: 'is-' + i.tone, title: i.text, 'aria-label': i.big + ' ' + i.label + '. ' + i.text }, h('b', { class: 'sr-big', text: i.big }), h('span', { class: 'sr-lbl', text: i.label }));
+      }));
+    }
+    var c = card('What changed', moved.length ? 'Worked out from your Search Console numbers. Tap a row, or hover it, for the full sentence.' : 'Nothing moved more than normal.', 'sr-insights');
+    if (moved.length) c.append(says(moved));
+    if (rest.length) c.append(h('details', { class: 'sr-rest' }, h('summary', { text: 'No change, good to know (' + rest.length + ')' }), says(rest)));
     return c;
   }
   function meterBar(part) {

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import storage as stg
 import wording
 
-PAGE_SIZE = 8
+PAGE_SIZE = 10
 MAX_FILTER = 120  # letters of a prompt_id or the key of an AI tool
 MAX_CLAIMS = 100
 VERDICTS = ("true", "false", "unverified")

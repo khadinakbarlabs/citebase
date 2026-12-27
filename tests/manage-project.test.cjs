@@ -100,9 +100,9 @@ test('other names: commas split, repeats and the brand name itself are left out;
 });
 
 test('Questions and Project setup share one editor, and a question save clears the saved reads', () => {
-  const onboarding = read('onboarding.js'), app = read('app.js');
+  const onboarding = read('onboarding.js'), page = read('page-questions.js');
   assert.match(onboarding, /CB\.questionsEditor\.card\(/);
-  assert.match(app, /CB\.questionsEditor\.mount\(/);
+  assert.match(page, /CB\.questionsEditor\.mount\(/);
   // People change questions in the shared editor only. setup-save.js sends one more kind of change: it finishes a project
   // whose first save lost its reply, with the questions picked since then (setup-save.test.cjs).
   const senders = ['questions-editor.js', 'setup-save.js', 'core.js'];
