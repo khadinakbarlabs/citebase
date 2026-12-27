@@ -49,7 +49,7 @@
       var todo = CB.siteFindings.todoFor(f.check, list || []), closed = !!todo && (todo.status === 'done' || todo.status === 'skipped');
       if (todo && !closed) { box.replaceChildren(todoLink(project)); return; }
       var again = closed && CB.hasProjectWork && todo.id ? todo : null;
-      var add = h('button', { type: 'button', class: 'btn tiny', text: again ? 'Open the to-do again' : 'Add to my to-dos' });
+      var add = h('button', { type: 'button', class: 'btn tiny', text: again ? 'Open the to-do again' : 'Add to your To-do' });
       add.addEventListener('click', function () {
         if (CB.demo) { CB.toast('Sign in with Apify to save to-dos. The sample is read-only.', { tone: 'info' }); return; }
         add.disabled = true;

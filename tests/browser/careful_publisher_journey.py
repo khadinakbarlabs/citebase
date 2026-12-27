@@ -134,6 +134,12 @@ def by_hand(page, base, mail):
     gone(window)
     button(page, "Read and approve anna-reads.example").click()
     panel = page.get_by_role("dialog").last
+    if "just tell me" not in panel.inner_text():  # opened before the list knew the new words: close it and look again
+        page.keyboard.press("Escape")
+        gone(panel)
+        page.reload()
+        button(page, "Read and approve anna-reads.example").click()
+        expect(panel).to_contain_text("just tell me")
     button(panel, "Approve this exact draft").click()
     expect(panel).to_contain_text("Approved for this version")
     expect(panel).to_contain_text("This address was added by hand. Read it once more: " + ANNA)

@@ -87,10 +87,10 @@ def _answer_items(slug, data, label):
             url, observed = proofs["answers", q["prompt_id"]]
             on_page.append(_item(
                 slug, "on_page", work_insights.job_title("answers", q["question"]),
-                f"No assistant recommended you in {judged} saved answer{'s' if judged != 1 else ''}.",
-                "Point one page at this question. State who it is for, prices and limits, with sources an assistant can cite.",
+                f"No AI tool recommended you in {judged} saved answer{'s' if judged != 1 else ''}.",
+                "Point one page at this question. State who it is for, prices and limits, with sources an AI tool can quote.",
                 source="AI answers", observed_on=observed, url=url, priority="medium", next_step="action_save",
-                prompt_id=q["prompt_id"], finding_id=work_insights._id(slug, "answers", "Review a buyer question", None, q["question"])))
+                prompt_id=q["prompt_id"], ident=work_insights.same_job(slug, "answers", q["question"])["plan_id"], finding_id=work_insights._id(slug, "answers", "Review a buyer question", None, q["question"])))
     return on_page, off_page
 
 

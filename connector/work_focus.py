@@ -30,7 +30,7 @@ INLINE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
 UNSAFE_PLAIN = re.compile(r"[?#\\\x00-\x1f]")
 ENCODED = re.compile(r"%[a-fA-F0-9]{2}")
 SUMMARY_FIELDS = ("id", "title", "status", "finding_id", "page_url", "evidence_url", "due_date", "owner", "evidence",
-                  "rationale", "acceptance_condition")
+                  "rationale", "acceptance_condition", "updated_at")
 EDIT_FIELDS = ("after_title", "after_description", "technical_check")
 
 
@@ -367,8 +367,11 @@ async def execute(project, operation, data):
     names = same_jobs(findings, by_finding)
     assigned = {row["id"] for row in saved if row.get("owner")}
     items = [item for action in saved if (item := action_item(action, today, names.get(action.get("finding_id"), {})))]
+    # Of two alike the one saved last comes first: the To-do page (page-todo.js) sorts by the same rule.
+    changed = {row["id"]: str(row.get("updated_at") or "") for row in saved}
+    items.sort(key=lambda item: changed.get(item["id"], ""), reverse=True)
     items.sort(key=lambda item: (PRIORITIES.index(item["priority"]), item.get("due_date", "9999-12-31"),
-                                 item["id"] not in assigned, item["title"].casefold(), item["id"]))
+                                 item["id"] not in assigned))
     # A saved action consumes its finding, including when the action is complete or dismissed.
     items.extend(still_open(findings, by_finding, saved, project))
     counts = dict.fromkeys(PRIORITIES, 0)

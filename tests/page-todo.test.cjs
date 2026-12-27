@@ -96,14 +96,14 @@ const cls = (page, name) => page.all().filter(n => String(n.attrs.class || '').s
 test('one purple button on the page, and the numbers open their own list', async () => {
   const page = await todoPage(engine([{id: 'a', title: 'Fix the menu'}], {found: [question]}));
   assert.deepEqual(cls(page, 'is-main').map(n => n.textContent), ['Open this to-do']);
-  assert.deepEqual(cls(page, 'p-tile').map(n => n.attrs.href), ['open', 'late', 'ideas', 'done'].map(k => '#/p/shop/todo?show=' + k));
-  assert.deepEqual(cls(page, 'p-tile-value').map(n => n.textContent), ['1', '0', '1', '0']);
+  assert.deepEqual(cls(page, 'p-tile').map(n => n.attrs.href), ['open', 'ideas', 'done'].map(k => '#/p/shop/todo?show=' + k));
+  assert.deepEqual(cls(page, 'p-tile-value').map(n => n.textContent), ['1', '1', '0']);
 });
 
 test('the next step shows the proof the service sends, with a link where there is one', async () => {
   const proof = [{kind: 'question', label: 'The question you lose', text: '“best payroll app” 0 of 10 answers recommend you.'}, {kind: 'page', label: 'The page AI quotes', text: 'news.example/list', url: 'https://news.example/list'}, {label: '', text: 'half'}];
   const page = await todoPage(engine([], {found: [question], focus: [{record_id: 'find-q', kind: 'opportunity', proof}]}));
-  assert.match(page.text(), /Your next stepAnswer: best payroll app.*The question you lose“best payroll app” 0 of 10.*The page AI quotesnews\.example\/list/);
+  assert.match(page.text(), /Do this firstAnswer: best payroll app.*The question you lose“best payroll app” 0 of 10.*The page AI quotesnews\.example\/list/);
   assert.doesNotMatch(page.text(), /half/);
   assert.ok(page.all().some(n => n.attrs.href === 'https://news.example/list'));
   assert.ok(page.all().some(n => n.attrs.href === '#/p/shop/answers?question=q1'), 'the question itself is one step away');
@@ -114,7 +114,7 @@ test('an address with a to-do opens that row, also a finished one, and says so w
   const open = async id => { const page = await at(id), row = page.row(id); return row.children.at(-1).hidden === false && row.attrs['data-selected-record'] === ''; };
   assert.equal(await open('a'), true);
   assert.equal(await open('b'), true);
-  assert.equal((await at('b')).all().find(n => n.tag === 'details').open, true);
+  assert.equal((await at('b')).all().find(n => n.tag === 'details' && /^Done and dismissed/.test(n.textContent)).open, true);
   assert.match((await at('gone')).text(), /This to-do is no longer in this project\./);
 });
 
@@ -131,11 +131,25 @@ test('?show opens one list, and a search without a match says so with a way back
 });
 
 test('one press adds an idea, and it cannot be pressed twice meanwhile', async () => {
-  const page = await todoPage(engine([{id: 'a', title: 'Fix the menu'}], {found: [question]})), add = page.button('Add to my to-dos');
+  const page = await todoPage(engine([{id: 'a', title: 'Fix the menu'}], {found: [question]})), add = page.button('Add to your To-do');
   const pressed = add.fire('click');
   assert.equal(add.disabled, true);
   await pressed;
   assert.equal(page.calls.find(c => c[0] === 'action_save')[1].finding_id, 'find-q');
+});
+
+test('the to-dos stand in the order of Home: due first, then taken by somebody, then the newest', () => {
+  const saved = [{id: 'old', updated_at: '2026-12-01T10:00:00Z'}, {id: 'hers', owner: 'Ann'}, {id: 'new', updated_at: '2026-12-20T10:00:00Z'}, {id: 'later', due_date: '2027-02-01'}, {id: 'soon', due_date: '2027-01-01'}].map(t => ({title: t.id, status: 'open', ...t}));
+  const m = CB.todoPage.model({saved, found: [], plan: null, audit: null, today: '2026-12-21'});
+  assert.deepEqual(plain(m.open.map(t => t.id)), ['soon', 'later', 'hers', 'new', 'old']);
+});
+
+test('a short list keeps its search and filters behind one line, and an address that asks for one list opens it', async () => {
+  const fold = page => page.all().find(n => n.tag === 'details' && /^Search and filter/.test(n.textContent));
+  const rows = n => engine(Array.from({length: n}, (_, i) => ({id: 'n' + i, title: 'Job ' + i})));
+  const short = await todoPage(rows(3)), long = await todoPage(rows(11));
+  const asked = await todoPage(rows(3), {hash: '#/p/shop/todo?show=open'});
+  assert.ok(fold(short)); assert.ok(!fold(short).open); assert.equal(fold(asked).open, true); assert.equal(fold(long), undefined);
 });
 
 test('the list keeps ten rows in view and says how many there are', async () => {

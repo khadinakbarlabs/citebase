@@ -59,6 +59,14 @@
     return CB._srcFindings[project].then(list => list.find(f => f.title === 'Review coverage on ' + site) || null);
   }
 
+  // The open to-do about this site, or null. Not being able to read it only leaves the button as it is.
+  async function onList(ctx, site) {
+    if (!ctx.todos) ctx.todos = CB.work(ctx.project, 'actions_list').then(r => (r && r.actions) || [], () => []);
+    const [todos, finding] = await Promise.all([ctx.todos, findingFor(ctx.project, site)]);
+    const ids = ['cited-source/' + site].concat(finding ? [finding.id, finding.plan_id] : []).filter(Boolean);
+    return todos.find(t => t && ids.includes(t.finding_id) && CB.jobs.isOpen(t)) || null;
+  }
+
   async function addAction(ctx, s, type, btn) {
     btn.disabled = true;
     const label = btn.textContent;
@@ -84,10 +92,11 @@
     const link = CB.safeUrl('https://' + hostOf(s.site));
     const tools = (s.engines || []).map(CB.engine).join(', '), named = (s.rivals_named || []).join(', ');
     const facts = [n + (n === 1 ? ' answer names' : ' answers name') + ' a rival, not you' + (named ? ': ' + named : '')].concat(tools ? [tools] : []);
-    const btn = P.button('Add to To-do', () => {
+    const btn = P.button('Add to your To-do', () => {
       if (ctx.demo) { if (CB.toast) CB.toast('This is sample data, so nothing is saved. Signed in, this adds the site to your To-do list.'); return; }
       addAction(ctx, s, type, btn);
     }, {small: true, attrs: {'aria-label': 'Add ' + s.site + ' to your To-do'}});
+    if (ctx.canSave) onList(ctx, s.site).then(todo => { if (todo) btn.replaceWith(P.button('See it in your To-do', CB.nav.href(ctx.project, 'todo', 'record=' + encodeURIComponent(todo.id)), {small: true, look: 'text'})); });
     return h('div', {class: 'cp-site'},
       h('div', {class: 'cp-site-words'},
         h('div', {class: 'cp-site-top'}, link ? h('a', {href: link, target: '_blank', rel: 'noopener noreferrer', text: s.site}) : h('b', {text: s.site}), P.tag(type.label)),

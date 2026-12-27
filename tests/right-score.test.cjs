@@ -46,7 +46,7 @@ test('a bar beside a percentage fills that part of its track, on every page', ()
 test('the share is said as a part of the answers, not as a number of questions', () => {
   const CB = load(['days.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'first-result.js']);
   const d = {snapshots: [round('baseline', .31)], rivals};
-  assert.match(CB.homeData.weekSentence(d), /^AI tools recommend you in 31% of their answers to buying questions\./);
+  assert.match(CB.homeData.weekSentence(d), /^AI tools recommend you in 31% of their answers to buying questions and name you in 50%\./);
   assert.match(CB.homeQueue.week(d, {}, Date.parse('2026-12-02T12:00:00Z'))[0].text, /recommended in 31% of answers to buying questions$/);
   assert.equal(CB.firstResult.model(d).headline.join(''), 'AI tools recommend you in 31% of their answers to buying questions.');
   for (const file of fs.readdirSync(APP).filter(f => f.endsWith('.js'))) assert.doesNotMatch(read(file), /% of buying questions/, file);

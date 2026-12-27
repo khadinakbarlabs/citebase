@@ -25,9 +25,9 @@ const next = (d, src) => H.nextSteps(d, {projectWork: true, ...src});
 /* ---------- the verdict ---------- */
 test('the verdict says how often AI recommends you and who it names most', () => {
   const d = {snapshots: [round('2027-02-01', .31)], rivals: brands(['Gusto', .57], ['Acme', .5, true], ['Deel', .1])};
-  assert.equal(say(d), 'AI tools recommend you in 31% of their answers to buying questions. Gusto is named most, in 57% of answers.');
+  assert.equal(say(d), 'AI tools recommend you in 31% of their answers to buying questions and name you in 50%. Gusto is named most, in 57% of answers.');
   assert.match(say({...d, rivals: brands(['Acme', .6, true], ['Gusto', .57])}), / You are named most, in 60% of answers\. Gusto is next, in 57%\.$/);
-  assert.match(say({...d, rivals: brands(['Acme', .5, true], ['Gusto', .5], ['Deel', .1])}), / You and Gusto are named most, in 50% of answers\.$/);
+  assert.match(say({...d, rivals: brands(['Acme', .5, true], ['Gusto', .5], ['Deel', .1])}), /buying questions\. You and Gusto are named most, in 50% of answers\.$/);
   // Nobody to compare with, or a check that does not say which brand is yours: only what is known.
   assert.equal(say({...d, rivals: null}), 'AI tools recommend you in 31% of their answers to buying questions.');
   assert.match(say({...d, rivals: brands(['Gusto', .57], ['Deel', .1])}), /Gusto is named most, in 57% of answers\.$/);

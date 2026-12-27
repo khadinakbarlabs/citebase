@@ -126,7 +126,7 @@ def walk(page, base, call, ops):
     at_each_width("2-site-fixes")
 
     # A problem becomes one to-do, under the same title, wherever it is asked for.
-    unique.get_by_role("button", name="Add to my to-dos").click()
+    unique.get_by_role("button", name="Add to your To-do").click()
     expect(unique.get_by_role("link", name="In your to-dos")).to_be_focused()
     saved = call("project_work", {"project": "oak", "operation": "actions_list"})["result"]["actions"]
     assert [(a["title"], a["finding_id"]) for a in saved] == [(UNIQUE, "audit/unique-title-tags")], saved

@@ -85,6 +85,12 @@ class FocusTests(unittest.IsolatedAsyncioTestCase):
                         "Other project only", "history", "technical_ticket"):
             self.assertNotIn(private, result)
 
+    async def test_of_two_alike_the_newest_to_do_comes_first(self):
+        for day, title in enumerate(("Alpha", "Zebra", "Middle"), 1):
+            with patch.object(work_actions, "now", return_value=f"2026-11-0{day}T10:00:00Z"):
+                await self.action(title=title)
+        self.assertEqual([item["title"] for item in (await self.focus())["items"]], ["Middle", "Zebra", "Alpha"])
+
     async def test_finding_identity_and_verified_or_dismissed_actions_do_not_resurface(self):
         page = "https://example.org/plans"
         problem = {"check": "Title missing", "detail": "Inspect the title.", "example_urls": [page]}

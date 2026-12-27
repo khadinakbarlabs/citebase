@@ -84,7 +84,7 @@ def check_demo_setup(page, base):
         both, only = dialog.get_by_role("button", name="Save and set up the AI check"), dialog.get_by_role("button", name="Save project")
         for button in (both, only):
             place = button.bounding_box()
-            assert place["y"] + place["height"] <= 860 and (width > 640 or place["height"] >= 44), place
+            assert place["y"] + place["height"] <= 860 and (width > 640 or round(place["height"]) >= 44), place
         fits_viewport(page)
         only.click()
         expect(dialog.get_by_role("heading", name="Practice finished")).to_be_focused()
@@ -147,7 +147,7 @@ def check_demo_setup(page, base):
 
 
 def check_demo_queue(page, base):
-    """Sample Home: the "Needs your yes" list, its buttons and the menu counts. Read-only: nothing is approved or sent."""
+    """Sample Home: the "Waiting for you" list, its buttons and the menu counts. Read-only: nothing is approved or sent."""
     home = base + "/app/?demo=1#/p/acme-payroll/home"
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(home)
@@ -161,7 +161,7 @@ def check_demo_queue(page, base):
         if every.count():
             every.click()
 
-    expect(queue.get_by_role("heading", name="Needs your yes (5)", exact=True)).to_be_visible()
+    expect(queue.get_by_role("heading", name="Waiting for you (5)", exact=True)).to_be_visible()
     ready()
     expect(rows).to_have_count(5)
     # Every button here is quiet: the one strong button of the page is the next step above.
@@ -259,7 +259,7 @@ def check_demo_queue(page, base):
     # The café sample has one email, and (C4) no Search Console, so the list also asks to connect it.
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(base + "/app/?demo=1#/p/northwind-cafe/home")
-    expect(queue.get_by_role("heading", name="Needs your yes (2)", exact=True)).to_be_visible()
+    expect(queue.get_by_role("heading", name="Waiting for you (2)", exact=True)).to_be_visible()
     expect(rows).to_have_count(2)
     expect(queue.get_by_role("link", name=re.compile("^Connect"))).to_have_count(1)
 

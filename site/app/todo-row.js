@@ -71,6 +71,7 @@
     const noted = proof.find(([label]) => /^What (was seen|you noted)$/.test(label)), reasons = proof.filter(line => line !== noted);
     const tag = late ? P.tag('Late', 'bad') : checked && open && SEEN[checked.status] ? P.tag(SEEN[checked.status], 'warn') : needsYes(item) ? P.tag('Needs your yes', 'warn') : live ? P.tag(SEEN.verified, 'good') :
       status === 'open' ? null : P.tag(CB.workUI.actionState(status), {in_progress: 'you', approved: 'good'}[status]);
+    const why = text(item.evidence), short = why.length > 140 ? why.slice(0, 139).trim() + '…' : why;
     const line = [text(item.due_date) ? 'Due ' + CB.day(item.due_date) : '', text(item.owner), open && opts.who && opts.who !== 'unsorted' ? PM.whoLabel(opts.who) : ''].filter(Boolean).join(' · ');
     const canPublish = open && opts.who === 'web' && !opts.unsure && hasCopy(item) && item.page_url;
     const old = item.history && item.history.length ? P.fold('Earlier versions', h('ol', {class: 'todo-lines'}, item.history.map(v =>
@@ -94,6 +95,7 @@
     return h('article', {class: 'todo-item', tabindex: '-1', 'data-record-id': item.id, 'data-selected-record': opts.picked ? '' : null},
       h('div', {class: 'todo-top'},
         h('div', {class: 'todo-words'}, h('h3', {class: 'p-row-title', text: title}), tag && tag.textContent === CB.workUI.actionState(status) ? null : h('span', {class: 'sr-only', text: 'Status: ' + CB.workUI.actionState(status)}),
+          short ? h('p', {class: 'p-text', text: short}) : null,
           tag || line ? h('div', {class: 'todo-line'}, tag, line ? h('span', {class: 'p-note', text: line}) : null) : null),
         h('div', {class: 'todo-go'}, go, toggle)), rest);
   }

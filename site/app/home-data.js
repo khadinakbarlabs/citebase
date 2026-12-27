@@ -122,6 +122,12 @@
     if (mine === theirs) return 'You and ' + (level === 1 ? top.name : level + ' rivals') + ' are named most' + in_(theirs) + ' of answers.';
     return (level === 1 ? top.name + ' is' : level + ' rivals are') + ' named most' + in_(theirs) + ' of answers.' + (you && !mine ? ' You are not named.' : '');
   }
+  // How often you are named when somebody else is named more: said in one breath with how often you are recommended,
+  // so nobody holds your 14% against the 42% of a rival. '' when namedSentence says it already.
+  function namedToo(d) {
+    var brands = ranking(d), you = brands.find(function (b) { return b.you; }), top = brands.find(function (b) { return !b.you; }), mine = you ? pct(you.share) : 0;
+    return top && mine > 0 && pct(top.share) > mine ? ' and name you in ' + CB.compare.pointWords(mine) : '';
+  }
   // What fell, after the AI number: the first fall in full, the others by name.
   var FALL_NAMES = { clicks: 'Google clicks', site: 'site health', google: 'searches on Google page one' };
   function fallSentence(falls, told) {
@@ -129,9 +135,9 @@
     var said = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0] || '';
     return [told || !falls.length ? '' : falls[0].title + '.', said ? said.charAt(0).toUpperCase() + said.slice(1) + ' fell too.' : ''].filter(Boolean).join(' ');
   }
-  function aiSentence(ai) {
+  function aiSentence(ai, named) {
     var by = ai.clear && ai.change ? ', ' + (ai.change > 0 ? 'up ' : 'down ') + plural(Math.abs(ai.change), 'point', 'points') + ' since the check before' : '';
-    if (ai.share > 0) return 'AI tools recommend you in ' + CB.compare.shareWords(ai.share) + ' of their answers to buying questions' + by + '.';
+    if (ai.share > 0) return 'AI tools recommend you in ' + CB.compare.shareWords(ai.share) + ' of their answers to buying questions' + (by || named) + '.';
     return by ? 'AI tools do not recommend you in any of their answers to buying questions now' + by + '.' : 'AI tools do not recommend you in any of their answers to buying questions ' + (ai.had ? 'any more.' : 'yet.');
   }
   /* The verdict: how am I doing, in one to three short sentences. The first is about AI, the next about what matters most now:
@@ -142,7 +148,7 @@
     var ai = list[0], google = list[1], site = list[2], falls = seen.falls || [], parts = [];
     var aiFell = falls.find(function (f) { return f.key === 'ai'; }), others = falls.filter(function (f) { return f !== aiFell; });
     if (aiFell) parts.push(aiFell.title + '.');
-    else if (ai.has) parts.push(aiSentence(ai));
+    else if (ai.has) parts.push(aiSentence(ai, others.length || seen.trouble || site.none ? '' : namedToo(d)));
     else if (ai.none) parts.push('Your last AI check has no score, because Citebase cannot judge the wording of its answers.');
     else if (seen.checking) parts.push('Your first AI check is running.');
     var known = parts.length, more = [fallSentence(others, !!aiFell)];

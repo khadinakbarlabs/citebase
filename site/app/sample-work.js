@@ -10,7 +10,7 @@
     const find = [], round = last(d.snapshots), audit = last(d.audits);
     for (const q of d.questions || []) {
       if (!q.answers || q.recommended) continue;
-      find.push({id:'sample/'+q.prompt_id, prompt_id:q.prompt_id, job:'Answer: '+q.question, title:'Review a buyer question', channel:'answers', question:q.question,
+      find.push({id:'sample/'+q.prompt_id, prompt_id:q.prompt_id, job:'Answer “'+q.question+'” on your website', title:'Review a buyer question', channel:'answers', question:q.question,
         source:'Sample AI answers', observed_on:round.saved_on, observations:q.answers, coverage:'0 recommendations in '+q.answers+' sample answers.',
         suggested_action:'Check that your page answers this clearly.',
         manual_alternative:'Compare the question with the current page.', evidence_url:section(d,'questions')});

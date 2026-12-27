@@ -5,6 +5,9 @@
 - One list of work, one count. A job is in the list once, and `open_todos` of a project counts every saved to-do, also those made on the dashboard.
 - Dashboard: Home, AI answers, Competitors and To-do open with the result in one sentence, four numbers that open the page behind them, and one thing to do.
 - Dashboard: "Open" leads to exactly that problem or question, already unfolded.
+- Home and To-do put the jobs in one order: late first, then by due date, then what somebody has taken, then the newest.
+- Dashboard: a site or question that is on your list already says so, and links to its to-do.
+- Dashboard: when a site could not be read, Site fixes says why and from which day the older result is.
 - Dashboard: each question can be asked once or three times, and the result says which. A running AI check can be stopped, and answers that already came back are kept.
 - Dashboard: a speed check is a button. Visits, bot logs and fact checks are added as a file.
 - Dashboard: a first project shows one next step, and a step is offered only when it can be done.

@@ -5,7 +5,7 @@
   'use strict';
   var CB = window.CB, h = CB.h, A = CB.answersModels, M = CB.pageModels;
   var MEANING = 'Recommended: the answer suggests you as a choice. Named: your name is in the answer.';
-  var RANGE = ' AI tools answer a little differently each time, so one check gives a range.';
+  var RANGE = ' AI tools answer a little differently each time, so one check gives a range. Every question counts the same.';
   var SURE_POINTS = 15;   // a move of one share smaller than this can be chance (references/measurement.md)
 
   function asked(name) { return new URLSearchParams(location.hash.split('?')[1] || '').get(name) || ''; }
@@ -30,7 +30,7 @@
       yard && yard.you >= ((top && top.pct) || 0) ? { key: 'named', label: 'Named', value: yard.you + '%', href: rivals, change: me && me.change != null ? P.change(me.change, { clear: sure }) : null } : null,
       spot ? { key: 'place', label: 'Your place', value: A.rank(spot), of: 'of ' + spot.of, href: rivals, change: shift ? P.change(shift.delta, { unit: ['place', 'places'], clear: sure }) : null } : null,
       read ? { key: 'answers', label: 'Answers read', value: CB.num(read.n), href: CB.hasProjectWork ? to(slug, 'evidence', 'view=runs') : null,
-        note: [read.tools ? 'from ' + P.plural(read.tools, 'AI tool', 'AI tools') : '', read.questions ? P.plural(read.questions, 'question', 'questions') : ''].filter(Boolean).join(', ') } : null
+        note: [read.tools ? 'from ' + P.plural(read.tools, 'AI tool', 'AI tools') : '', read.questions ? P.plural(read.questions, 'question', 'questions') : '', read.tools * read.questions && read.n > read.tools * read.questions ? 'some asked more than once' : ''].filter(Boolean).join(', ') } : null
     ];
   }
 
@@ -38,7 +38,7 @@
   function stepCard(d, slug) {
     var P = CB.parts, s = A.step(d), go = { question: ['See these answers', to(slug, 'answers', 'question=' + encodeURIComponent(s.question || ''))], rivals: ['Add competitors', to(slug, CB.hasProjectWork ? 'competitors' : 'answers')], more: ['Add questions', to(slug, 'questions')] }[s.kind];
     if (s.kind === 'rivals' && !CB.hasProjectWork) return null;
-    return P.step({ title: s.title, why: s.why, action: P.button(go[0], go[1], { look: 'main' }) });
+    return P.step({ title: s.title, why: s.why, action: P.button(go[0], go[1], { look: 'main' }) }, { label: 'Next for your AI answers' });
   }
 
   /* ---------- by AI tool ---------- */
@@ -76,14 +76,14 @@
   function tone(d) {
     var rv = d.rivals || {}, s = rv.sentiment || {}, keys = ['positive', 'neutral', 'mixed', 'negative'], total = keys.reduce(function (n, k) { return n + (s[k] || 0); }, 0);
     if (!total && rv.avg_position == null) return null;
-    var note = [rv.avg_position != null ? 'Named at place ' + rv.avg_position + ' on average' : '', total ? Math.round((s.positive || 0) / total * 100) + '% positive' : ''].filter(Boolean).join(', ');
+    var note = [rv.avg_position != null ? 'Your name inside an answer: number ' + rv.avg_position + ' on average' : '', total ? Math.round((s.positive || 0) / total * 100) + '% positive' : ''].filter(Boolean).join(', ');
     return fold('Where in the answer, and in what tone', note, [rv.avg_position != null ? h('p', { class: 'p-text', text: 'When an answer names you, you come at place ' + rv.avg_position + ' in its list on average. 1 means named first.' }) : null,
       total ? h('dl', { class: 'p-facts' }, keys.filter(function (k) { return s[k]; }).map(function (k) { return h('div', {}, h('dt', { text: k.charAt(0).toUpperCase() + k.slice(1) }), h('dd', { text: Math.round(s[k] / total * 100) + '% of the answers that name you' })); })) : null]);
   }
   function details(d, slug, tools, changes, reload) {
     var P = CB.parts, sites = (d.citation_gap && d.citation_gap.sites) || [], compare = CB.answersCompare.body(d, tools);
     var rows = [compare ? fold('Compare two AI checks', 'What moved, for each AI tool', compare) : null, changes ? fold('Your changes and what happened next', null, changes) : null, facts(d, reload), tone(d),
-      sites.length && CB.hasProjectWork ? h('div', { class: 'pa-link-row' }, h('span', { text: A.siteCount(d).text + (sites.length === 1 ? ' site' : ' sites') + ' quoted for rivals, not you' }), P.button('See the sites', to(slug, 'competitors'), { look: 'text' })) : null].filter(Boolean);
+      sites.length && CB.hasProjectWork ? h('div', { class: 'pa-link-row' }, h('span', { text: A.siteCount(d).text + (sites.length === 1 ? ' site' : ' sites') + ' AI quotes for rivals, not for you' }), P.button('See the sites', to(slug, 'competitors'), { look: 'text' })) : null].filter(Boolean);
     return rows.length ? P.card({ title: 'Details' }, P.rows(rows, function (r) { return r; })) : null;
   }
 
@@ -103,7 +103,7 @@
       { key: 'named', label: 'Named', value: String(q.named), of: 'of ' + P.plural(q.answers, 'answer', 'answers') },
       q.gap ? { key: 'without', label: 'Without you', value: String(q.gap.answers), of: 'of ' + P.plural(q.answers, 'answer', 'answers'), note: q.gap.rivals.length ? 'They name ' + A.words(q.gap.rivals) : null } : null]));
     page.appendChild(h('p', { class: 'p-note', text: MEANING }));
-    if (q.judged && q.recommended < q.judged) page.appendChild(P.step({ title: 'Write a page that answers this question', why: (q.why ? q.why + ' ' : '') + 'AI tools quote pages that answer the question in plain words.', action: todoButton(d, slug, q) }));
+    if (q.judged && q.recommended < q.judged) page.appendChild(P.step({ title: 'Write a page that answers this question', why: (q.why ? q.why + ' ' : '') + 'AI tools quote pages that answer the question in plain words.', action: todoButton(d, slug, q) }, { label: 'Next for this question' }));
     page.appendChild(h('div', { class: 'p-pair' }, P.card({ title: 'By AI tool' }, h('table', { class: 'p-table' }, h('thead', {}, h('tr', {}, ['AI tool', 'Recommended', 'Named'].map(function (t, i) { return h('th', { scope: 'col', class: i ? 'is-number' : null, text: t }); }))),
       h('tbody', {}, q.tools.map(function (t) {
         return h('tr', {}, h('th', { scope: 'row' }, toolName(t.key)), h('td', { class: 'is-number', text: t.judged ? t.recommended + ' of ' + t.judged : 'Not judged' }), h('td', { class: 'is-number', text: t.named + ' of ' + t.answers }));

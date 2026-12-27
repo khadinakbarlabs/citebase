@@ -13,6 +13,7 @@ import next_step_proof  # noqa: E402
 import project_work  # noqa: E402
 import storage  # noqa: E402
 import work_actions  # noqa: E402
+import work_insights  # noqa: E402
 
 PANEL = [{"prompt_id": "tools", "prompt": "Which payroll tool is best?", "type": "consideration"},
          {"prompt_id": "small", "prompt": "Which payroll suits a cafe?", "type": "consideration"}]
@@ -115,8 +116,11 @@ class Proof(unittest.IsolatedAsyncioTestCase):
         for row in same.values():
             self.assertEqual((findings[row["finding_id"]]["plan_id"], findings[row["finding_id"]]["job"]), (row["id"], row["title"]))
         self.assertLessEqual(set(same), {i["title"] for i in await self.items()})  # the same words on Home and on the To-do page
-        lost = next(row for title, row in same.items() if title.startswith("Answer: Which payroll tool"))
+        lost = next(row for title, row in same.items() if title.startswith("Answer “Which payroll tool"))
         self.assertEqual(lost["prompt_id"], "tools")
+        # To-dos saved before the title got better words are found under the same id.
+        question = lost["title"].removeprefix("Answer “").removesuffix("” on your website")
+        self.assertEqual(lost["id"], work_insights.plan_id("alpha", "on_page", "Answer: " + question))
         # Saved from the plan, the finding is not offered a second time.
         await work_actions.execute("alpha", "action_save", {"title": lost["title"], "finding_id": lost["id"]})
         jobs = [i for i in await self.items() if "Which payroll tool" in i["title"]]

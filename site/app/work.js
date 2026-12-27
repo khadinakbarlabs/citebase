@@ -740,7 +740,7 @@
         h('span',{class:'find-signal',text:f.when})),
       f.fix ? h('p',{class:'record-next'},h('strong',{text:'How to fix it: '}),f.fix) : null, f.detail ? note(f.detail) : null, CB.siteReport.pages(f));
     const item = row(heading(f.title), actions(o.todo ? h('a',{class:'ext',href:recordRoute(project,'todo',o.todo.id),text:'In your to-dos'})
-      : button('Add to my to-dos', () => actionEditor(project,CB.siteFindings.todo(f),
+      : button('Add to your To-do', () => actionEditor(project,CB.siteFindings.todo(f),
         result => { location.hash=recordRoute(project,'todo',result.action.id); })), h('a',{class:'ext',href:CB.nav.href(project,'site','problem='+encodeURIComponent(f.check)),text:'See the problem'})), more);
     item.classList.add('find-row'); item.dataset.channel = 'technical';
     return item;
@@ -756,7 +756,7 @@
       next, details([['Finding',o.question ? o.title : null],['Page',source(o.page)],
         ['Saved source',o.source],['Manual alternative',o.manual_alternative]]));
     const item = row(heading(o.question || o.title),
-      actions(button('Add to my to-dos', () => actionEditor(project,{title:o.question || o.title, page_url:o.page || '',
+      actions(button('Add to your To-do', () => actionEditor(project,{title:o.question || o.title, page_url:o.page || '',
         finding_id:o.id, evidence:[o.title,o.source,o.observed_on,o.coverage].filter(Boolean).join(' · '),
         rationale:o.suggested_action || '', evidence_url:CB.safeUrl(o.evidence_url) || '', question:o.question || ''},
         result => { location.hash=recordRoute(project,'todo',result.action.id); })),

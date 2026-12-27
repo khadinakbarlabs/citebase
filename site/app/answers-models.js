@@ -113,7 +113,7 @@
       .sort(function (a, b) { return b.answers_for_rivals_without_you - a.answers_for_rivals_without_you; })[0];
     if (!site) return step(d);
     var n = site.answers_for_rivals_without_you, names = list(site.rivals_named).slice(0, 3);
-    return { kind: 'site', site: site.site, title: 'Get a fair mention on ' + site.site,
+    return { kind: 'site', site: site.site, title: 'Get mentioned on ' + site.site,
       why: 'AI quoted it in ' + plural(n, 'answer', 'answers') + ' that ' + (n === 1 ? 'names ' : 'name ') + (names.length ? words(names) : 'a competitor') + ', not you.' };
   }
   // A check was done and there is nobody to compare with. tracked: how many competitors the project looks for.

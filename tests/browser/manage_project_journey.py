@@ -312,7 +312,7 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     name = card.get_by_label("Competitor name", exact=True)
     site = card.get_by_label("Competitor website", exact=True)
     add = card.get_by_role("button", name="Add competitor", exact=True)
-    expect(count).to_contain_text(" 1 of 20 used")
+    expect(count).to_contain_text(" 1 of 20 competitors tracked")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Rival Bakes")
     # No rival has an AI share yet, so there is no ranking and no row marked as yours.
@@ -328,7 +328,7 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     name.fill("Crust  & Co")
     site.fill("https://www.crustco.com/shop")
     site.press("Enter")
-    expect(count).to_contain_text(" 2 of 20 used")
+    expect(count).to_contain_text(" 2 of 20 competitors tracked")
     expect(rows).to_have_count(2)
     crust = rows.filter(has_text="Crust & Co")
     expect(crust.get_by_role("link", name="crustco.com")).to_have_attribute("href", "https://crustco.com")
@@ -364,7 +364,7 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
 
     # Pause keeps the row and takes it out of the count; remove asks once in the row and says what stays.
     card.get_by_role("switch", name="Track Rival Bakes in AI checks", exact=True).uncheck(force=True)
-    expect(count).to_contain_text(" 1 of 20 used")
+    expect(count).to_contain_text(" 1 of 20 competitors tracked")
     expect(rows).to_have_count(2)
     card.get_by_role("button", name="Remove competitor: Rival Bakes", exact=True).click()
     keep = card.get_by_role("button", name="Keep", exact=True)
@@ -381,7 +381,7 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
 
     # A reload shows the saved list, and the project's own record has the same names.
     page.reload()
-    expect(count).to_contain_text(" 1 of 20 used")
+    expect(count).to_contain_text(" 1 of 20 competitors tracked")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Crust and Company")
     expect(rows.first.get_by_role("link", name="crustbakery.com")).to_be_visible()
@@ -397,7 +397,7 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
     expect(rows).to_have_count(2)
     expect(name).to_have_value("Late Loaf")
     add.click()
-    expect(count).to_contain_text(" 3 of 20 used")
+    expect(count).to_contain_text(" 3 of 20 competitors tracked")
     assert tracked(setup(), "competitors", "name") == ["Crust and Company", "Elsewhere Bakes", "Late Loaf"]
     page.set_viewport_size(PHONE)
     fits_viewport(page)

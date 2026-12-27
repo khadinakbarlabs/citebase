@@ -63,7 +63,7 @@
   function sourceLabel(row) {
     if (row.source === 'user') return 'You added';
     if (row.source === 'project') return 'Saved';
-    return 'Suggested';
+    return '';   // where a tracked name came from says nothing about it
   }
   // Competitor rows from setup, with the names the project already tracks as a fallback.
   function rowsFrom(state, d) {
@@ -186,7 +186,7 @@
       });
       var facts = [row.selected ? sourceLabel(row) : 'Paused, not looked for in AI checks', est && est.estimated_organic_traffic != null ? 'about ' + CB.num(est.estimated_organic_traffic) + ' visits a month from search' : null].filter(Boolean).join(' · ');
       return h('li', { class: 'p-row cx-tile', 'data-rival': row.name }, h('div', { class: 'cx-row' },
-        h('div', { class: 'cx-name' }, h('h3', { class: 'p-title', text: row.name }), h('p', { class: 'p-note' }, domain ? h('a', { href: 'https://' + domain, target: '_blank', rel: 'noopener noreferrer', text: domain }) : 'No website saved', ' · ' + facts),
+        h('div', { class: 'cx-name' }, h('h3', { class: 'p-title', text: row.name }), h('p', { class: 'p-note' }, domain ? h('a', { href: 'https://' + domain, target: '_blank', rel: 'noopener noreferrer', text: domain }) : 'No website saved', facts ? ' · ' + facts : ''),
           row.reason ? h('span', { class: 'sr-only', text: row.reason }) : null),
         h('div', { class: 'cx-actions' }, h('label', { class: 'p-check', title: !row.selected && full ? 'The list is full' : null }, toggle, h('span', { text: 'In AI checks' })),
           P.button('Edit', function () { openRow(row, 'edit'); }, { small: true, look: 'text', cls: 'cx-edit-btn', attrs: { 'aria-label': 'Edit competitor: ' + row.name } }),
@@ -238,7 +238,7 @@
           h('p', { class: 'p-text', text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks how often AI names them, and how often it names you.' }));
       listCard.replaceChildren(
         h('div', { class: 'p-card-top' }, h('div', { class: 'p-card-words' }, h('h2', { class: 'p-title', id: 'cx-list-title', text: 'Your competitors' }),
-          h('p', { class: 'p-note', 'aria-label': tracked + ' of ' + MAX + ' competitors tracked', text: 'Looked for in every AI check. ' + tracked + ' of ' + MAX + ' used.' })),
+          h('p', { class: 'p-note', 'aria-label': tracked + ' of ' + MAX + ' competitors tracked', text: 'Looked for in every AI check. ' + tracked + ' of ' + MAX + ' competitors tracked.' })),
           P.button('Get suggestions', CB.nav.href(slug, 'setup') + '?step=competitors&show=1', { look: 'text' })),
         h('div', { class: 'cx-body' }, grid, extra, form.box, status));
       form.draw(full);

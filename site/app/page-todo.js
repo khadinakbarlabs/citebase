@@ -14,7 +14,9 @@
   const SHOW = [['all', 'Everything'], ['open', 'Open to-dos'], ['late', 'Late'], ['yes', 'Needs your yes'], ['done', 'Done'], ['skipped', 'Dismissed'], ['ideas', 'Ideas']];
 
   /* ---------- the jobs ---------- */
-  const jobTitle = o => text(o.job) || (o.channel === 'answers' && o.question ? 'Answer: ' + o.question : text(o.title));
+  const SHORT_LIST = 10;
+  const NEXT = {label: 'Do this first'};
+  const jobTitle = o => text(o.job) || (o.channel === 'answers' && o.question ? 'Answer “' + o.question + '” on your website' : text(o.title));
   function siteIdea(o, twin) {
     const f = o.finding, pages = f.rows.map(row => row.url).filter(Boolean);
     return {id: 'idea/' + o.id, kind: 'idea', check: f.check, finding: CB.siteFindings.todoId(f.check), title: f.title, work: 'technical', source: SOURCE.technical, seen: o.observed_on,
@@ -45,9 +47,10 @@
         && !list(saved).some(t => t.finding_id && t.finding_id === p.finding_id)).map(({p, area}) => planIdea(p, area))];
     return CB.jobs.once(all).filter(job => job.kind === 'idea').sort((a, b) => b.score - a.score);
   }
+  // The first due date first, then what somebody has taken, then the newest: the order of the service, so of Home (work_focus.py).
   function todos(saved, today) {
-    const R = CB.todoRow, soon = item => text(item.due_date) ? 1 : 0;
-    return CB.jobs.open(saved).map((item, i) => ({id: item.id, kind: 'todo', record: item.id, finding: item.finding_id, title: text(item.title) || 'To-do without a title', item,
+    const R = CB.todoRow, soon = item => text(item.due_date) ? 1 : 0, due = item => text(item.due_date) || '9999', changed = item => text(item.updated_at) || text(item.updated);
+    return [...CB.jobs.open(saved)].sort((a, b) => (due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : 0) || Number(!!text(b.owner)) - Number(!!text(a.owner)) || (changed(a) < changed(b) ? 1 : changed(a) > changed(b) ? -1 : 0)).map((item, i) => ({id: item.id, kind: 'todo', record: item.id, finding: item.finding_id, title: text(item.title) || 'To-do without a title', item,
       score: (R.isLate(item, today) ? SCORE.late : R.needsYes(item) ? SCORE.review : SCORE.open) + soon(item) - i / 1000}));
   }
   // What the page says and in which order. saved: null when the to-dos could not be read.
@@ -109,24 +112,27 @@
         try { await K.write(project, 'action_save', job.save); CB.toast('Added to your to-dos'); refresh(); }
         catch (error) { button.disabled = false; CB.toast(error.message, true); }
       };
-      const addButton = (job, look) => { const b = P.button('Add to my to-dos', () => add(job, b), {look: look || 'quiet', small: !look, attrs: look ? {} : {'aria-label': 'Add to my to-dos: ' + job.title}}); return b; };
+      const addButton = (job, look) => { const b = P.button('Add to your To-do', () => add(job, b), {look: look || 'quiet', small: !look, attrs: look ? {} : {'aria-label': 'Add to your To-do: ' + job.title}}); return b; };
       function openRow(id) { Object.assign(view, {show: 'all', who: 'all', work: 'all', term: '', picked: id, enter: true}); view.opened.add(id); drawTools(); drawLists(); }
 
       function step() {
         const job = m.next;
         if (!job) return null;
-        if (job.kind === 'idea') return P.step({title: job.title, why: job.why, proof: R.proofRows(proofFor(job)), action: addButton(job, 'main'), more: look(job, {look: 'text'})});
+        if (job.kind === 'idea') return P.step({title: job.title, why: job.why, proof: R.proofRows(proofFor(job)), action: addButton(job, 'main'), more: look(job, {look: 'text'})}, NEXT);
         const item = saved.find(one => one.id === job.id), yes = R.needsYes(item), rows = R.proofRows(item._row.proof);
         const why = R.isLate(item, today) ? 'It was due on ' + CB.day(item.due_date) + '.' : yes ? 'The new wording is written. Read it, then say yes or change it.' :
           item.status === 'approved' ? 'You said yes to this. Put it on your website, then check the page.' : rows.length ? '' : text(item.evidence);
         return P.step({title: job.title, why, proof: rows,
           action: yes ? P.button('Review the new wording', () => K.actionEditor(project, item, refresh), {look: 'main'}) : P.button('Open this to-do', () => openRow(item.id), {look: 'main'}),
-          more: yes ? P.button('Open this to-do', () => openRow(item.id), {look: 'text'}) : P.button('Mark done', () => R.quickStatus(project, item, 'done', refresh), {look: 'text'})});
+          more: yes ? P.button('Open this to-do', () => openRow(item.id), {look: 'text'}) : P.button('Mark done', () => R.quickStatus(project, item, 'done', refresh), {look: 'text'})}, NEXT);
       }
 
       /* the two lists and their one row of filters */
       const tools = h('div', {class: 'todo-tools', role: 'search', 'aria-label': 'Find a to-do or an idea'});
+      // Up to ten open jobs are read at a glance: then the search and the filters wait behind one line.
+      const finder = m.open.length + m.ideas.length > SHORT_LIST ? tools : P.fold('Search and filter', tools);
       function drawTools() {
+        if (view.show !== 'all' && finder !== tools) finder.open = true;
         const pick = (label, options, key) => {
           const box = h('select', {}, options.map(([value, name]) => h('option', {value, text: name, selected: value === view[key]})));
           box.onchange = () => { view[key] = box.value; view.picked = ''; drawLists(); };
@@ -192,8 +198,8 @@
 
       const tile = (label, key, value) => ({label, key, value: String(value), href: address('todo', 'show=' + key)});
       page.append(...[P.verdict(m.says, m.seen ? 'Ideas from checks up to ' + CB.day(m.seen) + '.' : ''),
-        saved ? P.strip([tile('Open to-dos', 'open', m.counts.open), tile('Late', 'late', m.counts.late), tile('Ideas', 'ideas', m.counts.ideas), tile('Done', 'done', m.counts.done)], 'Your work in numbers') : null,
-        step(), m.next && data.focus.error ? h('p', {class: 'p-note', role: 'status', text: 'The proof behind your next step could not be loaded just now.'}) : null, list(saved).length || m.ideas.length ? tools : null, say, lists, CB.googleDocs && !CB.demo ? CB.googleDocs.contentCard(project) : null, CB.todoExtras.card(plan, d)].filter(Boolean));
+        saved ? P.strip([tile('Open to-dos', 'open', m.counts.open), m.counts.late ? tile('Late', 'late', m.counts.late) : null, tile('Ideas', 'ideas', m.counts.ideas), tile('Done', 'done', m.counts.done)], 'Your work in numbers') : null,
+        step(), m.next && data.focus.error ? h('p', {class: 'p-note', role: 'status', text: 'The proof behind your next step could not be loaded just now.'}) : null, list(saved).length || m.ideas.length ? finder : null, say, lists, CB.googleDocs && !CB.demo ? CB.googleDocs.contentCard(project) : null, CB.todoExtras.card(plan, d)].filter(Boolean));
       drawTools(); drawLists();
       if (data.saved.error || data.found.error || data.plan.error || data.focus.error) CB.retry.watch(page, refresh);
     }

@@ -41,7 +41,7 @@
       h('span', { 'aria-hidden': 'true', text: by > 0 ? '▲ ' : '▼ ' }), h('span', { class: 'sr-only', text: by > 0 ? 'Up ' : 'Down ' }),
       plural(Math.abs(by), unit[0], unit[1]) + (opts.clear === false ? ', can be chance' : ''));
   }
-  function range(low, high) { return 'Likely ' + Math.round(low) + '% to ' + Math.round(high) + '%'; }
+  function range(low, high) { return 'Likely between ' + Math.round(low) + '% and ' + Math.round(high) + '%'; }
 
   // tiles: up to four {label, value, of, change (node), note, href}. With href the whole tile opens the page behind the number.
   function strip(tiles, label) {

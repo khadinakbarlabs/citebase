@@ -24,7 +24,7 @@
   var WHO = [
     ['citebase', 'Citebase can do it', 'Citebase can do it'],
     ['web', 'Your web person', 'Your web person'],
-    ['you', 'You', 'You'],
+    ['you', 'You', 'You can do it'],
     ['unsorted', 'Not sorted yet', '']
   ];
   var OPEN = { open: true, in_progress: true, approved: true };

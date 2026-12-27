@@ -129,6 +129,7 @@ def check_project_focus(page, base, call, ops):
     expect(step.get_by_role("link", name="Pick questions")).to_have_attribute("href", "#/p/new-clinic/settings")
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home/todo")
+    step = page.get_by_role("region", name="Do this first")
     # Nothing measured and nothing saved: the page says so, makes nothing up and offers no step.
     expect(page.locator(".p-verdict-text")).to_have_text("You have no open to-dos.")
     expect(page.get_by_text("Nothing is open. New ideas come with your next check, or write your own to-do.")).to_be_visible()
@@ -158,6 +159,7 @@ def check_project_focus(page, base, call, ops):
     expect(numbers).to_have_text(re.compile("Open to-dos2.*Late1.*Ideas2.*Done0"))
     expect(step.get_by_role("heading", name=urgent["title"])).to_be_visible()
     expect(step).to_contain_text("It was due on")
+    page.get_by_text("Search and filter", exact=True).click()  # a short list keeps them behind one line
     show.select_option("yes")
     expect(page.get_by_text("No to-do matches your search or filters.")).to_be_visible()
     expect(mine).to_have_count(0)
@@ -197,7 +199,7 @@ def check_project_focus(page, base, call, ops):
     assert len(focus_requests(project)) == 1, "Returning to the same fresh list should reuse its result"
     # A lost question is read where its answers are; the finding itself keeps its own address.
     idea = page.locator(f'article[data-idea="{target["id"]}"]')
-    expect(idea.get_by_role("heading")).to_have_text("Answer: " + questions[1])
+    expect(idea.get_by_role("heading")).to_have_text(f"Answer “{questions[1]}” on your website")
     expect(idea.get_by_role("link", name="Read the answers")).to_have_attribute(
         "href", root + "/answers?question=" + quote(target["prompt_id"], safe=""))
     evidence_op = len(ops)
@@ -733,7 +735,7 @@ def main():
             btn("Save brief").click()
             wait("Book appointments")
             go("evidence")
-            btn("Add to my to-dos").click()
+            btn("Add to your To-do").click()
             label("Action").fill("Fix appointment title")
             label("Affected page URL").fill("https://example.com/appointments")
             btn("Read current page").click()

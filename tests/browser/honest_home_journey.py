@@ -216,7 +216,7 @@ def check_inbox(page, base, service, shot):
 
 def check_unread(page, service, home, queue, shot):
     home("desk")
-    expect(queue.get_by_role("heading", level=2)).to_have_text(re.compile("Needs your yes"))
+    expect(queue.get_by_role("heading", level=2)).to_have_text(re.compile("Waiting for you"))
     expect(queue).to_contain_text("Email to reviews.example")
     expect(queue.get_by_role("alert")).to_have_count(0)
 

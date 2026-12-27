@@ -87,7 +87,7 @@
     // While a setup step is open, that is the one thing to do. A project nobody has read yet ({}) is not in setup.
     if (src.gscEmpty === true && !(d.project && CB.setupCard && !CB.setupCard.state(d, CB.hasProjectWork).complete)) {
       out.push({ id: 'conn-gsc', group: 'connections', kind: 'connect', logo: 'gsc', title: 'Connect Google Search Console',
-        where: 'Connect to fill your Google page. Read-only.', gain: '', who: '', when: '',
+        where: 'Shows the clicks and searches that bring people to your site. Citebase can only read.', gain: '', who: '', when: '',
         action: { label: 'Connect', section: 'connections' } });
     }
     return out;

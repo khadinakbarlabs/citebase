@@ -92,7 +92,7 @@ test('the catching up starts at a site that quotes rivals, never at a rival’s 
   const d = project([q('a', ['chatgpt'])], {citation_gap: {sites: [site('zentro.example', 9), site('guide.example', 4)]}});
   const step = A.catchUp(d, host => host === 'zentro.example' ? 'rival' : 'other');
   assert.deepEqual([step.kind, step.site], ['site', 'guide.example']);
-  assert.equal(step.title, 'Get a fair mention on guide.example');
+  assert.equal(step.title, 'Get mentioned on guide.example');
   assert.equal(step.why, 'AI quoted it in 4 answers that name Zentro, not you.');
   assert.equal(A.catchUp(project([q('a', ['chatgpt'])]), () => 'other').kind, 'question');
 });

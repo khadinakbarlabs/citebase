@@ -1,5 +1,5 @@
-/* AI answers over time: one line for you in the accent colour, grey ones for the rivals named most, always on a scale of
-   0 to 100, with the same numbers as a table. Below it the changes you made between two checks (proof.js). Uses window.CB. */
+/* AI answers over time: one line for you in the accent colour, grey ones for the rivals named most, on a scale that starts
+   at 0 and ends at the next fifth above the highest number, with the same numbers as a table. Below it the changes you made between two checks (proof.js). Uses window.CB. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h;
@@ -35,6 +35,8 @@
     var snaps = d.snapshots || [], brands = metric === 'mentioned_rate' && !tool ? brandLines(d, snaps) : null;
     return brands || [{ name: tool ? CB.engine(tool) : 'You', cls: 'is-you', vals: snaps.map(function (x) { return read(metric, x, tool ? x.by_engine && x.by_engine[tool] : x); }) }];
   }
+  // The end of the scale: the next fifth above everything drawn, so a small share is not a line on the floor.
+  function scaleOf(values) { var most = Math.max.apply(null, values.concat(0)); return Math.min(1, Math.ceil(Math.round(most * 1000) / 200) / 5 || 1); }
   function short(name, most) { return name.length > most ? name.slice(0, most - 1).trim() + '…' : name; }
 
   // view: {metric}. tool() gives the AI tool chosen on the page; actions() the finished to-dos. Returns {node, draw}.
@@ -63,9 +65,10 @@
       if (breaks.length) notes.push('The line starts anew where the answers were read another way: in full, or only at their start. Full answers show more recommendations.');
       // One line over checks with different AI tools moves for that reason alone, so the page says it.
       if (!engine && snaps.some(function (x) { return (x.engines || []).slice().sort().join() !== (snaps[0].engines || []).slice().sort().join(); })) notes.push('Not every check asked the same AI tools. Choose one AI tool to compare like with like.');
-      if (marks.length && !asTable) notes.push('The numbers on dotted lines are changes you made.');
-      var narrow = window.innerWidth < NARROW;
-      host.append(asTable ? table(snaps, series, recommendation) : CB.lineChart({ labels: snaps.map(CB.roundLabel), max: 1, height: CHART_HEIGHT, width: 520, breaks: breaks, marks: marks,
+      if (marks.length && !asTable) notes.push('Changes you made: ' + marks.map(function (m) { return m.n + ', ' + m.tip[0]; }).join('; ') + '.');
+      var narrow = window.innerWidth < NARROW, tall = scaleOf(readings.concat(ranged ? snaps.map(function (x) { return x.rs_high; }) : []));
+      if (!asTable && tall < 1) notes.push('The scale goes from 0 to ' + Math.round(tall * 100) + '%.');
+      host.append(asTable ? table(snaps, series, recommendation) : CB.lineChart({ labels: snaps.map(function (x) { return CB.short(CB.days.saved(x.saved_on)) || CB.roundLabel(x); }), max: tall, height: CHART_HEIGHT, width: 520, breaks: breaks, marks: marks,
         aria: name + ' by AI check. ' + series.map(function (se) { return se.name + ': ' + se.vals.map(CB.pct).join(', '); }).join('. '),
         series: series.map(function (se) { return Object.assign({}, se, { name: short(se.name, narrow ? 8 : 16) }); }), endLabels: true,
         band: ranged ? { lo: snaps.map(function (x) { return x.rs_low; }), hi: snaps.map(function (x) { return x.rs_high; }) } : null,
@@ -87,5 +90,5 @@
     return { node: node, draw: draw, changes: changes };
   }
 
-  CB.answersTrend = { card: card, lines: lines };
+  CB.answersTrend = { card: card, lines: lines, scaleOf: scaleOf };
 })();

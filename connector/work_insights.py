@@ -226,8 +226,12 @@ def plan_id(slug, area, title, *pages):
     return _id(slug, "plan", area, title, *pages)
 
 
-JOBS = {"answers": ("on_page", "Answer: {}"), "off_page": ("off_page", "Get included on {}"),
+JOBS = {"answers": ("on_page", "Answer “{}” on your website"), "off_page": ("off_page", "Get included on {}"),
         "search": ("on_page", "Improve the result for “{}”")}
+
+
+# The words a plan id is made of. To-dos are saved under these ids, so they stay when the title above gets better words.
+ID_WORDS = {"answers": "Answer: {}"}
 
 
 def job_title(channel, about):
@@ -237,8 +241,8 @@ def job_title(channel, about):
 
 def same_job(slug, channel, about):
     """The names under which the plan has the job of a finding."""
-    title = job_title(channel, about)
-    return {"job": title, "plan_id": plan_id(slug, JOBS[channel][0], title)}
+    area, title = JOBS[channel]
+    return {"job": title.format(about), "plan_id": plan_id(slug, area, ID_WORDS.get(channel, title).format(about))}
 
 
 def _opportunities(data, demand, filters):

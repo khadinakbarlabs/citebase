@@ -64,7 +64,7 @@ async function draw(page, d, hash, more) {
 test('AI answers says the result, four numbers that open a page, and one main button', async () => {
   const {body, tile, main} = await draw('answersView', project());
   assert.match(cls(body, 'p-verdict-text')[0].textContent, /^ChatGPT and Gemini recommend you in 30% of answers to buying questions\./);
-  assert.match(tile('recommended').textContent, /30%.*First check.*Likely 16% to 44%/);
+  assert.match(tile('recommended').textContent, /30%.*First check.*Likely between 16% and 44%/);
   assert.match(tile('named').textContent, /^Named50%/);
   assert.match(tile('place').textContent, /2nd of 3/);
   assert.match(tile('answers').textContent, /60.*from 2 AI tools, 20 questions/);
@@ -105,20 +105,25 @@ test('the first ten answers show, and more come on a tap', async () => {
   assert.equal(cls(body, 'pa-answer').length, 10);
   assert.ok(cls(body, 'pa-answer').every(n => /leaves you out/.test(n.attrs['aria-label'])));
 });
-test('the chart draws you in one line, the rivals named most in grey, from 0 to 100, with the same numbers as a table', async () => {
+test('the chart draws you in one line, the rivals named most in grey, on a scale from 0, with the same numbers as a table', async () => {
   const d = project({snapshots: [round('baseline', .3), round('2026-12', .4)]});
   d.rivals.trend = [{round: 'baseline', you: .4, rivals: {Zentro: .6}}, {round: '2026-12', you: .5, rivals: {Zentro: .57}}];
   const {body, charts} = await draw('answersView', d), select = byLabel(body, 'What the chart shows');
-  assert.equal(charts[0].max, 1);
+  assert.equal(charts[0].max, .6);
+  assert.match(body.textContent, /The scale goes from 0 to 60%\./);
   select.value = 'mentioned_rate'; await select.fire('change');
   const chart = charts[charts.length - 1];
   assert.equal(chart.series.map(s => s.name + ' ' + s.cls).join(), 'You is-you,Zentro is-rival');
-  assert.equal(chart.max, 1); assert.equal(chart.endLabels, true, 'readable without colour');
+  assert.equal(chart.max, .6); assert.equal(chart.endLabels, true, 'readable without colour');
   await button(body, 'Show as table').fire('click');
   assert.match(cls(body, 'pa-trend')[0].textContent, /AI checkYouZentro.*50%57%.*40%60%/, 'the newest check first');
   assert.ok(byText(body, 'Show as chart'));
   const zero = await draw('answersView', project({snapshots: [round('baseline', 0), round('2026-12', 0)]}));
   assert.equal(zero.charts.length, 0); assert.match(zero.body.textContent, /Recommended: 0% in all 2 checks so far\./);
+});
+test('the scale starts at 0 and ends at the next fifth above everything drawn', () => {
+  const {CB} = load();
+  assert.deepEqual([[], [0], [.05], [.2], [.201], [.4, .1], [.57], [.81], [1]].map(CB.answersTrend.scaleOf), [1, 1, .2, .2, .4, .4, .6, 1, 1]);
 });
 test('without a check the page has its own Run AI check, and the header steps back', async () => {
   const {body, own, run, main} = await draw('answersView', project({snapshots: [], rivals: null}));

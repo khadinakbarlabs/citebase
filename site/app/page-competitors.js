@@ -10,7 +10,7 @@
   function move(n, clear) {
     if (n == null) return h('span', { class: 'p-change', text: 'New' });
     if (!n) return h('span', { class: 'p-change', text: 'Same' });
-    return h('span', { class: 'p-change' + (!clear ? '' : n > 0 ? ' is-good' : ' is-bad') }, h('span', { 'aria-hidden': 'true', text: (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) }),
+    return h('span', { class: 'p-change' + (!clear ? '' : n > 0 ? ' is-good' : ' is-bad') }, h('span', { 'aria-hidden': 'true', text: (n > 0 ? '▲ ' : '▼ ') + CB.parts.plural(Math.abs(n), 'point', 'points') }),
       h('span', { class: 'sr-only', text: (n > 0 ? 'Up ' : 'Down ') + CB.parts.plural(Math.abs(n), 'point', 'points') + (clear ? '' : ', can be chance') }));
   }
   function cell(cls, label, content) { return h('td', { class: cls, role: 'cell' }, label ? h('span', { class: 'p-cell-name', 'aria-hidden': 'true', text: label }) : null, content); }
@@ -31,7 +31,7 @@
     var me = spot.rows.find(function (r) { return r.you; }), shown = spot.rows.slice(0, first || spot.rows.length);
     if (shown.indexOf(me) < 0) shown = shown.slice(0, -1).concat([me]);
     shown.forEach(function (r) { body.appendChild(row(r)); });
-    var heads = [['cp-place', 'Place'], ['', 'Brand'], ['cp-bar', 'Named in answers'], ['is-number', 'Share'], ['is-number', 'Answers']].concat(has ? [['is-number', 'Change']] : []);
+    var heads = [['cp-place', 'Place'], ['', 'Brand'], ['cp-bar', 'Named in answers'], ['is-number', 'Of answers'], ['is-number', 'Answers']].concat(has ? [['is-number', 'Change']] : []);
     return h('table', { class: 'p-table is-blocks is-fixed cp-table', role: 'table', 'aria-label': 'How often AI names each brand' }, h('thead', { role: 'rowgroup' }, h('tr', { role: 'row' }, heads.map(function (x) { return h('th', { scope: 'col', role: 'columnheader', class: x[0] || null, text: x[1] }); }))), body);
   }
 
@@ -42,7 +42,7 @@
       { key: 'you', label: 'You', value: CB.pct(me.share), of: 'of answers', href: answers, change: me.change == null ? (first ? P.change(null) : null) : P.change(me.change, { clear: sure(me.change) }) },
       { key: 'top', label: top.name, value: CB.pct(top.share), of: 'of answers', change: top.change == null ? null : P.change(top.change, { clear: false }) },
       { key: 'place', label: 'Your place', value: A.rank(spot), of: 'of ' + spot.of, change: shift ? P.change(shift.delta, { unit: ['place', 'places'], clear: sure(me.change) }) : null },
-      sites ? { key: 'sites', label: 'Sites that quote rivals, not you', value: A.siteCount(d).text, href: sites.length ? CB.nav.href(slug, 'outreach') : null } : null
+      sites ? { key: 'sites', label: 'Sites AI quotes for rivals only', value: A.siteCount(d).text, href: sites.length ? CB.nav.href(slug, 'outreach') : null } : null
     ];
   }
   function rivalNames(d) {
@@ -50,11 +50,12 @@
     ((d.citation_gap && d.citation_gap.sites) || []).forEach(function (x) { (x.rivals_named || []).forEach(function (r) { if (names.indexOf(r) < 0) names.push(r); }); });
     return names;
   }
+  var NEXT = { label: 'Next against your rivals' };
   function stepCard(d, slug, names) {
     var P = CB.parts, s = A.catchUp(d, function (site) { return CB.sources.siteType(site, names).key; });
-    if (s.kind === 'site') return P.step({ title: s.title, why: s.why + ' ' + CB.sources.siteType(s.site, names).how, action: P.button('Open it in Outreach', CB.nav.href(slug, 'outreach', 'add=' + encodeURIComponent(s.site)), { look: 'main' }) });
-    if (s.kind === 'question') return P.step({ title: s.title, why: s.why, action: P.button('See these answers', CB.nav.href(slug, 'answers', 'question=' + encodeURIComponent(s.question)), { look: 'main' }) });
-    return P.step({ title: s.title, why: s.why, action: P.button('Add questions', CB.nav.href(slug, 'questions'), { look: 'main' }) });
+    if (s.kind === 'site') return P.step({ title: s.title, why: s.why + ' ' + CB.sources.siteType(s.site, names).how, action: P.button('Open it in Outreach', CB.nav.href(slug, 'outreach', 'add=' + encodeURIComponent(s.site)), { look: 'main' }) }, NEXT);
+    if (s.kind === 'question') return P.step({ title: s.title, why: s.why, action: P.button('See these answers', CB.nav.href(slug, 'answers', 'question=' + encodeURIComponent(s.question)), { look: 'main' }) }, NEXT);
+    return P.step({ title: s.title, why: s.why, action: P.button('Add questions', CB.nav.href(slug, 'questions'), { look: 'main' }) }, NEXT);
   }
 
   // run: {aiCheck}. ownRun(): this page shows its own "Run AI check", so the one in the header steps back.
@@ -75,7 +76,7 @@
     page.append(P.verdict(said.text, said.note), P.strip(tiles(d, slug)), stepCard(d, slug, names),
       P.card({ title: 'Who AI names', sub: 'How often each brand is named in answers to buying questions, from 0 to 100%.' }, table(d.rivals)));
     var gap = d.citation_gap;
-    if (gap && gap.sites && gap.sites.length) page.appendChild(P.card({ title: 'Sites that quote rivals, not you', sub: 'AI tools quoted these sites in answers that name a rival and leave you out.' },
+    if (gap && gap.sites && gap.sites.length) page.appendChild(P.card({ title: 'Sites AI quotes for rivals only', sub: 'AI tools quoted these sites in answers that name a rival and leave you out.' },
       CB.sources.gapRows(gap, { project: d.project || slug, rivals: names, demo: CB.demo, canSave: CB.hasProjectWork })));
     page.appendChild(list.node);
   }

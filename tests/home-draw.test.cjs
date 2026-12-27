@@ -29,9 +29,9 @@ test('the next step has the one main button; what needs a yes and the jobs after
   assert.match(cls(page[2], 'p-card-top')[0].textContent, /See all to-dos \(1\)/);
 });
 
-test('"Needs your yes" opens the screen that does the work, and says that nothing is sent before a click', () => {
+test('"Waiting for you" opens the screen that does the work, and says that nothing is sent before a click', () => {
   const card = yes({q: queue(['a', 'b', 'c', 'd', 'e', 'f'])}), rows = all(card).filter(n => n.attrs['data-queue-item']);
-  assert.match(card.textContent, /Needs your yes \(6\)/);
+  assert.match(card.textContent, /Waiting for you \(6\)/);
   assert.match(card.textContent, /Every email waits for your yes, unless you turn on autopilot\./);
   assert.deepEqual([rows.length, all(rows[0]).find(n => n.tag === 'a').attrs.href], [4, CB.nav.href('acme-payroll', 'outreach', 'open=a')]);
   assert.match(card.textContent, /Show all 6/);

@@ -68,6 +68,17 @@ test('every site is listed, most answers first, with its kind, how to get in and
   assert.match(text(long), /Show all 14/);
 });
 
+test('a site whose to-do is open already links to it, a finished one can be added again', async () => {
+  const seen = [], at = site => ({site, answers_for_rivals_without_you: 1});
+  Object.assign(window.CB, {jobs: {isOpen: t => t.status !== 'done'}, nav: {href: (p, page, q) => p + '/' + page + '?' + q},
+    work: async (project, op) => op === 'actions_list' ? {actions: [{id: 't1', finding_id: 'f1', status: 'open'}, {id: 't2', finding_id: 'cited-source/b.example', status: 'done'}, {id: 't3', finding_id: 'cited-source/c.example', status: 'open'}]}
+      : {opportunities: [{id: 'f1', plan_id: 'p1', title: 'Review coverage on a.example'}]}});
+  const el = S.gapRows({sites: ['a', 'b', 'c', 'd'].map(n => at(n + '.example'))}, {project: 'todo-links', rivals: [], canSave: true});
+  find(el, 'cp-site').forEach(row => { const btn = find(row, 'p-btn')[0]; btn.replaceWith = link => seen.push([text(row).slice(0, 9), link.attrs.href]); });
+  await new Promise(setImmediate);
+  assert.deepEqual(seen, [['a.example', 'todo-links/todo?record=t1'], ['c.example', 'todo-links/todo?record=t3']]);
+});
+
 test('answer checks: names you, rivals named and links, from the saved wording only', () => {
   const t = 'For a small team, Gusto and ACME payroll are good picks. See https://www.capterra.com/payroll/ and (https://nerdwallet.com/x).';
   const c = S.checkAnswer(t, {brand: 'Acme Payroll', domain: 'acmepayroll.example', rivals: ['Gusto', 'Rippling']});

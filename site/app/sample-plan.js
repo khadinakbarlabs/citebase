@@ -59,10 +59,10 @@
         ...(finding && finding.channel === 'technical' ? {check: finding.title} : {}), ...(finding && finding.prompt_id ? {prompt_id: finding.prompt_id} : {}),
         ...has([...draftOf(action), ...(finding ? proofOf(finding, history) : action.evidence ? [line('seen', action.finding_id ? 'What was seen' : 'What you noted', action.evidence)] : [])])});
     });
-    const order = key => ORDER.indexOf(key);
+    const order = key => ORDER.indexOf(key), changed = item => { const a = actions.find(x => x.id === item.id); return a.updated_at || a.updated || ''; };
     items.sort((a, b) => order(a.priority) - order(b.priority) ||
       (a.due_date || '9999').localeCompare(b.due_date || '9999') ||
-      Number(Boolean(b.owner)) - Number(Boolean(a.owner)) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+      Number(Boolean(b.owner)) - Number(Boolean(a.owner)) || changed(b).localeCompare(changed(a)));
     const channels = ['technical', 'answers', 'off_page', 'search'];
     const severity = {fail: 0, warn: 1};
     const opportunities = findings.slice().sort((a, b) =>
@@ -116,7 +116,7 @@
     const item = (area, title, why, how, priority, extra) => ({id:'sample/plan/' + area + '/' + title, title, why, how, priority,
       source:extra.source, observed_on:extra.on, pages:[], evidence_url:extra.url, next_step:extra.next, ...extra.same});
     const onPage = (d.questions || []).filter(q => CB.compare.judgedAnswers(q) && !q.recommended).map(q =>
-      item('on_page', 'Answer: ' + q.question, 'No assistant recommended you in ' + q.answers + ' sample answers.',
+      item('on_page', 'Answer “' + q.question + '” on your website', 'No AI tool recommended you in ' + q.answers + ' saved answers.',
         'Point one page at this question with prices, limits and sources an assistant can cite.', 'medium',
         {source:'Sample AI answers', on:round.saved_on, url:site + 'questions', next:'action_save', same:{finding_id:'sample/' + q.prompt_id, prompt_id:q.prompt_id}}));
     const offPage = ((d.citation_gap || {}).sites || []).map(s =>
