@@ -9,8 +9,8 @@
   // The same refusal while somebody reads or saves: nobody started a check, so the word is not used.
   const READING = 'Apify is not letting Citebase run right now. Your saved work is safe.';
   const SAVING = 'Apify is not letting Citebase run right now. Nothing was saved. Your text is still here.';
-  const TOO_LARGE = 'This check is larger than what your Apify account has left this month.';
-  const NOTHING_LEFT = 'Your Apify account has nothing left for this month.';
+  const TOO_LARGE = 'Your Apify account has room for a smaller check only.';
+  const NOTHING_LEFT = 'Your Apify account has no room for another check this month.';
   const CARD_TYPES = ['not-enough-usage-to-run-paid-actor','apify-plan-required-to-use-paid-actor','failed-to-charge-user',
     'no-payment-method-available','user-problem-with-card','missing-billing-info','stripe-generic-decline'];
   const amount = value => Number.isFinite(value) && value >= 0 ? value : null;

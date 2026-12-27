@@ -433,10 +433,10 @@ def check_account_billing(browser, base, errors):
     expect(window).not_to_contain_text(MONEY)
     # Told before the press, beside what makes the check smaller.
     note = window.locator(".apify-refused")
-    expect(note).to_contain_text("This check is larger than what your Apify account has left this month.")
+    expect(note).to_contain_text("Your Apify account has room for a smaller check only.")
     expect(note).not_to_contain_text("Nothing was started.")
     start.click()
-    expect(window.get_by_text("This check is larger than what your Apify account has left this month.", exact=True)).to_be_visible()
+    expect(window.get_by_text("Your Apify account has room for a smaller check only.", exact=True)).to_be_visible()
     expect(window.get_by_text("Nothing was started.", exact=True)).to_be_visible()
     expect(window.get_by_role("link", name="Open Apify", exact=True)).to_have_attribute("href", "https://console.apify.com/billing")
     expect(window).not_to_contain_text(MONEY)

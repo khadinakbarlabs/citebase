@@ -544,7 +544,7 @@ test('without room in the account nothing starts, nothing is recorded, and one p
   world.account = {limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 4}};   // it changed while the window was open
   await go.listeners.click();
   const dialog = one.dialogs[0];
-  assert.match(seen(dialog.body), /This check is larger than what your Apify account has left this month\.\s+Untick some AI tools to make it smaller\.\s+Nothing was started\./);
+  assert.match(seen(dialog.body), /Your Apify account has room for a smaller check only\.\s+Untick some AI tools to make it smaller\.\s+Nothing was started\./);
   assert.doesNotMatch(seen(dialog.body) + seen(dialog.foot), MONEY);
   const link = nodes(dialog.body).find(n => n.textContent === 'Open Apify').attrs;
   assert.deepEqual([link.href, link.target, link.rel], ['https://console.apify.com/billing', '_blank', 'noopener noreferrer']);
@@ -576,7 +576,7 @@ test('only the newest plan can start a check', async () => {
   assert.equal(one.count('check_job_save'), 0);
 });
 
-const LARGE = /This check is larger than what your Apify account has left this month\./;
+const LARGE = /Your Apify account has room for a smaller check only\./;
 test('a check that does not fit says so before the press, says how to make it fit, and the note goes once it fits', async () => {
   const world = Object.assign(account(), {quote: QUOTE}), one = tab(world);
   world.account = {limits: {maxMonthlyUsageUsd: 5}, current: {monthlyUsageUsd: 3.5}};   // 1.5 left, the three tools may need 2
@@ -607,7 +607,7 @@ test('an account with nothing left says that, without advice that cannot help', 
     const world = Object.assign(account(), {quote: QUOTE, account: limits}), one = tab(world), go = await one.open(), body = one.dialogs[0].body;
     for (const press of [false, true]) {
       if (press) await go.listeners.click();
-      assert.match(seen(body), /Your Apify account has nothing left for this month\./);
+      assert.match(seen(body), /Your Apify account has no room for another check this month\./);
       assert.doesNotMatch(seen(body), /Untick|larger than/);
       assert.doesNotMatch(seen(body), MONEY);
     }

@@ -22,11 +22,11 @@ test('signed in without a repository asks to choose one', () => {
   assert.match(s.detail, /Choose the repository/);
 });
 
-test('ready card names the repository and the last pull request in plain words', () => {
+test('ready card names the repository and the last change sent in plain words', () => {
   const s = ui.status({configured: true, connected: true, repo: 'acme/site', pulls: [{number: 4, status: 'merged'}]});
   assert.deepEqual([s.tone, s.label, s.account], ['good', 'Connected', 'acme/site']);
-  assert.match(s.sync, /#4 · Merged/);
-  assert.match(s.detail, /Nothing changes on your live site until it is merged/);
+  assert.match(s.sync, /#4 · Accepted/);
+  assert.match(s.detail, /Your live site stays as it is until you or your developer accept it there/);
   assert.equal(ui.status({configured: true, connected: false}).label, 'Not set up');
   assert.equal(ui.status(null).tone, 'checking');
 });

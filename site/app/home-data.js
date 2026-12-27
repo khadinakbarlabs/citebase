@@ -197,7 +197,7 @@
     var n = queue && Array.isArray(queue.to_approve) ? queue.to_approve.length : 0;
     if (!n) return [];
     return [item({ id: 'approve', score: HOME_RULES.score.approve, title: 'Approve ' + plural(n, 'email', 'emails') + ' to sites that AI tools quote',
-      text: 'The drafts are ready. Nothing is sent without your OK.', help: 'Big help', time: '2 min',
+      text: 'The drafts are ready. Every email waits for your yes, unless you turn on autopilot.', help: 'Big help', time: '2 min',
       action: { label: n === 1 ? 'Review email' : 'Review emails', section: 'outreach' } })];
   }
   var ALERT_SECTIONS = [[/^schedule/, 'schedules'], [/rank|position/, 'search'], [/backlink|link/, 'traffic'], [/ai|recommend|answer/, 'evidence']];

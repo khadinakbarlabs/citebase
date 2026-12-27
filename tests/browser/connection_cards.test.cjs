@@ -338,9 +338,9 @@ test('Traffic counts Google and Bing apart, Google as Home does, and starts the 
   assert.deepEqual(tables[1].children.map(c => c.textContent), ['Search', 'Where', '2026-12-20', '2026-12-13', '2026-12-06']);
 });
 
-test('"Publish as pull request" says why when it cannot open, and never jumps to another page', async () => {
+test('"Send fixes to GitHub" says why when it cannot open, and never jumps to another page', async () => {
   let answer = BUSY;
-  const ui = page((card, action) => card === 'github' && answer), slot = ui.CB.githubUI.publishButton('shop'), button = byText(slot, 'Publish as pull request');
+  const ui = page((card, action) => card === 'github' && answer), slot = ui.CB.githubUI.publishButton('shop'), button = byText(slot, 'Send fixes to GitHub');
   ui.context.location.hash = '#/p/shop/fixes';
   await button.fire('click');
   assert.deepEqual([ui.toasts, ui.context.location.hash], [[[STORE_PROBLEM, true]], '#/p/shop/fixes']);

@@ -171,7 +171,7 @@ async function settle(gh, book, sending) {
   const pr = await findPull(gh, sending.repo, sending.branch).catch(error => { if (error.status === 404) return null; throw error; });
   const {lost, ...entry} = sending;
   if (pr) return {...entry, number: pr.number, url: pr.url, status: await pullState(gh, sending.repo, pr.number).catch(() => 'open')};
-  if (!lost && Date.now() - Date.parse(sending.opened_at) < SENDING_MS) throw new PlanError('A pull request is being opened right now. Look again in a minute.');
+  if (!lost && Date.now() - Date.parse(sending.opened_at) < SENDING_MS) throw new PlanError('A change is being sent right now. Look again in a minute.');
   await dropBranch(gh, sending.repo, sending.branch);
   await book.note(null);
   return null;

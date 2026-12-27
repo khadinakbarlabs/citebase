@@ -190,7 +190,7 @@ async function outreachPage(state) {
 
 test('with approval on, outreach says every email needs your yes and offers no autopilot button', async () => {
   const {sites, body} = await outreachPage({limits: limits('approval', 0)});
-  assert(byText(sites, 'Every email needs your yes.'));
+  assert(byText(sites, 'Every email waits for your yes, unless you turn on autopilot.'));
   assert(!/autopilot/i.test(all(sites).filter(n => n.tag === 'button').map(n => n.textContent).join(' ')));
   assert.match(body.textContent, /So your approval is the last yes\./);
 });
@@ -200,7 +200,7 @@ test('autopilot is explained with the current limit, and one press turns it off 
   state.save = () => { state.limits = limits('approval', 5, 5); return state.limits; };
   const {sites, body, saves, toasts} = await outreachPage(state);
   assert(byText(sites, 'Autopilot is on. Your assistant can approve and send emails without asking you, up to 5 today, rising to 25 a day.'));
-  assert(!body.textContent.includes('Every email needs your yes'));
+  assert(!body.textContent.includes('Every email waits for your yes'));
   assert(!body.textContent.includes('your approval is the last yes'));
   await byText(sites, 'Turn autopilot off').fire('click');
   await settle();
@@ -208,7 +208,7 @@ test('autopilot is explained with the current limit, and one press turns it off 
   assert.deepEqual(toasts, ['Autopilot is off']);
   assert(!byText(sites, 'Turn autopilot off'));
   // An email the assistant approved earlier is still ready to go out, so the page says that too.
-  assert(byText(sites, 'Autopilot is off. Every new email needs your yes. 1 approved email can still go out. To stop it, change its draft.'));
+  assert(byText(sites, 'Autopilot is off. Every new email waits for your yes. 1 approved email can still go out. To stop it, change its draft.'));
 });
 
 test('the limit is one number once the first week is over', async () => {
@@ -232,7 +232,7 @@ test('settings changed somewhere else: the latest are shown and nothing is saved
   await byText(sites, 'Turn autopilot off').fire('click');
   await settle();
   assert.equal(saves()[1][1].expected_revision, 2);
-  assert(byText(sites, 'Autopilot is off. Every new email needs your yes.'));
+  assert(byText(sites, 'Autopilot is off. Every new email waits for your yes.'));
 });
 
 test('a change that cannot be confirmed says autopilot may still be on and can be pressed again', async () => {
@@ -251,7 +251,8 @@ test('a change that cannot be confirmed says autopilot may still be on and can b
 test('when the setting cannot be read, outreach claims neither mode', async () => {
   const {sites, body} = await outreachPage({offline: true});
   assert(sites.textContent.includes('editor@site.example'));
-  assert(!body.textContent.includes('Every email needs your yes'));
+  // Only the rule that holds in both modes, once, in the explanation. No line about this project.
+  assert.equal(body.textContent.split('Every email waits for your yes, unless you turn on autopilot.').length - 1, 1);
   assert(!byText(sites, 'Turn autopilot off'));
   assert(!body.textContent.includes('Autopilot is on.'));
 });

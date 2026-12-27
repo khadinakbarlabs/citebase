@@ -31,7 +31,7 @@
     if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect Gmail to send outreach emails you approve, from your own address.' };
-    return { tone: 'good', label: 'Connected', detail: 'Ready to send outreach emails you approve. Nothing is sent without your OK.' };
+    return { tone: 'good', label: 'Connected', detail: 'Ready to send outreach emails. Every email waits for your yes, unless you turn on autopilot.' };
   }
   var HOW = {
     bots: 'Choose your website’s access log.',
@@ -273,7 +273,7 @@
     if (bing.slot) { bing.set(CB.bingUI.status(null)); bing.slot.appendChild(CB.bingUI.panel(slug, { returnTo: 'connections', onOpen: function () { bing.openUp(); },
       onState: function (state) { bing.set(CB.bingUI.status(state)); } })); } else offline(bing, 'Bing account');
     var github = card({ key: 'github', name: 'GitHub', icon: 'plug', manage: live && Boolean(CB.githubUI), accountLabel: 'Repository',
-      short: 'Approved fixes as pull requests', text: 'Sends the fixes you approve to your website code as a pull request. Nothing goes live until it is merged.' });
+      short: 'Approved fixes to your website’s code', text: 'Sends the fixes you approve to the code of your website. Nothing goes live until you or your developer accept it on GitHub.' });
     if (live && CB.githubUI) CB.githubUI.manage(github, slug); else offline(github, 'GitHub');
 
     var slack = card({ key: 'slack', name: 'Slack alerts', icon: 'alert', manage: live && !!CB.slackUI, accountLabel: 'Channel',

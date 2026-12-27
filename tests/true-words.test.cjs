@@ -15,7 +15,7 @@ const PLACES = {landing, readme, store, guide};
 test('nothing promises that only a person approves emails: autopilot is named beside the promise', () => {
   const page = read('site/app/settings-ui.js');
   assert.doesNotMatch(page, /only emails you approved/i);
-  assert.match(page, /needs your yes, unless you turned on autopilot/);
+  assert.doesNotMatch(page, /outreach email needs your yes/);
   assert.match(terms, /By default, every outreach email needs your approval.*If you turn on autopilot/);
   assert.doesNotMatch(terms, /must be ones you have checked and approved/);
   assert.match(readme, /autopilot/i);
@@ -25,9 +25,45 @@ test('nothing promises that only a person approves emails: autopilot is named be
 
 test('the dashboard promises a yes for emails only where autopilot is named', () => {
   assert.doesNotMatch(read('site/app/waiting.js'), /Nothing is sent or published without your yes/);
-  assert.match(read('site/app/waiting.js'), /unless you turned on autopilot for emails/);
   assert.doesNotMatch(read('site/app/waiting.js'), /pick instead of you/);
   assert.doesNotMatch(read('site/app/app.js'), /Nothing changes or sends without your yes/);
+});
+
+// The service saves "approval" as the mode of a new project, and turns autopilot on only with the person's yes
+// (connector/work_offpage.py; tests/test_work_offpage.py). So one sentence is true everywhere.
+test('the rule about emails is one sentence, the same on every page that names it', () => {
+  const RULE = 'Every email waits for your yes, unless you turn on autopilot.';
+  for (const file of ['outreach-page.js', 'settings-ui.js', 'waiting.js', 'connections.js', 'outlook.js', 'home-data.js'])
+    assert.ok(read('site/app/' + file).includes(RULE), file);
+  assert.ok(read('site/app/app.js').includes(RULE.slice(0, -1)), 'the sign-in page');
+  assert.equal(landing.split(RULE).length - 1, 2, 'the outreach card and the answer about Google');
+  assert.ok(privacy.includes(RULE));
+  assert.match(read('connector/work_offpage.py'), /"mode": "approval"/);
+  for (const file of readdirSync(join(__dirname, '../site/app')).filter(f => f.endsWith('.js')))
+    assert.doesNotMatch(read('site/app/' + file), /(?:emails? (?:needs?|waits?) (?:for )?your yes, unless you turned on|emails you approve\. Nothing is sent without your OK)/, file);
+});
+
+test('the landing page names as many AI tools as a check can ask', () => {
+  const names = [...read('site/app/core.js').match(/CB\.ENGINES = \[([\s\S]*?)\]\];/)[0].matchAll(/\['[\w-]+', '([^']+)', 'e\d'/g)].map(m => m[1]);
+  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  assert.ok(names.length > 3, String(names));
+  assert.match(landing, new RegExp('asked in up to ' + words[names.length] + ' AI tools'));
+  const card = landing.match(/How often each AI tool recommends you: ([^.]+)\./)[1];
+  assert.deepEqual(card.split(/, | and /).sort(), names.slice().sort());
+  const list = read('site/landing.html').match(/<ul class="engines"[\s\S]*?<\/ul>/)[0], shown = names.filter(n => list.includes('</svg>' + n + '<')).length;
+  assert.match(list, new RegExp('>and ' + (names.length - shown) + ' more<'));
+});
+
+test('sending fixes to GitHub is said in the words of a shop owner', () => {
+  const texts = [...read('site/app/github.js').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').matchAll(/'((?:[^'\\]|\\.)*)'/g)].map(m => m[1]).filter(t => / /.test(t));
+  assert.deepEqual(texts.filter(t => /\b(?:merg|branch|commit|pull request)/i.test(t)), [' waits on GitHub. GitHub calls it a pull request. It goes live after you or your developer accept it there.']);
+  assert.doesNotMatch(read('site/app/connections.js') + read('site/app/connect-steps.js'), /pull request|is merged/i);
+});
+
+test('a check that does not fit talks about room, not about what is left of the month', () => {
+  const usage = read('site/app/usage.js');
+  assert.match(usage, /Your Apify account has room for a smaller check only\./);
+  assert.doesNotMatch(usage, /has left this month|nothing left for/);
 });
 
 test('the rivals number counts how often a brand is named, so no page calls it picked or recommended', () => {

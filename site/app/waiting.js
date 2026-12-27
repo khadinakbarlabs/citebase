@@ -11,7 +11,7 @@
     'Each topic gives about 5 buying questions. 5 topics are plenty to start.',
     'Your rivals show next to you, so you can see who AI tools name, and how often.',
     'After you fix something, check again. The change shows on Home after your next check.',
-    'Your fixes, drafts and emails wait for your yes, unless you turned on autopilot for emails.'
+    'Every email waits for your yes, unless you turn on autopilot.'
   ];
 
   function tipAt(i) { var n = TIPS.length; return TIPS[((i % n) + n) % n]; }

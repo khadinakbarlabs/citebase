@@ -112,7 +112,7 @@ test('a check larger than what is left in the Apify account never starts', async
   await find(panel,'Review this check').onclick();
   await find(f.dialog.foot,'Start the check').onclick();
   assert.equal(f.posts.length,0);
-  assert.ok(find(f.dialog.body,'This check is larger than what your Apify account has left this month.'));
+  assert.ok(find(f.dialog.body,'Your Apify account has room for a smaller check only.'));
   assert.ok(find(f.dialog.body,'Nothing was started.'));
   assert.equal(f.values.size,0);
 });
