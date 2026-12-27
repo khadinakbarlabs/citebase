@@ -30,7 +30,8 @@ UNEVEN = """(() => { const real = window.fetch, wait = text => 120 + [...text].r
     try { const b = JSON.parse(init.body); asked += (b.arguments && b.arguments.operation) || b.tool || b.action || ''; } catch {}
     await new Promise(done => setTimeout(done, wait(asked)));
     return real(url, init); }; })()"""
-JUMPS = """(() => { window.jumps = []; new PerformanceObserver(list => list.getEntries().forEach(e => { if (!e.hadRecentInput) window.jumps.push([e.value,
+JUMPS = """(() => { window.loops = []; addEventListener('error', e => { if (/ResizeObserver loop/.test(e.message)) window.loops.push(location.hash); });
+  window.jumps = []; new PerformanceObserver(list => list.getEntries().forEach(e => { if (!e.hadRecentInput) window.jumps.push([e.value,
     ...e.sources.slice(0, 3).map(s => { const n = s.node && (s.node.nodeType === 1 ? s.node : s.node.parentElement);
       return (n ? n.tagName + '.' + n.className + ' "' + (n.innerText || '').trim().slice(0, 30) + '"' : '?') + ' y ' + Math.round(s.previousRect.y) + '>' + Math.round(s.currentRect.y)
         + ' h ' + Math.round(s.previousRect.height) + '>' + Math.round(s.currentRect.height); })]); })).observe({type: 'layout-shift', buffered: true}); })()"""
@@ -196,6 +197,7 @@ def check_jumps(browser, base):
                 page.goto(base + "/app/" + address)
                 settled(page)
                 jumps = page.evaluate("window.jumps")
+                assert not page.evaluate("window.loops"), ("something on this page changes its own size while it is measured", width, address)
                 found[width, address] = (round(sum(jump[0] for jump in jumps), 3), sorted(jumps, reverse=True)[:3])
     if os.environ.get("CITEBASE_JUMPS"):
         for (width, address), (total, worst) in found.items(): print(width, address, total, *(worst if total > 0.02 else []), sep="\n    " if total > 0.02 else " ")

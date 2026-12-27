@@ -126,10 +126,14 @@
   CB.lineChart = function (o) {
     var H = o.height || 230, drawn = o.width || 460;
     var svg = s('svg', { class: 'chart', viewBox: '0 0 ' + drawn + ' ' + H, role: 'img', 'aria-label': o.aria });
+    // The height follows from the width alone. If it followed from the drawing, each new drawing would move the page below.
+    svg.style.aspectRatio = MIN_CHART_WIDTH + ' / ' + H;
+    svg.style.maxHeight = H + 'px';
     paintLineChart(svg, o, drawn, H);
     watchWidth(svg, function (shown) {
-      if (shown < MIN_CHART_WIDTH || Math.abs(shown - drawn) < 8) return;
-      drawn = shown;
+      var fit = Math.max(shown, MIN_CHART_WIDTH);
+      if (!shown || Math.abs(fit - drawn) < 8) return;
+      drawn = fit;
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       svg.setAttribute('viewBox', '0 0 ' + drawn + ' ' + H);
       paintLineChart(svg, o, drawn, H);
