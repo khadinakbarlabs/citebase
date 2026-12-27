@@ -315,7 +315,7 @@
           h('p', { class: 'sub', text: 'Looked for in every AI check.' })),
           h('div', { class: 'tools' }, h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': tracked + ' of ' + MAX + ' competitors tracked', text: tracked + ' of ' + MAX }),
             h('a', { class: 'btn ghost small', href: CB.nav ? CB.nav.href(slug, 'setup') + '?step=competitors&show=1' : '#/p/' + encodeURIComponent(slug) + '/settings', text: 'Get suggestions' }))),
-        grid, form.box, status);
+        grid, extra, form.box, status);
       form.draw(full);
       var next = after; after = null;
       if (next && listCard.isConnected) next();
@@ -330,21 +330,27 @@
       if (d.citation_gap && d.citation_gap.sites && d.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(d.citation_gap, d));
     }
 
-    var form = addForm(), loading = CB.loadingView(listCard, 'Loading your competitors…');
+    var form = addForm(), extra = h('div', {});
     drawHero(rowsFrom(null, d));
     drawAI();
-    Promise.all([
-      CB.work(slug, 'onboarding_get', {}).catch(function () { return null; }),
-      CB.work(slug, 'research_get', {}).catch(function () { return null; })
-    ]).then(function (res) {
-      loading.stop();
-      if (!listCard.isConnected) return;
-      // The sample's list is shared with other pages: practice works on a copy.
-      state = res[0] ? (CB.demo ? JSON.parse(JSON.stringify(res[0])) : res[0]) : { revision: 0, competitors: rowsFrom(null, d) };
-      ((res[1] && res[1].competitors) || []).forEach(function (r) {
+    // The visits of each rival are an extra. When only they are missing, the list works and one line says so.
+    function visits(research) {
+      CB.clear(extra); CB.retry.forget(extra);
+      ((research && research.competitors) || []).forEach(function (r) {
         if (r.domain) traffic[String(r.domain).toLowerCase().replace(/^www\./, '')] = r;
         if (r.name) traffic[String(r.name).toLowerCase()] = r;
       });
+    }
+    function unread(error) { CB.clear(extra).appendChild(CB.retry.note(error, 'the visits of your competitors', visitsAgain)); CB.retry.watch(extra, visitsAgain); }
+    function visitsAgain() {
+      return CB.work(slug, 'research_get', {}).then(function (research) { visits(research); if (!open && !busy) drawList(); }, unread);
+    }
+    CB.retry.load(listCard, { what: 'your competitors', ask: function () {
+      return Promise.all([CB.work(slug, 'onboarding_get', {}), CB.work(slug, 'research_get', {}).catch(function (error) { return { error: error }; })]);
+    }, draw: function (res) {
+      // The sample's list is shared with other pages: practice works on a copy.
+      state = CB.demo ? JSON.parse(JSON.stringify(res[0])) : res[0];
+      if (res[1] && res[1].error) unread(res[1].error); else visits(res[1]);
       drawList();
       // A competitor that was being edited on an earlier visit is open again, with its words.
       if (CB.typed) CB.typed.ready().then(function () {
@@ -352,7 +358,7 @@
         if (row) { open = { id: row.name, mode: 'edit', quiet: true }; drawList(); }
         if (row && !CB.typed.kept(editKey(row.name))) { shut(); drawList(); } // its words are saved already
       });
-    });
+    } });
   }
 
   CB.competitorsUI = { render: render, MAX: MAX, tidy: tidy, cleanSite: cleanSite, nameError: nameError, siteError: siteError,

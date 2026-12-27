@@ -27,6 +27,7 @@ function load(replies) {
   const calls = [], toasts = [];
   const CB = {...PLAIN_WORDS, h: el, day: d => String(d).slice(0, 10), toast: (t, bad) => toasts.push([t, Boolean(bad)]),
     done: () => {}, work: async (slug, op, data) => { calls.push([slug, op, data]); return replies[op]; }};
+  require('./_retry.cjs').small(CB);
   runInNewContext(readFileSync(join(__dirname, '../../site/app/indexnow.js'), 'utf8'), {window: {CB}});
   return {CB, calls, toasts};
 }

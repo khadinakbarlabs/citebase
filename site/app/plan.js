@@ -80,14 +80,14 @@
 
   function render(container, slug) {
     const box = h('section', {class:'card seo-plan', 'aria-label':'Your plan'},
-      h('h3', {text:'Your plan'}), h('p', {class:'loading', text:'Building your plan from saved results…'}));
+      h('h3', {text:'Your plan'})), host = box.appendChild(h('div', {}));
     container.append(box);
     // A failed to-do read is not an empty list: the plan still shows, with a line that says so and a retry.
-    Promise.all([CB.work(slug, 'seo_plan'), CB.demo ? Promise.resolve({actions:[]}) : CB.work(slug, 'actions_list').catch(() => null)])
-      .then(([plan, read]) => {
-        const saved = read ? [...(read.actions || [])] : null;
-        const unread = saved ? '' : h('div', {class:'plan-unread read-failed', role:'alert'}, h('p', {class:'small-note', text:'Couldn’t load your saved to-dos.'}),
-          h('button', {type:'button', class:'btn small ghost', text:'Try again', onclick:() => { box.replaceWith(render(container, slug)); }}));
+    const ask = () => Promise.all([CB.work(slug, 'seo_plan'), CB.demo ? Promise.resolve({actions:[]}) : CB.work(slug, 'actions_list').catch(error => ({error}))]);
+    const part = CB.retry.load(host, {what:'your plan', ask, draw:([plan, read]) => {
+        const saved = read && !read.error ? [...(read.actions || [])] : null;
+        const unread = saved ? '' : CB.retry.note(read && read.error, 'your saved to-dos', part.refresh);
+        if (!saved) CB.retry.watch(host, part.refresh);
         const tabs = h('div', {class:'plan-tabs', role:'tablist', 'aria-label':'Plan area'});
         const panel = h('div', {class:'plan-panel', role:'tabpanel'});
         function show(section) {
@@ -136,11 +136,10 @@
             'aria-selected':String(i === 0), onclick:() => show(section)},
             section.label, h('span', {class:'plan-count', text:String(section.total)})));
         });
-        box.replaceChildren(h('h3', {text:'Your plan'}), h('details', {class:'plan-guidelines'}, h('summary', {text:'About this plan'}), h('p', {class:'small-note', text:plan.note})), unread, tabs, panel,
+        host.replaceChildren(h('details', {class:'plan-guidelines'}, h('summary', {text:'About this plan'}), h('p', {class:'small-note', text:plan.note})), unread, tabs, panel,
           keywordMap(plan.keyword_map), contentQueue(plan.content_queue));
         show(plan.sections[0]);
-      })
-      .catch(e => { box.replaceChildren(h('h3', {text:'Your plan'}), h('p', {text:e.message || 'Could not build the plan.'})); });
+      }});
     return box;
   }
 

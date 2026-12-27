@@ -206,8 +206,11 @@
   CB.readTrouble = function (err, what) {
     var kind = CB.explainError(err).kind, msg = String((err && err.message) || ''), start = 'Could not load ' + (what || 'this part');
     if (kind === 'apify') return { kind: kind, text: CB.usage.refusal(err) };
-    // A refusal in the service's own words says more than any sentence of ours.
-    if (kind === 'other' && err && err.raw && msg) return { kind: kind, text: CB.plainMessage(msg) };
+    // A refusal in the service's own words says more than any reason of ours.
+    if (kind === 'other' && err && (err.raw || err.own) && msg) {
+      var said = CB.plainMessage(msg);
+      return { kind: kind, text: /could ?n[o’'‘]t/i.test(said) ? said : start + ': ' + said };
+    }
     return { kind: kind, text: start + (WHY[kind] ? ': ' + WHY[kind] : '') + '.' };
   };
   // "Sign in again" always comes with its button.

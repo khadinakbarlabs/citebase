@@ -115,8 +115,8 @@ test('lists refresh after a save and a failed to-do read is never shown as an em
   for (const file of ['plan.js', 'work.js']) {
     assert.equal(/'actions_list'\)\.catch\(\(\) => \(\{actions:\s*\[\]\}\)\)/.test(read(file)), false, file + ' turns a failed to-do read into an empty list');
   }
-  assert.match(read('work.js'), /Couldn’t load your to-dos\./);
-  assert.match(read('plan.js'), /Couldn’t load your saved to-dos\./);
+  assert.match(read('work.js'), /'your to-dos'\)/);
+  assert.match(read('plan.js'), /CB\.retry\.note\(read && read\.error, 'your saved to-dos'/);
   assert.match(read('work.js'), /button\('Reopen', \(\) => quickStatus\(project,item,'open',refresh\)\)/);
 });
 

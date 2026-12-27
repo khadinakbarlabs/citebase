@@ -255,6 +255,9 @@
     return 'Couldn’t load your ' + what + '. Something may be waiting for you.';
   }
 
-  CB.homeQueue = { RULES: QUEUE_RULES, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
+  // The reads that fill the queue itself: without one of them its number is only "at least".
+  var FEEDS = ['outreach_queue', 'prospects_list', 'actions_list', 'research_get'];
+
+  CB.homeQueue = { RULES: QUEUE_RULES, FEEDS: FEEDS, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
     prompts: prompts, runBelongs: runBelongs, hostOf: hostOf };
 })();

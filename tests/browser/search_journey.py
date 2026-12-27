@@ -34,7 +34,8 @@ def mount(page, report, failing=False, google=False):
     page.add_style_tag(path=str(ROOT / "site/appearance.css"))
     for css in ("app.css", "journey.css", "search.css"):
         page.add_style_tag(path=str(ROOT / "site/app" / css))
-    for script in ("core.js", "days.js", "journey.js", "search-data.js", "search.js", *(("icons.js", "feedback.js", "connect-steps.js", "google.js") if google else ())):
+    for script in ("core.js", "icons.js", "usage.js", "feedback.js", "redraw.js", "retry.js", "days.js", "journey.js", "search-data.js", "search.js",
+                   *(("connect-steps.js", "google.js") if google else ())):
         page.add_script_tag(path=str(ROOT / "site/app" / script))
     if google:
         page.evaluate(ENDED)
@@ -116,7 +117,7 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     mount(page, None)
     expect(page.get_by_role("heading", name="Connect Search Console to fill this page")).to_be_visible()
     mount(page, FULL, failing=True)
-    expect(page.get_by_text("Your Google Search report could not be loaded.", exact=False)).to_be_visible()
+    expect(page.get_by_text("Could not load your Google Search report", exact=False)).to_be_visible()
 
     page.set_viewport_size({"width": 360, "height": 780})
     page.emulate_media(color_scheme="dark")

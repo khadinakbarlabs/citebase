@@ -257,18 +257,12 @@
   // Reads the saved list, then shows the card. Used where the page has no setup state of its own.
   function mount(slug, opts) {
     var h = CB.h, host = h('div', { class: 'qe-host' }), session = CB.sessionId ? CB.sessionId() : null;
-    function load() {
-      host.replaceChildren(h('section', { class: (opts && opts.cls || 'card') + ' qe', 'aria-busy': 'true' }, h('p', { class: 'muted', text: 'Loading your questions…' })));
-      CB.work(slug, 'onboarding_get', {}).then(function (state) {
-        if (!host.isConnected || (CB.sessionId && session !== CB.sessionId())) return;
-        if (opts && opts.onLoad) opts.onLoad(state);
-        host.replaceChildren(card(Object.assign({}, opts, { slug: slug, state: state })));
-      }, function (error) {
-        if (!host.isConnected) return;
-        host.replaceChildren(h('section', { class: (opts && opts.cls || 'card') + ' qe', role: 'alert' }, h('p', { class: 'muted', text: error.message || 'Your questions could not be read.' }),
-          h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: load })));
-      });
+    function open(state) {
+      if (CB.sessionId && session !== CB.sessionId()) return;
+      if (opts && opts.onLoad) opts.onLoad(state);
+      host.appendChild(card(Object.assign({}, opts, { slug: slug, state: state })));
     }
+    function load() { CB.retry.load(host, { what: 'your questions', ask: function () { return CB.work(slug, 'onboarding_get', {}); }, draw: open }); }
     // The host is attached by the caller right after this returns, so the first read starts on the next tick.
     Promise.resolve().then(load);
     return host;

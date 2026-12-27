@@ -26,6 +26,7 @@ function load(work) {
       copy(value) { copied.push(value); }, aboutLink: () => CB.h('a', {text: 'About this check'})
     }
   };
+  require('./browser/_retry.cjs').real(CB);
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
   for (const file of ['settings-models.js', 'record-save.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
   // The Outreach page is drawn by outreach-page.js from the forms work.js shares; its side panel is a small stand-in here.
@@ -148,12 +149,12 @@ test('outreach says so when follow-ups cannot be read, keeps the sites, and trie
   await settle();
   const sites = body.children[1], extras = body.children[2];
   assert(sites.textContent.includes('editor@site.example'));
-  assert(sites.textContent.includes('Couldn’t load your follow-ups.'));
+  assert(sites.textContent.includes('Could not load your follow-ups'));
   assert(!extras.textContent.includes('Follow-ups due'));
   broken = false;
   await byText(sites, 'Try again').fire('click');
   await settle();
-  assert(!sites.textContent.includes('Couldn’t load'));
+  assert(!sites.textContent.includes('Could not load'));
   assert(extras.textContent.includes('Follow-ups due'));
 });
 
@@ -163,7 +164,7 @@ test('outreach never shows an empty list when the sites cannot be read', async (
   const body = new El('div');
   UI.outreach(body, {}, 'cafe');
   await settle();
-  assert(body.children[1].textContent.includes('Couldn’t load your sites to contact.'));
+  assert(body.children[1].textContent.includes('Could not load your sites to contact'));
   assert(byText(body.children[1], 'Try again'));
   assert(!body.children[1].textContent.includes('No sites yet'));
 });

@@ -70,9 +70,13 @@
       }
       box.replaceChildren.apply(box, parts);
     }
-    return CB.work(slug, 'indexnow_status', {}, true).then(draw, function (e) {
-      card.set(status({ error: (e && e.message) || 'Could not load IndexNow.', unchecked: true }));
-    });
+    function load() {
+      return CB.work(slug, 'indexnow_status', {}, true).then(function (state) { CB.retry.forget(box); draw(state); }, function (e) {
+        card.set(status({ error: (e && e.message) || 'Could not load IndexNow.', unchecked: true }));
+        box.replaceChildren(CB.retry.button(load)); CB.retry.watch(box, load);
+      });
+    }
+    return load();
   }
 
   /* ---------- "Tell search engines" button for a published or fixed page ---------- */

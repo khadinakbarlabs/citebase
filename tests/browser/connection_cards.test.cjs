@@ -8,6 +8,7 @@ const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 const {El, all, byText, settle, h, clear, standInWindow} = require('./_dom.cjs');
 const PLAIN_WORDS = require('./_plain_words.cjs');
+const retry = require('./_retry.cjs');
 const {STORE_PROBLEM} = require('../../site/api/actor.js');
 
 Object.defineProperty(El.prototype, 'isConnected', {value: true});
@@ -27,6 +28,7 @@ function page(answers, before) {
     safeUrl: u => u, icon: () => new El('svg'), logo: null, journey: {icon: () => new El('svg')}, nav: {href: (slug, tab) => '#/p/' + slug + '/' + tab},
     toast: (words, how) => toasts.push([words, how]), refresh() {}, work: async () => ({prospects: []}),
     flows: {dialog: (title, body, buttons) => { const win = standInWindow(title, body, buttons); win.foot.appendChild(h('button', {})); windows.push(win); return win; }}};
+  retry.real(CB);
   const context = {window: {CB}, location, URL, URLSearchParams, Date, performance: {now: () => -1e6}, setTimeout, document: {body: new El('body')},
     sessionStorage: {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)},
     fetch: async (url, request) => {
@@ -224,6 +226,7 @@ test('a Google sign-in started outside Connections comes back to the card that f
   ui.CB.work = async () => ({first_party: {gsc: {provenance: 'google_sync', clicks: 12, impressions: 340, rows: [], daily: []}}});
   const full = new El('div');
   await ui.CB.searchUI.render(full, {}, 'shop');
+  await settle();
   const fold = all(full).find(n => n.tag === 'details' && n.textContent.includes('Search Console connection'));
   fold.open = true;
   await fold.fire('toggle');

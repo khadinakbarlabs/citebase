@@ -21,7 +21,7 @@ function page(values = {}) {
   const document = {activeElement: null, addEventListener: (type, run) => { on[type] = run; },
     querySelector: () => state.open, querySelectorAll: () => state.fields};
   load('redraw.js', {window, document});
-  return {state, document, on, busy: () => CB.redraw.busy()};
+  return {state, document, on, busy: () => CB.redraw.busy(), free: () => CB.redraw.free()};
 }
 
 test('a page may redraw itself only when nobody is in the middle of something', () => {
@@ -38,6 +38,15 @@ test('a page may redraw itself only when nobody is in the middle of something', 
   box.value = ''; assert.equal(p.busy(), false, 'typed and taken out again');
   tick.checked = true; p.on.input({target: tick}); assert.equal(p.busy(), true, 'ticked without a cursor, as Safari does');
   tick.checked = false; assert.equal(p.busy(), false);
+});
+
+test('a page that repairs itself waits for an open window, for typed words and for a press that is still being answered', () => {
+  const p = page({scrollY: 900}), main = {contains: () => true, querySelectorAll: () => p.state.fields, querySelector: () => p.state.sending || null};
+  p.document.querySelector = pick => pick === 'main' ? main : p.state.open;
+  assert.equal(p.free(), true, 'reading further down is no reason to wait');
+  p.state.open = {}; assert.equal(p.free(), false); p.state.open = null;
+  p.state.sending = {}; assert.equal(p.free(), false, 'a sign-in that is starting'); p.state.sending = null;
+  p.document.activeElement = field('text', ''); assert.equal(p.free(), false);
 });
 
 test('a page that somebody reads or marks text on waits too', () => {

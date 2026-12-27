@@ -120,8 +120,15 @@
     if (live) CB.connectSteps.here(slug);
     var cards = [], total = h('p', { class: 'cn-summary', 'aria-live': 'polite' });
     // One short line: how many are ready, need action or are not set up.
-    function refreshSummary() { total.textContent = summary(cards.map(function (c) { return c.tone; })); }
-    function checkAgain() { reload(); }
+    var slow = null;
+    function refreshSummary() {
+      var tones = cards.map(function (c) { return c.tone; });
+      total.textContent = summary(tones);
+      if (slow && tones.indexOf('checking') < 0) { slow.stop(); slow = null; }
+    }
+    function checkAgain() { return reload(); }
+    // The page asks again without a press, so it stays where the person is.
+    function bySelf() { var back = CB.redraw.keepPlace(), read = reload(); back(); return read; }
     // The project's own storage could not be opened: every card has that same trouble, so it is said once, here.
     var stuck = h('div', { class: 'read-failed', role: 'alert', hidden: true }, h('p'), h('button', { type: 'button', class: 'btn tiny', text: 'Try again', onclick: function () { asked = null; checkAgain(); } }));
 
@@ -198,6 +205,7 @@
         else if (s.detail && s.tone !== 'action' && s.detail.split(/\s+/).length > 9) detail.appendChild(h('details', {}, h('summary', { text: 'How it works' }), h('p', { text: s.detail })));
         else if (s.detail) detail.appendChild(h('p', { text: s.detail }));
         layout(); refreshSummary();
+        if (s.tone === 'unread') CB.retry.watch(body, bySelf, CB.redraw.free);
       };
       if (opts.manage) { entry.slot = h('div', { class: 'cn-manage' }); node.appendChild(entry.slot); markButtons(entry.slot, mark ? LOGO_FOR[opts.key] || opts.key : null); }
       cards.push(entry);
@@ -318,6 +326,7 @@
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();
+    if (cards.some(function (c) { return c.tone === 'checking'; })) slow = CB.retry.slowly(total.parentNode, checkAgain);
     var problem = live ? returned(slug) : null, told = problem && cards.find(function (c) { return c.key === problem.card; });
     if (told) told.oldLink = problem.word === 'expired';
     if (told) told.tell(CB.connectSteps.sentence(problem), function () { return startAgain(problem, slug); });
@@ -325,11 +334,15 @@
     landOnCard(body);
   }
   // "?card=gmail" in the address (from the Inbox "Connect" buttons): scroll to that card, mark it and put focus on its name.
+  var landed = ''; // once for one click: a page that is drawn again stays where the person is
+  if (window.addEventListener) window.addEventListener('hashchange', function () { landed = ''; });
   function landOnCard(body) {
+    if (landed === location.hash) return;
     var query = new URLSearchParams(location.hash.split('?')[1] || '');
     var want = query.get('card') || query.get('item');
     var target = want && Array.from(body.querySelectorAll('[data-connection]')).find(function (n) { return n.dataset.connection === want; });
     if (!target) return;
+    landed = location.hash;
     target.classList.add('is-target');
     setTimeout(function () {
       if (!target.isConnected) return;

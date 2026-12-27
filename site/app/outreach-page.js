@@ -272,11 +272,11 @@
       ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project, () => reload && reload())] : []),
       h('div', {class:'c4-fold-row'}, foldCard(K.digestBox(project), 'Weekly client summary'), foldCard(UI.weeklyTask(project), 'Weekly task for your assistant')));
     // The queue and the Google Docs links are extra: if one cannot load, the list of sites still works and says what is missing.
-    const extra = (operation, what, missed) => K.get(project, operation).catch(() => { missed.push(what); return null; });
+    const extra = (operation, what, missed) => K.get(project, operation).catch(error => { missed.push(what); missed.error = missed.error || error; return null; });
     const load = async () => {
       const missed = [];
       const [data, queue, docs] = await Promise.all([
-        K.get(project, 'prospects_list').catch(() => { throw new Error('Couldn’t load your sites to contact.'); }),
+        K.get(project, 'prospects_list'),
         extra('outreach_queue', 'follow-ups', missed),
         CB.googleDocs && !CB.demo ? extra('content_drafts_list', 'Google Docs links', missed) : null]);
       return [data, queue, docs, missed];
@@ -285,7 +285,7 @@
       const pressed = news, limits = (queue && queue.limits) || (pressed && pressed.limits), mode = modeOf(limits);
       news = null;
       data = {...data, ...(docs ? {docs:docs.outreach_docs || {}} : {}), mode};
-      if (missed.length) el.appendChild(h('div', {class:'read-failed', role:'alert'}, K.note('Couldn’t load your ' + missed.join(' or ') + '.'), K.button('Try again', refresh)));
+      if (missed.length) { el.appendChild(CB.retry.note(missed.error, 'your ' + missed.join(' or '), refresh)); CB.retry.watch(el, refresh); }
       if (data.left_out) el.appendChild(K.note((data.left_out === 1 ? 'One contact' : data.left_out + ' contacts') + ' could not be read. The others are below. Nothing was deleted.'));
       const prospects = M.inOrder(data.prospects), pipe = M.pipeline(prospects), rows = h('div', {class:'c4-sites-list'});
       const head = box.children[0];
@@ -360,7 +360,7 @@
         if (p.draft && M.stageOf(p) !== 'stopped') openPanel(project, p, refresh, data);
         else if (rowEl) { rowEl.setAttribute('tabindex', '-1'); rowEl.scrollIntoView({block:'center'}); rowEl.focus({preventScroll:true}); }
       }
-    });
+    }, 'your sites to contact');
   };
   CB.outreachPage = {openPanel: openPanel, siteRow: siteRow, mailState: mailState};
 })();

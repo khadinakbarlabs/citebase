@@ -18,7 +18,6 @@
   }
   function head(title, sub, tools) { return h('div', { class: 'head' }, h('div', {}, h('h1', { text: title }), sub ? h('p', { text: sub }) : null), tools ? h('div', { class: 'tools' }, tools) : null); }
   function stat(k, v, tone) { return h('div', { class: 'stat' + (tone ? ' ' + tone : '') }, h('div', { class: 'k', text: k }), h('div', { class: 'v', text: v })); }
-  function failBox(body, e) { CB.clear(body).appendChild(CB.errorView(e, null)); }
   P.ago = function (iso) {
     if (!iso) return '–';
     var s = (Date.now() - new Date(iso).getTime()) / 1000, f = Math.abs(s);
@@ -39,7 +38,10 @@
   function actor(id) {
     if (actorCache[id]) return Promise.resolve(actorCache[id]);
     return CB.apify('GET', 'acts/' + encodeURIComponent(id)).then(function (a) { actorCache[id] = a; return a; },
-      function () { actorCache[id] = { id: id, name: id, username: '' }; return actorCache[id]; });
+      function (e) {
+        if (!e || e.status !== 404) throw e; // could not check: its runs must not be missing from the list without a word
+        return actorCache[id] = { id: id, name: id, username: '' };
+      });
   }
   P.citebaseRuns = function (limit) {
     return CB.apify('GET', 'actor-runs?desc=1&limit=' + (limit || 200)).then(function (page) {
@@ -67,14 +69,14 @@
   P.waiting = function (projects) {
     var box = h('div', {});
     if (!projects.length || CB.demo) return box;
-    P.citebaseRuns(100).then(function (runs) {
+    CB.retry.load(box, { what: 'your recent checks', quiet: true, ask: function () { return P.citebaseRuns(100); }, draw: function (runs) {
       var states = runs.map(function (r) { return P.importState(r, projects); });
       var ready = states.filter(function (s) { return s.status === 'awaiting_import'; }).length;
       var unassigned = states.filter(function (s) { return s.status === 'unassigned'; }).length;
       if (ready || unassigned) box.appendChild(h('div', { class: 'livebox' }, h('div', {}, h('b', { text: 'Recent AI checks to review' }),
         h('span', { text: ready + ' linked to a project and awaiting import · ' + unassigned + ' without a recorded project match' })),
         h('a', { class: 'btn small', href: '#/activity', text: 'Review in Activity' })));
-    }, function () { box.appendChild(h('p', { class: 'muted', text: 'Recent import status is unavailable.' })); });
+    } });
     return box;
   };
 
@@ -104,10 +106,9 @@
   P.activity = function (main, projects) {
     var lede = 'Checks that Citebase and its data tools ran in your Apify account.';
     main.appendChild(h('div', { class: 'head' }, h('div', {}, h('h1', { title: lede, 'aria-describedby': 'act-lede', text: 'Activity' }), h('p', { id: 'act-lede', hidden: true, text: lede }))));
-    var body = h('div', {}, h('p', { class: 'muted', text: 'Loading your runs…' }));
+    var body = h('div', {});
     main.appendChild(body);
-    P.citebaseRuns(200).then(function (runs) {
-      CB.clear(body);
+    CB.retry.load(body, { what: 'your checks', shape: 'list', ask: function () { return P.citebaseRuns(200); }, draw: function (runs) {
       if (!runs.length) { body.appendChild(CB.journey.emptyState({ compact: true, icon: 'clock', title: 'No checks yet',
         actions: [{ label: 'Open a project', run: function () { location.hash = '#/'; } }] })); return; }
       var running = runs.filter(function (r) { return /RUNNING|READY/.test(r.status); }).length;
@@ -155,7 +156,7 @@
           return h('a', { class: 'ext', href: 'https://console.apify.com/view/runs/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open ' + r.actorTitle + ' in Apify', title: 'Open in Apify' }, CB.icon('arrow', 'ic')); } }],
         runs, { sort: 'startedAt', dir: -1 });
       body.appendChild(card('Recent checks', 'Tick finished AI checks to import them into a project. A plug icon means not saved to a project yet.', tbl, importBtn));
-    }, function (e) { failBox(body, e); });
+    } });
   };
 
   /* ---------- schedules ---------- */
@@ -170,10 +171,12 @@
     var picker = kids[1].querySelector('select'), glance = h('div', { class: 'sched-glance-host' });
     var more = h('details', { class: 'sched-more' }, h('summary', { text: 'Details' }), kids[2]);
     main.append(kids[0], kids[1], glance, more);
-    var shown = 0;
+    var shown = 0, slow = null;
     function draw() {
       var ticket = ++shown;
-      CB.work(picker.value, 'schedule_list', {}).then(function (r) {
+      if (slow) slow.stop();
+      slow = CB.retry.slowly(glance, draw);
+      return CB.work(picker.value, 'schedule_list', {}).then(function (r) {
         if (ticket !== shown || !glance.isConnected) return;
         var entry = ((r && r.schedules) || [])[0], g = CB.pageModels.scheduleGlance(entry);
         CB.clear(glance);
@@ -191,7 +194,11 @@
         // The details below are read again together with this line, so the two never disagree.
         var fix = CB.scheduleHealth.buttons(picker.value, entry, { reload: function () { if (glance.isConnected) picker.dispatchEvent(new Event('change')); } });
         if (fix.length) glance.appendChild(h('div', { class: 'sched-acts' }, fix));
-      }, function () { if (ticket === shown && glance.isConnected) more.open = true; });
+      }, function () {
+        // The details below say what could not be read.
+        if (ticket === shown) slow.stop();
+        if (ticket === shown && glance.isConnected) { more.open = true; CB.retry.watch(glance, draw); }
+      });
     }
     picker.addEventListener('change', draw);
     draw();

@@ -491,10 +491,10 @@ def check_rivals_keywords(page, base, call, ops, shots=None, errors=None):
 
     page.context.route(base + "/run", no_todos)
     page.reload()
-    failed = page.get_by_role("alert").filter(has_text="Couldn’t load your to-dos.")
+    failed = page.get_by_role("alert").filter(has_text="Could not load your to-dos")
     expect(failed).to_be_visible()
     expect(page.get_by_text("There are no saved actions yet", exact=False)).to_have_count(0)
-    expect(page.get_by_role("alert").filter(has_text="Couldn’t load your saved to-dos.")).to_be_visible()
+    expect(page.get_by_role("alert").filter(has_text="Could not load your saved to-dos")).to_be_visible()
     shot("todo-retry", failed)
     page.set_viewport_size(PHONE)
     fits_viewport(page)

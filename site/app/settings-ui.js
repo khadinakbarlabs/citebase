@@ -65,9 +65,10 @@
     body.appendChild(head('Automatic checks', 'Checks that run on their own, so you do not have to remember. You can still run any check by hand.'));
     var host = h('div', { class: 'c6-auto' });
     body.appendChild(host);
-    var session = CB.sessionId();
-    Promise.all([T.list(slug), T.digest(slug).catch(function () { return null; })]).then(function (r) {
-      if (session !== CB.sessionId() || !host.isConnected) return;
+    var part = CB.retry.load(host, { what: 'your automatic checks', ask: function () {
+      return Promise.all([T.list(slug), T.digest(slug).catch(function () { return null; })]);
+    }, draw: function (r) {
+      if (!r[1]) CB.retry.watch(host, part.refresh);
       var rows = (r[0] && r[0].schedules) || [], entry = rows[0] || null, digest = r[1];
       var cards = M.checkCards(entry, digest).filter(function (c) { return c.key !== 'summary' || digest; });
       if (!entry) host.appendChild(emptyState(slug, questions, reload));
@@ -86,10 +87,7 @@
       var inner = h('div', {}); more.appendChild(inner);
       CB.workUI.overview(inner, slug, questions, reload);
       host.appendChild(more);
-    }, function (e) {
-      if (host.isConnected) host.appendChild(h('div', { role: 'alert' }, h('p', { class: 'muted', text: e.message || 'Automatic checks could not be read.' }),
-        h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: reload })));
-    });
+    } });
   }
 
   /* ---------- AI assistants ---------- */
