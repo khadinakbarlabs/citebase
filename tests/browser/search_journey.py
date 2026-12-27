@@ -30,7 +30,7 @@ ENDED = """() => { window.asked = []; CB.token = 't'; window.fetch = async (url,
 
 
 def mount(page, report, failing=False, google=False):
-    page.set_content('<html><body><div id="tip" hidden></div><main class="tabbody"></main></body></html>')
+    page.set_content('<html><body><div id="tip" hidden></div><header id="side"></header><div class="app-main"><main class="tabbody"></main></div></body></html>')
     page.add_style_tag(path=str(ROOT / "site/appearance.css"))
     for css in ("app.css", "journey.css", "search.css"):
         page.add_style_tag(path=str(ROOT / "site/app" / css))

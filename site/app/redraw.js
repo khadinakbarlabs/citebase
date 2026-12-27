@@ -31,9 +31,14 @@
       return changed.has(field) && valueOf(field) !== began.get(field);
     });
   }
+  // Words that are half typed, the cursor in a field, or an open window.
+  function typing() {
+    var at = document.activeElement;
+    return !!document.querySelector(OPEN) || !!(at && at.matches && at.matches(CURSOR)) || typed();
+  }
   function busy() {
-    var at = document.activeElement, picked = window.getSelection ? window.getSelection() : null;
-    return !!document.querySelector(OPEN) || !!(at && at.matches && at.matches(CURSOR)) || typed() ||
+    var picked = window.getSelection ? window.getSelection() : null;
+    return typing() ||
       (window.scrollY || 0) > READING_PX || !!(picked && !picked.isCollapsed && String(picked).trim());
   }
 
@@ -72,5 +77,5 @@
     };
   }
 
-  CB.redraw = { busy: busy, keepPlace: keepPlace };
+  CB.redraw = { busy: busy, typing: typing, keepPlace: keepPlace };
 })();

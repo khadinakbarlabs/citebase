@@ -66,7 +66,7 @@ test('the sample says one share of clicks from your name in both places', () => 
   const {CB} = load();
   vm.runInNewContext(fs.readFileSync('site/app/search-data.js', 'utf8'), {window: {CB}, URL, Intl});
   Object.assign(CB, {host: u => new URL(u).hostname, journey: {}});
-  vm.runInNewContext(fs.readFileSync('site/app/search.js', 'utf8'), {window: {CB}, URL, Intl});
+  for (const file of ['search.js', 'search-sample.js']) vm.runInNewContext(fs.readFileSync('site/app/' + file, 'utf8'), {window: {CB}, URL, Intl});
   const brand = {name: 'Acme Payroll', site: 'https://acmepayroll.example'}, report = CB.searchSample({brand}), model = CB.searchData.prepare(report, brand);
   const said = CB.searchData.insights(model).find(i => /your name/.test(i.label)), last = report.history.months.slice(-1)[0];
   assert.equal(said.big, Math.round(last.brand_clicks / last.clicks * 100) + '%');

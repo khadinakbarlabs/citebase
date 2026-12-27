@@ -119,10 +119,14 @@ def reminder(page):
     return window_of(page, "One-time reminder")
 
 
+# These windows are opened without the page they belong to, so the parts of the dashboard are asked for by hand.
+PARTS = "CB.late.load(['setup', 'results', 'tools'])"
+
+
 def flow(call, name):
     def opened(page):
         expect(page.get_by_role("heading", level=1).first).to_be_visible()
-        page.evaluate(f"project => {call}", SLUG)
+        page.evaluate(f"project => {PARTS}.then(() => ({call}))", SLUG)
         return window_of(page, name)
     return opened
 
@@ -131,7 +135,7 @@ def on_the_page(what, name, press):
     """A part of a page drawn on its own, and the window behind one of its buttons."""
     def opened(page):
         expect(button(page, "Ask your assistant")).to_be_visible()  # Home is drawn
-        page.evaluate(f"project => document.getElementById('main').prepend({what})", SLUG)
+        page.evaluate(f"project => {PARTS}.then(() => document.getElementById('main').prepend({what}))", SLUG)
         button(page, press).first.click()
         return window_of(page, name)
     return opened

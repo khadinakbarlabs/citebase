@@ -64,11 +64,12 @@
   function automatic(body, d, slug, reload) {
     var T = CB.workUI.scheduleTools, questions = d.questions || [];
     body.appendChild(head('Automatic checks', 'Checks that run on their own, so you do not have to remember. You can still run any check by hand.'));
-    var host = h('div', { class: 'c6-auto' });
+    var host = h('div', { class: 'c6-auto' }, h('p', { class: 'muted first-wait', role: 'status', text: 'Loading your automatic checks…' }));
     body.appendChild(host);
     var session = CB.sessionId();
     Promise.all([T.list(slug), T.digest(slug).catch(function () { return null; })]).then(function (r) {
       if (session !== CB.sessionId() || !host.isConnected) return;
+      CB.clear(host);
       var rows = (r[0] && r[0].schedules) || [], entry = rows[0] || null, digest = r[1];
       var cards = M.checkCards(entry, digest).filter(function (c) { return c.key !== 'summary' || digest; });
       if (!entry) host.appendChild(emptyState(slug, questions, reload));
@@ -88,7 +89,7 @@
       CB.workUI.overview(inner, slug, questions, reload);
       host.appendChild(more);
     }, function (e) {
-      if (host.isConnected) host.appendChild(h('div', { role: 'alert' }, h('p', { class: 'muted', text: e.message || 'Automatic checks could not be read.' }),
+      if (host.isConnected) CB.clear(host).appendChild(h('div', { role: 'alert' }, h('p', { class: 'muted', text: e.message || 'Automatic checks could not be read.' }),
         h('button', { type: 'button', class: 'btn small ghost', text: 'Try again', onclick: reload })));
     });
   }

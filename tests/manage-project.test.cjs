@@ -112,7 +112,7 @@ test('Questions and Project setup share one editor, and a question save clears t
   const writes = /var workWrites = new Set\(\[([^\]]+)\]/.exec(read('core.js'))[1];
   assert.match(writes, /'questions_update'/);
   const html = read('index.html');
-  assert.ok(html.indexOf('questions-editor.js') < html.indexOf('onboarding.js') && html.indexOf('brand-details.js') < html.indexOf('onboarding.js') && html.indexOf('about-website.js') < html.indexOf('onboarding.js'));
+  assert.ok(html.indexOf('brand-details.js') < html.indexOf('onboarding.js') && html.indexOf('about-website.js') < html.indexOf('onboarding.js'));
 });
 
 test('the AI check reads its tools from the priced runs and only the newest price can start', () => {

@@ -5,7 +5,7 @@
   'use strict';
   var CFG = window.__CB || {}, OA = CFG.oauth || {}, API = (CFG.api || '').replace(/\/$/, '');
   var QS = new URLSearchParams(location.search);
-  var CB = window.CB = { cfg: CFG, api: API, demo: QS.get('demo') === '1' || !API, qs: QS, token: '' };
+  var CB = window.CB = { cfg: CFG, api: API, demo: QS.get('demo') === '1', qs: QS, token: '' };
   CB.hasProjectWork = CB.demo || CFG.projectWork !== false;
   var SVG = 'http://www.w3.org/2000/svg';
 
@@ -571,6 +571,7 @@
   }
   CB.startAuth = async function () {
     if (CB.demo) return 'demo';
+    if (hosted && broker && broker.cookiesOff && broker.cookiesOff()) return 'cookies';
     if (hosted) { var state = await hostedAuth(); authReady = true; return state; }
     var savedToken = stored('cb.t');
     if (savedToken !== CB.token) {

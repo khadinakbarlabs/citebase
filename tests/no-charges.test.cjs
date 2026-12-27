@@ -24,7 +24,7 @@ const ALLOWED = [
   ['replies.js', /^(?:Asked for money: you decide| for money \(you decide\))$/, 'a website that asks the customer for payment'],
   ['outreach-page.js', /^ for money$/, 'a website that asks the customer for payment'],
   ['plan.js', /with prices, |payroll app pricing|Never pay for links/, 'the customer\'s own page, a sample search, and the rule never to pay for a link'],
-  ['search.js', /^(?:free ?| pricing)$/, 'made-up searches in the sample chart'],
+  ['search-sample.js', /^(?:free ?| pricing)$/, 'made-up searches in the sample chart'],
   ['site-health.js', /^Real loading speed of your home, pricing and comparison pages\.$/, 'the customer\'s own prices page'],
   ['traffic-sources.js', /^Stripe billing$/, 'the name of a page the customer\'s own visitors come back from'],
   ['onboarding.js', /your own visitors coming back after paying/, 'the customer\'s own visitors who paid the customer']

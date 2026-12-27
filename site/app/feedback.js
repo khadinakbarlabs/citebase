@@ -83,6 +83,7 @@
         h('div', {}, stats, h('i', { class: 'bone-panel' }))));
     return h('div', { class: 'bones', 'aria-hidden': 'true' }, h('i', { class: 'bone-title' }), stats, rows);
   }
+  CB.bones = bones;
   // "Apify is still opening your account. Trying again.": a line a screen can hold. It shows itself while requests wait
   // for that (CB.accountWait in core.js).
   function showWait(el, on) { el.classList.toggle('is-on', on); el.textContent = on ? CB.accountWait.text : ''; }

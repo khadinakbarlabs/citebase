@@ -2,10 +2,9 @@
    Built by shell.js into the fixed slots in index.html. Tokens come from theme.css.
    Three widths: full sidebar above 1000px, an icon rail from 601 to 1000px, top bar + bottom bar on phones. */
 
-/* Until the sign-in check finishes the layout is not known (top bar or sidebar), so the page waits unseen instead of
-   jumping when the sidebar appears. If the check never finishes, the page shows itself after a short wait. */
-body:not(.shell-ready) :is(.side, .app-main, .bottombar-slot) { visibility: hidden; animation: shell-reveal 0s 1.2s forwards; }
-@keyframes shell-reveal { to { visibility: visible; } }
+/* The page starts in the layout of somebody who is signed in (index.html), so nothing moves when the sidebar is filled.
+   The sign-in screen changes it to the top bar (shell.js). Its buttons need the scripts, so they wait for them. */
+body:not(.shell-ready) .side-foot { visibility: hidden; }
 
 /* ---------- signed out: brand and look controls in one quiet row ---------- */
 .side { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--paper); }
@@ -177,8 +176,8 @@ body:not(.shell-ready) :is(.side, .app-main, .bottombar-slot) { visibility: hidd
   body.in-project .who .pill { display: none; }
   /* Sample mode on a very narrow phone: the "Use my data" link would crowd the buttons, so the project name gets its own row. */
   @media (max-width: 420px) {
-    body.is-in .side:has(.who .btn.link) { flex-wrap: wrap; }
-    body.is-in .side:has(.who .btn.link) .side-project { order: 9; flex: 1 1 100%; }
+    body.is-in .side:has(.who > .btn.link) { flex-wrap: wrap; }
+    body.is-in .side:has(.who > .btn.link) .side-project { order: 9; flex: 1 1 100%; }
   }
 
   body.is-in .bottombar-slot { display: block; }

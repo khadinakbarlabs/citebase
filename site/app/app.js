@@ -564,16 +564,18 @@
     CB.clear(shell.body); CB.untip();
     var tabs = sectionTabs(shell.slug, page, tab);
     if (tabs) shell.body.appendChild(tabs);
+    // A page of a part that comes later (late.js) is looked up when it is drawn.
+    function from(part, name) { return function () { CB[part][name].apply(null, arguments); }; }
     // On this page a saved fact draws everything again: the person stays where they were.
     var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: tabAnswers, questions: tabQuestions, site: tabSite, traffic: tabTraffic, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
-      todo: tabTodo, evidence: CB.workUI.evidence, outreach: CB.workUI.outreach, connections: CB.connectionsUI.render,
+      todo: tabTodo, evidence: from('workUI', 'evidence'), outreach: from('workUI', 'outreach'), connections: from('connectionsUI', 'render'),
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
-      schedules: CB.projectPages.schedules, all: CB.settingsUI.all, assistants: CB.settingsUI.assistants,
+      schedules: from('projectPages', 'schedules'), all: from('settingsUI', 'all'), assistants: from('settingsUI', 'assistants'),
       keywords: tabKeywords,
       competitors: function (body, d, slug) { CB.competitorsUI.render(body, d, slug, { rivalsCard: rivalsCard, gapCard: gapCard,
         aiCheck: function () { journeyActions(slug, d).aiCheck(); } }); } };
     var host = tabs ? shell.body.appendChild(h('div', { class: 'section-body' })) : shell.body;
-    views[tab](host, shell.data, shell.slug, route);
+    CB.late.show(host, CB.late.page(tab), currentRequest(), function () { views[tab](host, shell.data, shell.slug, route); });
     if (contentHadFocus && !new URLSearchParams(location.hash.split('?')[1]).has('record')) shell.body.focus({ preventScroll: true });
     watchRuns(shell.slug, shell.live);
   }
@@ -673,7 +675,7 @@
     var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),
       h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes →' })) : null;
     // The alerts list includes the AI loss, so it replaces this notice once it loads.
-    if (CB.hasProjectWork) body.appendChild(CB.workUI.alerts(slug, aiAlert));
+    if (CB.hasProjectWork) body.appendChild(CB.projectAlerts(slug, aiAlert));
     else if (aiAlert) body.appendChild(aiAlert);
     // The to-do queue lives in Home › To-do, sheets in Reports and planning in Settings › Schedules.
     // The old "Visibility snapshot" tiles and trend left Home: the 3 score cards show the same numbers,
@@ -1103,11 +1105,12 @@
   }
   function tabTraffic(body, d, slug) {
     if (CB.hasProjectWork && !CB.demo) {
-      var googleReports = h('div', {class:'setup-work'}), googleSlot = h('div', { class: 'google-slot', id: 'google-connect' });
+      var googleReports = h('div', {class:'setup-work'}), googleSlot = h('div', { class: 'google-slot', id: 'google-connect' }, h('p', { class: 'note first-wait', role: 'status', text: 'Loading your Google reports…' }));
       body.appendChild(googleSlot); body.appendChild(googleReports);
       if (CB.localProfile) body.appendChild(CB.localProfile.card(slug, projectUrl(slug, 'connections')));
       CB.work(slug, 'research_get', {}).then(function (research) {
         if (!googleReports.isConnected) return;
+        CB.clear(googleSlot);
         var fp = research.first_party || {}, synced = function (r) { return r && r.provenance === 'google_sync' ? r : null; };
         CB.renderGoogleReports(googleReports, { ga4: fp.ga4 }, true);
         fromGoogle(fp);
@@ -1116,6 +1119,7 @@
         if (synced(fp.gsc) && CB.siteHealth) googleReports.appendChild(CB.siteHealth.drop(slug));
         googleSlot.appendChild(h('p', { class: 'note' }, h('a', { href: projectUrl(slug, 'connections'), text: 'See every connection for this project' })));
       }).catch(function () {
+        CB.clear(googleSlot);
         if (googleReports.isConnected) googleReports.appendChild(h('p', {class:'note'},
           'Connected Google reports could not be loaded. ', h('a', {href:projectUrl(slug, 'setup'),text:'Review project research'})));
       });
@@ -1315,7 +1319,9 @@
     if (path === '#/assistants') {
       page(); topbar('account'); document.title = 'Connect an AI assistant · Citebase';
       var requested = new URLSearchParams(location.hash.split('?')[1] || '').get('project') || '';
-      CB.guide.assistantPage(main,/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(requested) ? requested : '');
+      CB.late.show(main, CB.late.page('/assistants'), currentRequest(), function () {
+        CB.guide.assistantPage(main,/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(requested) ? requested : '');
+      });
       return;
     }
     var m = /^#\/p\/([^/]+)(?:\/(\w+))?(?:\/(\w+))?\/?$/.exec(path);
@@ -1338,7 +1344,7 @@
       if (!current()) return;
       page(); banner();
       var content = h('div', {}); main.appendChild(content);
-      CB.pages[section](content, list);
+      CB.late.show(content, CB.late.page('/' + section), current, function () { CB.pages[section](content, list); });
     }
     if (section === 'account') mount();
     else {
@@ -1352,7 +1358,7 @@
   function waitingFor(text) {
     page(); document.body.classList.add('shell-ready');
     var note = h('span', { class: 'load-note' });
-    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note)));
+    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.bones()));
     setTimeout(function () { note.textContent = 'This is taking longer than usual. The page goes on by itself.'; }, SLOW_CHECK_MS);
   }
   // After a sign-in that ended by itself: back to the page the person was on, once the account is known to be theirs.
@@ -1377,13 +1383,16 @@
       if (name && access === 'in' && CB.typed.any()) CB.toast('Your unsaved text is kept. Open the same window again and your text is in it.', { tone: 'info', ms: 9000 });
     });
   }
-  if (!CB.demo) waitingFor('Checking your sign-in');
-  CB.startAuth().then(function (state) {
+  CB.started = true;   // boot.js: the dashboard runs
+  if (window.CB_BOOT && window.CB_BOOT.failed) return;   // another file is missing, and the page says so already
+  waitingFor(CB.demo ? 'Opening the sample projects' : 'Checking your sign-in');
+  (CB.demo ? CB.late.load(CB.late.SAMPLE) : Promise.resolve()).then(CB.startAuth).then(function (state) {
     if (state === 'redirecting') return;
+    if (state === 'cookies') { page(); CB.shell.signedOut(); document.title = 'Cookies are off · Citebase'; main.appendChild(CB.cookiesOffView()); return; }
     if (state === 'unavailable') { failed(new Error('Could not check your sign-in. Check your connection and try again.'), function () { location.reload(); }); return; }
-    if (state === 'demo' || state === 'in') { access = state; CB.typed.ready(); accountBar(); CB.accountSettings.start(); firstPage(); return; }
+    if (state === 'demo' || state === 'in') { access = state; CB.typed.ready(); accountBar(); CB.accountSettings.start(); firstPage(); CB.late.warm(); return; }
     // A signed-out visitor always sees the Citebase sign-in screen first, never a surprise Apify page.
     signedOut(state === 'failed' ? 'Sign-in could not be finished. Please try again.' : state === 'cancelled' ? 'Sign-in was cancelled.'
       : state === 'ended' ? CB.endedMessage : '');
-  });
+  }, function (error) { failed(error, function () { location.reload(); }); });
 })();

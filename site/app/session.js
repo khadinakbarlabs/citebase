@@ -19,6 +19,11 @@
   function store(key, value) {
     try { if (value == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value); } catch {}
   }
+  // A browser that blocks cookies also refuses the page's own storage, and some say one and not the other.
+  function cookiesOff() {
+    if (navigator.cookieEnabled === false) return true;
+    try { return !window.localStorage; } catch { return true; }
+  }
   function notify(kind, sessionId) {
     if (channel) { channel.postMessage({kind, sessionId}); return; }
     // A one-bit wakeup for browsers without BroadcastChannel. No identity or credential is written.
@@ -211,7 +216,7 @@
   const markOf = account => digest([account, 'place']);
 
   window.CitebaseSession = {
-    request, start: endpoint + '?start', stored, store, researchReceipt, setupDraft, typed, forgetTyped, forgetTypedOfOthers, markOf,
+    request, cookiesOff, start: endpoint + '?start', stored, store, researchReceipt, setupDraft, typed, forgetTyped, forgetTypedOfOthers, markOf,
     typedLeft: () => typedKeys().map(stored),
     onChange(listen) { listeners.add(listen); }
   };

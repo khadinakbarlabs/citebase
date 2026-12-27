@@ -67,6 +67,14 @@ button[aria-busy="true"]>.ic:first-child{display:none}
 .err-more{margin-top:1rem;font-size:var(--fs-md);color:var(--muted)}
 .err-more summary{cursor:pointer}
 .err-more code{display:block;margin-top:.5rem;padding:.6rem .75rem;background:var(--card-2);border-radius:var(--r-sm);font:var(--fs-sm)/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--ink-2)}
+/* The dashboard did not load (boot.js) */
+.boot-over{display:block}
+.boot-lost{max-width:560px;margin:0 auto;padding:96px 24px}
+.boot-lost h1{font-size:var(--fs-2xl)}
+.boot-lost p{color:var(--ink-2);margin:8px 0 24px}
+.cookie-ways{display:grid;gap:4px;margin:12px 0 0;color:var(--ink-2)}
+.cookie-ways dt{font-weight:600;color:var(--ink)}
+.cookie-ways dd{margin:0 0 8px}
 @media (max-width:600px){.err2{flex-direction:column;padding:1.1rem}.err-actions .btn{flex:1}}
 
 /* no connection: a strip above the page. It pushes the page down, so it never covers anything. */
