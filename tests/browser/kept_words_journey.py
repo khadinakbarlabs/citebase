@@ -347,7 +347,7 @@ def check_arrivals(page, base, call):
 
     # An open window: the person is asked nothing and loses nothing.
     def window():
-        page.get_by_role("button", name="Run AI check", exact=True).first.focus()
+        page.locator("summary.project-tool-trigger").focus()
         page.locator("summary.project-tool-trigger").click()
         page.get_by_role("button", name="Rename", exact=True).click()
         page.get_by_role("dialog").get_by_role("textbox").fill("Desk with a new name")

@@ -114,20 +114,18 @@ def check_demo_setup(page, base):
         expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
         expect(card).to_have_count(1)
         expect(card).to_contain_text("6 of 9 done")
-        expect(card).to_contain_text("Next: Approve your first email")
+        # On Home the card shows how far the week is. What to do next is said once, in the step above.
+        expect(card.get_by_text("Next:").filter(visible=True)).to_have_count(0)
+        expect(page.get_by_role("region", name="Your next step")).to_have_count(1)
         card.get_by_text("See all 9 steps").click()
         for step in ("Approve your first email", "Publish your first fix", "Connect Search Console", "Turn on automatic checks"):
             expect(card.get_by_role("listitem").filter(has_text=step)).to_have_count(1)
         # The rivals step is ticked because rivals exist, and it would open Competitors.
-        expect(card.locator("li.is-done").filter(has_text="Add your rivals")).to_have_count(1)
+        expect(card.get_by_role("listitem").filter(has_text="Add your rivals (done)")).to_have_count(1)
         if width == 375:
-            # On phones: a short headline, then the queue, then the card. The card never pushes the queue down.
-            expect(page.locator(".home-lede")).to_be_hidden()
-            head = page.locator(".home-head").bounding_box()
-            queue = page.locator(".home-queue").bounding_box()
-            assert head["y"] < queue["y"] < card.bounding_box()["y"], "Phone Home order: headline, queue, first-week card"
-            assert queue["y"] - (head["y"] + head["height"]) < 24, "The queue should come right after the headline"
-            assert card.bounding_box()["y"] < page.locator(".home-scores").bounding_box()["y"]
+            # On phones: the result, the numbers, the one next step and what needs a yes. The card never pushes them down.
+            tops = [page.locator(part).bounding_box()["y"] for part in (".p-verdict", ".p-strip", ".p-step", ".home-queue")]
+            assert tops == sorted(tops) and tops[-1] < card.bounding_box()["y"], tops
         fits_viewport(page)
         card.get_by_role("button", name="Hide the first week card for this project").click()
         expect(page.get_by_role("region", name="Your first week")).to_have_count(0)
@@ -143,61 +141,58 @@ def check_demo_setup(page, base):
         if width == 1280:
             page.goto(base + "/app/?demo=1#/p/northwind-cafe/answers")
             expect(page.get_by_role("region", name="Your first week")).to_have_count(1)
+            expect(card.locator(".cb-setup-next")).to_have_text("Next: Approve your first email")
+            expect(card.locator(".cb-setup-next")).to_be_visible()
         page.evaluate("() => window.CitebasePrefs.reset()")
 
 
-def open_queue_groups(queue):
-    """Groups with more than one row start folded; open them so their rows can be read and clicked."""
-    expect(queue).to_have_attribute("aria-busy", "false")
-    closed = queue.locator('.hq-toggle[aria-expanded="false"]')
-    while closed.count():
-        closed.first.click()
-
-
 def check_demo_queue(page, base):
-    """Sample Home: the "Needs your yes" queue, its buttons and the menu counts. Read-only: nothing is approved or sent."""
+    """Sample Home: the "Needs your yes" list, its buttons and the menu counts. Read-only: nothing is approved or sent."""
     home = base + "/app/?demo=1#/p/acme-payroll/home"
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(home)
     queue = page.locator(".home-queue")
-    expect(queue.get_by_role("heading", name=re.compile("^Needs your yes"))).to_be_visible()
-    expect(queue.get_by_label("5 things waiting for your yes")).to_have_text("5")
-    open_queue_groups(queue)
-    counts = {}
-    for key, label in (("emails", "Emails"), ("fixes", "Fixes"), ("connections", "Connections")):
-        group = queue.locator(f'[data-queue-group="{key}"]')
-        expect(group.get_by_role("heading", name=label, exact=True)).to_be_visible()
-        counts[key] = group.get_by_role("listitem").count()
-    assert counts == {"emails": 2, "fixes": 2, "connections": 1}, counts
-    # One strong button; every other row button is quiet.
-    expect(queue.locator("a.hq-go:not(.ghost)")).to_have_count(1)
-    expect(queue.locator("a.hq-go:not(.ghost)")).to_have_text("Read and approve")
-    expect(queue.get_by_text("Quoted in 6 AI answers", exact=True)).to_be_visible()
-    # The menu counts match the queue.
+    rows = queue.locator("[data-queue-item]")
+
+    def ready():
+        """Every row can be read and pressed: the first ones stand there, "Show all" brings the rest."""
+        expect(queue).to_have_attribute("aria-busy", "false")
+        every = queue.get_by_role("button", name=re.compile("^Show all"))
+        if every.count():
+            every.click()
+
+    expect(queue.get_by_role("heading", name="Needs your yes (5)", exact=True)).to_be_visible()
+    ready()
+    expect(rows).to_have_count(5)
+    # Every button here is quiet: the one strong button of the page is the next step above.
+    expect(queue.locator(".p-btn.is-main")).to_have_count(0)
+    expect(page.locator("main .p-btn.is-main")).to_have_count(1)
+    expect(queue).to_contain_text("Quoted in 6 AI answers")
+    # The menu counts match the list.
+    counts = {"emails": 2, "fixes": 2, "connections": 1}
     menu = page.get_by_role("navigation", name="Project pages")
     for name, key in (("Outreach", "emails"), ("Site fixes", "fixes"), ("Settings", "connections")):
         link = menu.get_by_role("link", name=name, exact=True)
         expect(link).to_have_accessible_description(f"{counts[key]} waiting for your yes")
         expect(link.locator(".nav-cnt")).to_have_text(str(counts[key]))
     expect(menu.get_by_role("link", name="Home", exact=True).locator(".nav-cnt")).to_have_count(0)
-    # The old list is now the quiet "Suggested next"; it no longer repeats what the queue shows.
-    expect(page.get_by_role("heading", name="Do this next")).to_have_count(0)
-    nxt = page.locator(".home-next")
-    expect(nxt.get_by_role("heading", name="Suggested next")).to_be_visible()
-    expect(nxt.get_by_role("listitem")).to_have_count(3)
-    expect(nxt).not_to_contain_text("Approve")
-    expect(page.locator(".home-yard-text")).to_contain_text("points to catch up")
-    worked = page.get_by_role("region", name="What changed")
-    expect(worked).to_contain_text("AI recommendations rose 8 points by the next check")
-    expect(worked).to_contain_text("A move this small can be chance.")
-    expect(worked).to_contain_text("does not prove the change caused it")
-    expect(page.get_by_role("heading", name="Last 14 days", exact=True)).to_be_visible()
+    # The jobs after the next step do not repeat what waits for a yes.
+    later = page.locator(".home-after")
+    assert 1 <= later.locator("[data-job]").count() <= 3
+    expect(later).not_to_contain_text("Approve")
+    # What explains the result, and what moved. A small move and a change before it are never called proof.
+    expect(page.get_by_role("heading", name="Which AI tools recommend you", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="How often AI names you and your rivals", exact=True)).to_be_visible()
+    since = page.locator(".home-since")
+    expect(since).to_contain_text("AI recommendations rose 8 points by the next check")
+    expect(since).to_contain_text("A move this small can be chance.")
+    since.get_by_text("Is this proof?", exact=True).click()
+    expect(since).to_contain_text("does not prove the change caused it")
     fits_viewport(page)
 
-    # "Review all" opens the first email; it never approves anything.
+    # The first email opens its draft; nothing is approved by that.
     first = queue.locator('[data-queue-item="approve-sample-editor"]').get_by_role("link")
-    review_all = queue.get_by_role("link", name=re.compile("^Review all 2 emails"))
-    assert review_all.get_attribute("href") == first.get_attribute("href") == "#/p/acme-payroll/outreach?open=sample-editor"
+    assert first.get_attribute("href") == "#/p/acme-payroll/outreach?open=sample-editor"
     first.click()
     # C4: the draft opens in the side panel with both steps (approve, then send).
     dialog = page.get_by_role("dialog", name="Email to teamfinance.example")
@@ -206,18 +201,18 @@ def check_demo_queue(page, base):
     page.go_back()
     expect(page).to_have_url(home)
     expect(page.get_by_role("dialog")).to_have_count(0)
-    open_queue_groups(queue)
+    ready()
     first.click()
     expect(dialog).to_be_visible()
     page.evaluate("() => { location.hash = '#/p/acme-payroll/answers'; }")
     expect(page.get_by_role("dialog")).to_have_count(0)
     page.goto(home)
-    open_queue_groups(queue)
+    ready()
     first.click()
     dialog.get_by_role("button", name="Close", exact=True).first.click()
     # C4: the approved email opens its own panel on the send step. Opening it sends nothing.
     page.goto(home)
-    open_queue_groups(queue)
+    ready()
     queue.locator('[data-queue-item="send-sample-guide"]').get_by_role("link").click()
     approved = page.get_by_role("dialog", name="Email to smallbizguide.example")
     expect(approved).to_contain_text("Send it from your own email")
@@ -226,13 +221,13 @@ def check_demo_queue(page, base):
     expect(page.get_by_role("dialog")).to_have_count(0)
     # A fix opens its own to-do record.
     page.goto(home)
-    open_queue_groups(queue)
+    ready()
     queue.get_by_role("link", name=re.compile("^Review and publish")).click()
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo?record=sample-5")
     expect(page.locator('[data-record-id="sample-5"]')).to_contain_text("Give the pricing and plans pages their own titles")
     # A connection opens Settings > Connections; the count stays on the menu away from Home.
     page.goto(home)
-    open_queue_groups(queue)
+    ready()
     queue.get_by_role("link", name=re.compile("^Connect")).click()
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/settings/connections")
     expect(menu.get_by_role("link", name="Outreach", exact=True)).to_have_accessible_description("2 waiting for your yes")
@@ -249,26 +244,24 @@ def check_demo_queue(page, base):
     assert "Do not send it." in page.evaluate("() => navigator.clipboard.readText()")
     sheet.get_by_role("button", name="Close", exact=True).first.click()
 
-    # Phone: the queue sits above the numbers, nothing scrolls sideways, and the bottom bar carries the counts.
+    # Phone: the result and its first number stand above the bottom bar, nothing scrolls sideways, and the bar carries the counts.
     page.set_viewport_size({"width": 375, "height": 812})
     page.goto(home)
     expect(queue).to_have_attribute("aria-busy", "false")
-    assert queue.bounding_box()["y"] < page.locator(".home-scores").bounding_box()["y"], "The queue should sit above the scores on phones"
     bar = page.locator(".bottombar")
+    number = page.locator(".p-tile-value").first.bounding_box()
+    assert page.locator(".p-verdict").bounding_box()["y"] < number["y"] < bar.bounding_box()["y"] - number["height"], number
     expect(bar.get_by_role("link", name="Outreach").locator(".nav-cnt")).to_have_text("2")
     expect(bar.get_by_role("link", name="Site fixes").locator(".nav-cnt")).to_have_text("2")
     expect(bar.locator("summary .nav-cnt")).to_have_text("1")
     fits_viewport(page)
 
-    # The café sample has one email, and (C4) no Search Console, so the queue also asks to connect it.
+    # The café sample has one email, and (C4) no Search Console, so the list also asks to connect it.
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(base + "/app/?demo=1#/p/northwind-cafe/home")
-    cafe = page.locator(".home-queue")
-    expect(cafe.get_by_label("2 things waiting for your yes")).to_have_text("2")
-    expect(cafe.locator("[data-queue-group]")).to_have_count(2)
-    expect(cafe.get_by_label("1 email waiting")).to_be_visible()
-    expect(cafe.get_by_label("1 connection waiting")).to_be_visible()
-    expect(cafe.get_by_role("link", name=re.compile("^Review all"))).to_have_count(0)
+    expect(queue.get_by_role("heading", name="Needs your yes (2)", exact=True)).to_be_visible()
+    expect(rows).to_have_count(2)
+    expect(queue.get_by_role("link", name=re.compile("^Connect"))).to_have_count(1)
 
 
 def check_share_report(page, base):

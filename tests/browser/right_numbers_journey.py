@@ -9,7 +9,7 @@ from pathlib import Path
 import project_work_journey as dashboard
 import storage
 from playwright.sync_api import expect
-from public_ui_journey import fits_viewport
+from public_ui_journey import fits_viewport, press_ai_check
 
 QUESTIONS = ["What is the best shared inbox for a small support team?", "Which shared inbox should a small shop choose?"]
 RIVALS = [f"Desk{word}" for word in ("ly", "able", "ora", "ium", "wise", "peak", "loop", "nest", "port", "vine", "mark", "well",
@@ -83,7 +83,7 @@ def walk(page, base, call, ops):
     page.goto(base + "/app/#/p/uneven/answers/questions")
     expect(main).not_to_contain_text("new win")
     at_each_width("3-uneven-questions")
-    page.get_by_role("button", name="Run AI check", exact=True).click()
+    press_ai_check(page)
     window = page.get_by_role("dialog", name="AI check")
     expect(window).to_contain_text("Asked from Germany")
     start = window.get_by_role("button", name="Start the AI check")
@@ -119,7 +119,7 @@ def walk(page, base, call, ops):
     seed(call, "nowhere", [("baseline", "2026-12-20", {"chatgpt": PICK, "gemini": OTHER})])
     page.goto(base + "/app/#/p/nowhere/home")
     expect(main).to_contain_text("of 18 brands")
-    page.get_by_role("button", name="Run AI check", exact=True).click()
+    press_ai_check(page)
     window = page.get_by_role("dialog", name="AI check")
     expect(window).to_contain_text("Where are your buyers?")
     expect(window).to_contain_text("Your earlier checks were asked from the United States, in English.")

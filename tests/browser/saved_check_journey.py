@@ -4,7 +4,7 @@ import re
 
 from playwright.sync_api import expect
 
-from public_ui_journey import fits_viewport
+from public_ui_journey import fits_viewport, press_ai_check
 
 PROJECT = "tile-studio"
 QUESTIONS = ["Which studio sells handmade tiles?", "Where can I order terracotta tiles?"]
@@ -46,7 +46,7 @@ def check_saved_check(new_page, base, call, ops, be, shots=None):
 
     first = device()
     first.goto(base + f"/app/#/p/{PROJECT}/home")
-    first.get_by_role("button", name="Run AI check", exact=True).last.click()
+    press_ai_check(first)
     dialog = first.get_by_role("dialog", name="AI check")
     dialog.get_by_role("button", name="Start the AI check").click()
     expect(dialog).to_have_count(0)
@@ -69,7 +69,7 @@ def check_saved_check(new_page, base, call, ops, be, shots=None):
             second.wait_for_timeout(1200)
             second.screenshot(path=str(shots / f"check-other-device-{width}.png"))
     # A check that is already recorded cannot be started again from this device.
-    second.get_by_role("button", name="Run AI check", exact=True).last.click()
+    press_ai_check(second)
     prior = second.get_by_role("dialog", name="Previous AI check")
     expect(prior).to_contain_text("This project already has a check in progress.")
     expect(prior.get_by_role("link", name=started[0]["id"])).to_be_visible()

@@ -745,7 +745,7 @@ def walk(browser, name, options, parts):
             page.on("dialog", lambda asked: asked.accept())
             relay = Relay(page)
             page.goto(f"{base}/app/#/p/{SLUG}/home")
-            expect(button(page, "Run AI check").first).to_be_visible()
+            expect(page.locator("summary.project-tool-trigger")).to_be_visible()
             try:
                 run(page, base, relay)
             except Exception as error:

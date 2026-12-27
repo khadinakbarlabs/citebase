@@ -102,8 +102,8 @@ def check_public_journey(page, base):
     expect(sections.get_by_role("link", name="AI answers")).to_have_attribute("aria-current", "page")
     sections.get_by_role("link", name="Home").press("Enter")
     expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/home")
-    # Home shows each number once: the 3 score cards. The old "Visibility snapshot" tiles and trend are gone.
-    health = page.locator("section.home-score", has=page.get_by_role("heading", name="Site health"))
+    # Home shows each number once: the strip of four. The old "Visibility snapshot" tiles and trend are gone.
+    health = page.locator('[data-tile="site"]')
     # The latest saved site check for the café sample scores 74.
     expect(health).to_contain_text("74")
     expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
@@ -130,7 +130,7 @@ def check_public_journey(page, base):
     expect(selected).to_be_focused()
     expect(page.locator("article[data-record-id]").get_by_text("Fix the slow image on the home page", exact=True)).to_be_visible()
     fits_viewport(page)
-    page.get_by_role("button", name="Run AI check", exact=True).click()
+    press_ai_check(page)
     expect(page.get_by_text("Sign in with Apify to save your own project or run a check.")).to_be_visible()
     expect(page.get_by_role("button", name="Start the AI check")).to_have_count(0)
 

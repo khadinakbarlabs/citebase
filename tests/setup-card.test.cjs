@@ -30,6 +30,8 @@ test('a brand-new project has its website done and "Pick the questions" next', (
   assert.equal(st.summary, '1 of 5 done');
   assert.equal(st.next.key, 'questions');
   assert.equal(st.next.label, 'Pick the questions buyers ask AI');
+  // Each step can be the one next step of Home, and that always says why.
+  for (const step of st.steps) assert.match(step.hint || '', /\.$/, step.key);
   assert.equal(st.complete, false);
 });
 

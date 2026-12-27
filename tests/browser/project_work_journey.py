@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from playwright.sync_api import expect, sync_playwright
 from starlette.testclient import TestClient
 
-from public_ui_journey import check_public_journey, fits_viewport
+from public_ui_journey import check_public_journey, fits_viewport, press_ai_check
 from demo_setup_journey import check_demo_queue, check_demo_setup, check_share_report, check_signin
 from portfolio_journey import check_portfolio
 from full_view_journey import check_full_view
@@ -122,14 +122,17 @@ def check_project_focus(page, base, call, ops):
     # The old Overview address opens Home; the next-steps queue moved to Home › To-do.
     page.goto(base + "/app/#/p/new-clinic/overview")
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home")
-    # Before any AI check, Home's score card says so; the old snapshot tiles are gone from Home.
-    ai_card = page.get_by_role("region", name="AI recommends you")
-    expect(ai_card).to_contain_text("Not yet")
+    # Before any AI check, Home's first number says when it comes; the old snapshot tiles are gone from Home.
+    expect(page.locator('[data-tile="ai"]')).to_contain_text("Shows after your first AI check")
     expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
-    # One first-week card in the sidebar: website saved, questions next, and the 4 follow-on steps still open.
+    # One first-week card in the sidebar: website saved, and the follow-on steps that can be done now: no
+    # email or fix is ready to approve, and Google is switched off here.
     setup = page.get_by_role("region", name="Your first week")
-    expect(setup).to_contain_text("1 of 9 done")
-    expect(setup.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/new-clinic/settings")
+    expect(setup).to_contain_text("1 of 6 done")
+    # The step it stands at is the one next step of the page, with the page's one strong button.
+    step = page.get_by_role("region", name="Your next step")
+    expect(step.get_by_role("heading", name="Pick the questions buyers ask AI")).to_be_visible()
+    expect(step.get_by_role("link", name="Pick questions")).to_have_attribute("href", "#/p/new-clinic/settings")
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home/todo")
     expect(focus.get_by_role("heading", name="No next steps yet")).to_be_visible()
@@ -347,8 +350,9 @@ def browser_page(browser, base, errors, *, signed_in, interrupted_requests=()):
             route.fulfill(json={"configured": False})
         elif (signed_in and req.method == "POST" and parts.path in {"/api/google/", "/api/microsoft/"}
               and (req.post_data_json or {}).get("action") == "status"
-              and (req.post_data_json or {}).get("service") in {"gmail", "outlook"}):
-            # Home asks whether a mail account is connected when an approved email waits; mail is switched off here.
+              and (req.post_data_json or {}).get("service") in {"gmail", "outlook", "gsc"}):
+            # Home asks whether a mail account is connected when an approved email waits, and whether Search
+            # Console is when no report answers that; both are switched off here.
             route.fulfill(json={"configured": False})
         elif (signed_in and req.method == "POST" and parts.path in {"/api/wordpress/", "/api/webflow/"}
               and (req.post_data_json or {}).get("action") == "status"):
@@ -416,7 +420,7 @@ def check_account_billing(browser, base, errors):
         "current": {"monthlyUsageUsd": 9.999}, "limits": {"maxMonthlyUsageUsd": 10}}}))
     page.goto(base + "/app/#/p/clinic/overview")
     page.reload()
-    page.get_by_role("button", name="Run AI check", exact=True).click()
+    press_ai_check(page)
     window = page.get_by_role("dialog", name="AI check")
     start = window.get_by_role("button", name="Start the AI check")
     expect(window).to_contain_text(re.compile(r"Up to \d+ answers from \d+ AI tools"))
@@ -890,11 +894,11 @@ def main():
             starts = [item for item in quoted["ready_runs"] for _ in range(item["times"])]
             assert len(starts) >= 2, "The multi-engine fixture needs two distinct checks"
             page.context.route("https://api.apify.com/v2/acts/*/runs?*", pretend_start)
-            btn("Run AI check").click()
+            press_ai_check(page)
             btn("Start the AI check").click()
             expect(page.get_by_text("Start interrupted.", exact=False)).to_be_visible()
             page.reload()
-            btn("Run AI check").click()
+            press_ai_check(page)
             wait("Previous AI check")
             assert len(start_requests) == 2
             for (method, url, body), item in zip(start_requests, starts):

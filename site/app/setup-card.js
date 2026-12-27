@@ -12,9 +12,9 @@
   var CB = window.CB = window.CB || {};
 
   var STEPS = [
-    { key: 'website', label: 'Add your website' },
-    { key: 'questions', label: 'Pick the questions buyers ask AI' },
-    { key: 'rivals', label: 'Add your rivals' },
+    { key: 'website', label: 'Add your website', hint: 'Citebase reads it to learn what you sell.' },
+    { key: 'questions', label: 'Pick the questions buyers ask AI', hint: 'Citebase asks AI tools these questions and counts how often they recommend you.' },
+    { key: 'rivals', label: 'Add your rivals', hint: 'See who AI tools name instead of you.' },
     { key: 'site', label: 'Check your site', hint: 'A score out of 100 and what to fix first.' },
     { key: 'ai', label: 'Run your first AI check', hint: 'See who AI tools recommend when buyers ask.' }
   ];

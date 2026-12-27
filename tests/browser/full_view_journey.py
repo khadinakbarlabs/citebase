@@ -66,7 +66,7 @@ def check_full_view(page, base):
         fits_viewport(page)
         # Compare with a rival on the project Home.
         page.goto(base + "/app/?demo=1#/p/acme-payroll/home")
-        select = page.locator("select.fv-cmp-sel")
+        select = page.get_by_role("combobox", name=re.compile("^Compare with"))
         expect(select).to_be_visible(timeout=6000)
         select.select_option("Gusto")
         expect(page.get_by_text("Gusto is ahead of you by 7 points.")).to_be_visible()

@@ -249,7 +249,7 @@ def visit(device, base, errors, number):
     one = Visit(page, base, Relay(page), number)
     try:
         page.goto(f"{base}/app/#/p/{SLUG}/home")
-        expect(button(page, "Run AI check").or_(button(page, "Sign in with Apify")).first).to_be_visible()
+        expect(page.locator("summary.project-tool-trigger").or_(button(page, "Sign in with Apify")).first).to_be_visible()
         if button(page, "Sign in with Apify").is_visible():  # the visit before broke off here
             one.sign_in_again()
         fine, why = one.run(), ""

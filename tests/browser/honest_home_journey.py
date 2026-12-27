@@ -75,6 +75,7 @@ class Service:
 
     def __init__(self, page, url):
         self.down, self.falling, self.slipping, self.reads = set(), False, False, []
+        self.idle = False  # the engine has no job to offer
         self.unread = set()  # projects whose waiting work the engine could not read
         page.route(url, self.answer)
 
@@ -85,6 +86,11 @@ class Service:
         self.reads.append(name)
         if name in self.down:
             route.fulfill(status=502, content_type="text/html", body="<h1>502 Bad Gateway</h1>")
+        elif name == "project_focus" and self.idle:
+            answer = route.fetch()
+            body = answer.json()
+            body["result"]["result"]["items"] = []
+            route.fulfill(response=answer, json=body)
         elif name == "waiting_counts" and self.unread:
             answer = route.fetch()
             body = answer.json()
@@ -119,8 +125,7 @@ def walk(page, base, call, ops):
     dashboard.saved_project(call, "fresh", "Fresh Start")
     dashboard.in_engine(waiting_email("desk"))
     service = Service(page, base + "/run")
-    queue = page.locator(".home-queue:not(.home-falls)")
-    falls = page.locator(".home-falls")
+    queue = page.locator(".home-queue")
 
     def home(slug):
         page.goto(base + "/app/#/")
@@ -131,8 +136,8 @@ def walk(page, base, call, ops):
     for width in WIDTHS:
         page.set_viewport_size({"width": width, "height": 900})
         check_unread(page, service, home, queue, shot)
-        check_slip(page, service, home, queue, falls, shot)
-        check_falls(page, service, home, queue, falls, shot)
+        check_slip(page, service, home, queue, shot)
+        check_falls(page, service, home, queue, shot)
         print(f"PASS at {width}px: a failed read is said with Try again, a big fall comes first, and All done only when both are clear")
         check_drafts(page, base, call, shot, width)
         check_webflow(page, base, call, shot, width)
@@ -221,7 +226,6 @@ def check_unread(page, service, home, queue, shot):
     expect(queue.get_by_role("heading", level=2)).to_have_text("Could not check everything")
     expect(queue.get_by_role("alert")).to_contain_text("Couldn’t load your saved work. Something may be waiting for you.")
     expect(page.get_by_text("All done")).to_have_count(0)
-    expect(page.locator(".hq-done-mark")).to_have_count(0)
     shot("e1-all-unread")
     # Still down: the same sentence again, and the button is back.
     queue.get_by_role("button", name="Try again").click()
@@ -242,83 +246,101 @@ def check_unread(page, service, home, queue, shot):
     expect(queue.get_by_role("alert")).to_contain_text("Couldn’t load your to-dos and alerts. Something may be waiting for you.")
     shot("e1-half-unread")
 
-    # Nothing waiting in what was read, one next-step source down: no tick.
+    # Nothing waiting in what was read, one next-step source down: it is not "All done".
+    service.idle = True
     service.down = {"alerts_list"}
     home("calm")
     expect(queue.get_by_role("alert")).to_contain_text("Couldn’t load your alerts.")
-    expect(page.locator(".hq-done-mark")).to_have_count(0)
+    expect(page.get_by_text("All done")).to_have_count(0)
     service.down = set()
     queue.get_by_role("button", name="Try again").click()
     expect(queue.get_by_role("heading", level=2)).to_have_text("All done", timeout=15000)
     expect(page.get_by_text("No alerts.", exact=True)).to_be_visible()
     shot("e1-all-done")
-    # A new project reads fine: it shows setup, not a failed read.
+    # A schedule is the one offer that may stand beside "All done". Any other job, and the page says only what is true.
+    expect(step(page).get_by_role("heading")).to_have_text("Keep a regular check schedule")
+    service.idle = False
+    home("calm")
+    expect(step(page).get_by_role("heading")).to_contain_text("Which shared inbox is best")
+    expect(queue).to_have_text("Nothing is waiting for your yes.")
+    expect(page.get_by_text("All done")).to_have_count(0)
+    # A new project reads fine: its one step is setup, and nothing else is said about waiting work.
     home("fresh")
-    expect(queue.get_by_role("heading", level=2)).to_have_text("Finish setup")
-    expect(queue.get_by_role("alert")).to_have_count(0)
+    expect(step(page).get_by_role("heading")).to_have_text("Pick the questions buyers ask AI")
+    expect(queue).to_be_hidden()
+    one_strong_button(page)
     service.down = set(QUEUE_READS)
     home("fresh")
-    expect(queue.get_by_role("heading", level=2)).to_have_text("Finish setup")
+    expect(step(page).get_by_role("heading")).to_have_text("Pick the questions buyers ask AI")
     expect(queue.get_by_role("alert")).to_contain_text("Couldn’t load your saved work.")
+    one_strong_button(page)
     shot("e1-setup-unread")
     service.down = set()
 
 
+def step(page):
+    return page.get_by_role("region", name="Your next step")
+
+
 def one_strong_button(page):
-    strong = page.locator(".home-queue").locator("a.btn:not(.ghost), button.btn:not(.ghost)").filter(visible=True)
-    assert strong.count() == 1, strong.all_inner_texts()
+    """The page has one strong button, and it is the one of the next step."""
+    strong = page.locator("main :is(a, button)").evaluate_all("""all => {
+        const colour = getComputedStyle(document.querySelector('.p-step .p-btn.is-main')).backgroundColor;
+        return all.filter(e => e.checkVisibility() && getComputedStyle(e).backgroundColor === colour).map(e => [e.innerText.trim(), !!e.closest('.p-step')]); }""")
+    assert len(strong) == 1 and strong[0][1], strong
 
 
-def check_slip(page, service, home, queue, falls, shot):
-    """One search left page one: no alarm, but also no green tick and no "No alerts." under it."""
+def check_slip(page, service, home, queue, shot):
+    """One search left page one: no alarm, but also no "All done" and no "No alerts." under it."""
     service.slipping = True
     home("calm")
-    expect(queue.get_by_role("heading", level=2)).to_have_text("Nothing needs your yes")
-    expect(queue).to_contain_text("1 search dropped off Google page one.")
-    expect(falls).to_have_count(0)
+    expect(queue).to_have_text("Nothing is waiting for your yes. 1 search dropped off Google page one.")
+    expect(page.get_by_text(re.compile(" fell from "))).to_have_count(0)
     expect(page.get_by_text("All done")).to_have_count(0)
-    expect(page.locator(".hq-done-mark")).to_have_count(0)
     expect(page.get_by_text("No other alerts.", exact=True)).to_be_visible()
     expect(page.get_by_text("No alerts.", exact=True)).to_have_count(0)
     shot("c6-slip")
     service.slipping = False
 
 
-def check_falls(page, service, home, queue, falls, shot):
+def check_falls(page, service, home, queue, shot):
+    """Four big falls: the biggest is the one next step, the others come first in the list after it."""
+    later = page.locator(".home-after [data-job]")
+
+    def fallen():
+        expect(step(page).get_by_role("heading")).to_have_text("AI recommendations fell from 100% to 6%")
+        expect(later.locator(".p-row-title")).to_have_text(["Google clicks fell from 4,120 to 412", "Site health fell from 97 to 8",
+                                                            "Searches on Google page one fell from 5 to 0"])
+
     service.falling = True
     home("calm")
-    expect(falls.get_by_role("heading", level=2)).to_have_text("4 big falls")
-    titles = falls.locator(".hq-title")
-    expect(titles).to_have_text(["AI recommendations fell from 100% to 6%", "Google clicks fell from 4,120 to 412",
-                                 "Site health fell from 97 to 8", "Searches on Google page one fell from 5 to 0"])
-    # First on the page: above the three numbers and above the queue.
-    top = falls.bounding_box()["y"]
-    assert top < queue.bounding_box()["y"] and top < page.locator(".home-scores").bounding_box()["y"]
+    fallen()
+    # The step stands above everything that waits.
+    assert step(page).bounding_box()["y"] < queue.bounding_box()["y"] < later.first.bounding_box()["y"]
     expect(page.get_by_text("All done")).to_have_count(0)
-    expect(page.locator(".hq-done-mark")).to_have_count(0)
     expect(queue).to_contain_text("Nothing is waiting for your yes.")
     expect(page.get_by_text("No alerts.", exact=True)).to_have_count(0)
     expect(page.get_by_text("No other alerts.", exact=True)).to_be_visible()
-    # One strong button in the two cards.
     one_strong_button(page)
     shot("c6-falls")
     shot("c6-falls-page", full=True)
-    # A waiting email comes after the falls, and its button is quiet.
+    # A waiting email comes after the fall, and its button is quiet.
     home("desk")
-    expect(falls).to_be_visible()
+    fallen()
     expect(queue).to_contain_text("Email to reviews.example")
     one_strong_button(page)
     shot("c6-falls-and-email")
     # A failed read next to a fall: both are said.
     service.down = {"outreach_queue"}
     home("calm")
-    expect(falls).to_be_visible()
+    fallen()
     expect(queue.get_by_role("alert")).to_contain_text("Couldn’t load your outreach emails.")
+    one_strong_button(page)
     shot("c6-falls-unread")
     service.down = set()
     for n, address in enumerate(("answers", "google", "site", "google/traffic")):
         home("calm")
-        falls.get_by_role("link").nth(n).click()
+        (step(page) if not n else later.nth(n - 1)).get_by_role("link").click()
         expect(page).to_have_url(re.compile(rf"#/p/calm/{address}$"))
     service.falling = False
 

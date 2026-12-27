@@ -18,3 +18,5 @@
 .first-project { display: grid; grid-template-columns: minmax(0, 480px); gap: 12px; }
 .first-project > :empty { display: none; }
 .first-project-go { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+/* The step on the page is the one next step: the first-week card in the menu does not name another one beside it. */
+body:has(.home-page) .cb-setup-next { display: none; }

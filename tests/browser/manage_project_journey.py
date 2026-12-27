@@ -10,7 +10,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 
-from public_ui_journey import fits_viewport
+from public_ui_journey import fits_viewport, press_ai_check
 
 WIDE, PHONE = {"width": 1440, "height": 900}, {"width": 375, "height": 812}
 
@@ -186,7 +186,7 @@ def check_manage_project(page, base, call, ops, shots=None, errors=None):
         return [req["arguments"] for req in ops if req["tool"] == "quote_cost" and req["arguments"].get("project") == project]
 
     page.goto(base + f"/app/#/p/{project}/home")
-    page.get_by_role("button", name="Run AI check", exact=True).last.click()
+    press_ai_check(page)
     dialog = page.get_by_role("dialog", name="AI check")
     tools = dialog.get_by_role("group", name="AI tools to ask")
     start = dialog.get_by_role("button", name="Start the AI check")
