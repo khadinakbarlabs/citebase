@@ -61,7 +61,7 @@ test('the privacy page names every app the dashboard can connect, with what stay
   for (const name of [...Object.values(named), 'IndexNow']) assert(privacy.includes(name), name);
   assert.match(privacy, /Last updated: 27 December 2026/);
   assert.match(privacy, /Limited Use requirements/);
-  assert.match(privacy, /when a page shows an error, we count its kind and the page name for 90 days\. The count holds no name, address, project or IP\./);
+  assert.match(privacy, /when a page shows an error, we count its kind and the page name\. We keep the count for at most 90 days\. The count holds no name, address, project or IP\./);
 });
 
 test('the privacy page says what each permission allows, as the code asks for it', () => {
