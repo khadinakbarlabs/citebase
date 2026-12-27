@@ -46,7 +46,7 @@ def walk(page, base, call, ops):
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(base + "/app/#/p/desk/home")
     expect(page.locator("main")).to_contain_text("looked for \u201cMO Holdings\u201d")
-    expect(page.get_by_text(re.compile("from 1 page")).first).to_be_visible()
+    expect(page.get_by_text(re.compile("From 1 page\\b")).first).to_be_visible()
     shot("1-home-before")
     card = brand_card()
     card.get_by_role("button", name="Edit name").click()

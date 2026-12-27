@@ -69,6 +69,14 @@ test('one date for the verdict, and a number of another day carries its own', ()
   assert.match(H.verdictNote({audits: site(90)}, now), /^Site check of Feb 1, 2027/);
 });
 
+test('a check that is due says when the last one was, in plain words', () => {
+  const due = text => next({...ready, due: [text]}).all.find(j => j.id === 'due');
+  const ai = due('AI recommendation check is due (last round saved 2026-12-15).'), site = due('Site check is due (last one 2026-11-02).');
+  assert.deepEqual([ai.title, ai.why], ['Your next AI check is due', 'The last one was on Dec 15. A new one shows whether your numbers moved.']);
+  assert.deepEqual([site.title, site.why], ['Your next site check is due', 'The last one was on Nov 2. A new one shows whether your numbers moved.']);
+  assert.equal(due('AI recommendation check is due.').why, 'A new one shows whether your numbers moved.');
+});
+
 test('Home and the To-do page count the same open to-dos', () => {
   const actions = [{id: 'a', status: 'open'}, {id: 'b'}, {id: 'c', status: 'approved'}, {id: 'd', status: 'in_progress', recheck: {status: 'verified'}}, {id: 'e', status: 'skipped'}, {id: 'f', status: 'done'}];
   const count = win.CB.jobs.openCount(actions);

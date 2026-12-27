@@ -46,7 +46,7 @@ RAW = re.compile(r"Failed to fetch|Load failed|NetworkError|TypeError|SyntaxErro
                  r"|HTTP|\b(?:429|403|500|502)\b|rate-limit|insufficient|<!doctype|Bad gateway", re.I)
 UNSURE = re.compile(r"Connect Search Console to fill|Connect Google to see|nothing yet|No competitors yet|All done|not connected", re.I)
 # Everything on the page that says that it could not be read: its sentence and its "Try again" buttons.
-CARDS = """() => [...document.querySelectorAll('.read-failed, .err2, .fv-failed')].filter(card => card.checkVisibility()).map(card => {
+CARDS = """() => [...document.querySelectorAll('.read-failed, .err2, .fv-failed, .home-row[role=alert]')].filter(card => card.checkVisibility()).map(card => {
     const words = card.querySelector('p'), again = [...card.querySelectorAll('button')].filter(b => /^(Try|Trying) again/.test(b.textContent));
     return {words: words ? words.textContent.trim() : '', again: again.length};
 })"""

@@ -144,7 +144,7 @@ a.p-bars-row:focus-visible { outline: 2px solid var(--solid); outline-offset: 2p
   .p-btn, .p-btn.is-small, .p-row-btn, .p-check, .p-more > summary, .p-page .p-field { min-height: 44px; }
   .p-bars-row { grid-template-columns: minmax(0, 128px) minmax(0, 1fr) 40px; }
   a.p-bars-row { min-height: 44px; }
-  .p-step { display: grid; gap: 16px; }
+  .p-step { display: grid; justify-content: stretch; align-items: stretch; gap: 16px; }
   .p-step-go { justify-items: stretch; }
   .p-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }

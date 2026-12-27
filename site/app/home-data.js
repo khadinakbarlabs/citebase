@@ -365,8 +365,9 @@
   }
   function dueJobs(d) {
     return (d.due || []).slice(0, 1).map(function (message) {
-      var ai = /\bAI\b|recommend/i.test(message);
-      return { id: 'due', kind: 'idea', score: POINTS.due, title: ai ? 'Your next AI check is due' : 'A check is due', why: message,
+      var ai = /\bAI\b|recommend/i.test(message), last = /\d{4}-\d{2}-\d{2}/.exec(message);
+      return { id: 'due', kind: 'idea', score: POINTS.due, title: ai ? 'Your next AI check is due' : 'Your next site check is due',
+        why: (last ? 'The last one was on ' + CB.short(last[0]) + '. ' : '') + 'A new one shows whether your numbers moved.',
         action: ai ? { label: 'Run AI check', run: 'aiCheck' } : { label: 'Check my site', run: 'checkSite' } };
     });
   }
