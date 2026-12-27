@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uvicorn  # noqa: E402
 from apify import Actor  # noqa: E402
 
+import big_work  # noqa: E402
 import runner  # noqa: E402
 import storage  # noqa: E402
 import managed_project  # noqa: E402
@@ -169,7 +170,9 @@ async def main() -> None:
             return
         port = int(os.environ.get("ACTOR_STANDBY_PORT") or os.environ.get("ACTOR_WEB_SERVER_PORT") or 8080)
         Actor.log.info(f"Citebase MCP server listening on port {port}")
-        server = uvicorn.Server(uvicorn.Config(build_app(), host="0.0.0.0", port=port, log_level="info", access_log=False,
+        app = build_app()
+        big_work.ready_to_share()
+        server = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=port, log_level="info", access_log=False,
                                                timeout_graceful_shutdown=25))
         await server.serve()
 

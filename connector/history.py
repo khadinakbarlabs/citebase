@@ -20,6 +20,7 @@ import re
 from typing import Any
 import urllib.parse
 
+import big_work
 import engine_report
 import fact_checks
 import insights
@@ -1038,6 +1039,7 @@ async def _load_project(be, slug: str) -> dict[str, Any]:
     retired = [q for q in saved_records.panel(meta.get("retired"))[0] if q["prompt_id"] not in tracked]
     known, once = tracked | {q["prompt_id"] for q in retired}, []
     for label, rows in zip(labels, fetched[:len(labels)]):
+        await asyncio.sleep(0)  # the other requests get their turn between two checks
         rows, broken = saved_records.answers(rows, label)
         bad += broken
         in_check = [r for r in rows if r["prompt_id"] in known]
@@ -1210,6 +1212,14 @@ async def overview() -> dict:
             "citation_gap": None, "projects": projects, "markdown": "\n".join(lines), "next": nxt}
 
 
+def answer_views(data: dict, snaps: list[dict]) -> dict:
+    """The parts of a project's page that are counted from all its saved answers."""
+    brand = data["meta"].get("brand")
+    return {"questions": question_view(data, snaps), "engine_report": engine_report.engine_report(asked(data)[0], snaps, brand),
+            "rivals": insights.rivals(*asked(data), brand, [s["snapshot"] for s in snaps]),
+            "citation_gap": insights.citation_gap(data["runs"], data["panel"], brand, snaps[-1]["snapshot"] if snaps else None)}
+
+
 async def history(project: str | None = None, answer_review: dict | None = None) -> dict:
     if not str(project or "").strip():
         if answer_review is not None:
@@ -1293,6 +1303,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     left_out = saved_records.noted(bad)
     if left_out:
         lines += ["", saved_records.left_out_line(left_out)]
+    counted = await big_work.count(data, answer_views, data, snaps)
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
             "snapshots": snaps, "audits": audits, "latest_audit": latest_audit, "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
@@ -1301,14 +1312,10 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "ai_traffic": signals["traffic"][-1] if signals["traffic"] else None,
             "search_demand": signals["search"][-1] if signals["search"] else None,
             "ranks": ranks, "backlinks": backlinks, "rival_snapshot": rival_snapshot,
-            "questions": question_view(data, snaps),
-            "engine_report": engine_report.engine_report(asked(data)[0], snaps, meta.get("brand")),
+            **counted,
             "scheduled_alert": alert,
             "answer_review": review,
             "fact_check_summary": facts,
-            "rivals": insights.rivals(*asked(data), meta.get("brand"), [x["snapshot"] for x in snaps]),
-            "citation_gap": insights.citation_gap(data["runs"], data["panel"], meta.get("brand"),
-                                                  snaps[-1]["snapshot"] if snaps else None),
             **({"unreadable": left_out} if left_out else {}),
             "projects": None, "markdown": "\n".join(lines), "next": nxt}
 

@@ -8,6 +8,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
+import big_work
 import history
 import insights
 import keyword_map
@@ -211,7 +212,7 @@ class LongLists:
             seen = {item for r in answers for field in ("monitored_competitors", "competitors") for item in insights._items(r.get(field))}
             sizes["ai"][cell] = 1 + sum(rival in seen for rival in rivals)
             urls = {url for r in answers for url in r.get("cited_urls") or [] if isinstance(url, str)}
-            public.update((url, bool(source_url(url))) for url in urls - public.keys())  # the same pages come back every week
+            public.update((url, bool(source_url(url))) for url in urls if url not in public)  # the same pages come back every week
             shown[cell] = sorted(url for url in urls if public[url])
             sizes["citations"][cell] = len(shown[cell])
         return sizes, shown
@@ -663,7 +664,6 @@ async def execute(project, operation, data, *, links=False):
         # A save operation (for example plays_import or link_check) may read research on its writable connection.
         writable = write or getattr(be, "read_only", True) is False
         private = await be.private_store() if writable else await be.existing_private_store()
-        content["runs"] = [dict(row) for row in content["runs"]]
         mutation = work.tag(json.dumps([operation, data], sort_keys=True))
         store = await work.RevisionStore.open(be, private, mutation) if private is not None else None
         key = work.prefix(be, slug) + ".research"
@@ -707,12 +707,11 @@ async def execute(project, operation, data, *, links=False):
             long, _, about = part_of_long_lists(content, record)
             return reply(record, long, long.imported, about)
         if not write:
-            # In threads: a project with many checks takes a while here, and the other projects are answered meanwhile.
-            long, picked, about = await asyncio.to_thread(part_of_long_lists, content, current or {}, *long_list_request(data))
+            long, picked, about = await big_work.count(content, part_of_long_lists, content, current or {}, *long_list_request(data))
             if links:
-                return await asyncio.to_thread(lambda: reply(current or {}, long, {"ai": [], "citations": long.links()}, about))
+                return await big_work.count(content, lambda: reply(current or {}, long, {"ai": [], "citations": long.links()}, about))
             await historical_ranks(content, private, [r for cell in picked["ai"] if isinstance(cell, tuple) for r in long.cells[cell]])
-            return await asyncio.to_thread(lambda: reply(current or {}, long, {k: long.build(k, picked[k]) for k in LONG_LISTS}, about))
+            return await big_work.count(content, lambda: reply(current or {}, long, {k: long.build(k, picked[k]) for k in LONG_LISTS}, about))
         view = report(content, current or {}, chosen={"ai": [], "citations": []})
         if "run_id" in data:
             work.valid_keys(data, ("run_id", "expected_revision"))

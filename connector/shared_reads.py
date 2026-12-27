@@ -13,6 +13,7 @@ import hashlib
 import pickle
 from time import monotonic as clock
 
+import big_work
 import storage
 
 MOMENT = 1.5  # seconds after a reading is done in which it still answers
@@ -70,6 +71,13 @@ class Copied(Reading):
 _readings: dict[tuple, Reading] = {}
 
 
+async def handed_out(reading):
+    whole = reading.project.result()
+    if type(reading) is Copied or big_work.size(whole) < big_work.BIG:
+        return reading.copy()
+    return await big_work.count(whole, reading.copy)
+
+
 async def project(be, slug, load, kind=Reading):
     """`load()`, shared with the other questions of this moment. Never for a request that may save: it has to start from
     what is saved now, not from what was there a moment ago."""
@@ -83,7 +91,7 @@ async def project(be, slug, load, kind=Reading):
         # The one who asked first can be gone, and their connection with them: then this question reads for itself.
         await asyncio.wait([reading.project])
         if not reading.project.cancelled() and reading.project.exception() is None:
-            return reading.copy()
+            return await handed_out(reading)
     reading = _readings[key] = kind(load)
 
     def forget():
@@ -91,7 +99,7 @@ async def project(be, slug, load, kind=Reading):
             del _readings[key]
     reading.project.add_done_callback(lambda _: loop.call_later(MOMENT, forget))
     await asyncio.shield(reading.project)
-    return reading.copy()
+    return await handed_out(reading)
 
 
 async def contacts(store, slug, load):
@@ -130,7 +138,8 @@ async def trend(data, work_out):
     """`work_out(data)` in a thread, once for one state of a project. Only for one nobody changed since it was loaded."""
     reading = getattr(data, "reading", None)
     if reading is None:
-        return await asyncio.to_thread(work_out, data)
+        return await big_work.count(data, work_out, data)
     if reading.trend is None:
-        reading.trend = asyncio.ensure_future(asyncio.to_thread(_trend, reading.project.result(), work_out))
+        whole = reading.project.result()
+        reading.trend = asyncio.ensure_future(big_work.count(whole, _trend, whole, work_out))
     return pickle.loads(await asyncio.shield(reading.trend))

@@ -132,6 +132,7 @@ async def evidence(be, slug, meta, left_out=None):
         batch = labels[i:i + 8]
         values = await asyncio.gather(*(be.get(prefix + label) for label in batch))
         for label, rows in zip(batch, values):
+            await asyncio.sleep(0)  # the other requests get their turn between two checks
             rows, bad = saved_records.answers(rows, label)
             left_out += bad
             # Answers to questions that were since removed or reworded are left out, as everywhere else.
