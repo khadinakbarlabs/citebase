@@ -334,6 +334,18 @@ test('no answer in time, a page that is not Citebase and a bare status are said 
   for (const message of seen) assert.doesNotMatch(message, /\(\d+\)|status|fetch|token|JSON/i);
 });
 
+test('every question ends when no answer comes, also a list that tidies up; a change is never cut off', async () => {
+  const env = await tab(({init}) => new Promise((yes, no) => { if (init.signal) init.signal.addEventListener('abort', () => no(new Error('aborted'))); }));
+  Object.assign(env.context, {AbortController, clearTimeout() {}});
+  for (const operation of ['actions_list', 'schedule_list', 'brief_get']) {
+    const asked = env.requests.length;
+    await assert.rejects(env.cb.work('clinic', operation), error => error.late === true);
+    assert.equal(env.requests.length, asked + 1);
+  }
+  env.cb.work('clinic', 'action_save', {title: 'x'}).catch(() => {}); await settle();
+  assert.equal(env.requests.at(-1).init.signal, undefined);
+});
+
 test('mutations invalidate every focus filter for the changed project even if the confirmation is lost', async () => {
   let revision = 0, focusReads = 0;
   const old = deferred();

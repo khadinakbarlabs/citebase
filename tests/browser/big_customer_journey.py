@@ -10,6 +10,7 @@ import project_work_journey as dashboard  # first: it puts the other folders on 
 import apify_account
 from playwright.sync_api import expect
 from public_ui_journey import fits_viewport
+from walk_browser import times_slower
 
 QUESTIONS, CHECKS, CONTACTS, CLIENTS = 50, 24, 300, 45
 TOOLS = ("chatgpt", "perplexity", "gemini", "google-aio", "claude")
@@ -17,7 +18,6 @@ RIVALS = ["Deskly", "Deskora", "Deskpeak", "Desknest", "Deskport", "Deskwell", "
 CALL_SECONDS = 0.04     # one call to Apify, measured from the engine
 HOME_SECONDS = 10       # everything on Home of the big project is there
 SMALL_SECONDS = 1.5     # any answer for a small project while the big one is being opened
-USUAL_WORK = 0.12       # seconds that work() takes on a computer that does nothing else
 INBOX_REQUESTS = 10
 READY = """() => { const main = document.querySelector('main');
     return !!main.querySelector('.home-queue[aria-busy=false]') && !!main.querySelector('.home-next-list[aria-busy=false]')
@@ -26,18 +26,6 @@ READY = """() => { const main = document.querySelector('main');
 
 class JourneyComplete(Exception):
     pass
-
-
-def work():
-    """A fixed piece of work, in seconds."""
-    start = time.perf_counter()
-    sum(n * n for n in range(2_000_000))
-    return time.perf_counter() - start
-
-
-def times_slower():
-    """How much slower this computer is right now than an idle one. The limits below grow with it, never shrink."""
-    return max(1.0, sorted(work() for _ in range(5))[2] / USUAL_WORK)
 
 
 def month(back):

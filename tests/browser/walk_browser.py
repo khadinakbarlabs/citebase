@@ -8,9 +8,23 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import sys
+import time
 
 CHANNEL = os.environ.get("CITEBASE_BROWSER_CHANNEL", "chrome")
+USUAL_WORK = 0.12  # seconds that _work() takes on a computer that does nothing else
 IN_THE_LOG = 1500  # characters of a page's words that the log of a red walk-through shows
+
+
+def _work():
+    """A fixed piece of work, in seconds."""
+    start = time.perf_counter()
+    sum(n * n for n in range(2_000_000))
+    return time.perf_counter() - start
+
+
+def times_slower():
+    """How much slower this computer is right now than an idle one. The limits for a time grow with it, never shrink."""
+    return max(1.0, sorted(_work() for _ in range(5))[2] / USUAL_WORK)
 
 
 def _keep_pictures(contexts):

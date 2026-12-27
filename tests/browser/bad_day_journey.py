@@ -17,7 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from first_day_journey import (APIFY, DEVICES, NAME, PIGEON, SITE, SLUG, Account, button, citebase, new_project, open_device,
                                open_page, serve, sign_in)
-from walk_browser import open_browser
+from walk_browser import open_browser, times_slower
 
 APIFY["/v2/schedules"] = {"items": [], "total": 0}
 HOME = f"#/p/{SLUG}/"
@@ -134,12 +134,21 @@ def check_cards(page, reads):
         assert card["again"] == 1 and card["words"].endswith(".") and len(card["words"]) < 160, card
 
 
+def comes(page, words):
+    """A part of the page begins its 6 and 30 seconds when it is asked, which on a busy computer is a little after the click."""
+    for _ in range(8):
+        if words.is_visible():
+            return
+        page.clock.run_for(1000)
+        page.wait_for_timeout(60)
+    expect(words).to_be_visible()
+
+
 def bad_visit(page, weather, trouble, title, good, fine):
     """One page on a bad day. Gives how long the click took to show another page."""
     address, reads = PAGES[title]
     reads = reads and not (trouble in INSIDE and title in QUIET)
     weather.over()
-    weather.drop()
     weather.drop()
     # From a page of the same project, as with a click on its menu. On one of the days the project is not open yet.
     inside = address.startswith(HOME) and trouble != "500"
@@ -153,17 +162,10 @@ def bad_visit(page, weather, trouble, title, good, fine):
         page.wait_for_timeout(60)
         page.clock.run_for(6500)
         if reads:
-            expect(page.locator("#main").get_by_text("Still working.").first).to_be_visible()
+            comes(page, page.locator("#main").get_by_text("Still working.").first)
         page.clock.run_for(25_000)
-        # A part of the page begins its 30 seconds when it is asked, which on a busy computer is a little after the click.
-        offer = page.locator("#main").get_by_role("button", name="Try again").first
-        for _ in range(8 if reads else 0):
-            if offer.is_visible():
-                break
-            page.clock.run_for(1000)
-            page.wait_for_timeout(30)
         if reads:
-            expect(offer).to_be_visible()
+            comes(page, page.locator("#main").get_by_role("button", name="Try again").first)
         words = page.evaluate(WORDS)
         assert not RAW.search(words), (RAW.search(words).group(0), words[:600])
     else:
@@ -214,6 +216,27 @@ def busy_hands(page, base):
     assert gsc.evaluate("card => card.mine === true"), "the page was drawn again while a sign-in was starting"
     held.pop().fulfill(status=503, json={"error": "Google did not answer."})
     until(page, lambda: not docs.get_by_role("button", name="Try again").count(), "it did not repair itself afterwards", step=5000)
+
+    # An open card stays open. Once it is closed the page is drawn again, and the keyboard is still on the same button.
+    down[0] = True
+    go(page, "#/")
+    go(page, HOME + "settings/connections")
+    expect(docs.get_by_role("button", name="Try again")).to_be_visible()
+    more = page.locator(".cn-toggle:visible").first
+    more.click()
+    card = more.get_attribute("aria-controls")
+    down[0] = False
+    for _ in range(3):
+        page.clock.run_for(12_000)
+        page.wait_for_timeout(60)
+    toggle = page.locator(f'[aria-controls="{card}"]')
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(docs.get_by_role("button", name="Try again")).to_be_visible()
+    toggle.press("Enter")
+    until(page, lambda: not docs.get_by_role("button", name="Try again").count(), "it did not repair itself after the card was closed", step=5000)
+    until(page, lambda: page.evaluate("document.activeElement.getAttribute('aria-controls')") == card,
+          lambda: "the keyboard lost its place: " + page.evaluate("document.activeElement.outerHTML.slice(0, 200)"))
+
     page.unroute("**/api/google/", apps)
 
     # The saved results could not be read again. The second question is on its way when the person begins to write.
@@ -265,7 +288,7 @@ def bad_day(page, weather, trouble, good, fine):
             failed.append(title)
             print("RED", trouble, "|", title, "|", str(error)[:1300], flush=True)
     print(f"ok {trouble}: slowest click {slowest[1]} {slowest[0]:.0f} ms ({time.monotonic() - begun:.0f} s)", flush=True)
-    assert slowest[0] < 200, slowest
+    assert slowest[0] < 200 * times_slower(), slowest
     assert not failed, failed
 
 

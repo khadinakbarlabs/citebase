@@ -61,49 +61,52 @@
       return { el: el, name: name + '|' + seen[name] };
     });
   }
+  // Calls run(stop) at each change of the page, for a few seconds and until the person does something.
+  function whileStill(run) {
+    var ACTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    var watch = new MutationObserver(function () { run(stop); }), timer = setTimeout(stop, SETTLE_MS);
+    function stop() {
+      watch.disconnect(); clearTimeout(timer);
+      ACTS.forEach(function (act) { window.removeEventListener(act, stop, true); });
+    }
+    watch.observe(document.querySelector('main'), { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    ACTS.forEach(function (act) { window.addEventListener(act, stop, true); });
+  }
   // Gives back(): call it right after asking for the new page. Parts of a page arrive one by one, so it goes on for a
   // few seconds, and stops the moment the person does something.
   function keepPlace() {
     var y = window.scrollY, open = new Set(folds().filter(function (f) { return f.el.open; }).map(function (f) { return f.name; }));
     return function back() {
-      var ACTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'], watch = null, timer = null;
       function put() {
         if (open.size) folds().forEach(function (f) { if (open.delete(f.name)) f.el.open = true; });
         var reach = document.documentElement.scrollHeight - window.innerHeight;
         if (y > 0 && window.scrollY !== y && reach > 0) window.scrollTo({ top: Math.min(y, reach), behavior: 'instant' });
       }
-      function stop() {
-        watch.disconnect(); clearTimeout(timer);
-        ACTS.forEach(function (act) { window.removeEventListener(act, stop, true); });
-      }
-      if (!y && !open.size) return;
-      watch = new MutationObserver(put);
-      watch.observe(document.querySelector('main'), { childList: true, subtree: true });
-      timer = setTimeout(stop, SETTLE_MS);
-      ACTS.forEach(function (act) { window.addEventListener(act, stop, true); });
+      if (y || open.size) whileStill(put);
     };
   }
 
   // The button or link that has the keyboard, by its words and its turn among the same ones. Gives back(): when the page
   // was drawn again and that button went with the old page, the same one in the new page gets the keyboard, or else the
-  // nearest part around it that is still there. Without this a keyboard starts again at the top of the page.
+  // nearest part around it that is still there. Without this a keyboard starts again at the top of the page. A button can
+  // come a little later than the page, so it is waited for until the person does something.
   var CONTROL = 'button, a[href], summary, [tabindex]';
   function keepFocus() {
     var at = document.activeElement, main = document.querySelector('main');
     if (!at || !main || at === main || !main.contains(at) || !at.matches(CONTROL)) return function () {};
-    function name(el) { return el.tagName + '|' + words({ textContent: el.getAttribute('aria-label') || el.textContent }); }
-    function same() { return Array.from(document.querySelectorAll('main :is(' + CONTROL + ')')).filter(function (el) { return name(el) === mine; }); }
+    function name(el) { return el.tagName + '|' + (el.getAttribute('aria-controls') || words({ textContent: el.getAttribute('aria-label') || el.textContent })); }
+    function same() { return Array.from(document.querySelectorAll('main :is(' + CONTROL + ')')).filter(function (el) { return name(el) === mine && el.checkVisibility(); }); }
     var mine = name(at), turn = same().indexOf(at), around = [];
     for (var up = at.parentElement; up && up !== main.parentElement; up = up.parentElement) around.push(up);
     return function back() {
       if (at.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
-      var list = same(), to = list[Math.min(turn, list.length - 1)];
-      if (!to) {
-        to = around.find(function (el) { return el.isConnected; });
-        if (to && !to.hasAttribute('tabindex')) to.tabIndex = -1;
-      }
-      if (to) to.focus({ preventScroll: true });
+      if (put(same()[turn])) return;
+      var near = around.find(function (el) { return el.isConnected; });
+      if (near && !near.hasAttribute('tabindex')) near.tabIndex = -1;
+      put(near);
+      whileStill(function (stop) { if (document.activeElement !== near && document.activeElement !== document.body) stop(); else if (put(same()[turn])) stop(); });
     };
+    function put(el) { if (el) el.focus({ preventScroll: true }); return !!el; }
   }
 
   CB.redraw = { keepFocus: keepFocus, busy: busy, typing: typing, keepPlace: keepPlace, typedIn: typedIn, free: free };

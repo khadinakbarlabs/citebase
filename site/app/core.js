@@ -655,6 +655,11 @@
   }
   // Work that runs on the person's own account. When Apify refuses it, the sentence is about a check, and only then.
   function startsRun(tool) { return tool === 'audit_site' || tool === 'scheduled_check'; }
+  // Some questions also tidy up a little, such as a list that pauses an ended schedule. They are not sent twice after an
+  // answer that was lost, but like every question they end when no answer comes.
+  function doingOf(tool, args) {
+    return safeRead(tool, args) || (tool === 'project_work' && !workWrites.has(args.operation)) ? 'read' : startsRun(tool) ? 'start' : 'save';
+  }
   // What an error without words of its own says. doing: 'read', 'save' or 'start'.
   function troubleWords(service, status, doing) {
     var next = doing === 'read' ? 'Try again in a moment.' : 'Review the project or Activity to see whether the change went through.';
@@ -685,8 +690,8 @@
     var origin = location.origin;
     return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(origin) && url === origin + '/run';
   }
-  async function authenticatedJson(service, url, init, readOnly, repeatable, wanted, starts) {
-    var wait = { on: false, limit: null, doing: readOnly ? 'read' : starts ? 'start' : 'save' };
+  async function authenticatedJson(service, url, init, readOnly, repeatable, wanted, doing) {
+    var wait = { on: false, limit: null, doing: doing || (readOnly ? 'read' : 'save') };
     if (!readOnly) writing++;
     try { return await sendSigned(service, url, init, readOnly, repeatable, wait, wanted); }
     finally { if (!readOnly) writing--; if (wait.on) countWait(-1); if (wait.limit) wait.limit.done(); }
@@ -717,7 +722,7 @@
     // The service itself renews a key that ran out, by its own clock, and only then.
     if (hosted && (!readOnly || (renewAfter && serviceNow() + 5000 >= renewAfter))) await verifyAccount(id);
     renewEarly(id);
-    var advice = readOnly ? 'Check your connection and try again.' : 'Review the project or Activity to see whether the change went through.';
+    var asks = waiting.doing === 'read', advice = asks ? 'Check your connection and try again.' : 'Review the project or Activity to see whether the change went through.';
     var refusals = 0, dropped = false;
     for (var attempt = 0; attempt < 2; attempt++) {
       requireSession(id);
@@ -730,7 +735,7 @@
         init.headers['X-Citebase-Authorization'] = init.headers.Authorization;
       }
       let response;
-      if (readOnly && typeof AbortController === 'function') {
+      if (asks && typeof AbortController === 'function') {
         if (waiting.limit) waiting.limit.done();
         waiting.limit = readLimit(); init.signal = waiting.limit.signal;
       }
@@ -780,7 +785,7 @@
     var changedProject = changesProject(tool, args) ? args.project : null;
     try {
       var reply = await authenticatedJson('Citebase', API + '/run', { method: 'POST', redirect: 'error',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: tool, arguments: args }) }, safeRead(tool, args), savesNothing(tool, args), wanted, startsRun(tool));
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: tool, arguments: args }) }, safeRead(tool, args), savesNothing(tool, args), wanted, doingOf(tool, args));
       var json = reply.json;
       if (!json || !json.ok) {
         // The reply is worded for AI assistants; the page shows the plain version and keeps the original for support.
@@ -854,7 +859,7 @@
     var init = { method: method, headers: {}, redirect: 'error' };
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     var reply = await authenticatedJson('Apify', 'https://api.apify.com/v2/' + path, init, method === 'GET' || method === 'HEAD', false, null,
-      method === 'POST' && /^acts\/[^/]+\/runs\b/.test(path));
+      method === 'POST' && /^acts\/[^/]+\/runs\b/.test(path) ? 'start' : null);
     var json = reply.json;
     return json && json.data !== undefined ? json.data : json;
   }
