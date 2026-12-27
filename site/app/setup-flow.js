@@ -47,9 +47,10 @@
   }
 
   // done(project, {check, existing, replace}) opens a project: check opens the AI check window, existing was saved
-  // before, replace takes the place of this window in the browser's history. opts.resume: a kept draft.
+  // before, replace takes the place of this window in the browser's history. opts.resume: a kept draft. opts.begin: {address, ai} typed
+  // on the empty Projects page (first-project.js).
   F.newProject = function (done, onDirectoryChange, opts) {
-    var practice = !!CB.demo, account = CB.sessionId(), resume = (opts || {}).resume || null;
+    var practice = !!CB.demo, account = CB.sessionId(), resume = (opts || {}).resume || null, begin = (opts || {}).begin || null;
     var draft = null, stage = 'start', turn = 0, wait = null, report = null, bar = null, kept = true, keeping = 0, tried = '', changed = false;
     var scroll = h('div', { class: 'su-scroll' }), foot = h('div', { class: 'su-foot', hidden: true });
     var d = F.dialog(practice ? 'New project: practice' : 'New project', h('div', { class: 'su' }, scroll, foot), null, { full: true, leave: leave });
@@ -81,12 +82,13 @@
     }
 
     /* ---------- 1. the address ---------- */
-    function start(address) {
-      var view = V.address(address, { practice: practice, withAi: (draft || resume || {}).ai !== false, active: function () { return active() && stage === 'start'; }, read: read, resume: open,
+    function start(address, begin) {
+      var view = V.address(address, { practice: practice, withAi: (draft || resume || begin || {}).ai !== false, active: function () { return active() && stage === 'start'; }, read: read, resume: open,
         projects: async function () { try { return (await CB.history()).projects || []; } catch (_) { return null; /* The list is read again before anything is saved. */ } },
         // The project takes the place of this window's extra step in the history. Going back first would race with it.
         openSaved: function (project) { var held = guard.release(false); d.close(); done(project, { existing: true, replace: held }); } });
       show('start', view.el); view.focus();
+      if (begin && typeof begin.ai === 'boolean') view.send(); // pressed on the Projects page already
     }
 
     /* ---------- 2. reading the website: the home page at once, the whole site behind it ---------- */
@@ -199,7 +201,7 @@
       askToLeave(kept, practice, function () { changed = !practice; d.close(); });
     }
 
-    if (V.unfinished(resume)) open(resume); else start(resume ? S.shownHost(resume.address) : '');
+    if (V.unfinished(resume)) open(resume); else if (begin) start(begin.address, begin); else start(resume ? S.shownHost(resume.address) : '');
     return d;
   };
 

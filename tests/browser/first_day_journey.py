@@ -25,14 +25,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "connector"), str(ROOT / "scripts"), str(ROOT / "tests")]
 from apify_account import ACTOR_ID, ENGINE, Account  # noqa: E402
 from business_sites import PIGEON, serve  # noqa: E402
-from public_ui_journey import fits_viewport  # noqa: E402
+from public_ui_journey import fits_viewport, press_ai_check  # noqa: E402
 import server as connector_server  # noqa: E402
-from setup_journey import audit_website, setup_window  # noqa: E402
+from setup_journey import first_website  # noqa: E402
 from walk_browser import CHANNEL, open_browser, unanswered  # noqa: E402
 
 SITE, SLUG, NAME = "parcelpigeon.example", "parcelpigeon-example", "Parcel Pigeon"
 DEVICES = {"a computer": {"viewport": {"width": 1366, "height": 768}},
            "a phone": {"viewport": {"width": 375, "height": 667}, "is_mobile": True, "has_touch": True, "device_scale_factor": 2}}
+SHOTS = os.environ.get("CITEBASE_SCREENSHOTS")
 GOAL, TODO, BUYERS = "Sell more labels to small shops", "Rewrite the pricing page", "Market sellers"
 # Every field a person sees that is harder to use than it should be: its name, the size of its words, its height.
 HARD_FIELDS = """(place, finger) => [...place.querySelectorAll('input:not([type=checkbox], [type=radio]), select:not(.project-switch), textarea')]
@@ -150,9 +151,13 @@ def sign_in(page, base):
 
 
 def new_project(page, base):
-    button(page, "+ New project").click()
-    easy_to_use(setup_window(page), "Audit my website")
-    dialog = audit_website(page, SITE)
+    main = page.locator("#main")
+    expect(main.get_by_role("textbox")).to_have_count(1)  # one card, one field, one button
+    expect(main.get_by_role("button", name="+ New project")).to_have_count(0)
+    easy_to_use(main, "Audit my website")
+    if SHOTS:
+        page.screenshot(path=str(Path(SHOTS) / f"first-website-{page.viewport_size['width']}.png"))
+    dialog = first_website(page, SITE)
     easy_to_use(dialog, "Save project")
     button(dialog, "Save project").click()
     expect(page).to_have_url(f"{base}/app/#/p/{SLUG}/home")
@@ -213,7 +218,7 @@ def fill_in(page, base):
 def look_at_the_ai_check(page, base):
     """The biggest window, opened and closed again: nothing is asked."""
     open_project(page, base, "home")
-    button(page, "Run AI check").first.click()
+    press_ai_check(page)
     window = page.get_by_role("dialog", name="AI check")
     easy_to_use(window, "Start the AI check")
     button(window, "Change the country and language").click()

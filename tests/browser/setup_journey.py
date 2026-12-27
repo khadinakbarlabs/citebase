@@ -71,6 +71,16 @@ def audit_website(page, address):
     return dialog
 
 
+def first_website(page, address):
+    """The same from the empty Projects page: one field and one press there, and the reading starts by itself."""
+    card = page.locator("#main").get_by_role("region", name="Add your first website")
+    card.get_by_label("Website address").fill(address)
+    card.get_by_role("button", name="Audit my website", exact=True).click()
+    dialog = setup_window(page)
+    expect(dialog.get_by_role("heading", name="What you sell")).to_be_visible(timeout=READ_MS)
+    return dialog
+
+
 def section(dialog, title):
     return dialog.get_by_role("region", name=title, exact=True)
 

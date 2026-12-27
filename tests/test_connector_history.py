@@ -465,6 +465,34 @@ class RunnerTests(Base):
         self.assertIsNone(out["saved"])
         self.assertEqual(run(hist.list_projects()), [])
 
+    def test_a_site_that_could_not_be_read_is_remembered_until_a_check_reads_it(self):
+        run(runner.run_tool("save_results", {"project": "acme-site", "audit": AUDIT}))
+        unread = {"site": "https://acme.com", "status": "unreadable", "unreadable_kind": "robot_check", "health_score": None,
+                  "headline": "A robot check stopped Citebase.", "problems": []}
+        with mock.patch.object(tools, "run_audit", return_value=unread):
+            out = run(runner.run_tool("audit_site", {"url": "acme.com", "project": "acme-site"}))
+        self.assertIsNone(out["saved"])
+        seen = run(hist.history("acme-site"))
+        self.assertEqual(seen["site_unread"], {"date": hist.today(), "unreadable_kind": "robot_check", "headline": "A robot check stopped Citebase."})
+        self.assertEqual(len(seen["audits"]), 1)  # no point on the trend, and the last check that worked stays
+        self.assertEqual(seen["latest_audit"]["health_score"], AUDIT["health_score"])
+        try:
+            import models  # needs pydantic, which the minimal CI job does not install
+        except ImportError:
+            pass
+        else:
+            self.assertEqual(models.HistoryResult(**seen).site_unread["unreadable_kind"], "robot_check")
+        run(runner.run_tool("save_results", {"project": "acme-site", "audit": AUDIT}))
+        self.assertIsNone(run(hist.history("acme-site"))["site_unread"])
+
+    def test_a_note_about_an_unread_site_never_costs_the_answer(self):
+        run(runner.run_tool("save_results", {"project": "acme-site", "audit": AUDIT}))
+        unread = {"site": "https://acme.com", "status": "unreadable", "unreadable_kind": "no_answer", "health_score": None, "problems": []}
+        with mock.patch.object(tools, "run_audit", return_value=unread), \
+                mock.patch.object(hist, "note_unread", side_effect=RuntimeError("store is away")):
+            out = run(runner.run_tool("audit_site", {"url": "acme.com", "project": "acme-site"}))
+        self.assertEqual(out["unreadable_kind"], "no_answer")
+
     def test_addresses_of_the_checked_site_are_kept_as_they_were_read(self):
         kept = ["http://acme.com/a", "https://acme.com/shoes?color=red"]
         bad = ["javascript:alert(1)", "https://u:p@acme.com/", "https://acme.com/a b"]

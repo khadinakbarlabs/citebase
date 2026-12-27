@@ -207,8 +207,13 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
             result["next"] = (result.get("next") or "") + (" To keep this check and see what changes next time, run "
                                                            "it with a project name (for example the site's name).")
         return result
-    if unreadable:
-        return result  # nothing to save: a check that read nothing must not become a point on the trend
+    if unreadable:  # nothing to save: a check that read nothing must not become a point on the trend
+        if known:
+            try:
+                await hist.note_unread(slug, result)
+            except Exception as err:  # the person still gets the reason now
+                logging.getLogger("citebase").warning("A site check that read nothing was not noted: %s", type(err).__name__)
+        return result
     try:
         # `create`: not again when it was deleted while the website was read
         saved = await hist.save_audit(project, result, create=create and not known, asked=site, trusted=scheduled)

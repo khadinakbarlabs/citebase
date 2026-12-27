@@ -124,18 +124,14 @@
 
   // With a project, the assistants tab inside that project's Settings; without one, the older account page.
   function assistantRoute(slug) {return slug && CB.nav ? CB.nav.href(slug,'assistants') : '#/assistants' + (slug ? '?project='+encodeURIComponent(slug) : '');}
-  function workspaceGuide(projects, fresh) {
-    const box=h('section',{class:'welcome-guide','aria-label':'Workspace guide'});
-    const name = fresh ? 'Signed in with Apify' : 'Workspace guide';
+  // Stands on the Projects page only when there is an audit to put to work.
+  function workspaceGuide(projects) {
     const next = projects.find(p=>p.last_site_check);
-    box.append(h('div',{class:'guide-copy'},h('span',{class:'guide-label',text:name}),
-      h('h2',{text:projects.length ? 'Put your latest audit to work' : 'Start with your website'}),
-      h('p',{text:projects.length ? 'Review a saved finding here, or ask your assistant to explain the same result.' :
-        'Add a website to save its first audit. You can connect an assistant now or after you have a result.'})),
-      h('div',{class:'guide-actions'},
-        next ? h('a',{class:'btn ghost',href:'#/p/'+encodeURIComponent(next.project)+'/site',text:'Read a saved audit'}) : null,
-        h('a',{class:'btn ghost',href:assistantRoute(next?.project || projects[0]?.project),text:'Connect an AI assistant'})));
-    return box;
+    if (!next) return null;
+    return h('section',{class:'welcome-guide','aria-label':'Workspace guide'},h('div',{class:'guide-copy'},
+      h('h2',{text:'Put your latest audit to work'}),h('p',{text:'Review a saved finding here, or ask your assistant to explain the same result.'})),
+      h('div',{class:'guide-actions'},h('a',{class:'btn ghost',href:'#/p/'+encodeURIComponent(next.project)+'/site',text:'Read a saved audit'}),
+        h('a',{class:'btn ghost',href:assistantRoute(next.project),text:'Connect an AI assistant'})));
   }
 
   const address = F.setupAddress;

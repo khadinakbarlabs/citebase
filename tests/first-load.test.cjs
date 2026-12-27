@@ -34,7 +34,7 @@ test('every script of the dashboard is loaded first or belongs to one late part'
 test('a file that loads first uses a late part only where the page waits for it', () => {
   // schedule-health.js waits in act; app.js waits in renderSection and mount; the others are drawn on a page that waits, or go through a door of late.js.
   const waits = {'app.js': /./, 'late.js': /./, 'flows.js': /workUI\.schedule/, 'site-report.js': /workUI/, 'pages.js': /workUI|settingsUI/,
-    'guide.js': /workUI/, 'home.js': /searchSample/, 'schedule-health.js': /T = CB\.workUI\.scheduleTools/, 'core.js': /demoWork/};
+    'guide.js': /workUI/, 'home.js': /searchSample/, 'schedule-health.js': /T = CB\.workUI\.scheduleTools/, 'core.js': /demoWork/, 'first-project.js': /load\(\['setup'\]\)\.then\(.*CB\.aiReading/};
   const doors = [...read('late.js').matchAll(/door\(F, '(\w+)'/g)].map(m => m[1]);
   assert.deepEqual(doors, ['newProject', 'report', 'schedule']);
   const found = groups(), owner = {};

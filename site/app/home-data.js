@@ -73,10 +73,17 @@
       trend: trend.length > 1 ? trend : [], max: Math.max(1, rows.length), date: ranks.saved_on,
       help: 'How many of your ' + plural(rows.length, 'tracked search', 'tracked searches') + ' show you on the first page of Google.' });
   }
+  // The newest check could not read the site: {title, next, date}. The service keeps that note apart (site_unread), so the last
+  // check that did read it stays. null: the site was read.
+  function unreadSite(d) {
+    if (!CB.siteFindings) return null;
+    var note = d.site_unread ? Object.assign({ status: 'unreadable' }, d.site_unread) : d.latest_audit, said = CB.siteFindings.unreadable(note);
+    return said && Object.assign({ date: note.date }, said);
+  }
   function siteScore(d) {
     var audits = (d.audits || []).filter(function (a) { return finite(a.health_score); }), cur = last(audits);
     var base = { key: 'site', label: 'Site health', unit: '/100' };
-    var help = 'How easy your site is for Google and AI tools to read, out of 100.', unread = CB.siteFindings ? CB.siteFindings.unreadable(d.latest_audit) : null;
+    var help = 'How easy your site is for Google and AI tools to read, out of 100.', unread = unreadSite(d);
     // The newest check could not read the site: an older number would say it is fine.
     if (unread) return Object.assign(base, { has: false, none: 'Not read', help: help, empty: unread.title + '. ' + unread.next });
     if (!cur) return Object.assign(base, { has: false, help: help, empty: 'Shows up after your first site check.' });
@@ -188,7 +195,7 @@
       note: google.has ? notes([turned ? turned + ' since the check before' : '', dated(d, google.date)]) : 'Shows after your first Google position check' });
     out.push({ key: 'site', label: site.label, section: 'site', value: site.has ? String(site.value) : site.none || none, of: site.has ? 'of 100' : '',
       move: site.has && site.change != null ? { by: site.change, clear: true } : null,
-      note: site.has ? notes([CB.compare.sinceText(site.since), site.pages ? 'From ' + site.pages : '', dated(d, site.date)]) : site.none ? notes([CB.siteFindings.unreadable(d.latest_audit).title, dated(d, d.latest_audit.date)]) : 'Shows after your first site check' });
+      note: site.has ? notes([CB.compare.sinceText(site.since), site.pages ? 'From ' + site.pages : '', dated(d, site.date)]) : site.none ? notes([unreadSite(d).title, dated(d, unreadSite(d).date)]) : 'Shows after your first site check' });
     out.push(todoTile(d, seen));
     return out;
   }
@@ -297,13 +304,13 @@
       action: { label: trouble.button || 'See automatic checks', section: 'schedules' } }];
   }
   function unreadJobs(d) {
-    var unread = CB.siteFindings.unreadable(d.latest_audit);
-    return !unread ? [] : [{ id: 'site-fixes', kind: 'alarm', score: POINTS.unread, title: unread.title, why: unread.next, action: { label: 'See the site check', section: 'site' } }];
+    var unread = unreadSite(d);
+    return !unread ? [] : [{ id: 'site-fixes', kind: 'alarm', score: POINTS.unread, title: unread.title, why: unread.next, action: { label: 'Check my site again', run: 'checkSite' } }];
   }
   // One setup step at a time: the first open one of the first-week card (setup-card.js), so both always agree.
   var SETUP_WORDS = { website: 'Add website', questions: 'Pick questions', rivals: 'Add rivals', site: 'Check my site', ai: 'Run AI check' };
   function setupJobs(d, sources) {
-    var unread = !!CB.siteFindings.unreadable(d.latest_audit), measured = (d.snapshots || []).length > 0;
+    var unread = !!unreadSite(d), measured = (d.snapshots || []).length > 0;
     var steps = CB.setupCard.state(d, sources.projectWork).steps.filter(function (st) {
       return !st.done && !(st.key === 'site' && unread) && !(st.key === 'ai' && sources.checking) && !(st.key === 'rivals' && measured);
     });
@@ -327,7 +334,7 @@
   // The worst site problem without a to-do. Site fixes holds the others.
   function siteJobs(d, sources) {
     var F = CB.siteFindings, problems = siteProblems(d);
-    if (!problems.length || F.unreadable(d.latest_audit)) return [];
+    if (!problems.length || unreadSite(d)) return [];
     var main = F.list(Object.assign({}, d.latest_audit, { problems: problems })).find(function (f) { return !F.todoFor(f.check, sources.actions || []); });
     if (!main) return [];
     var known = focusRows(sources).find(function (x) { return x.check === main.check; });

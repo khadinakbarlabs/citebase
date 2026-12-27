@@ -767,6 +767,15 @@ def checked_audit(audit: Any) -> dict:
     return record
 
 
+async def note_unread(project: str, audit: dict) -> None:
+    """Remembers why the newest site check could not read the site. It is no point on the trend, and the last check that did
+    read the site stays: the next one that reads it takes this note away."""
+    slug = stg.clean_slug(project)
+    async with turn(slug, create=False) as (be, meta):
+        note = {"date": today(), "unreadable_kind": _text(audit.get("unreadable_kind"), 40), "headline": _text(audit.get("headline"), 400)}
+        await be.set(stg.key(slug, "meta"), {**meta, "site_unread": note, "updated": today()})
+
+
 def own_address(site: str, business) -> str:
     """The website a project made by a site check is about. On one that many businesses share it is the brand's own folder.
     On the brand's own website it is the whole of it, also when only one page was asked for."""
@@ -810,6 +819,7 @@ async def save_audit(project: str, audit: dict, *, create: bool = True, asked: s
         meta.setdefault("brand", {}).setdefault("site", own_address(record["site"], audit.get("business")))
         meta["last_audit"] = {"date": record["date"], "health_score": record["health_score"],
                               "pages_checked": record["pages_checked"], "score_version": record["score_version"]}
+        meta.pop("site_unread", None)
         meta["updated"] = today()
         await be.set(stg.key(slug, "meta"), meta)
     return {"project": slug, "saved_on": record["date"], "trend": trend, "created": created,
@@ -1305,7 +1315,8 @@ async def history(project: str | None = None, answer_review: dict | None = None)
         lines += ["", saved_records.left_out_line(left_out)]
     counted = await big_work.count(data, answer_views, data, snaps)
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
-            "snapshots": snaps, "audits": audits, "latest_audit": latest_audit, "experiments": data["experiments"],
+            "snapshots": snaps, "audits": audits, "latest_audit": latest_audit,
+            "site_unread": meta.get("site_unread") or None, "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
             "recount_due": rescore.is_due(meta, meta.get("brand")),
             "ai_bot_visits": signals["bots"][-1] if signals["bots"] else None,

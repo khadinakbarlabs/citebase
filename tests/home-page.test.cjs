@@ -180,3 +180,19 @@ test('"All done" is not said while a job is offered', () => {
   assert.equal(Q.emptyState(ready, done, {...quiet, next: {id: 'again', kind: 'idea'}}), 'done');
   assert.equal(Q.emptyState(ready, done, {...quiet, next: {id: 'focus-r', kind: 'todo'}}), 'todo');
 });
+
+/* ---------- a site that keeps Citebase out ---------- */
+test('Home remembers why the last check could not read the site, and makes it the next step', () => {
+  const d = {...ready, latest_audit: {date: '2027-02-01', problems: []}, site_unread: {date: '2027-02-08', unreadable_kind: 'robot_check', headline: 'x'}};
+  assert.match(say(d), / Citebase could not read your site at the last check\.$/);
+  const tile = H.tiles(d).find(t => t.key === 'site');
+  assert.deepEqual([tile.value, tile.note], ['Not read', 'A robot check stopped Citebase. Checked Feb 8']);
+  const step = next(d).next;
+  assert.equal(step.title, 'A robot check stopped Citebase');
+  assert.match(step.why, /Ask your host or security service to let Citebase in/);
+  assert.equal(step.action.label, 'Check my site again');
+  // The first check of a new project: the reason stands there in place of "Check your site", which would only fail again.
+  const first = H.nextSteps({...d, audits: [], latest_audit: null, snapshots: []}, {projectWork: true});
+  assert.equal(first.next.title, 'A robot check stopped Citebase');
+  assert.ok(!first.all.some(j => j.id === 'setup-site'));
+});

@@ -12,6 +12,15 @@ def fits_viewport(page):
     ), f"Horizontal overflow on {page.url}"
 
 
+def press_ai_check(page):
+    """Starts an AI check from the head of a project. On a phone the head is one line and holds it in the tools menu."""
+    tools = page.locator(".project-tool-trigger")
+    expect(tools).to_be_visible()
+    if page.viewport_size["width"] <= 600:
+        tools.click()
+    page.get_by_role("button", name="Run AI check", exact=True).first.click()
+
+
 def check_public_journey(page, base):
     page.goto(base)
     tour_link = page.get_by_role("link", name="Try the sample tour")

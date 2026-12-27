@@ -4,7 +4,7 @@
 }
 .portfolio-head { margin: .5rem 0 clamp(1.1rem, 3vw, 2rem); }
 .portfolio-head h1 { font-size: clamp(2.25rem, 4vw, 3.45rem); font-weight:600; letter-spacing:-.02em; }
-.portfolio-directory, .portfolio-start, .audit-first, .audit-findings, .audit-summary {
+.portfolio-directory, .audit-first, .audit-findings, .audit-summary {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow);
 }
 .portfolio-directory { overflow: clip; }
@@ -81,9 +81,9 @@
 .portfolio-links > div { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .7rem; }
 .portfolio-links a { display: inline-flex; min-height: 34px; align-items: center; color: var(--brand); font: 600 var(--fs-sm)/1.3 var(--sans); white-space: nowrap; }
 .portfolio-cell-label { display: none; }
-.portfolio-no-results, .portfolio-start { padding: clamp(1.5rem, 5vw, 3.25rem); text-align: center; }
+.portfolio-no-results { padding: clamp(1.5rem, 5vw, 3.25rem); text-align: center; }
 .portfolio-no-results:not([hidden]) { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: .7rem; }
-.portfolio-start p, .audit-first p { color: var(--ink-2); margin: .42rem 0 1rem; }
+.audit-first p { color: var(--ink-2); margin: .42rem 0 1rem; }
 .audit-passed > summary { padding: .75rem .15rem; font-weight: 600; cursor: pointer; }
 
 .audit-heading { margin: .1rem 0 1rem; }

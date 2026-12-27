@@ -302,14 +302,13 @@
       CB.setupFlow.offer(earlier, openNew);
       var suggest = CB.fullUI.suggestion(list.length);
       if (suggest) main.appendChild(suggest);
-      if (!CB.demo) main.appendChild(CB.guide.workspaceGuide(list, CB.justSignedIn));
-      else if (!new URLSearchParams(location.search).has('tour')) main.appendChild(h('p',{class:'sample-tour-link'},h('a',{class:'ext',href:CB.guide.tourUrl,text:'Take the dashboard tour →'})));
+      var guide = CB.demo ? null : CB.guide.workspaceGuide(list);
+      if (guide) main.appendChild(guide);
+      if (CB.demo && !new URLSearchParams(location.search).has('tour')) main.appendChild(h('p',{class:'sample-tour-link'},h('a',{class:'ext',href:CB.guide.tourUrl,text:'Take the dashboard tour →'})));
       main.appendChild(CB.pages.waiting(list));
       saved.filter(function (p) { return p.unreadable; }).forEach(function (p) { main.appendChild(brokenProject(p.project)); });
-      if (!list.length) {
-        main.appendChild(h('section', { class: 'portfolio-start' }, h('h2', { text: 'Add your first website' }),
-          h('p', { text: 'Type one address. Citebase reads your site and shows what you sell, what to fix and which questions to track.' }), h('div', { class: 'portfolio-start-go' }, newBtn, loadBtn)));
-      } else if (CB.fullUI.isFull()) main.appendChild(CB.fullUI.directory(list, { projectUrl: projectUrl }));
+      if (!list.length) main.appendChild(CB.firstProject(function (address, ai) { openNew(null, { address: address, ai: ai }); }, loadBtn));
+      else if (CB.fullUI.isFull()) main.appendChild(CB.fullUI.directory(list, { projectUrl: projectUrl }));
       else main.appendChild(projectDirectory(list));
       // Setup for each project lives in one place: the setup card inside the project (setup-card.js).
       if (location.hash === '#/new') {
@@ -340,8 +339,8 @@
   }
   CB.fullUI.changed = function () { if (access === 'in' || access === 'demo') { CB.shell.workspace(); route(); } };
   var openCheckFor = null;
-  // resume: the unfinished setup to go on with, when there is one.
-  function openNew(resume) {
+  // resume: the unfinished setup to go on with, when there is one. begin: {address, ai} typed on the empty Projects page.
+  function openNew(resume, begin) {
     // A new project lands on its Home with its first site audit; the first-week card there shows the next step.
     // "Save and set up the AI check" opens that window as soon as Home is there (see project()).
     CB.flows.newProject(function (p, opts) {
@@ -350,7 +349,7 @@
       if (opts.replace) location.replace(projectUrl(p, 'home')); else location.hash = projectUrl(p, 'home');
     }, function () {
       if (access === 'in' && (!location.hash || location.hash === '#/')) route();
-    }, { resume: resume });
+    }, { resume: resume, begin: begin });
   }
   function ring(score) {
     var r = 22, c = 2 * Math.PI * r, v = score == null ? 0 : score;

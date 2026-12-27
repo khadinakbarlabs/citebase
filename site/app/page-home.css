@@ -14,3 +14,7 @@
 .home-since .project-alerts { display: grid; gap: 16px; }
 .home-since .project-alerts:empty { display: none; }
 .home-since .alert-row { display: grid; justify-items: start; gap: 4px; }
+/* The empty Projects page (first-project.js). */
+.first-project { display: grid; grid-template-columns: minmax(0, 480px); gap: 12px; }
+.first-project > :empty { display: none; }
+.first-project-go { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }

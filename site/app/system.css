@@ -40,7 +40,6 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .load-bar { height: 8px; border-radius: var(--r-md); background: var(--grid); overflow: hidden; }
 .load-bar i { display: block; height: 100%; background: var(--solid); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s ease; }
 .load-error:empty { display: none; }
-.portfolio-start-go { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .load-bar i { transition: none; } }
 @media (pointer: coarse) { body :is(.del-backup .btn, .load-window .dlg-foot .btn, .btn.load-other, .btn.load-entry) { min-height: 44px !important; } } /* full.css says 40px with the same word */
 .btn.danger:disabled { opacity: .45; cursor: not-allowed; }
