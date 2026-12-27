@@ -38,7 +38,7 @@ function page(answers, before) {
       const [status, reply] = Array.isArray(answer) ? answer : [200, answer];
       return {ok: status < 400, status, json: async () => reply};
     }};
-  for (const file of ['connect-steps', 'live-page', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'shopify', 'webflow', 'wordpress', 'replies', 'connections']) {
+  for (const file of ['parts', 'connect-steps', 'live-page', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'shopify', 'webflow', 'wordpress', 'replies', 'connections']) {
     runInNewContext(readFileSync(join(__dirname, '../../site/app', file + '.js'), 'utf8'), context, {filename: file + '.js'});
   }
   CB.connectSteps.confirmDisconnect = (app, run) => disconnects.push(run);
@@ -276,9 +276,71 @@ test('the Google page of a connected website without searches yet does not ask t
   }
 });
 
-test('"Publish as pull request" says why when it cannot open, and never jumps to another page', async () => {
+// The empty Google page and the Traffic page say "Connect" only after a look that found nothing connected.
+const LOOKS = [[{configured: true, connected: false}, /^Connect Search Console/, /^Connect Google/], [[502, {}], /^Your Google searches show here$/, /^Your real traffic/], [BUSY, /^Your Google/, /^Your real/],
+  [{configured: false, error: 'Not switched on.'}, /^Your Google/, /^Your real/], [{configured: true, connected: true, access: 'ended'}, /^Sign in to Google again/, /^Your real/],
+  [{configured: true, connected: true}, /^Choose your website/, /^Your real/], [{configured: true, connected: true, property: 'p', last_import: {observed_at: ago(0), count: 9}}, /^Import your numbers/, /^Your real/]];
+const h3 = root => all(root).find(n => n.tag === 'h3').textContent;
+
+test('the empty Google page asks for what is missing, and never to connect what could not be checked', async () => {
+  for (const [look, title] of LOOKS) {
+    const ui = page(card => card === 'gsc' && look), body = new El('div');
+    await settle();
+    Object.assign(ui.CB, {lineChart: () => new El('svg'), work: async () => ({first_party: {}}), bingUI: null});
+    runInNewContext(readFileSync(join(__dirname, '../../site/app/search.js'), 'utf8'), ui.context);
+    const drawn = ui.CB.searchUI.render(body, {}, 'shop');
+    assert.doesNotMatch(body.textContent, /Connect/, 'nothing is known yet');
+    await drawn; await settle();
+    assert.match(h3(body), title);
+    if (!/Connect/.test(title.source)) assert.doesNotMatch(body.textContent + all(body).map(n => n.attrs['aria-label'] || '').join(' '), /Connect /, JSON.stringify(look));
+  }
+});
+
+async function traffic(ui, d, firstParty) {
+  await settle();
+  const proto = El.prototype, find = (root, tag) => all(root).find(n => n.tag === tag);
+  proto.querySelector = function (tag) { return find(this, tag) || null; };
+  proto.insertAdjacentElement = function (where, node) { this.parentNode.insertBefore(node, this.parentNode.children[this.parentNode.children.indexOf(this) + 1]); return node; };
+  const card = (title, sub, ...rest) => h('section', {class: 'card'}, h('h3', {text: title}), sub ? h('p', {text: sub}) : null, ...rest);
+  Object.assign(ui.CB, {short: String, work: async () => ({first_party: firstParty}), renderGoogleReports() {}, siteHealth: null, localProfile: null, bingUI: null,
+    table: (cols, rows) => h('div', {class: 'tbl'}, cols.map(c => h('b', {text: c.label}))), barChart: () => new El('svg'), lineChart: () => new El('svg')});
+  ui.CB.journey.emptyState = o => h('section', {}, h('h4', {text: o.title}), o.actions.map(a => h('button', {text: a.label, onclick: a.run})));
+  for (const file of ['compare.js', 'home-data.js', 'traffic-page.js']) runInNewContext(readFileSync(join(__dirname, '../../site/app', file), 'utf8'), ui.context);
+  const body = new El('div');
+  ui.CB.trafficPage.render(body, d, 'shop', {card, legend: () => null, arrow: String, tableToggle: () => ({}), fold: () => null, measured: n => n != null, projectUrl: (a, b) => '#/p/' + a + '/' + b, reload() {}});
+  return body;
+}
+
+test('the Traffic page says "Connect Google" only when a look found a service that is not connected', async () => {
+  for (const [look, , title] of LOOKS) {
+    const ui = page(card => (card === 'gsc' || card === 'ga4') && look), body = await traffic(ui, {}, {});
+    await settle();
+    assert.match(h3(all(body).find(n => n.attrs.id === 'google-connect')), title);
+    assert.doesNotMatch(all(body).filter(n => n.tag === 'button').map(n => n.textContent).join('|'), /Connect Google(\||$)/);
+  }
+  // One report in and the other not: no word about a connection nobody looked at.
+  const ui = page(card => (card === 'gsc' || card === 'ga4') && [502, {}]), body = await traffic(ui, {}, {gsc: {provenance: 'google_sync', rows: []}});
+  await settle();
+  assert.match(body.textContent, /Search Console connected/);
+  assert.match(body.textContent, /Google Analytics: no numbers yet/);
+  assert.doesNotMatch(body.textContent, /not connected/);
+});
+
+test('Traffic counts Google and Bing apart, Google as Home does, and starts the history with the newest check', async () => {
+  const row = (keyword, engine, now) => ({keyword, engine, now, before: null, checked_before: false});
+  const ranks = {saved_on: '2026-12-20', positions: [row('payroll', 'google', 4), row('payslip', 'google', 31), row('payroll', 'bing', 2)],
+    history: {dates: ['2026-12-06', '2026-12-13', '2026-12-20'], lines: [{keyword: 'payroll', engine: 'google', positions: [9, 6, 4], checked: [true, true, true]}]}};
+  const ui = page(() => null), body = await traffic(ui, {ranks}, {});
+  await settle();
+  assert.match(body.textContent, /Google top 10: 1 of 2 tracked searches · Bing top 10: 1 of 1/);
+  assert.equal(ui.CB.homeData.scores({ranks}).find(s => s.key === 'google').value, 1);
+  const tables = all(body).filter(n => n.attrs.class === 'tbl');
+  assert.deepEqual(tables[1].children.map(c => c.textContent), ['Search', 'Where', '2026-12-20', '2026-12-13', '2026-12-06']);
+});
+
+test('"Send fixes to GitHub" says why when it cannot open, and never jumps to another page', async () => {
   let answer = BUSY;
-  const ui = page((card, action) => card === 'github' && answer), slot = ui.CB.githubUI.publishButton('shop'), button = byText(slot, 'Publish as pull request');
+  const ui = page((card, action) => card === 'github' && answer), slot = ui.CB.githubUI.publishButton('shop'), button = byText(slot, 'Send fixes to GitHub');
   ui.context.location.hash = '#/p/shop/fixes';
   await button.fire('click');
   assert.deepEqual([ui.toasts, ui.context.location.hash], [[[STORE_PROBLEM, true]], '#/p/shop/fixes']);
@@ -514,4 +576,12 @@ test('hundreds of Analytics properties: the chooser asks Google for the name whe
   assert.deepEqual(looked, ['', 'north star']);
   assert.match(words(), /North Star/);
   assert.equal(all(win.body).find(n => n.attrs.type === 'search').value, 'north star', 'the words stay in the box');
+});
+
+test('a log and an export are chosen on their own cards: nothing is pasted in a chat', async () => {
+  const chosen = [], it = page(() => null, CB => { CB.fileUpload = {open: (project, kind, done) => chosen.push([project, kind, typeof done])}; });
+  await settle();
+  for (const key of ['bots', 'traffic']) await it.press(key, 'Choose a file');
+  assert.deepEqual(chosen, [['shop', 'bots', 'function'], ['shop', 'traffic', 'function']]);
+  assert.doesNotMatch(it.body.textContent, /into a chat|in a chat/);
 });

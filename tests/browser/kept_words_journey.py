@@ -347,7 +347,7 @@ def check_arrivals(page, base, call):
 
     # An open window: the person is asked nothing and loses nothing.
     def window():
-        page.get_by_role("button", name="Run AI check", exact=True).first.focus()
+        page.locator("summary.project-tool-trigger").focus()
         page.locator("summary.project-tool-trigger").click()
         page.get_by_role("button", name="Rename", exact=True).click()
         page.get_by_role("dialog").get_by_role("textbox").fill("Desk with a new name")
@@ -374,19 +374,16 @@ def check_offers(page, base):
 
 
 def check_other_fields(page, base, trouble):
-    """The other places on a page where words are typed: a message to a person, a shop's address, the number of a run."""
+    """The other places on a page where words are typed: a message to a person and a shop's address."""
     people = {"sites": [{"domain": "reviews.example", "company": "Reviews", "sourceUrl": "", "people": [
         {"name": n, "role": "Editor", "message": "Hello " + n, "profileUrl": "https://www.linkedin.com/in/" + n.lower()} for n in ("Ada", "Ben")]}], "not_searched": []}
     for where, label, typed, rules in (
             ("outreach", "Message to Ben", "Hello Ben, I read your inbox guide.", {"people_list": lambda route: route.fulfill(json={"ok": True, "result": {"result": people}})}),
-            ("settings/connections?item=shopify", "Your store’s Shopify address", "mail-otter.myshopify.com", {}),
-            ("site", "Apify run ID", "speedRun000000001", {"speed_plan": lambda route: route.fulfill(json={"ok": True, "result": {"result": {"pages": ["https://mailotter.example/"], "jobs": [{}]}}})})):
+            ("settings/connections?item=shopify", "Your store’s Shopify address", "mail-otter.myshopify.com", {})):
         trouble.rules.update({name: [rule] * 9 for name, rule in rules.items()})
         for visit in (1, 2):
             open_page(page, base, where)
             field = page.get_by_label(label, exact=True)
-            if where == "site":
-                page.get_by_text("Run a speed check", exact=True).click()
             expect(field, where).to_have_count(1)
             if visit == 1:
                 # Typed without a cursor: the shop's address sits in a card that is folded until its button is pressed.

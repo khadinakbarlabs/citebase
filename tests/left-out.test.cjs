@@ -1,11 +1,12 @@
 'use strict';
-// One saved record nobody can read hides only itself: the project queue (site/app/focus.js) and the content drafts
+// One saved record nobody can read hides only itself: the To-do page (site/app/page-todo.js) and the content drafts
 // (site/app/google-docs.js) show the others and say what is missing. A failed read stays an error with "Try again".
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {todoPage, engine} = require('./browser/_todo_page.cjs');
 
 const plain = value => JSON.parse(JSON.stringify(value));
 function node(tag, attrs, ...children) {
@@ -27,33 +28,35 @@ function load(file, CB) {
     vm.createContext({window, document: {activeElement: null}, URL, setTimeout, clearTimeout, console, fetch: null, location: {}}), {filename: file});
   return window.CB;
 }
-const item = (n, extra) => ({id: 'a' + n, record_id: 'a' + n, kind: 'action', section: 'todo', title: 'Job ' + n, priority: 'open', reason: 'It is open.', next_step: 'Do it.', ...extra});
-const reply = (items, extra) => ({items, counts: {review: 0, overdue: 0, open: items.length, opportunity: 0}, total: items.length, matched_total: items.length, as_of: '2026-12-25', ...extra});
-async function queue(work) {
-  const body = node('div'), CB = load('focus.js', {work});
-  await CB.focusUI.mount(body, null, 'shop');
-  return body;
-}
+const item = (n, extra) => ({id: 'a' + n, title: 'Job ' + n, ...extra});
 
-test('the queue shows every sound entry and names what was left out', async () => {
-  const named = text(await queue(async () => reply([item(1), item(2)], {left_out: ['AI check 2026-11', 'one to-do']})));
-  assert.match(named, /Job 1.*Job 2.*not in this list: AI check 2026-11, one to-do\. Nothing was deleted\./);
-  // An engine from before this can still send a blank title: the entry goes, the list stays.
-  const old = text(await queue(async () => reply([item(1), item(2, {title: ' '}), item(3)])));
-  assert.match(old, /Job 1.*Job 3.*not in this list: one next step\./);
-  assert.doesNotMatch(text(await queue(async () => reply([item(1), item(2)]))), /Could not be read/);
-  assert.match(text(await queue(async () => reply([], {left_out: ['AI check 2026-11']}))), /No next steps yet.*not in this list: AI check 2026-11/);
+test('the To-do page shows every sound to-do and names what was left out', async () => {
+  const named = (await todoPage(engine([item(1), item(2)], {left_out: ['AI check 2026-11', 'one to-do']}))).text();
+  assert.match(named, /not in this list: AI check 2026-11, one to-do\. Nothing was deleted\..*Job 1.*Job 2/);
+  // An engine that only counts them, and a to-do whose title is blank: it stays on the list, so it can be opened.
+  assert.match((await todoPage(engine([item(1)], {list: {left_out: 2}}))).text(), /2 to-dos could not be read\. Nothing was deleted\./);
+  assert.match((await todoPage(engine([item(1), item(2, {title: ' '}), item(3)]))).text(), /Job 1.*To-do without a title.*Job 3/);
+  assert.doesNotMatch((await todoPage(engine([item(1), item(2)]))).text(), /ould not be read/);
+  assert.match((await todoPage(engine([], {left_out: ['AI check 2026-11']}))).text(), /not in this list: AI check 2026-11.*Nothing is open/);
 });
 
-test('a queue that could not be loaded is an error with Try again, not a damaged project', async () => {
+test('to-dos that could not be loaded are an error with Try again, not a damaged project or an empty list', async () => {
   let down = true;
-  const body = await queue(async () => { if (down) throw new Error('Could not reach Citebase.'); return reply([item(1)]); });
-  assert.match(text(body), /Could not load your next steps.*Try again/);
-  assert.doesNotMatch(text(body), /Could not be read|damaged/);
+  const page = await todoPage(op => { if (down) throw new Error('Could not reach Citebase.'); return engine([item(1)])(op); });
+  assert.match(page.text(), /Could not load your to-dos.*Try again/);
+  assert.doesNotMatch(page.text(), /ould not be read|damaged|no open to-dos/);
   down = false;
-  const again = all(body).find(el => el.textContent === 'Try again');
-  await again.on.click({type: 'click'});
-  assert.match(text(body), /Job 1/);
+  await page.button('Try again').fire('click');
+  await new Promise(setImmediate);
+  assert.match(page.text(), /Job 1/);
+});
+
+test('when only the to-dos fail the ideas still show, without a way to add one twice', async () => {
+  const found = [{id: 'f1', channel: 'answers', prompt_id: 'q1', job: 'Answer: best cafe', question: 'best cafe', title: 'x', coverage: '0 of 4 answers'}];
+  const page = await todoPage(op => { if (op === 'actions_list') throw new Error('Could not reach Citebase.'); return engine([], {found})(op); });
+  assert.match(page.text(), /Your to-dos could not be loaded just now\..*Try again.*Answer: best cafe/);
+  assert.equal(page.button('Add to my to-dos'), undefined);
+  assert.doesNotMatch(page.text(), /no open to-dos|Nothing is open/);
 });
 
 test('a half saved draft hides only itself, and a long one is read before it is changed', async () => {
@@ -68,7 +71,8 @@ test('a half saved draft hides only itself, and a long one is read before it is 
     get: async (project, operation, data) => { sent.push([operation, data]); return operation === 'doc_draft_get' ? {draft: whole} :
       {drafts: [{id: 'cd-1', type: 'answer_article', title: 'Long', status: 'in_progress'}, {...whole, id: 'cd-2', title: 'Short', body: 'Few'}], left_out: 1}; },
     write: async (project, operation, data) => { sent.push([operation, data]); }};
-  const card = load('google-docs.js', {workUI: {kit}}).googleDocs.contentCard('shop');
+  const parts = {button: (label, run) => node('button', {text: label, onclick: run}), card: (o, ...more) => node('section', {}, node('h2', {text: o.title}), o.action, ...more), rows: (items, draw) => node('ol', {}, items.map(draw))};
+  const card = load('google-docs.js', {parts, workUI: {kit}}).googleDocs.contentCard('shop');
   await new Promise(setImmediate);
   assert.match(text(card), /One draft could not be read\..*Long.*Short/);
   const [edit] = all(card).filter(el => el.textContent === 'Edit');

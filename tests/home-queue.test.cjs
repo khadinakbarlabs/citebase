@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load() {
   const window = {CB: {hasProjectWork: true}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'sample-work.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js', 'home-queue.js', 'sample-work.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -38,28 +38,13 @@ test('the queue groups emails, fixes and connections in that order with counts',
   assert.deepEqual(plain(q.groups.map(g => [g.key, g.label, g.count])), [['emails', 'Emails', 3], ['fixes', 'Fixes', 2], ['connections', 'Connections', 2]]);
   assert.equal(q.total, 7);
   assert.deepEqual(plain(q.counts), {outreach: 3, site: 2, settings: 2});
-  assert.equal(q.groups[0].countLabel, '3 emails waiting');
-  assert.equal(q.groups[1].countLabel, '2 fixes waiting');
+  assert.deepEqual(plain(q.groups.map(g => g.count)).slice(0, 2), [3, 2]);
 });
 
 test('emails to approve come before approved emails to send, and fixes ready to publish before fixes to approve', () => {
   const q = Q.queue({}, {queue: {to_send: [approve('c')], to_approve: [approve('a'), approve('b')]}, prospects, actions});
   assert.deepEqual(plain(q.groups[0].items.map(i => [i.id, i.kind])), [['approve-a', 'approve'], ['approve-b', 'approve'], ['send-c', 'send']]);
   assert.deepEqual(plain(q.groups[1].items.map(i => [i.id, i.kind])), [['fix-f3', 'publish'], ['fix-f2', 'approve-fix']]);
-});
-
-test('one strong button: the first row of the first group; Review all opens the first row and nothing else', () => {
-  const q = Q.queue({}, {queue: {to_approve: [approve('a'), approve('b')]}, prospects, actions});
-  const strong = q.groups.flatMap(g => g.items).filter(i => i.strong);
-  assert.deepEqual(plain(strong.map(i => i.id)), ['approve-a']);
-  assert.equal(q.groups[0].reviewAll.label, 'Review all 2');
-  assert.deepEqual(plain(q.groups[0].reviewAll.action), plain(q.groups[0].items[0].action));
-  // A single row needs no "Review all".
-  assert.equal(Q.queue({}, {queue: {to_approve: [approve('a')]}, prospects}).groups[0].reviewAll, null);
-  // With no emails the first fix is the strong one.
-  const fixesOnly = Q.queue({}, {actions});
-  assert.equal(fixesOnly.groups[0].key, 'fixes');
-  assert.equal(fixesOnly.groups[0].items[0].strong, true);
 });
 
 test('each row says where it is and links to the screen that does the real work', () => {
@@ -139,13 +124,11 @@ test('the sample project shows a full queue built from its own sample records', 
   assert.deepEqual(plain(cafe.counts), {outreach: 1, site: 0, settings: 0});
 });
 
-test('Suggested next keeps the ranking but leaves the emails to the queue', () => {
+test('the next steps keep the ranking but leave what needs a yes to its own list', () => {
   const d = sample('acme-payroll');
   const src = {projectWork: true, queue: {to_approve: [{}, {}]}, alerts: {alerts: [{kind: 'rank_drop', severity: 'high', title: 'Two searches fell', items: ['a']}]},
-    focus: {items: [{kind: 'action', priority: 'overdue', record_id: 'r1', title: 'Fix pricing page'}]}};
-  assert.equal(H.nextSteps(d, src).top[0].id, 'approve');
-  const quiet = H.nextSteps(d, {...src, queued: true});
-  assert.deepEqual(plain(quiet.top.map(x => x.id)), ['alert-0', 'focus-r1', 'site-fixes']);
+    focus: {items: [{kind: 'action', priority: 'overdue', record_id: 'r1', title: 'Fix pricing page'}, {kind: 'action', priority: 'open', record_id: 'r2', title: 'Already in the list above'}]}};
+  assert.deepEqual(plain(H.nextSteps(d, {...src, queuedRecords: ['r2']}).all.map(x => x.id)), ['alert-0', 'focus-r1', 'site-fixes']);
 });
 
 test('the yardstick compares you with the most-named brand and is left out without rivals', () => {
@@ -240,29 +223,9 @@ test('assistant prompts are built from what is really waiting, four at most', ()
 test('the copied update lists what needs a yes', () => {
   const d = sample('acme-payroll'), queue = Q.queue(d, {queue: win.CB.demoWork('acme-payroll', 'outreach_queue', {}),
     prospects: win.CB.demoWork('acme-payroll', 'prospects_list', {}).prospects});
-  const text = H.copyText('Acme Payroll', d, H.scores(d), H.nextSteps(d, {projectWork: true, queued: true}), queue);
+  const text = H.copyText('Acme Payroll', d, H.scores(d), H.nextSteps(d, {projectWork: true}), queue);
   assert.match(text, /Needs my yes \(2\):\n- Email to teamfinance\.example/);
-  assert.match(text, /Suggested next:\n1\. /);
-});
-
-test('strip gives one block per day, oldest first, with a failed day beating a saved day', () => {
-  const now = new Date(2027, 1, 14, 12).getTime(); // noon where the test runs
-  const iso = days => new Date(now - days * DAY).toISOString();
-  const runs = [
-    {id: 'r1', startedAt: iso(1), status: 'SUCCEEDED', actorTitle: 'Citebase'},
-    {id: 'r2', startedAt: iso(1), status: 'FAILED', actorTitle: 'Citebase'},
-    {id: 'r3', startedAt: iso(3), status: 'SUCCEEDED', actorTitle: 'Citebase'},
-    {id: 'old', startedAt: iso(40), status: 'SUCCEEDED', actorTitle: 'Citebase'}];
-  const project = {attributed_runs: {r1: 'x', r2: 'x', r3: 'x', old: 'x'}};
-  const blocks = plain(Q.strip({}, {runs, project}, now));
-  assert.equal(blocks.length, 14);
-  assert.equal(blocks[13].day, '2027-02-14');
-  assert.equal(blocks[0].day, '2027-02-01');
-  assert.equal(blocks[12].state, 'bad');
-  assert.equal(blocks[12].label, 'a check failed');
-  assert.equal(blocks[10].state, 'ok');
-  assert.equal(blocks[13].state, 'none');
-  assert.equal(plain(Q.strip({}, {}, now, 3)).length, 3);
+  assert.match(text, /\nNext step: \S/);
 });
 
 test('the empty queue card never says "All done" while setup is still open', () => {

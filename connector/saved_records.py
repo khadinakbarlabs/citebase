@@ -52,7 +52,7 @@ def meta(saved: Any, slug: str) -> tuple[dict, list[str]]:
             bad.append(label)
 
     for name, label in (("brand", "brand details"), ("settings", "project settings"), ("snapshots", "list of AI checks"),
-                        ("last_audit", "last site check"), ("imports", "sources of the AI checks"),
+                        ("last_audit", "last site check"), ("site_unread", "last site check"), ("imports", "sources of the AI checks"),
                         ("panel_hashes", "versions of the questions")):
         fix(name, lambda v: isinstance(v, dict), {}, label)
     for name, label in (("label", "project name"), ("created", "start date"), ("updated", "last change date")):

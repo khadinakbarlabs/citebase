@@ -15,8 +15,6 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="records.css">
 <link rel="stylesheet" href="proof.css">
-<link rel="stylesheet" href="cited-sources.css">
-<link rel="stylesheet" href="focus.css">
 <link rel="stylesheet" href="guide.css">
 <link rel="stylesheet" href="onboarding.css">
 <link rel="stylesheet" href="setup-card.css">
@@ -41,6 +39,13 @@
 <link rel="stylesheet" href="setup-report.css">
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="places.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="page-home.css">
+<link rel="stylesheet" href="page-answers.css">
+<link rel="stylesheet" href="page-competitors.css">
+<link rel="stylesheet" href="page-activity.css">
+<link rel="stylesheet" href="page-file-upload.css">
+<link rel="stylesheet" href="page-todo.css">
 <link rel="stylesheet" href="consistency.css">
 <meta name="theme-color" content="#fafafb">
 </head>
@@ -62,7 +67,7 @@
 </header>
 <div class="app-main">
 <section id="workspace-guide" class="tour-guide" aria-label="Guided dashboard tour" hidden></section>
-<main id="main" tabindex="-1"><div class="loading2" role="status"><p class="load-line"><span class="spin" aria-hidden="true"></span><span>Loading your projects</span><span class="load-note"></span></p><noscript><p>Citebase needs JavaScript. Turn it on in your browser, then reload the page.</p></noscript><div class="bones" aria-hidden="true"><i class="bone-title"></i><div class="bone-stats"><i></i><i></i><i></i><i></i></div><div class="bone-rows"><i></i><i></i><i></i><i></i></div></div></div></main>
+<main id="main" tabindex="-1"><div class="load-lost"><h2>The dashboard did not load</h2><p>Your projects are safe. Reload the page. If this keeps happening, check your connection.</p><a class="btn" href="">Reload</a></div><div class="loading2" role="status"><p class="load-line"><span class="spin" aria-hidden="true"></span><span>Loading your projects</span><span class="load-note"></span></p><noscript><p>Citebase needs JavaScript. Turn it on in your browser, then reload the page.</p></noscript><div class="bones" aria-hidden="true"><i class="bone-title"></i><div class="bone-stats"><i></i><i></i><i></i><i></i></div><div class="bone-rows"><i></i><i></i><i></i><i></i></div></div></div></main>
 </div>
 <div id="bottombar" class="bottombar-slot"></div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
@@ -72,6 +77,8 @@
 <script src="core.js"></script>
 <script src="days.js"></script>
 <script src="icons.js"></script>
+<script src="parts.js"></script>
+<script src="jobs.js"></script>
 <script src="logos.js"></script>
 <script src="nav-map.js"></script>
 <script src="feedback.js"></script>
@@ -106,7 +113,6 @@
 <script src="connect-steps.js"></script>
 <script src="google.js"></script>
 <script src="outlook.js"></script>
-<script src="site-health.js"></script>
 <script src="brand-details.js"></script>
 <script src="search-data.js"></script>
 <script src="home-data.js"></script>
@@ -114,6 +120,8 @@
 <script src="first-result.js"></script>
 <script src="full-data.js"></script>
 <script src="full-ui.js"></script>
+<script src="first-project.js"></script>
+<script src="page-home.js"></script>
 <script src="home.js"></script>
 <script src="settings-models.js"></script>
 <script src="schedule-health.js"></script>
@@ -128,6 +136,7 @@
 <!--LATE sample-->
 <script src="demo.js"></script>
 <script src="sample-work.js"></script>
+<script src="sample-plan.js"></script>
 <script src="setup-sample.js"></script>
 <script src="search-sample.js"></script>
 <!--LATE setup-->
@@ -146,10 +155,17 @@
 <script src="about-website.js"></script>
 <script src="onboarding.js"></script>
 <!--LATE results-->
+<script src="answers-models.js"></script>
 <script src="competitors.js"></script>
 <script src="add-box.js"></script>
 <script src="cited-sources.js"></script>
+<script src="fact-checks.js"></script>
 <script src="answers-page.js"></script>
+<script src="answers-trend.js"></script>
+<script src="answers-compare.js"></script>
+<script src="page-answers.js"></script>
+<script src="page-competitors.js"></script>
+<script src="page-questions.js"></script>
 <script src="traffic-sources.js"></script>
 <script src="traffic-page.js"></script>
 <script src="questions-editor.js"></script>
@@ -157,17 +173,21 @@
 <script src="search.js"></script>
 <script src="search-history.js"></script>
 <!--LATE tools-->
+<script src="file-upload.js"></script>
+<script src="speed-check.js"></script>
+<script src="site-health.js"></script>
 <script src="share.js"></script>
 <script src="action-tags.js"></script>
 <script src="record-save.js"></script>
 <script src="work.js"></script>
+<script src="todo-row.js"></script>
+<script src="todo-extras.js"></script>
+<script src="page-todo.js"></script>
 <script src="outreach-page.js"></script>
-<script src="focus.js"></script>
 <script src="google-docs.js"></script>
 <script src="citation-outreach.js"></script>
 <script src="linkedin-people.js"></script>
 <script src="replies.js"></script>
-<script src="plan.js"></script>
 <script src="indexnow.js"></script>
 <script src="sheets.js"></script>
 <script src="bing.js"></script>

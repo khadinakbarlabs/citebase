@@ -13,7 +13,7 @@ function load(files, CB) {
   for (const file of files) vm.runInContext(fs.readFileSync(path.join(APP, file), 'utf8'), context, {filename: file});
   return window;
 }
-const win = load(['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'search-data.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js']);
+const win = load(['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'search-data.js', 'audit-words.js', 'site-findings.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js', 'home-queue.js']);
 const H = win.CB.homeData, Q = win.CB.homeQueue, R = H.RULES;
 const sample = name => win.CB_DEMO.call('get_history', {project: name});
 
@@ -78,13 +78,15 @@ test('the sample projects have no big fall', () => {
   for (const name of ['acme-payroll', 'northwind-cafe']) assert.deepEqual(keys(H.bigFalls(sample(name), null)), [], name);
 });
 
-test('Suggested next does not repeat a fall that already leads the page', () => {
+test('the next steps do not repeat a fall that already leads the page', () => {
   const alerts = {alerts: [{kind: 'ai_lost', severity: 'high', title: 'You lost recommendations on 9 questions.'},
     {kind: 'rank_drop', severity: 'high', title: '4 Google positions dropped'}, {kind: 'backlinks_lost', severity: 'high', title: 'Backlinks changed: 2 lost.'}]};
-  const d = {snapshots: [round('2027-02-01', .1)], audits: [{date: '2027-02-01', health_score: 90}], questions: [{}]};
-  const titles = falls => plain(H.nextSteps(d, {projectWork: true, queued: true, alerts, falls}).top.map(x => x.title));
+  const d = {brand: {site: 'https://acme.example/'}, snapshots: [round('2027-02-01', .1)], audits: [{date: '2027-02-01', health_score: 90}], questions: [{}]};
+  const titles = falls => plain(H.nextSteps(d, {projectWork: true, alerts, falls}).all.map(x => x.title));
   assert.equal(titles([]).length, 3);
-  assert.deepEqual(titles([{key: 'ai'}, {key: 'google'}]), ['Backlinks changed: 2 lost.']);
+  const fall = (key, title) => ({key, title, text: '', action: {label: 'See it', section: 'answers'}});
+  assert.deepEqual(titles([fall('ai', 'AI recommendations fell'), fall('google', 'Searches on Google page one fell')]),
+    ['AI recommendations fell', 'Searches on Google page one fell', 'Backlinks changed: 2 lost.']);
 });
 
 test('"All done" needs every read to work and no big fall', () => {
@@ -112,9 +114,10 @@ test('trouble with the automatic checks blocks "All done" and is not told twice'
   const done = {complete: true}, d = {audits: [{}], snapshots: []};
   assert.equal(Q.emptyState(d, done, {missed: [], falls: [{key: 'schedule'}], drops: []}), 'fell');
   const alerts = {alerts: [{kind: 'schedule_failed', severity: 'high', title: 'Automatic checks: Failed on Dec 3.', detail: 'It broke.'}]};
-  const next = falls => H.nextSteps(d, {alerts, falls, projectWork: true}).top.find(x => /^Automatic checks/.test(x.title));
-  assert.equal(next([{key: 'schedule'}]), undefined, 'the card above says it');
-  assert.equal(next([]).action.section, 'schedules', 'the page with the button, not the AI answers');
+  const next = trouble => H.nextSteps(d, {alerts, trouble, projectWork: true}).all.filter(x => /^Automatic checks/.test(x.title));
+  const once = next({label: 'Failed on Dec 3', reason: 'It broke.', button: 'Confirm the schedule again'});
+  assert.deepEqual(plain(once.map(x => x.id)), ['schedule'], 'the step says it, the alert does not say it again');
+  assert.equal(next(null)[0].action.section, 'schedules', 'the page with the button, not the AI answers');
 });
 
 /* ---------- home.js: what a failed read becomes ---------- */
@@ -122,7 +125,7 @@ const ANSWERS = {outreach_queue: {to_approve: [], to_send: []}, prospects_list: 
   project_focus: {items: []}, alerts_list: {alerts: []}, schedule_list: {schedules: []}};
 function home(answers, more) {
   const all = {...ANSWERS, ...answers};
-  return load(['nav-map.js', 'days.js', 'compare.js', 'search-data.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'home.js'], {...more, h() {}, s() {},
+  return load(['nav-map.js', 'days.js', 'compare.js', 'search-data.js', 'audit-words.js', 'site-findings.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js', 'home-queue.js', 'home.js'], {...more, h() {}, s() {},
     history: async () => ({projects: []}), work: async (slug, op) => { if (all[op] instanceof Error) throw all[op]; return all[op]; }}).CB.homeUI;
 }
 const down = Error('Service unavailable (502).');

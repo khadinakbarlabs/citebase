@@ -274,6 +274,7 @@ def rank_changes(records: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- who AI names: you against your rivals
 MAX_RIVALS = 40  # as many as a project can track
+TREND_RIVALS = 3  # lines beside yours in a chart of the share per check
 OLD_CUT = 300
 
 
@@ -313,6 +314,29 @@ def _round_board(rows: list[dict], mine: set[str]) -> dict | None:
             "avg_position": round(sum(positions) / len(positions), 1) if positions else None, "sentiment": dict(feeling)}
 
 
+def _own_names(brand: dict | None) -> set[str]:
+    return {brand_scope.key(n) for n in ((brand or {}).get("name"), *((brand or {}).get("aliases") or [])) if n}
+
+
+def without_you(runs: list[dict], panel: list[dict], brand: dict | None, snapshot: str) -> dict[str, dict]:
+    """Per buying question of one round: the answers that name a rival and not the brand, with the tools they came from
+    and the rivals named most. A question without such an answer is left out."""
+    types, mine = {p["prompt_id"]: p.get("type") for p in panel}, _own_names(brand)
+    found: dict[str, dict[str, Any]] = {}
+    for row in runs:
+        if row["snapshot"] != snapshot or types.get(row["prompt_id"]) not in BUYING:
+            continue
+        rivals_here = [n for n in named_rivals(row.get("competitors")) if brand_scope.key(n) not in mine]
+        if not rivals_here or _truthy(row.get("mentioned")) or _truthy(row.get("recommended")):
+            continue
+        entry = found.setdefault(row["prompt_id"], {"answers": 0, "tools": set(), "rivals": Counter()})
+        entry["answers"] += 1
+        entry["tools"].add(row["platform"])
+        entry["rivals"].update(rivals_here)
+    return {key: {"answers": e["answers"], "tools": sorted(e["tools"]), "rivals": [n for n, _c in e["rivals"].most_common(3)]}
+            for key, e in found.items()}
+
+
 def _place(board: dict) -> int:
     """Your place among everyone the answers name. Level with a rival counts as ahead of it."""
     return 1 + sum(1 for _name, count in board["rivals"].values() if count > board["you"])
@@ -328,8 +352,12 @@ def rivals(runs: list[dict], panel: list[dict], brand: dict | None, order: list[
     if not order:
         return None
     types = {p["prompt_id"]: p.get("type") for p in panel}
-    buying = [[r for r in runs if r["snapshot"] == label and types.get(r["prompt_id"]) in BUYING] for label in order[-2:]]
-    mine = {brand_scope.key(n) for n in ((brand or {}).get("name"), *((brand or {}).get("aliases") or [])) if n}
+    by_round: dict[str, list[dict]] = {label: [] for label in order}
+    for row in runs:
+        if row["snapshot"] in by_round and types.get(row["prompt_id"]) in BUYING:
+            by_round[row["snapshot"]].append(row)
+    buying = [by_round[label] for label in order[-2:]]
+    mine = _own_names(brand)
     now = _round_board(buying[-1], mine)
     if not now:
         return None
@@ -349,10 +377,16 @@ def rivals(runs: list[dict], panel: list[dict], brand: dict | None, order: list[
            "you": True, "rank": place, **moved(lambda b: b["you"])}
     board = sorted([you, *board], key=lambda b: b["rank"])
     leader = next((b for b in board if not b["you"]), None)
+    trend = []  # the share of you and of the rivals named most, for a line per brand
+    for label in order:
+        then = _round_board(by_round[label], mine)
+        trend.append({"round": label, "you": round(then["you"] / then["answers"], 4) if then else None,
+                      "rivals": {name: round(then["rivals"].get(key, [name, 0])[1] / then["answers"], 4)
+                                 for key, (name, _count) in ranked[:TREND_RIVALS]} if then else {}})
     note = (f"{leader['name']} is named in more buying answers than you." if leader and leader["answers"] > now["you"]
             else "You are named in more buying answers than any rival." if leader else
             "No rival was named in these answers, so there is nothing to compare.")
     return {"round": order[-1], "answers": total, "brands": board, "avg_position": now["avg_position"],
-            "sentiment": now["sentiment"], "previous_round": order[-2] if before else None, "note": note,
+            "sentiment": now["sentiment"], "previous_round": order[-2] if before else None, "note": note, "trend": trend,
             "place": {"rank": place, "of": len(ranked) + 1, "before": _place(before) if before else None,
                       "now": _place(again) if again else None}}

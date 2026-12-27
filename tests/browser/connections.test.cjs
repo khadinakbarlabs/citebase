@@ -68,7 +68,7 @@ test('Gmail: connected, not set up and unavailable', () => {
   assert.equal(status.gmail({error: 'Gmail is unavailable.'}).tone, 'action');
 });
 
-test('Pasted data: saved shows the last saved date, missing shows how to add it', () => {
+test('A file: saved shows the last saved date, missing shows how to add it', () => {
   const saved = status.saved('bots', {date: '2026-11-20', period: {from: '2026-11-13', to: '2026-11-19'}});
   assert.equal(saved.tone, 'good');
   assert.equal(saved.label, 'Saved');
@@ -76,11 +76,12 @@ test('Pasted data: saved shows the last saved date, missing shows how to add it'
   const missing = status.saved('traffic', null);
   assert.equal(missing.tone, 'off');
   assert.equal(missing.label, 'Not set up');
-  assert.match(missing.detail, /paste/i);
+  assert.match(missing.detail, /Choose a file/);
+  assert.doesNotMatch(missing.detail + saved.detail, /paste|chat/i);
   assert.match(status.saved('bots', null).detail, /access log/);
 });
 
-test('Pasted data without a saved date says what it covers, never repeats the badge', () => {
+test('A file without a saved date says what it covers, never repeats the badge', () => {
   assert.equal(status.saved('traffic', {ai_visits: 10, by_month: [{month: '2026-09'}, {month: '2027-02'}]}).sync, 'Covers Sep 2026 to Feb 2027');
   assert.equal(status.saved('traffic', {date: '2026-11-02', by_month: [{month: '2026-10'}]}).sync, 'Last saved Nov 2, 2026 · covers Oct 2026');
   assert.equal(status.saved('bots', {bots: []}).sync, '');

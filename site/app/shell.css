@@ -130,7 +130,7 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
   body.is-in .side-nav-slot .nav-sec:first-child, body:not(.in-project) #crumbs .nav-sec:first-child { display: none; }
   .side .nav-btn { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 44px; padding: 6px 2px; font-size: var(--fs-micro); text-align: center; }
   .side .nav-btn .ic { width: 18px; height: 18px; }
-  .side .nav-btn .nav-l { max-width: 100%; }
+  .side .nav-btn .nav-l { max-width: 100%; white-space: normal; line-height: 1.2; }
   .side .nav-btn { position: relative; }
   .side .nav-btn .nav-cnt { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; padding: 0 4px; background: var(--solid); color: var(--on-solid); font-size: var(--fs-micro); }
   body.is-in .side-foot { align-items: center; padding: 8px 0 0; }
@@ -159,26 +159,17 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
   body.is-in .who { margin-left: auto; }
   body.is-in .brand > span:not(.brand-mark) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   body.is-in .brand { padding: 0; }
-  .side-project { flex: 0 1 auto; min-width: 0; }
-  .proj-sw-main { padding: 4px 6px 4px 5px; gap: 7px; }
-  .proj-sw .ps-s { display: none; }
+  .side-project { flex: none; }
+  .proj-sw-main { min-height: 36px; padding: 4px 8px; gap: 8px; }
+  /* The name stands once, in the page head; here its mark opens the list of projects. */
+  .proj-sw .ps-t { display: none; }
   .jr-badge.sw { width: 22px; height: 22px; border-radius: var(--r-xs); }
   .account-menu { flex: none; }
   .account-trigger { padding: 2px; }
   .account-trigger .ps-t { display: none; }
   .account-list { max-width: calc(100vw - 32px); }
-  /* The project Tools menu sits at the left edge here, so it opens from the left and stays inside the screen. */
-  /* The menu spans the button row, so it stays on screen wherever the Tools button wraps to. */
-  .project-commands { position: relative; }
-  .project-tools { position: static; }
-  .project-tool-list { left: 0; right: 0; top: calc(100% + 6px); max-width: none; }
   .project-tool-list button { min-height: 40px; }
   body.in-project .who .pill { display: none; }
-  /* Sample mode on a very narrow phone: the "Use my data" link would crowd the buttons, so the project name gets its own row. */
-  @media (max-width: 420px) {
-    body.is-in .side:has(.who > .btn.link) { flex-wrap: wrap; }
-    body.is-in .side:has(.who > .btn.link) .side-project { order: 9; flex: 1 1 100%; }
-  }
 
   body.is-in .bottombar-slot { display: block; }
   body.is-in main { padding-bottom: calc(var(--bottom-h) + 46px); }

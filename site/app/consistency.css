@@ -7,13 +7,13 @@
 :where(#main) h3 { font-size: var(--fs-lg); }
 :where(#main) h4 { font-size: var(--fs-lg); }
 body :is(.project-identity h1, .head h1, .portfolio-head h1) { font-size: var(--fs-3xl); line-height: 1.2; letter-spacing: -.02em; font-weight: 600; }
-body :is(.home-title, .focus-head h2, .setup-work > h2, .head h2, .audit-heading h2, .snapshot-heading h2, .cn-title) {
+body :is(.setup-work > h2, .head h2, .audit-heading h2, .cn-title) {
   font: 600 var(--fs-2xl)/1.3 var(--sans); letter-spacing: -.02em; }
-body :is(.setup-card h3, .focus-feature h3, .c4-fix-head h4, .pc-name h3, .audit-score h3, .audit-findings-head h3, .c4-empty-over h3) {
+body :is(.setup-card h3, .pc-name h3, .audit-score h3, .audit-findings-head h3, .c4-empty-over h3) {
   font: 600 var(--fs-xl)/1.3 var(--sans); letter-spacing: -.01em; }
-body :is(.card h3, .home-queue h2, .report-tile h2, .home-next h2, .home-rivals h2, .home-week h2, .fv-suggest h2, .fv-ib-name h2, .cn-group-head h2, .record-list h4, .sched-main h3) {
+body :is(.card h3, .report-tile h2, .fv-suggest h2, .fv-ib-name h2, .cn-group-head h2, .record-list h4, .sched-main h3) {
   font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.01em; line-height: 1.35; }
-body :is(.home-score-top h3, .focus-queue-box h3, .cn-head h3, .c4-site-main h4, .sr-card h4) { font-size: var(--fs-md); font-weight: 600; letter-spacing: 0; }
+body :is(.cn-head h3, .c4-site-main h4, .sr-card h4) { font-size: var(--fs-md); font-weight: 600; letter-spacing: 0; }
 
 /* ---------- buttons: one normal size; "small" is the normal size, "tiny" and "big" are the only others ---------- */
 body .btn:not(.tiny):not(.icon):not(.link):not(.big) { font-size: var(--fs-sm); padding: 6px 12px; border-radius: var(--r-sm); }
@@ -21,19 +21,18 @@ body .btn.tiny { min-height: var(--h-sm); font-size: var(--fs-xs); border-radius
 body .btn.big { min-height: var(--h-lg); font-size: var(--fs-md); border-radius: var(--r-sm); }
 body .setup-steps .btn { border-radius: var(--r-sm); }
 body .portfolio-view button { font-size: var(--fs-sm); }
-body .focus-primary { min-height: var(--h-lg); padding: 9px 18px; border-radius: var(--r-sm); font-size: var(--fs-md); font-weight: 500; }
 
 /* ---------- pills: filters, tabs and chips share one shape ---------- */
-body :is(.chip-btn, .c4-tab, .fv-pill, .sumbar-chip, .plan-tab) {
+body :is(.chip-btn, .fv-pill, .sumbar-chip) {
   min-height: var(--h-pill); padding: 0 12px; border-radius: var(--r-pill); font: 500 var(--fs-sm)/1.3 var(--sans); }
 
 /* ---------- form fields: toolbar fields match buttons; fields inside forms are taller ---------- */
-body :is(.pickers select, .sr-tools select, .sr-tools input[type="search"], .portfolio-search input, .portfolio-sort select, .audit-finding-tools select, .focus-picker select, select.switch) {
+body :is(.sr-tools select, .sr-tools input[type="search"], .portfolio-search input, .portfolio-sort select, .audit-finding-tools select, select.switch) {
   font-size: var(--fs-sm); font-weight: 500; border-radius: var(--r-sm); background-color: var(--card); border-color: var(--line-2); }
-body :is(.field input, .field select, .field textarea, .form > textarea, .cx-add input, .assistant-picker select,
+body :is(.field input, .field select, .field textarea, .form > textarea, .assistant-picker select,
   .setup-card input:not([type="checkbox"]):not([type="radio"]), .setup-card select, .setup-card textarea) {
   font-size: var(--fs-md); border-radius: var(--r-sm); border-color: var(--line-2); }
-body :is(.field input, .field select, .cx-add input, .assistant-picker select, .setup-card input:not([type="checkbox"]):not([type="radio"]), .setup-card select) { min-height: var(--h-lg); }
+body :is(.field input, .field select, .assistant-picker select, .setup-card input:not([type="checkbox"]):not([type="radio"]), .setup-card select) { min-height: var(--h-lg); }
 body .task-text { font-size: var(--fs-sm); }
 
 /* Drop-downs: one box in every browser. Safari draws its own, 22px high, and ignores our height and padding, so that look
@@ -53,27 +52,25 @@ body .task-text { font-size: var(--fs-sm); }
 }
 
 /* ---------- small print: one caption size, one micro size ---------- */
-body :is(.plan-source, .plan-actions small, .focus-page) { font-size: var(--fs-xs); }
 body .cn-signin { font-size: var(--fs-micro); }
 
 @media (min-width: 769px) {
   body .btn:not(.tiny):not(.icon):not(.link):not(.big) { min-height: var(--h-md); }
   body .setup-steps .btn { min-height: var(--h-md); }
-  body :is(.pickers select, .sr-tools select, .sr-tools input[type="search"], .portfolio-search input, .portfolio-sort select, .audit-finding-tools select, .focus-picker select, select.switch, .search, .audit-finding-tools .btn) {
+  body :is(.sr-tools select, .sr-tools input[type="search"], .portfolio-search input, .portfolio-sort select, .audit-finding-tools select, select.switch, .search, .audit-finding-tools .btn) {
     min-height: 40px; height: 40px; padding-block: 0; }
   body .cn-card { padding: var(--pad-card-sm); }
 }
 
 /* ---------- cards: two paddings, one corner ---------- */
-body :is(.pc, .home-score, .c4-hero, .audit-summary, .setup-card) { padding: var(--pad-card); border-radius: var(--r); }
-body :is(.alert-row, .home-worked, .cx-tile, .cx-stat, .stat) { padding: var(--pad-card-sm); border-radius: var(--r); }
-body .plan-item { padding: 14px 16px 14px 18px; border-radius: var(--r); }
+body :is(.pc, .c4-hero, .audit-summary, .setup-card) { padding: var(--pad-card); border-radius: var(--r); }
+body .stat { padding: var(--pad-card-sm); border-radius: var(--r); }
 
 @media (max-width: 768px) {
   :root { --pad-card: 16px; --pad-card-sm: 12px 14px; }
   body :is(.project-identity h1, .head h1, .portfolio-head h1) { font-size: var(--fs-2xl); }
-  body :is(.home-title, .focus-head h2, .setup-work > h2, .head h2, .audit-heading h2, .snapshot-heading h2, .cn-title) { font-size: var(--fs-xl); }
-  body :is(.chip-btn, .c4-tab, .fv-pill, .sumbar-chip, .plan-tab) { min-height: 40px; }
+  body :is(.setup-work > h2, .head h2, .audit-heading h2, .cn-title) { font-size: var(--fs-xl); }
+  body :is(.chip-btn, .fv-pill, .sumbar-chip) { min-height: 40px; }
 }
 
 /* ---------- tiles in a row: buttons sit on one line however long the text above is ---------- */
@@ -99,14 +96,12 @@ body :is(.connection-card, .assistant-picker) { padding: var(--pad-card); box-sh
 /* Compact cards share one padding at every width. */
 body :is(.cn-card, .c6-card) { padding: var(--pad-card-sm); }
 /* Card titles are one size; the smaller size is kept for rows inside a card. */
-body :is(.home-score-top h3, .focus-queue-box h3, .hq-group-head h3) { font-size: var(--fs-lg); letter-spacing: -.01em; }
 /* One help button size, one segmented-control weight, one status-pill corner. */
-body .home-help { width: 24px; height: 24px; }
-body .hq-toggle { width: var(--h-sm); height: var(--h-sm); }
+
 body .seg button { font-size: var(--fs-sm); font-weight: 500; }
 body :is(.tag, .gr-tag) { border-radius: var(--r-pill); }
 /* Tables: one header weight, one cell size. */
-body :is(.board, .gr-table) th { font-weight: 500; }
+body .gr-table th { font-weight: 500; }
 body .gr-table td { font-size: var(--fs-sm); }
 /* No text below the caption size. */
 body .flat { font-size: var(--fs-xs); }
@@ -119,20 +114,19 @@ body .legend i.m-mixed { background: var(--warn); }
 body .legend i.m-negative { background: var(--bad); }
 
 /* Plain fold lines ("Details", "Connect steps", "About this plan"): one quiet arrow in place of the browser's triangle. */
-body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .plan-more, .setup-more, .work-row > .work-details) > summary { list-style: none; cursor: pointer; }
-body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .plan-more, .setup-more, .work-row > .work-details) > summary::-webkit-details-marker { display: none; }
-body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .plan-more, .setup-more, .work-row > .work-details) > summary::before {
+body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-row > .work-details) > summary { list-style: none; cursor: pointer; }
+body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-row > .work-details) > summary::-webkit-details-marker { display: none; }
+body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-row > .work-details) > summary::before {
   content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 9px 2px 2px; border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor; opacity: .7; transform: rotate(-45deg); transition: transform .15s; }
-body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .plan-more, .setup-more, .work-row > .work-details)[open] > summary::before { transform: rotate(45deg); }
+body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-row > .work-details)[open] > summary::before { transform: rotate(45deg); }
 
 /* One help button size, one segmented-control weight, one status-pill corner. */
-body .home-help { width: 24px; height: 24px; }
-body .hq-toggle { width: var(--h-sm); height: var(--h-sm); }
+
 body .seg button { font-size: var(--fs-sm); font-weight: 500; }
 body :is(.tag, .gr-tag) { border-radius: var(--r-pill); }
 /* Tables: one header weight, one cell size. */
-body :is(.board, .gr-table) th { font-weight: 500; }
+body .gr-table th { font-weight: 500; }
 body .gr-table td { font-size: var(--fs-sm); }
 /* No text below the caption size. */
 body .flat { font-size: var(--fs-xs); }
@@ -155,18 +149,9 @@ body details:not(.audit-finding, .c4-fold-card, .work-details, .project-planning
 body details[open]:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class], [aria-label])::before { transform: rotate(45deg); }
 
 /* One help button: the quiet outline "?" used on every other page. */
-body .home-help { border: 0; background: transparent; color: var(--muted); }
 
 /* Number tiles: one surface. State is carried by the number, not by a tinted tile. */
 body :is(.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
-
-/* One filled button per page: the header's "Run AI check" is filled only where it is the page's main action. On Home a big fall
-   comes first, so its button is the filled one. */
-#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check,
-#main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check {
-  background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
-#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check:hover,
-#main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check:hover { background: var(--card-2); color: var(--ink); }
 
 /* Phones: a site finding's title gets the wide column (it was landing in the 19px dot column). */
 @media (max-width: 580px) {
@@ -179,7 +164,7 @@ body :is(.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--l
 }
 
 /* Home: a score card with no bars lets its trend fill down to the card's foot, so no card ends in blank space. */
-@media (min-width: 901px) { body .home-score:not(.has-engines) .home-spark { max-height: none; } }
+
 /* Search and backlink number tiles use the same white tile as the rest. */
 body .rank-bucket { background: var(--card); border-radius: var(--r); }
 /* Connections: the empty ring said nothing; a dot shows only when there is a state to show. */
@@ -192,12 +177,10 @@ body .cb-setup h2 { font: 600 var(--fs-md)/1.3 var(--sans); letter-spacing: -.01
 body .cb-setup-hide { font-size: var(--fs-xs); font-weight: 500; }
 /* Count and bar share one line. */
 body .cb-setup > .cb-setup-count { grid-column: 1; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-body .cb-setup-count b { font: 600 var(--fs-xs)/1 var(--sans); color: var(--ink); }
 body .cb-setup > .cb-setup-bar { grid-column: 2; height: 4px; border-radius: var(--r-pill); }
 body .cb-setup-bar i { background: var(--brand); border-radius: var(--r-pill); }
 body .cb-setup-next { margin-top: 2px; font-size: var(--fs-xs); color: var(--muted); }
-body .cb-setup-next b { margin-top: 1px; font: 600 var(--fs-md)/1.35 var(--sans); color: var(--ink); }
-body .cb-setup.is-side .cb-setup-go { min-height: var(--h-sm); padding-block: 0; font-size: var(--fs-sm); }
+
 /* The fold: our own small arrow, no browser triangle. */
 body .cb-setup-more > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); padding: 0; font: 500 var(--fs-xs)/1.4 var(--sans); color: var(--muted); }
 body .cb-setup-more > summary::-webkit-details-marker { display: none; }

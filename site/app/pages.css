@@ -12,10 +12,10 @@
 .c4-pill.mute { background: var(--card-2); color: var(--muted); }
 .c4-pill.sample { background: var(--card); color: var(--muted); border: 1px dashed var(--line-2); }
 .c4-pill.record-state::before { content: none; }
-.c4-k { margin: 0 0 6px; font: 600 var(--fs-xs)/1.3 var(--sans); color: var(--muted); }
+
 .c4-small { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .c4-h { margin: 18px 0 8px; font: 600 var(--fs-sm)/1.3 var(--sans); color: var(--ink); }
-.c4-chg { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+
 .c4-pair { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: start; }
 .c4-pair > .card { margin-bottom: 0; }
 .c4-pair[hidden] { display: none; }
@@ -31,62 +31,19 @@
 /* exactly one "Run AI check": a page that shows its own hides the one in the page head */
 .project-page[data-own-run] .project-commands > .start-check { display: none; }
 
-/* ---------- AI answers: lead card ---------- */
-.c4-hero-grid { display: grid; grid-template-columns: minmax(200px, .8fr) minmax(0, 1.6fr); gap: 28px; align-items: center; }
-.c4-score-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
-.c4-big { font: 600 56px/1 var(--display); letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.c4-range, .c4-yard { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--muted); }
-.c4-why { margin: 4px 0 0; max-width: 32ch; font-size: var(--fs-xs); color: var(--muted); }
-.c4-yard { color: var(--ink-2); }
-.c4-big.is-words { font-size: 32px; letter-spacing: -.01em; }
 .c4-mode { margin-top: 8px; }
-.c4-lead-note { margin: 8px 0 0; max-width: 44ch; font-size: var(--fs-sm); color: var(--ink-2); }
-.c4-bars { display: grid; gap: 2px; }
-.c4-bar { display: grid; grid-template-columns: minmax(120px, 170px) minmax(40px, 1fr) auto; align-items: center; gap: 12px; width: 100%;
-  padding: 7px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
-  transition: background var(--fast); }
-.c4-bar:hover { background: var(--card-2); }
-.c4-bar[aria-pressed="true"] { background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-soft-2); }
-.c4-bar-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-md); font-weight: 500; }
-.c4-bar-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.c4-bar-track { display: block; height: 8px; border-radius: 4px; background: var(--fill-2); overflow: hidden; }
-.c4-bar-fill { display: block; height: 100%; border-radius: 4px; background: var(--solid); }
-.c4-bar-val { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; min-width: 96px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.c4-bar-val b { font-weight: 600; }
 
-/* ---------- AI answers: You vs rivals ---------- */
-.c4-place { margin: 0 0 12px; font-size: var(--fs-md); color: var(--ink-2); }
-.c4-place b { color: var(--ink); font-weight: 600; }
-.c4-name { display: inline-flex; align-items: center; gap: 9px; }
-.c4-board .board-share { min-width: 7rem; }
-.c4-board .board th, .c4-board .board td { padding-inline: .4rem; }
-.c4-board .board-rank { width: 2.4rem; }
 
-/* ---------- AI answers: latest answers list ---------- */
-.c4-latest .ans-controls { margin-bottom: 8px; }
-.c4-ans-list { list-style: none; margin: 0; padding: 0; }
-.c4-ans-list li { border-top: 1px solid var(--line); }
-.c4-ans-list li:first-child { border-top: 0; }
-.c4-ans-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; border: 0; border-radius: var(--r-sm); background: none;
-  color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background var(--fast); }
-.c4-ans-row:hover { background: var(--card-2); }
-.c4-ans-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.c4-ans-q { font-size: var(--fs-md); font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.c4-ans-sub { font-size: var(--fs-sm); color: var(--muted); }
-.c4-chev { color: var(--faint); }
-.c4-ans-more { margin-top: 10px; }
-.c4-ans-note { margin-top: 10px; }
 /* one-tap folds (less text, more visuals): a quiet summary line that opens the longer note */
-.proof-why, .c4-fold { margin-top: 4px; }
-.proof-why > summary, .c4-ans-note > summary, .c4-fold > summary { display: inline-flex; align-items: center; min-height: 28px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); cursor: pointer; }
-.proof-why > summary:hover, .c4-ans-note > summary:hover, .c4-fold > summary:hover { color: var(--ink); }
+.c4-fold { margin-top: 4px; }
+.c4-fold > summary { display: inline-flex; align-items: center; min-height: 28px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); cursor: pointer; }
+.c4-fold > summary:hover { color: var(--ink); }
 .c4-fold-card { margin-bottom: 16px; }
 .c4-fold-card > summary { display: flex; align-items: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); font: 600 var(--fs-md)/1.3 var(--sans); color: var(--ink); cursor: pointer; }
 .c4-fold-card > summary:hover { background: var(--card-2); }
 .c4-fold-card[open] > summary { margin-bottom: 8px; }
 .c4-fold-card > .card { margin-bottom: 0; }
 .c4-site-sub:empty { display: none; }
-.c4-ans-note > .note { margin: 4px 0 0; }
 
 /* ---------- side panel ---------- */
 dialog.dlg.side-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(480px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
@@ -126,20 +83,6 @@ dialog.dlg.side-panel[open] { display: flex; flex-direction: column; animation: 
 .c4-empty-over p { margin: 0; font-size: var(--fs-md); color: var(--ink-2); }
 .c4-empty-over .c4-small { color: var(--muted); font-size: var(--fs-sm); }
 .c4-empty-over .btn { margin-top: 4px; }
-
-/* ---------- Site fixes / to-dos ---------- */
-.c4-who { margin-bottom: 4px; }
-.c4-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
-.c4-tab { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: var(--r-pill);
-  background: var(--card); color: var(--ink-2); font: 500 var(--fs-sm)/1.3 var(--sans); cursor: pointer; transition: background var(--fast), border-color var(--fast); }
-.c4-tab:hover { background: var(--card-2); }
-.c4-tab b { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
-.c4-tab[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.c4-tab[aria-pressed="true"] b { color: inherit; }
-.c4-who-note { margin: 8px 0 0; font-size: var(--fs-sm); }
-.c4-fix-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.c4-fix-head > :first-child { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.c4-fix-hint { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
 /* ---------- Outreach ---------- */
 .c4-pipe-host { margin-bottom: 16px; }
@@ -196,16 +139,11 @@ div.c4-email-body p { margin: 0 0 8px; }
 
 /* ---------- narrow screens ---------- */
 @media (max-width: 920px) {
-  .c4-pair, .c4-hero-grid { grid-template-columns: minmax(0, 1fr); }
-  .c4-hero-grid { gap: 18px; }
+  .c4-pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   dialog.dlg.side-panel { width: 100vw; border-left: 0; }
   .c4-hero { padding: 18px 16px; }
-  .c4-big { font-size: 44px; }
-  .c4-bar { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
-  .c4-bar-track { grid-column: 1 / -1; grid-row: 2; }
-  .c4-bar-val { min-width: 0; }
   .c4-pipe { grid-template-columns: minmax(0, 1fr); }
   .c4-pipe-s { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 11px 14px; border-left: 0; border-top: 1px solid var(--line); }
   .c4-pipe-s:first-child { border-top: 0; }
@@ -219,25 +157,18 @@ div.c4-email-body p { margin: 0 0 8px; }
   .c4-site-top > .c4-pill + .btn { margin-left: 0; }
   .c4-mini li { flex-wrap: wrap; }
   .c4-gsc-empty { min-height: 300px; }
-  .proof-why > summary, .c4-ans-note > summary, .c4-fold > summary, .c4-site .work-details > summary { min-height: 40px; }
-  .c4-board .board-share { min-width: 0; }
-  .c4-board .board-val { width: auto; }
+  .c4-fold > summary, .c4-site .work-details > summary { min-height: 40px; }
 }
-@media (max-width: 360px) {
-  .c4-board .c4-name { flex-wrap: wrap; }
-  .c4-board .c4-name > :first-child { display: none; }
-  .c4-board .you-tag { margin-left: 0; }
-}
+
 @media (prefers-reduced-motion: reduce) {
   dialog.dlg.side-panel[open] { animation: none; }
-  .c4-bar, .c4-ans-row, .c4-pipe-s, .c4-tab { transition: none; }
+  .c4-pipe-s { transition: none; }
 }
 
 /* The page area takes focus after a page change so keyboard and screen-reader users land in it; it is not a control, so no ring. */
 .tabbody:focus-visible{outline:none}
-.c4-ans-more[aria-disabled="true"] { opacity: .55; cursor: progress; }
+
 /* B-05, D-07: the plan title no longer sits on top of its sub-line. */
-.seo-plan > h3 + .small-note { margin-top: .4rem; }
 
 .c4-site .work-details > summary { display: flex; align-items: center; min-height: 28px; font-size: var(--fs-sm); }
 
@@ -245,23 +176,6 @@ div.c4-email-body p { margin: 0 0 8px; }
 .card .scroll { position: relative; }
 
 /* ---------- v2: less text, more visuals (AI answers, Questions, Competitors, Outreach, Site fixes) ---------- */
-/* AI answers: your place as the big number */
-.c4-place { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 12px; }
-.c4-rank-big { font: 600 var(--fs-3xl)/1 var(--display); letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.c4-rank-chg { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--r-pill); font: 600 var(--fs-sm)/1.5 var(--sans); background: var(--card-2); color: var(--muted); }
-.c4-rank-chg.up { background: var(--good-soft); color: var(--good); }
-.c4-rank-chg.down { background: var(--bad-soft); color: var(--bad); }
-/* Position as five dots with a big dot at your average place */
-.pos-scale { position: relative; display: block; width: 100%; max-width: 160px; height: 14px; margin-top: 8px; }
-.pos-scale::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: var(--line); }
-.pos-dot { position: absolute; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2, var(--line)); transform: translateX(-50%); }
-.pos-dot:nth-child(1) { left: 0; } .pos-dot:nth-child(2) { left: 25%; } .pos-dot:nth-child(3) { left: 50%; } .pos-dot:nth-child(4) { left: 75%; } .pos-dot:nth-child(5) { left: 100%; }
-.pos-mark { position: absolute; top: 1px; left: calc(var(--at, 0) * 1%); width: 12px; height: 12px; border-radius: 50%; background: var(--solid); transform: translateX(-50%); box-shadow: 0 0 0 3px var(--brand-soft); }
-/* changes list: one collapsed row */
-.proof-all > summary { display: inline-flex; align-items: center; min-height: 36px; font-size: var(--fs-md); font-weight: 600; color: var(--ink-2); cursor: pointer; }
-.proof-all[open] > ol { margin-top: 8px; }
-.proof-list { border-top: 0; margin-top: 8px; padding-top: 0; }
-
 /* Questions: squares, By AI toggle, stacked bar */
 .stack { display: flex; height: 8px; margin-top: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill-2); gap: 2px; }
 .stack > i { display: block; flex: 0 0 calc(var(--w, 0) * 1%); height: 100%; }
@@ -270,8 +184,6 @@ div.c4-email-body p { margin: 0 0 8px; }
 .cell.sq { display: inline-flex; gap: 3px; min-width: 0; padding: 4px 6px; background: none; }
 .sq-box { display: block; width: 10px; height: 10px; border-radius: var(--r-xs); border: 1.5px solid var(--line-2, var(--line)); background: none; }
 .sq-box.on { background: var(--solid); border-color: var(--solid); }
-.q-byai-off tr > :nth-child(n+3):nth-last-child(n+2) { display: none; }
-.q-byai[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); }
 
 /* Outreach: connected step bar, kebab, info dot, empty line */
 .c4-pipe-s { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 10px 14px; min-height: 44px; }
@@ -332,11 +244,6 @@ div.c4-email-body p { margin: 0 0 8px; }
 .c4-fold-row > .c4-fold-card > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--fast); }
 .c4-fold-row > .c4-fold-card[open] > summary::after { transform: rotate(45deg); }
 @media (max-width: 720px) { .c4-fold-row { grid-template-columns: minmax(0, 1fr); } }
-
-/* To-do plan: the questions folded into one card are plain rows, not cards inside a card. */
-.plan-group .plan-item { margin: 0; padding: 10px 0; border: 0; border-top: 1px solid var(--grid); border-radius: 0; background: none; }
-.plan-group .plan-item::before, .plan-group .plan-item .plan-priority { display: none; }
-.plan-group .plan-item h4 { margin: 0 0 .2rem; font-size: var(--fs-md); font-weight: 500; }
 
 /* The review-and-send window: one main button, the rest quiet. */
 dialog.dlg.send-dlg { padding: 20px; overflow-wrap: anywhere; }

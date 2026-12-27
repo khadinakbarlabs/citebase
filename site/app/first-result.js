@@ -94,7 +94,7 @@
     var h = CB.h, title = h('h2', { class: 'fr-title', id: 'fr-title', tabindex: '-1' }, m.headline[0],
       m.headline[1] ? h('em', { text: m.headline[1] }) : null, m.headline[2]);
     function done() { el.remove(); if (opts.onDone) opts.onDone(); }
-    var go = h('button', { type: 'button', class: 'btn big fr-go', onclick: done }, h('span', { text: 'Go to my dashboard' }), CB.icon('arrow'));
+    var go = h('button', { type: 'button', class: 'btn big ghost fr-go', onclick: done }, h('span', { text: 'Go to my dashboard' }), CB.icon('arrow'));
     var close = h('button', { type: 'button', class: 'fr-x', 'aria-label': 'Dismiss your first result', onclick: done }, CB.icon('x'));
     var el = h('section', { class: 'fr' + (opts.practice ? ' is-practice' : ''), 'aria-labelledby': 'fr-title' }, m.value > 0 ? confetti() : null,
       opts.actions ? null : close,

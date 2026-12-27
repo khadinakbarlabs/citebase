@@ -12,6 +12,15 @@ def fits_viewport(page):
     ), f"Horizontal overflow on {page.url}"
 
 
+def press_ai_check(page):
+    """Starts an AI check from the head of a project. On a phone the head is one line and holds it in the tools menu."""
+    tools = page.locator(".project-tool-trigger")
+    expect(tools).to_be_visible()
+    if page.viewport_size["width"] <= 600:
+        tools.click()
+    page.get_by_role("button", name="Run AI check", exact=True).first.click()
+
+
 def check_public_journey(page, base):
     page.goto(base)
     tour_link = page.get_by_role("link", name="Try the sample tour")
@@ -26,7 +35,8 @@ def check_public_journey(page, base):
         expect(page.locator("#main .tour-target")).to_have_count(1)
         if step == 1:
             # The visitor's own click on the highlighted control completes the step.
-            page.get_by_role("button", name="What is site health?").click()
+            page.locator("#main .tour-target").click()
+            expect(page).to_have_url(re.compile("/p/acme-payroll/home$"))  # the tour stays on this page
         else:
             if step == 2:
                 # A reload keeps the step; Back and Skip move between unfinished steps.
@@ -44,11 +54,10 @@ def check_public_journey(page, base):
         else:
             # Sample dates follow today: the sample's next check is tomorrow, and it repeats on that weekday.
             tomorrow = datetime.date.today() + datetime.timedelta(days=1)
-            # The page leads with one glance line (state, rule, next date, checks left); the full facts sit under Details.
+            # The page leads with one glance line (state, rule, next date, checks left); the full facts sit under Details, which the tour opened.
             glance = page.locator(".sched-glance")
             expect(glance).to_contain_text(f"Every {tomorrow.strftime('%A')} at 09:00")
             expect(glance).to_contain_text(tomorrow.strftime("%b ") + str(tomorrow.day))
-            page.get_by_text("Details", exact=True).click()
             expect(page.get_by_text(f"Every {tomorrow.strftime('%A')} at 09:00 · UTC", exact=True).first).to_be_visible()
             expect(page.get_by_text(re.compile(tomorrow.strftime("%b ") + str(tomorrow.day) + tomorrow.strftime(", %Y"))).first).to_be_visible()
             expect(page.get_by_role("link", name="Manage in Console")).to_have_count(0)
@@ -93,20 +102,20 @@ def check_public_journey(page, base):
     expect(sections.get_by_role("link", name="AI answers")).to_have_attribute("aria-current", "page")
     sections.get_by_role("link", name="Home").press("Enter")
     expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/home")
-    # Home shows each number once: the 3 score cards. The old "Visibility snapshot" tiles and trend are gone.
-    health = page.locator("section.home-score", has=page.get_by_role("heading", name="Site health"))
+    # Home shows each number once: the strip of four. The old "Visibility snapshot" tiles and trend are gone.
+    health = page.locator('[data-tile="site"]')
     # The latest saved site check for the café sample scores 74.
     expect(health).to_contain_text("74")
     expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
     expect(page.get_by_role("heading", name="Visibility snapshot")).to_have_count(0)
     page.locator("summary", has_text="Project tools").press("Enter")
-    page.get_by_role("button", name="Next steps", exact=True).click()
-    steps = page.get_by_role("dialog", name="Next steps")
-    # Next steps lists the café sample's own open to-dos (the menu fix is already done).
-    expect(steps.get_by_text("Pitch timeout.com for its brunch round-up", exact=True)).to_be_visible()
+    # The menu has one way to the work: the To-do page, with the café sample's own open to-dos (the menu fix is done).
+    expect(page.get_by_role("button", name="Next steps", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="To-do list", exact=True).click()
+    expect(page).to_have_url(base + "/app/?demo=1#/p/northwind-cafe/home/todo")
+    steps = page.locator("#main")
+    expect(steps.locator("article[data-record-id]").get_by_text("Pitch timeout.com for its brunch round-up", exact=True)).to_be_visible()
     expect(steps).not_to_contain_text("payroll")
-    steps.press("Escape")
-    expect(steps).to_have_count(0)
 
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(base)
@@ -121,7 +130,7 @@ def check_public_journey(page, base):
     expect(selected).to_be_focused()
     expect(page.locator("article[data-record-id]").get_by_text("Fix the slow image on the home page", exact=True)).to_be_visible()
     fits_viewport(page)
-    page.get_by_role("button", name="Run AI check", exact=True).click()
+    press_ai_check(page)
     expect(page.get_by_text("Sign in with Apify to save your own project or run a check.")).to_be_visible()
     expect(page.get_by_role("button", name="Start the AI check")).to_have_count(0)
 
@@ -154,10 +163,13 @@ def check_public_journey(page, base):
     sections.get_by_role("link", name="Home").click()
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()
     expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/home/todo")
-    focus = page.get_by_role("region", name="What to do next")
-    focus.get_by_label("Filter by priority").select_option("opportunity")
+    # A site problem opens at that problem, and the finding it came from keeps its own address.
+    problem = page.locator('article[data-idea="Image alt text"]')
+    problem.get_by_role("link", name="See the problem").click()
+    expect(page).to_have_url(base + "/app/?demo=1#/p/acme-payroll/site?problem=Image%20alt%20text")
+    expect(page.locator("#main").get_by_text("Some pictures have no description").first).to_be_in_viewport()
     finding_href = "#/p/acme-payroll/answers/evidence?record=sample%2Fsite%2FUnique%20title%20tags"
-    focus.locator(f'a[href="{finding_href}"]').click()
+    page.goto(base + "/app/?demo=1" + finding_href)
     expect(page).to_have_url(base + "/app/?demo=1" + finding_href)
     expect(selected.get_by_role("heading")).to_have_text("Several pages share the same title")
     expect(selected).to_have_attribute("data-record-id", "sample/site/Unique title tags")

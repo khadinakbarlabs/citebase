@@ -112,24 +112,10 @@ test('lists refresh after a save and a failed to-do read is never shown as an em
     assert.deepEqual(used.filter(op => !writes.includes("'" + op + "'")), [], file + ' saves with an operation that does not refresh the lists');
     assert.ok(used.length, file + ' saves through the service');
   }
-  for (const file of ['plan.js', 'work.js']) {
+  for (const file of ['page-todo.js', 'work.js']) {
     assert.equal(/'actions_list'\)\.catch\(\(\) => \(\{actions:\s*\[\]\}\)\)/.test(read(file)), false, file + ' turns a failed to-do read into an empty list');
   }
-  assert.match(read('work.js'), /'your to-dos'\)/);
-  assert.match(read('plan.js'), /CB\.retry\.note\(read && read\.error, 'your saved to-dos'/);
-  assert.match(read('work.js'), /button\('Reopen', \(\) => quickStatus\(project,item,'open',refresh\)\)/);
-});
-
-test('the Questions tile counts the tracked list, like the editor', () => {
-  const app = read('app.js');
-  assert.match(app, /stat\('Questions', String\(trackedCount == null \?/);
-  assert.match(app, /onLoad: counted/);
-  assert.match(read('questions-editor.js'), /opts\.onLoad\(state\)/);
-});
-
-test('the You marker is drawn only when a listed rival has a bar to compare with', () => {
-  const code = read('competitors.js');
-  assert.match(code, /var compared = !!you && rows\.some\(function \(r\) \{ return !!share\[String\(r\.name\)\.toLowerCase\(\)\]; \}\);/);
-  assert.match(code, /compared \? h\('li', \{ class: 'cx-you-head'/);
-  assert.equal(/you \? h\('li', \{ class: 'cx-you-head'/.test(code.replace(/compared \? h/g, '')), false);
+  assert.match(read('page-todo.js'), /what: 'your to-dos'/);
+  assert.match(read('page-todo.js'), /CB\.retry\.note\(data\.saved\.error, 'your to-dos', refresh\)/);
+  assert.match(read('todo-row.js'), /small\('Reopen', set\('open'\)\)/);
 });

@@ -49,7 +49,7 @@
       var todo = CB.siteFindings.todoFor(f.check, list || []), closed = !!todo && (todo.status === 'done' || todo.status === 'skipped');
       if (todo && !closed) { box.replaceChildren(todoLink(project)); return; }
       var again = closed && CB.hasProjectWork && todo.id ? todo : null;
-      var add = h('button', { type: 'button', class: 'btn tiny', text: again ? 'Open the to-do again' : 'Add to my to-dos' });
+      var add = h('button', { type: 'button', class: 'btn tiny', text: again ? 'Open the to-do again' : 'Add to your To-do' });
       add.addEventListener('click', function () {
         if (CB.demo) { CB.toast('Sign in with Apify to save to-dos. The sample is read-only.', { tone: 'info' }); return; }
         add.disabled = true;
@@ -76,19 +76,24 @@
   function advice(f) {
     return [f.fix ? h('p', {}, h('b', { text: 'How to fix it: ' }), f.fix) : null, f.detail ? h('p', { text: f.detail }) : null].filter(Boolean);
   }
+  // The one problem an address asks for: site?problem=<the check's name>.
+  function asked() { return new URLSearchParams(location.hash.split('?')[1] || '').get('problem') || ''; }
+  // It is open, in sight and has the focus. A problem the newest check no longer finds is said to be gone.
+  function showAsked(body, list) {
+    var check = asked(), at = list.findIndex(function (f) { return f.check === check; });
+    if (!check) return;
+    if (at < 0) { body.prepend(h('p', { class: 'record-notice', role: 'status', text: 'Your latest site check no longer finds this problem.' })); return; }
+    requestAnimationFrame(function () {
+      var line = body.querySelectorAll('.audit-finding > summary')[at];
+      if (line && line.isConnected) { line.focus({ preventScroll: true }); line.scrollIntoView({ block: 'center' }); }
+    });
+  }
   function row(project, f, todos) {
-    return h('details', { class: 'audit-finding' + (f.critical ? ' is-critical' : '') },
+    return h('details', { class: 'audit-finding' + (f.critical ? ' is-critical' : ''), open: f.check === asked() || null },
       h('summary', {}, h('span', { class: 'sev-dot ' + (f.first ? 'high' : 'warn') }, h('i', { 'aria-hidden': 'true' }), h('span', { class: 'sr-only', text: f.when })),
         h('strong', {}, f.title, f.money ? h('span', { class: 'audit-money', text: 'Buyer page' }) : null),
         h('small', { text: [f.critical ? 'Fix now' : '', f.where, areaName(f.area)].filter(Boolean).join(' · ') })),
       h('div', { class: 'audit-detail' }, advice(f), pages(f), todoControl(project, f, todos)));
-  }
-  // "Plan fixes": only the problems of this check, never outreach or content ideas.
-  function planFixes(project, list, todos) {
-    CB.flows.dialog('Plan fixes', h('div', {}, h('p', { class: 'muted', text: 'These are the problems this site check found. Add the ones you want to work on to your to-dos.' }),
-      h('ol', { class: 'steplist' }, list.map(function (f) {
-        return h('li', {}, h('div', {}, h('b', { text: f.title }), f.fix ? h('p', { text: f.fix }) : null, h('small', { text: [f.when, f.where, areaName(f.area)].filter(Boolean).join(' · ') })), todoControl(project, f, todos));
-      }))), [{ label: 'Close', ghost: true }], { wide: true });
   }
   function findings(audit, project, todos, stackedBar) {
     var list = CB.siteFindings.list(audit), counts = audit.counts || {}, critical = list.filter(function (f) { return f.critical; }).length;
@@ -107,7 +112,7 @@
     var bar = stackedBar([{ key: 'high', count: first, label: 'to fix first' }, { key: 'warn', count: list.length - first, label: 'to fix soon' }, { key: 'good', count: passed.length || counts.pass || 0, label: 'passed' }], 'sev-stack');
     return h('section', { class: 'audit-findings', 'aria-label': 'Audit findings' },
       h('header', { class: 'audit-findings-head' }, h('div', {}, h('h3', { text: 'Audit findings' }), said, bar),
-        list.length ? h('div', { class: 'audit-finding-tools' }, filter, h('button', { class: 'btn ghost small', type: 'button', text: 'Plan fixes', onclick: function () { planFixes(project, list, todos); } })) : null),
+        list.length ? h('div', { class: 'audit-finding-tools' }, filter) : null),
       box, passed.length ? h('details', { class: 'audit-passed' }, h('summary', { text: 'Passed checks (' + passed.length + ')' }), h('ul', {}, passed.map(function (t) { return h('li', { text: t }); }))) : null);
   }
 
@@ -154,21 +159,24 @@
   // ui: what the page shares with the rest of the dashboard: {ring, arrow, card, stackedBar, refresh}.
   function tab(body, d, project, ui) {
     var brand = d.brand || {}, website = brand.site || (brand.domain ? 'https://' + brand.domain : ''), audits = d.audits || [], audit = d.latest_audit || audits[audits.length - 1];
-    var read = audit && Number.isInteger(audit.pages_checked) && audit.pages_checked > 0 ? ' · ' + count(audit.pages_checked, 'page', 'pages') + ' checked' : '';
-    body.appendChild(h('header', { class: 'audit-heading' }, h('div', {}, h('h2', { text: 'Site audit' }), h('p', { text: audit ? 'Last checked ' + day(CB.days.saved(audit.date)) + read : 'Check how search engines and AI assistants can read your website.' })),
+    var stopped = CB.siteFindings.unread(d), seen = stopped && stopped.date || audit && audit.date;
+    var read = !stopped && audit && Number.isInteger(audit.pages_checked) && audit.pages_checked > 0 ? ' · ' + count(audit.pages_checked, 'page', 'pages') + ' checked' : '';
+    body.appendChild(h('header', { class: 'audit-heading' }, h('div', {}, h('h2', { text: 'Site audit' }), h('p', { text: seen ? 'Last checked ' + day(CB.days.saved(seen)) + read : 'Check how search engines and AI assistants can read your website.' })),
       h('button', { type: 'button', class: 'btn', text: 'Run site audit', onclick: function () { CB.flows.checkSite(project, website, ui.refresh); } })));
     var extras = CB.hasProjectWork ? [CB.workUI.pageReview(project, website)].concat(!CB.demo && CB.siteHealth && audit ? [CB.siteHealth.speed(project)] : []) : [];
     function add(parts) { parts.filter(Boolean).forEach(function (part) { body.appendChild(part); }); }
     if (!audit) {
-      add([h('section', { class: 'audit-first' }, h('h3', { text: 'No site audit yet' }), h('p', { text: 'Your first audit gives you a health score and the pages behind each finding.' }))].concat(extras));
+      add([stopped ? unreadable(stopped) : h('section', { class: 'audit-first' }, h('h3', { text: 'No site audit yet' }), h('p', { text: 'Your first audit gives you a health score and the pages behind each finding.' }))].concat(extras));
       return;
     }
     var unread = CB.siteFindings.unreadable(audit);
     if (unread) { add([unreadable(unread)].concat(extras, audits.length ? history(d, ui) : null)); return; }
+    if (stopped) add([unreadable(stopped), h('p', { class: 'audit-coverage', text: 'What follows is from ' + day(CB.days.saved(audit.date)) + ', the last check that could read your site.' })]);
     var partial = audit.status === 'partial' ? h('p', { class: 'audit-coverage' }, h('b', { text: 'Partial coverage' }), ' Reading stopped at the time limit. These results cover the pages Citebase could read.') : null;
-    var problems = Array.isArray(audit.problems) ? findings(audit, project, todoList(project, d), ui.stackedBar) : ui.card('Site findings', 'Open the suggested fixes for the latest saved audit.', null,
-      h('button', { type: 'button', class: 'btn ghost small', text: 'See suggested fixes', onclick: function () { CB.flows.nextSteps(project, ui.refresh); } }));
+    var problems = Array.isArray(audit.problems) ? findings(audit, project, todoList(project, d), ui.stackedBar) : ui.card('Site findings', 'This older check was saved without its problems. The jobs it led to are in your to-dos.', null,
+      h('a', { class: 'btn ghost small', href: CB.nav.href(project, 'todo'), text: 'Open your to-dos' }));
     add([summary(audit, d, ui), partial, problems, changes(d, ui)].concat(extras, history(d, ui)));
+    showAsked(body, CB.siteFindings.list(audit));
   }
 
   CB.siteReport = { tab: tab, pages: pages, notes: notes, areaName: areaName, addressText: addressText };

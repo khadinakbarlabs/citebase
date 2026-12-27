@@ -451,8 +451,8 @@ class ActivityFilterTests(unittest.TestCase):
 
     def test_activity_keeps_only_citebase_actors_and_survives_an_older_config(self):
         source = (ROOT / "site/app/pages.js").read_text()
-        self.assertIn("a.username === OWNER && (!DATA_TOOLS || DATA_TOOLS.indexOf(a.name) >= 0)", source)
-        self.assertIn("return runs.filter(function (r) { return isCitebaseActor(actorCache[r.actId]); })", source)
+        self.assertIn("a.username === OWNER && DATA_TOOLS.indexOf(a.name) >= 0", source)
+        self.assertIn("return runs.filter(function (r) { return isCheck(r, actorCache[r.actId]); })", source)
 
 
 class FindingsWordingTests(unittest.TestCase):
@@ -472,14 +472,11 @@ class FindingsWordingTests(unittest.TestCase):
 
 
 class PlanLengthTests(unittest.TestCase):
-    def test_a_long_plan_opens_short_and_uses_plain_site_check_names(self):
-        plan = (ROOT / "site/app/plan.js").read_text()
-        self.assertIn("const FIRST_ITEMS = 5, MORE_ITEMS = 10,", plan)
-        self.assertIn("list.forEach((card, i) => { card.hidden = i >= shown; });", plan)
-        self.assertIn("h('h4', {text:shortTitle || title})", plan)
-        self.assertIn("const asked = section.items.filter(item => ANSWER.test(item.title));", plan)
-        for name in ("plan.js", "focus.js"):
-            self.assertIn("CB.siteCheckName ? CB.siteCheckName(title) : title", (ROOT / "site/app" / name).read_text())
+    def test_a_long_list_of_ideas_opens_short_and_uses_plain_site_check_names(self):
+        page = (ROOT / "site/app/page-todo.js").read_text()
+        self.assertIn("P.rows(some, ideaRow)", page)
+        self.assertIn("var first = opts.first || 10", (ROOT / "site/app/parts.js").read_text())
+        self.assertIn("CB.siteCheckName ? CB.siteCheckName(p.title) : p.title", page)
         self.assertIn("CB.siteCheckName = function", (ROOT / "site/app/audit-words.js").read_text())
 
 

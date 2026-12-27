@@ -38,6 +38,24 @@ class DiagnosisTests(unittest.TestCase):
         out = dd.diagnose(gsc(95, 100), None, updates(), TODAY)
         self.assertIn("No real drop", out["verdict"])
 
+    def test_a_drop_is_only_named_when_clicks_went_down(self):
+        months = [{"month": "2026-01", "clicks": 100}, {"month": "2026-02", "clicks": 60}]
+        lost = {"pages": [{"page": "/a", "clicks": 10}], "pages_before": [{"page": "/a", "clicks": 30}], "months": months}
+        for now, before, verdict in ((141, 100, "Clicks went up 41%. There is no drop to explain."),
+                                     (104, 100, "Clicks are up 4%, which is normal movement."),
+                                     (100, 100, "Clicks held steady."),
+                                     (10, 0, "No earlier 28 days to compare with yet.")):
+            out = dd.diagnose(gsc(now, before, **lost), None, updates(), TODAY)
+            self.assertEqual(out["verdict"], verdict)
+            names = [c["check"] for c in out["checks"]]
+            self.assertEqual(names[0], "Did clicks drop?")
+            self.assertNotIn("Is it the season?", names)
+            self.assertNotIn("Which pages lost clicks?", names)
+            self.assertIn("Which pages still got fewer clicks?", names)
+        grew = dd.diagnose(gsc(141, 100), None, updates(), TODAY)["checks"][0]["finding"]
+        self.assertEqual(grew, "No. Clicks up 41% and views no change against the 28 days before.")
+        self.assertIn("Is the drop real?", [c["check"] for c in dd.diagnose(gsc(95, 100), None, updates(), TODAY)["checks"]])
+
     def test_rolling_update_says_wait(self):
         out = dd.diagnose(gsc(50, 100), None, updates({"name": "March 2027 core update", "begin": "2027-03-05", "end": None}), TODAY)
         self.assertIn("still rolling out", out["verdict"])

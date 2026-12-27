@@ -53,8 +53,7 @@
       h('div', { class: 'su-get' }, h('h3', { text: 'What you get' }), h('ul', {}, GET.map(function (t) { return h('li', { text: t }); }))));
     input.addEventListener('input', function () { err.textContent = ''; CB.clear(ask); });
     function busy(on) { go.disabled = on; go.textContent = on ? 'Checking…' : 'Audit my website'; ai.lock(on); }
-    form.addEventListener('submit', async function (event) {
-      event.preventDefault();
+    async function send() {
       if (go.disabled) return;
       CB.clear(ask); err.textContent = '';
       if (ctx.practice) { ctx.read(CB.setupSample.address, null, null); return; }
@@ -63,9 +62,10 @@
       busy(true);
       await decide(url, ask, ai, ctx);
       busy(false);
-    });
+    }
+    form.addEventListener('submit', function (event) { event.preventDefault(); return send(); });
     if (!ctx.practice) offerEarlier(earlier, input, typed, ai, ctx);
-    return { el: form, focus: function () { (ctx.practice ? go : input).focus(); } };
+    return { el: form, focus: function () { (ctx.practice ? go : input).focus(); }, send: send };
   }
 
   /* ---------- the site could not be read ---------- */

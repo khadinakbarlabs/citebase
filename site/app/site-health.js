@@ -2,7 +2,6 @@
 (function () {
   'use strict';
   const CB = window.CB, h = (...args) => CB.h(...args);
-  const runId = /^[A-Za-z0-9]{17}$/;
   const VERDICT = {PASSED:['Passed', 'good'], FAILED:['Failed', 'bad'], NO_DATA:['Not enough visits', 'muted']};
 
   const ms = v => Number.isFinite(v) ? (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms') : '–';
@@ -27,65 +26,16 @@
         .map(t => h('th', {text:t})))), h('tbody', {}, ...rows)));
   }
 
-  // The run itself is started by the user's assistant after a yes; here the user sees the pages and imports the run.
-  function runPanel(slug, reload) {
-    const status = h('p', {class:'note', 'aria-live':'polite'});
-    const box = h('details', {class:'plan-guidelines speed-run'}, h('summary', {text:'Run a speed check'}), status);
-    let loaded = false;
-    async function read() {
-      loaded = true;
-      status.textContent = 'Getting your pages…';
-      try {
-        const plan = await CB.work(slug, 'speed_plan', {});
-        const job = plan.jobs && plan.jobs[0];
-        if (!job) {
-          status.textContent = (plan.pages || []).length ? 'This check cannot start right now. Try again later.' : 'Run a site audit first, so Citebase knows your main pages.';
-          return;
-        }
-        const ask = 'Use Citebase project_work speed_plan for project "' + slug + '", tell me which pages it tests and ask me before running it.';
-        status.replaceWith(
-          h('p', {class:'note', text:'Tests ' + plan.pages.length + (plan.pages.length === 1 ? ' page' : ' pages') +
-            ' on mobile with Google PageSpeed.'}),
-          h('ul', {class:'speed-pages'}, plan.pages.map(p => h('li', {text:path(p)}))),
-          h('p', {class:'note', text:'Ask your AI assistant to run it, or paste this request:'}), CB.flows.copyBox(ask, 'Copy request'),
-          importForm(slug, reload));
-      } catch (e) { status.replaceChildren(CB.retry.note(e, 'your pages', read)); CB.retry.watch(status, read); }
-    }
-    box.addEventListener('toggle', () => box.open && !loaded ? read() : null);
-    return box;
-  }
-
-  function importForm(slug, reload) {
-    const id = h('input', {type:'text', autocomplete:'off', placeholder:'Apify run ID', 'aria-label':'Apify run ID'});
-    const msg = h('p', {class:'note', 'aria-live':'polite'});
-    const go = h('button', {type:'button', class:'btn small', text:'Import finished run', onclick:async () => {
-      if (!runId.test(id.value.trim())) { msg.textContent = 'Enter the run ID shown in Apify Activity.'; return; }
-      go.disabled = true; msg.textContent = 'Checking the run…';
-      try {
-        const r = await CB.work(slug, 'speed_import', {run_id:id.value.trim()});
-        if (words) words.saved();
-        // The table above is drawn again, so the result is said where it stays in sight.
-        msg.textContent = r.already ? 'This run was already imported.' : 'Saved results for ' + r.imported + (r.imported === 1 ? ' page.' : ' pages.');
-        if (CB.toast) CB.toast(msg.textContent);
-        CB.refresh(); if (reload) reload();
-      } catch (e) { msg.textContent = e.message || 'Could not import the run.'; }
-      finally { go.disabled = false; }
-    }});
-    const box = h('div', {class:'speed-import'}, id, go, msg);
-    const words = CB.typed && CB.typed.guard(box, slug + '/speed-import');
-    return box;
-  }
-
   function speed(slug) {
     const body = h('div', {});
     const card = section('Page speed', 'Real loading speed of your home, pricing and comparison pages.', body);
     const part = CB.retry.load(body, {what:'your speed results', ask:() => CB.work(slug, 'speed_get', {}, true), draw:out => {
       const parts = [];
       if (out.tested) {
-        parts.push(h('p', {class:'sub', text:'Checked ' + (out.updated || '') + ' · lowest score ' +
+        parts.push(h('p', {class:'sub', text:'Checked ' + (out.updated ? CB.day(out.updated) : '') + ' · lowest score ' +
           (out.lowest_score ?? '–') + ' · ' + out.failing_core_web_vitals + ' failing Core Web Vitals'}), speedTable(out));
       } else parts.push(h('p', {class:'note', text:'No speed results yet. Scores, Core Web Vitals and the three fixes to do first appear here.'}));
-      parts.push(runPanel(slug, () => part.refresh()));
+      parts.push(CB.speedCheck(slug, () => part.refresh()));
       body.replaceChildren(...parts);
     }});
     return card;

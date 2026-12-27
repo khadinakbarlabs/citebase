@@ -34,7 +34,9 @@
   lines.push('Signed in with a different Google account? Choose Reconnect.');
   return lines;
  }
- // opts.only shows one service without the card frame; opts.onState(state) hears every status change; opts.returnTo picks the tab after Google sign-in: Connections, unless this panel stands open on another page.
+ // What a page may ask for after a look at one service. '' while nobody knows: then no page says "Connect".
+ const asks=state=>!state||state.unchecked||state.error||!state.configured?'':CB.connectSteps.over(state)?'again':!state.connected?'connect':!state.property?'choose':'import';
+ // opts.only shows one service without the card frame; opts.onState(state) hears every status change and shows it itself; opts.heard(service,state) only listens; opts.returnTo picks the tab after Google sign-in: Connections, unless this panel stands open on another page.
  function panel(project,opts){
   opts=opts||{};
   const box=opts.only?h('div',{class:'google-embed'}):h('section',{class:'card'},withLogo(h('h3',{class:'g-title',text:'Google reporting'}),'logo-google'));
@@ -43,7 +45,7 @@
   for(const [service,label] of [['gsc','Search Console'],['ga4','Google Analytics 4'],['gbp','Google Business Profile']].filter(([key])=>opts.only?key===opts.only:key!=='gbp')){
    const noun=service==='gbp'?'location':'property',nouns=service==='gbp'?'locations':'properties';
    const S=CB.connectSteps;
-   const report=state=>{if(opts.onState)opts.onState(state);};
+   const report=state=>{if(opts.onState)opts.onState(state);if(opts.heard)opts.heard(service,state);};
    const section=h('div',{class:'google-service'}),status=h('p',{'aria-live':'polite'}),steps=h('div',{class:'cs-slot'}),note=h('p',{class:'cs-note','aria-live':'polite'}),help=h('div',{class:'google-help'}),actions=h('div',{class:'actions'});
    section.append(withLogo(h('h4',{text:label}),LOGOS[service]),status,steps,note,help,actions);box.append(section);
    let autoTried=false,recovering=false,chosen=null,known={};
@@ -140,5 +142,11 @@
   if(!response.ok)throw Object.assign(Error(data.error||'Gmail is unavailable.'),{store:data.store,expired:data.expired===true,answered:true,outcome:data.status,released:data.released===true});
   return data;
  }
- CB.googleUI={panel,emptyHelp,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account!==CB.sessionId()||(active&&!active()))return;CB.connectSteps.leave('gmail',project);location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};
+ // How a connection of this project stands, without drawing its card: Home asks it when no report is there.
+ async function report(project,service){
+  const response=await fetch('/api/google/',{method:'POST',credentials:'same-origin',headers:{'X-Citebase-Session':'1',Authorization:'Bearer '+CB.token,'Content-Type':'application/json'},body:JSON.stringify({action:'status',project,service})});
+  if(!response.ok)throw Error('The connection could not be checked.');
+  return response.json();
+ }
+ CB.googleUI={panel,asks,emptyHelp,report,gmail:{status:project=>mail(project,'status'),disconnect:project=>mail(project,'disconnect'),connect:async (project,active,returnTo)=>{const account=CB.sessionId(),result=await mail(project,'connect',undefined,returnTo);if(account!==CB.sessionId()||(active&&!active()))return;CB.connectSteps.leave('gmail',project);location.assign(result.url);},send:(project,draft)=>mail(project,'send',draft)}};
 })();

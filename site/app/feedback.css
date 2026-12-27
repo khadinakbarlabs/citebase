@@ -38,6 +38,10 @@ button[aria-busy="true"]>.ic:first-child{display:none}
 
 /* page loading */
 .loading2{padding:.4rem 0}
+/* Stands in index.html for a page whose scripts all stayed away. boot.js takes it off the page, the clock brings it into sight. */
+.load-lost { display: grid; justify-items: start; gap: 8px; margin-bottom: 24px; animation: load-lost 1ms 15s backwards !important; }
+.booted .load-lost { display: none; }
+@keyframes load-lost { from { visibility: hidden; } to { visibility: visible; } }
 .load-line{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .1rem;color:var(--ink-2);font-weight:500;margin:0 0 1.2rem}
 .load-note{flex-basis:100%;padding-left:1.75rem;color:var(--muted);font-weight:500;font-size:var(--fs-md);min-height:1.3em}
 .bones i{display:block;border-radius:var(--r);border:1px solid var(--line);
@@ -125,14 +129,7 @@ div.form-err b{font-weight:600}
 
 /* tablet and phone: project sections become one tap chips instead of a dropdown */
 
-/* phone: project commands sit in one tidy row instead of wrapping words */
-@media (max-width:600px){
-  .project-commands{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
-  .project-commands > :first-child{grid-column:1/-1}
-  .project-commands .btn,.project-commands .start-check,.project-tool-trigger{white-space:nowrap;justify-content:center;width:100%}
-  .head .btn{white-space:nowrap}
-}
-@media (max-width:400px){.project-commands{grid-template-columns:1fr}}
+@media (max-width:600px){ .head .btn{white-space:nowrap} }
 
 /* empty states: an invitation, not a dead end */
 .empty{display:flex;gap:.75rem;align-items:flex-start;padding:1rem 1.1rem;border:1px dashed color-mix(in srgb,var(--brand) 30%,var(--line));border-radius:var(--r);

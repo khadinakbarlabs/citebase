@@ -7,15 +7,14 @@
   var CB = window.CB = window.CB || {};
 
   var QUEUE_RULES = {
-    reviewAllFrom: 2,      // a group shows "Review all N" from this many rows
-    weekDays: 7, weekRows: 6, stripDays: 14,
+    weekDays: 7, weekRows: 6,
     promptCount: 4
   };
-  // key, label, icon, the menu page whose badge shows the count, one / many for the count's spoken label.
+  // key, label, icon, the menu page whose badge shows the count.
   var GROUPS = [
-    ['emails', 'Emails', 'mail', 'outreach', 'email', 'emails'],
-    ['fixes', 'Fixes', 'wrench', 'site', 'fix', 'fixes'],
-    ['connections', 'Connections', 'plug', 'settings', 'connection', 'connections']
+    ['emails', 'Emails', 'mail', 'outreach'],
+    ['fixes', 'Fixes', 'wrench', 'site'],
+    ['connections', 'Connections', 'plug', 'settings']
   ];
   var MAIL_NAMES = { gmail: 'Gmail', outlook: 'Outlook' };
   var CAUTION = 'A number moving after a change does not prove the change caused it. Other changes and normal swings also move it.';
@@ -76,7 +75,7 @@
   }
   // mail: {gmail, outlook} with true (connected), false (not connected) or null (unknown or switched off).
   // gscEmpty: true only when the Google page was read, has nothing to show and Search Console is not connected.
-  function connectionItems(src, emails) {
+  function connectionItems(d, src, emails) {
     var out = [], toSend = emails.filter(function (e) { return e.kind === 'send'; }).length, mail = src.mail || {};
     var keys = Object.keys(MAIL_NAMES), open = keys.filter(function (k) { return mail[k] === false; });
     if (toSend && open.length && !keys.some(function (k) { return mail[k] === true; })) {
@@ -85,9 +84,10 @@
         where: 'Needed to send ' + plural(toSend, 'approved email', 'approved emails') + ' from your own address.',
         gain: '', who: '', when: '', action: { label: 'Connect', section: 'connections' } });
     }
-    if (src.gscEmpty === true) {
+    // While a setup step is open, that is the one thing to do. A project nobody has read yet ({}) is not in setup.
+    if (src.gscEmpty === true && !(d.project && CB.setupCard && !CB.setupCard.state(d, CB.hasProjectWork).complete)) {
       out.push({ id: 'conn-gsc', group: 'connections', kind: 'connect', logo: 'gsc', title: 'Connect Google Search Console',
-        where: 'Connect to fill your Google page. Read-only.', gain: '', who: '', when: '',
+        where: 'Shows the clicks and searches that bring people to your site. Citebase can only read.', gain: '', who: '', when: '',
         action: { label: 'Connect', section: 'connections' } });
     }
     return out;
@@ -96,14 +96,9 @@
   function queue(d, src) {
     src = src || {};
     var emails = emailItems(d || {}, src);
-    var byGroup = { emails: emails, fixes: fixItems(src), connections: connectionItems(src, emails) };
-    var groups = GROUPS.filter(function (g) { return byGroup[g[0]].length; }).map(function (g, gi) {
-      // One strong button on the page: the first row of the first group. Every other button is quiet.
-      var items = byGroup[g[0]].map(function (item, i) { return Object.assign({}, item, { strong: gi === 0 && i === 0 }); });
-      return { key: g[0], label: g[1], icon: g[2], page: g[3], count: items.length, countLabel: plural(items.length, g[4], g[5]) + ' waiting',
-        items: items,
-        // Opens the first row. It never approves, sends or publishes in bulk.
-        reviewAll: items.length >= QUEUE_RULES.reviewAllFrom ? { label: 'Review all ' + items.length, action: items[0].action } : null };
+    var byGroup = { emails: emails, fixes: fixItems(src), connections: connectionItems(d || {}, src, emails) };
+    var groups = GROUPS.filter(function (g) { return byGroup[g[0]].length; }).map(function (g) {
+      return { key: g[0], label: g[1], icon: g[2], page: g[3], count: byGroup[g[0]].length, items: byGroup[g[0]] };
     });
     var counts = {};
     GROUPS.forEach(function (g) { counts[g[3]] = byGroup[g[0]].length; });
@@ -184,20 +179,6 @@
     var from = now - QUEUE_RULES.weekDays * DAY_MS;
     return weekRecords(d, src).filter(function (r) { return r.at >= from && r.at <= now + DAY_MS; }).slice(0, QUEUE_RULES.weekRows);
   }
-  // One block per day for the last stripDays days, oldest first: 'bad' (a run failed), 'ok' (something was saved) or 'none'.
-  // Each block carries a plain-words label for people who cannot see the colour.
-  function strip(d, src, now, days) {
-    days = days || QUEUE_RULES.stripDays;
-    var seen = {};
-    weekRecords(d, src).forEach(function (r) {
-      var cur = seen[r.day];
-      if (r.tone === 'bad') seen[r.day] = 'bad'; else if (!cur) seen[r.day] = 'ok';
-    });
-    return CB.days.last(days, now).map(function (day) {
-      var state = seen[day] || 'none';
-      return { day: day, state: state, label: state === 'bad' ? 'a check failed' : state === 'ok' ? 'saved' : 'nothing saved' };
-    });
-  }
   // One calm sentence for the all-done state, or '' when nothing is known.
   function weekSummary(rows) {
     var checks = rows.filter(function (r) { return !/^Change logged/.test(r.text) && r.tone !== 'bad'; }).length;
@@ -232,13 +213,15 @@
 
   /* What the queue card says when nothing waits for a yes. setup: the 5 setup steps from CB.setupCard.state().
      'setup' wins: a project that cannot run an AI check yet must never read "All done".
-     trouble: {missed, falls, drops}. 'unread': a read failed, so nobody knows that nothing waits. 'fell': a big fall leads the page.
+     trouble: {missed, falls, drops, next}. 'todo': the page offers a job, so not everything is done.
+     A schedule to turn on is the one offer that may stand beside "All done". 'unread': a read failed, so nobody knows that nothing waits. 'fell': a big fall leads the page.
      'dropped': something went down a little. That is said, and never called "All done". */
   function emptyState(d, setup, trouble) {
     if (setup && !setup.complete && setup.next) return 'setup';
     if (trouble && list(trouble.missed).length) return 'unread';
     if (trouble && list(trouble.falls).length) return 'fell';
     if (trouble && list(trouble.drops).length) return 'dropped';
+    if (trouble && trouble.next && trouble.next.id !== 'again') return 'todo';
     var has = function (list) { return Array.isArray(list) && list.length > 0; };
     return !has((d || {}).snapshots) && !has((d || {}).audits) ? 'fresh' : 'done';
   }
@@ -258,6 +241,6 @@
   // The reads that fill the queue itself: without one of them its number is only "at least".
   var FEEDS = ['outreach_queue', 'prospects_list', 'actions_list', 'research_get'];
 
-  CB.homeQueue = { RULES: QUEUE_RULES, FEEDS: FEEDS, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
+  CB.homeQueue = { RULES: QUEUE_RULES, FEEDS: FEEDS, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, weekSummary: weekSummary, emptyState: emptyState,
     prompts: prompts, runBelongs: runBelongs, hostOf: hostOf };
 })();

@@ -15,7 +15,7 @@
     if (!state.connected) return { tone: 'off', label: 'Not set up',
       detail: 'Connect Outlook to send outreach emails you approve from your own address, and to see replies to them.' };
     return { tone: 'good', label: 'Connected', account: state.account || undefined,
-      detail: 'Ready to send emails you approve. Citebase only looks at replies to emails it sent.' };
+      detail: 'Ready to send outreach emails. Every email waits for your yes, unless you turn on autopilot. Citebase only looks at replies to emails it sent.' };
   }
 
   async function call(project, action, extra) {

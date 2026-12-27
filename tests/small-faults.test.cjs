@@ -29,7 +29,7 @@ test('the clicks line says the page is where most of it came from, not whose num
   const D = load(['search-data.js']).searchData, model = D.prepare(report(), { name: 'Harbor' });
   const clicks = D.insights(model).find(i => /clicks/.test(i.label));
   assert.equal(clicks.big, '▲ 50%');
-  assert.equal(clicks.label, 'clicks, mostly from /pricing');
+  assert.equal(clicks.label, 'clicks on the whole site, mostly from /pricing');
 });
 
 test('the clicks line follows the 7 day switch', () => {
@@ -44,7 +44,6 @@ test('the clicks line follows the 7 day switch', () => {
 test('the links and counts of the small faults stay fixed', () => {
   assert.match(read('competitors.js'), /'\?step=competitors&show=1'/);
   assert.match(read('work.js'), /\['open','Not started'\]/);
-  assert.match(read('focus.js'), /key: 'open', label: 'Next up'/);
   assert.doesNotMatch(read('pages.js'), /g\.left \+ '\/' \+ g\.total/);
 });
 

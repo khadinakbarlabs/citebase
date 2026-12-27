@@ -257,12 +257,14 @@ def words_stay_with_their_record(page, base, _relay):
         work(page, "action_save", title=title, finding_id="manual/" + title)
     open_project(page, base, "reports")
     open_project(page, base, "todo")
-    rows = page.locator("article.work-row")
+    rows = page.locator("article.todo-item")
+    rows.filter(has_text="First job").get_by_role("button", name="Details").click()
     rows.filter(has_text="First job").get_by_role("button", name="Review or edit").click()
     window = window_of(page, "Review to-do")
     window.get_by_label("Action", exact=True).fill("First job, longer")
     page.keyboard.press("Escape")
     button(window, "Close and keep it").click()
+    rows.filter(has_text="Second job").get_by_role("button", name="Details").click()
     rows.filter(has_text="Second job").get_by_role("button", name="Review or edit").click()
     expect(window.get_by_label("Action", exact=True)).to_have_value("Second job")
     page.keyboard.press("Escape")
@@ -356,7 +358,9 @@ def somebody_else_was_faster(page, base, _relay):
     def opened():
         open_project(page, base, "reports")
         open_project(page, base, "todo")
-        page.locator("article.work-row").filter(has_text="Shared job").get_by_role("button", name="Review or edit").click()
+        row = page.locator("article.todo-item").filter(has_text="Shared job")
+        row.get_by_role("button", name="Details").click()
+        row.get_by_role("button", name="Review or edit").click()
         return window_of(page, "Review to-do")
 
     window = opened()
@@ -389,7 +393,7 @@ def somebody_else_was_faster(page, base, _relay):
     gone(window)
     # A finding that somebody else put on the list a moment ago keeps the to-do they wrote.
     open_project(page, base, "answers/evidence")
-    finding = page.locator("article[data-record-id]").filter(has=button(page, "Add to my to-dos")).first
+    finding = page.locator("article[data-record-id]").filter(has=button(page, "Add to your To-do")).first
     expect(finding).to_be_visible()
     record = finding.get_attribute("data-record-id")
     finding = page.locator(f"article[data-record-id='{record}']")  # the list grows while it loads
@@ -397,7 +401,7 @@ def somebody_else_was_faster(page, base, _relay):
         const found = await CB.work(location.hash.split('/')[2], 'opportunities_list');
         return CB.siteFindings.todoId(found.opportunities.find(o => o.id === record).title);
     }""", record))
-    button(finding, "Add to my to-dos").click()
+    button(finding, "Add to your To-do").click()
     window = window_of(page, "New to-do")
     window.get_by_label("Action", exact=True).fill("Written by me")
     button(window, "Save to-do").click()
@@ -407,7 +411,7 @@ def somebody_else_was_faster(page, base, _relay):
     gone(window)
     assert "Written by Ann" in [row["title"] for row in work(page, "actions_list")["actions"]]
     # Without a word of my own there is nothing to ask: it opens the to-do that is there.
-    button(finding, "Add to my to-dos").click()
+    button(finding, "Add to your To-do").click()
     button(window, "Save to-do").click()
     gone(window)
     expect(page.locator("article[data-selected-record]")).to_contain_text("Written by Ann")
@@ -745,7 +749,7 @@ def walk(browser, name, options, parts):
             page.on("dialog", lambda asked: asked.accept())
             relay = Relay(page)
             page.goto(f"{base}/app/#/p/{SLUG}/home")
-            expect(button(page, "Run AI check").first).to_be_visible()
+            expect(page.locator("summary.project-tool-trigger")).to_be_visible()
             try:
                 run(page, base, relay)
             except Exception as error:

@@ -206,6 +206,84 @@ def check_jumps(browser, base):
     print("PASS nothing jumps while a page loads, on a computer and on a phone; the most is", max(total for total, _ in found.values()))
 
 
+def check_visitor(browser, base):
+    """Somebody who is not signed in: the frame of the dashboard gives way to the sign-in page without a jump."""
+    for width, height in ((1440, 900), (768, 1024), (390, 844)):
+        with visitor(browser, base, signed_in=False, width=width, height=height, scripts=(UNEVEN, JUMPS)) as page:
+            page.goto(base + "/app/")
+            expect(page.get_by_role("button", name="Sign in with Apify")).to_be_visible(timeout=10_000)
+            expect(page).to_have_title("Sign in · Citebase")
+            page.wait_for_timeout(600)
+            jumps = page.evaluate("window.jumps")
+            assert sum(jump[0] for jump in jumps) <= JUMP_LIMIT, (width, jumps)
+    print("PASS the sign-in page arrives without a jump")
+
+
+SLOW_PROJECT = """(() => { const real = window.fetch; window.fetch = async (url, init) => {
+  if (/get_history/.test((init || {}).body) && /"project"/.test(init.body)) await new Promise(done => setTimeout(done, 3000));
+  return real(url, init); }; })()"""
+
+
+def check_opening(browser, base):
+    """A project that takes three seconds: at once its menu with the right entry, its name and the title of the tab."""
+    for width, height in ((1440, 900), (390, 844)):
+        with visitor(browser, base, width=width, height=height, scripts=(SLOW_PROJECT,)) as page:
+            page.goto(base + "/app/#/")
+            arrived(page)
+            page.evaluate("() => { location.hash = '#/p/desk/site'; }")
+            page.wait_for_timeout(300)
+            here = page.locator(".project-navigation [aria-current=page], .bottombar [aria-current=page]").filter(visible=True)
+            expect(here).to_have_count(1)
+            expect(here).to_contain_text(re.compile("Site|Fixes"))
+            expect(page).to_have_title(re.compile(r"Mail Otter · Citebase$"))
+            expect(page.locator("main")).to_contain_text("Opening Mail Otter")
+            assert not re.search(r"\bdesk\b", page.inner_text("body")), page.inner_text("body")
+            expect(page.get_by_role("heading", name="Mail Otter", exact=True, level=1)).to_be_visible(timeout=10_000)
+            # The head says the name once. On a phone it is one line: the name and the tools.
+            head = page.locator(".project-masthead")
+            expect(page.get_by_role("heading", level=1)).to_have_count(1)
+            assert head.inner_text().count("Mail Otter") == 1, head.inner_text()
+            if width < 600:
+                assert head.bounding_box()["height"] <= 72, head.bounding_box()
+                expect(head.get_by_role("link")).to_have_count(0)  # the address stands on wide screens
+                expect(head.get_by_role("button", name="Run AI check", exact=True)).to_have_count(0)  # in the tools
+        # A bookmark: nobody knows the name yet, so the page says so and shows no internal one.
+        with visitor(browser, base, width=width, height=height, scripts=(SLOW_PROJECT,)) as page:
+            page.goto(base + "/app/#/p/desk/site")
+            expect(page.locator("main")).to_contain_text("Opening your project")
+            assert not re.search(r"\bdesk\b", page.inner_text("body")), page.inner_text("body")
+            expect(page.locator(".project-navigation [aria-current=page], .bottombar [aria-current=page]").filter(visible=True)).to_have_count(1)
+    # The project cannot be read: the title and the menu are the ones of the page that was asked for.
+    with visitor(browser, base) as page:
+        page.goto(base + "/app/#/")
+        arrived(page)
+        page.route("**/run", lambda route: route.abort() if '"project"' in (route.request.post_data or "") else route.fallback())
+        page.evaluate("() => { location.hash = '#/p/desk/site'; }")
+        expect(page.locator("main .err2")).to_be_visible(timeout=15_000)
+        expect(page).to_have_title(re.compile(r"Mail Otter · Citebase$"))
+        expect(page.locator(".project-navigation [aria-current=page]")).to_have_count(1)
+    print("PASS a project that is slow or cannot be read: the right menu entry, its name and its title from the first moment")
+
+
+def check_nothing_runs(browser, base, first):
+    """The watchman and the main file both missing: what stands on the page itself says what to do."""
+    with visitor(browser, base) as page:
+        for name in first:
+            if name.endswith(".js"):
+                page.route("**/" + name, lambda route: route.abort())
+        page.goto(base + "/app/")
+        again = page.locator("#main").get_by_role("link", name="Reload", exact=True)
+        expect(again).to_be_hidden()
+        expect(again).to_be_visible(timeout=20_000)
+        expect(page.locator("#main")).to_contain_text("The dashboard did not load")
+    # On an ordinary visit nobody ever sees it.
+    with visitor(browser, base) as page:
+        page.goto(base + "/app/")
+        arrived(page)
+        expect(page.get_by_text("The dashboard did not load")).to_have_count(0)
+    print("PASS no script at all: a sentence and a button")
+
+
 def check_new_version(browser, base):
     with visitor(browser, base) as page:
         page.goto(base + "/app/#/p/desk/home/todo")
@@ -270,6 +348,7 @@ def walk(page, base, call, ops):
     for name, check in (("words", partial(check_words_first, browser, base, first)), ("missing", partial(check_missing_files, browser, base, first)),
                         ("late", partial(check_late_parts, browser, base, late)), ("same", partial(check_first_or_later, browser, base)),
                         ("waiting", partial(check_waiting, browser, base)), ("jumps", partial(check_jumps, browser, base)), ("version", partial(check_new_version, browser, base)),
+                        ("visitor", partial(check_visitor, browser, base)), ("opening", partial(check_opening, browser, base)), ("nothing", partial(check_nothing_runs, browser, base, first)),
                         ("cookies", partial(check_cookies, browser))):
         if not only or name in only.split(","): check()
     raise JourneyComplete

@@ -38,7 +38,7 @@ import runner  # noqa: E402
 import site_address  # noqa: E402
 import tools  # noqa: E402
 
-VERSION = "0.5.22"
+VERSION = "0.5.23"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (
@@ -414,9 +414,13 @@ def build_server() -> MCPServer:
                 "Only with project and pack 'ai_check' or 'ai_check_pilot': the AI engines to check, any of "
                 "'perplexity', 'chatgpt', 'gemini', 'claude', 'grok', 'deepseek', 'google-aio', 'google-aimode'. "
                 "Defaults to the engines of the project's first saved round, else ChatGPT, Perplexity, Gemini and "
-                "Google AI Overviews."))] = None
+                "Google AI Overviews."))] = None,
+            repeats: Annotated[Optional[int], Field(ge=1, le=5, description=(
+                "Only with project and pack 'ai_check' or 'ai_check_pilot': how many times each assistant is asked every "
+                "question in one new round, for example 3. Between 1 and 5. More answers give a steadier number and a "
+                "bigger check. Google gives one answer per search. Defaults to what the pack says."))] = None
     ) -> m.QuoteResult:
-        return m.QuoteResult(**await runner.quote(dump(items), pack, project, platforms))
+        return m.QuoteResult(**await runner.quote(dump(items), pack, project, platforms, repeats))
 
     @tool("measure_recommendation_share", READ_ONLY)
     @friendly

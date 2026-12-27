@@ -204,6 +204,7 @@
     CB.toast('Sign in with Apify to save your own project or run a check.', { tone: 'info' });
     return true;
   }
+  F.sampleOnly = sampleOnly;
 
   /* ---------- site audit and web addresses (new projects: setup-flow.js) ---------- */
   var activeSiteAudits = new Set();
@@ -347,7 +348,7 @@
   };
   var TOOLS_DIFFER = /differ from the first saved round/;
   var QUOTE_PAUSE_MS = 450;   // several ticks in a row ask for one new plan, not one each
-  var START = 'Start the AI check';
+  var START = 'Start the AI check', MORE_TIMES = 3;
   // One project keeps this many AI checks (MAX_SNAPSHOTS and NEARLY_FULL in connector/storage.py). The answers of one more
   // could not be saved, so a full project is told before anything is planned and again before anything starts.
   var MOST_CHECKS = 160, NEARLY_FULL = 150;
@@ -363,10 +364,13 @@
   function inSight(node) { if (node.scrollIntoView) node.scrollIntoView({ block: 'nearest' }); }
   // Apify said no, or the check has no cap: one plain sentence and the way to Apify.
   function refusedNote() { return CB.usage.errorDetails({ refused: true }); }
-  function scopeView(runs, first) {
-    var scope = F.checkScope(runs), tools = quotedEngines(runs).length;
+  // How often each assistant is asked every question. Google gives one answer per search, so its runs are never repeated.
+  function mostTimes(runs) { return runs.reduce(function (n, r) { return Math.max(n, r.times || 1); }, 1); }
+  function scopeView(runs, first, wanted) {
+    var scope = F.checkScope(runs), tools = quotedEngines(runs).length, times = mostTimes(runs);
     return h('div', {},
       h('p', { class: 'check-count', text: 'Up to ' + plural(scope.answers, 'answer', 'answers') + ' from ' + plural(tools, 'AI tool', 'AI tools') }),
+      wanted > 1 ? h('p', { text: (times > 1 ? 'Each question is asked ' + times + ' times.' : '') + (runs.some(function (r) { return (r.times || 1) < wanted; }) ? ' Google is asked once, because it gives one answer per search.' : '') }) : null,
       first ? h('p', { class: 'muted', text: 'This first check is a small sample: it shows where you stand today. Later checks show what changed.' }) : null,
       h('h3', { class: 'check-list-title', text: plural(scope.questions.length, 'question', 'questions') }),
       h('ol', { class: 'check-questions' }, scope.questions.map(function (q) { return h('li', { text: q }); })));
@@ -379,10 +383,15 @@
     // The tool picker stays; the plan under it (questions and answers) is drawn again for every plan that is asked for.
     var tools = h('fieldset', { class: 'ai-tools', hidden: true }, h('legend', { text: 'AI tools to ask' }));
     var toolNote = h('p', { class: 'ai-tools-note', role: 'status' });
+    // Once is what every check does. Three times is only planned when a person picks it, and the plan is priced again then.
+    var often = h('fieldset', { class: 'ai-tools', hidden: true }, h('legend', { text: 'Ask each question' }), [[1, 'Once'], [MORE_TIMES, MORE_TIMES + ' times']].map(function (o) {
+      return h('label', { class: 'ai-tool' }, h('input', { type: 'radio', name: 'ask-often', value: String(o[0]), checked: o[0] === 1, onchange: function () { if (this.checked) { times = o[0]; planAgain(); } } }), h('span', { text: o[1] }));
+    }));
+    var oftenNote = h('p', { class: 'muted', hidden: true, text: 'AI tools do not answer the same way each time. Asking ' + MORE_TIMES + ' times gives a steadier number and makes the check up to ' + MORE_TIMES + ' times as big.' });
     var body = h('div', {}), plan = h('div', {}, h('p', { class: 'muted', text: 'Getting your questions…' }));
-    body.appendChild(tools); body.appendChild(toolNote); body.appendChild(plan);
+    [tools, toolNote, often, oftenNote, plan].forEach(function (part) { body.appendChild(part); });
     var dlg = F.dialog('AI check', body, [{ label: 'Cancel', ghost: true }], { wide: true });
-    var boxes = null, asked = 0, pause = null, placeSaved = false;
+    var boxes = null, asked = 0, pause = null, placeSaved = false, times = 1;
     function footer(go) {
       CB.clear(dlg.foot);
       [F.aboutLink(), h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: dlg.close }), go].forEach(function (node) { if (node) dlg.foot.appendChild(node); });
@@ -399,6 +408,7 @@
       var turn = withdraw(platforms ? 'Updating the check…' : 'Getting your questions…');
       var args = { pack: 'ai_check_pilot', project: project };
       if (platforms) args.platforms = platforms;
+      if (times > 1) args.repeats = times;
       CB.tool('quote_cost', args).then(function (q) { if (turn === asked) show(q, turn, !!platforms); },
         function (e) { if (turn === asked) errorIn(plan, e); });
     }
@@ -410,15 +420,17 @@
         tools.appendChild(h('label', { class: 'ai-tool' }, input, CB.logoTile ? CB.logoTile(e[0], 'sm') : null, h('span', { text: e[1] })));
         return { key: e[0], input: input };
       });
-      tools.hidden = false;
-      tools.addEventListener('change', function () {
-        var keys = picked();
-        toolNote.textContent = '';
-        if (!keys.length) { withdraw('Pick at least one AI tool.', true); return; }
-        withdraw('Updating the check…');
-        pause = setTimeout(function () { if (dlg.el.isConnected) ask(keys); }, QUOTE_PAUSE_MS);
-      });
+      tools.hidden = often.hidden = oftenNote.hidden = false;
+      tools.addEventListener('change', planAgain);
     }
+    function planAgain() {
+      var keys = picked();
+      toolNote.textContent = '';
+      if (!keys.length) { withdraw('Pick at least one AI tool.', true); return; }
+      withdraw('Updating the check…');
+      pause = setTimeout(function () { if (dlg.el.isConnected) ask(keys); }, QUOTE_PAUSE_MS);
+    }
+    function choices(on) { tools.disabled = often.disabled = !on; }
     function show(q, turn, chosen) {
       CB.clear(plan);
       var runs = q.ready_runs || [];
@@ -437,18 +449,20 @@
       plan.appendChild(h('p', { class: 'lead-s', text: 'Citebase asks the AI tools your questions and saves the answers as AI check "' + CB.roundName({ snapshot: round }) + '".' }));
       var place = q.asked_from ? CB.checkPlace.view({ project: project, from: q.asked_from, tools: quotedEngines(runs), had: !!snaps.length,
         changed: function () { placeSaved = true; ask(boxes ? picked() : null); }, editing: function (on) { if (turn === asked) footer(on ? null : go); },
-        saving: function (on) { tools.disabled = on; } }) : null;
+        saving: function (on) { choices(!on); } }) : null;
       if (place) {
         plan.appendChild(place.node);
         if (placeSaved) { placeSaved = false; place.focus(); }   // the button that had the focus is gone
       }
-      plan.appendChild(scopeView(runs, !snaps.length));
+      plan.appendChild(scopeView(runs, !snaps.length, times));
       var room = F.room(snaps.length);
       if (room) plan.appendChild(h('p', { text: room.text }));
       if (!boxes) picker(runs);
       if (place && !place.ready) { footer(); return; }
       plan.insertBefore(says, plan.firstChild);   // beside the ticks: on a phone the end of a long list of questions is out of sight
-      var smaller = quotedEngines(runs).length > 1 ? 'Untick some AI tools to make it smaller.' : '';
+      var smaller = times > 1 && mostTimes(runs) > 1 ? 'Ask each question once to make it smaller.' : quotedEngines(runs).length > 1 ? 'Untick some AI tools to make it smaller.' : '';
+      // Said before the press, with the way to make it fit. The start checks it once more.
+      if (startCount(runs) > J.MAX_RUNS) { says.appendChild(h('p', { role: 'alert', text: tooLarge(smaller) })); footer(); return; }
       var go = h('button', { type: 'button', class: 'btn', text: START });
       go.addEventListener('click', async function () {
         // A plan that is no longer the newest one never starts anything.
@@ -457,14 +471,14 @@
         var current = J.mine(project);
         if (current) { dlg.close(); reviewStart(project,current,done); return; }
         submitting = true;
-        // The ticks and the country are fixed from here: the runs below are the ones that were planned.
-        tools.disabled = true;
+        // The choices and the country are fixed from here: the runs below are the ones that were planned.
+        choices(false);
         if (place) place.lock(true);
         CB.clear(says);
         busy(go, true, 'Checking your account…');
         function notStarted(node) {
           CB.clear(says).appendChild(node); inSight(tools); inSight(says);
-          submitting = false; tools.disabled = false; busy(go, false, START);
+          submitting = false; choices(true); busy(go, false, START);
           if (place) place.lock(false);
         }
         // The plan may have stayed open while another run used this account, so its room is read again here.
@@ -488,7 +502,7 @@
         starting.add(key);
         try {
           // Persist before the first POST. A lost response requires reconciliation, never an automatic second start.
-          var before = await recordStart(job, starts.length);
+          var before = await recordStart(job, starts.length, smaller);
           if (account !== CB.sessionId()) return;
           if (before.other) { dlg.close(); starting.delete(key); reviewStart(project, before.other, done); return; }
           if (before.error) { notStarted(h('p', { text: before.error })); return; }
@@ -513,9 +527,11 @@
       if (job) reviewStart(project, job, done); else F.aiCheck(project, d, done);
     }, function () { if (account === CB.sessionId()) reviewStart(project, prior, done); });
   }
+  function startCount(runs) { return runs.reduce(function (n, r) { return n + (r.times || 1); }, 0); }
+  function tooLarge(advice) { return 'This check is too large to start here. ' + (advice || 'Track fewer questions.'); }
   // Saves the receipt before anything is started. {} means it is recorded; otherwise nothing may start.
-  async function recordStart(job, count) {
-    if (count > J.MAX_RUNS) return { error: 'This check is too large to start here. Pick fewer AI tools.' };
+  async function recordStart(job, count, advice) {
+    if (count > J.MAX_RUNS) return { error: tooLarge(advice) };
     try { J.remember(job); }
     catch (_) { return { error: 'Your browser could not record the confirmation. Enable tab storage before starting.' }; }
     var reply = null;
@@ -593,63 +609,8 @@
     return CB.hasProjectWork ? CB.workUI.schedule(project, done) : CB.historyUI.schedule(project, done);
   };
 
-  /* ---------- next steps, report, questions ---------- */
-  F.nextSteps = function (project, done) {
-    var body = h('div', {}, h('p', { class: 'muted', text: 'Working out the best next steps…' }));
-    F.dialog('Next steps', body, [{ label: 'Close', ghost: true }], { wide: true });
-    CB.tool('next_steps', { project: project, max_steps: 6 }).then(function (r) {
-      CB.clear(body);
-      var tip = CB.plainText(r.tip);
-      if (tip) body.appendChild(h('p', { class: 'lead-s', text: tip }));
-      body.appendChild(h('ol', { class: 'steplist' }, (r.steps || []).map(function (st) {
-        var add = h('button', { type: 'button', class: 'btn tiny', text: 'Create to-do' });
-        add.addEventListener('click', function () {
-          add.disabled = true;
-          var title = st.step.slice(0, 200), check = (/^site check: (.+)$/.exec(st.based_on || '') || [])[1];
-          var save = CB.hasProjectWork ? CB.work(project, 'action_save', { title: title, finding_id: check ? CB.siteFindings.todoId(check) : 'next-step/' + st.step.slice(0, 250), evidence: st.why || '', owner: st.who || '', status: 'open' })
-            : CB.saveTodo(project, [{step: title, status: 'open'}]);
-          save.then(function () { add.textContent = 'Added'; if (done) done(); },
-            function (e) { add.disabled = false; CB.toast(e.message, true); });
-        });
-        return h('li', {}, h('div', {}, h('b', { text: st.step }), h('p', { text: CB.plainText(st.why) }), h('small', { text: [st.urgency, st.effort, st.who].filter(Boolean).join(' · ') })), add);
-      })));
-    }, function (e) { errorIn(body, e); });
-  };
-  F.factChecks = function (project, snapshot) {
-    var body = h('div', {});
-    F.dialog('Answer fact checks', body, [{ label: 'Close', ghost: true }], { wide: true });
-    function load(offset) {
-      CB.clear(body).appendChild(h('p', { class: 'muted', text: 'Reading saved answers…' }));
-      CB.tool('get_history', { project: project, answer_review: { snapshot: snapshot, offset: offset } }).then(function (r) {
-        var review = r.answer_review;
-        CB.clear(body);
-        body.appendChild(h('p', { class: 'note', text: review.note }));
-        if (review.missing_text) body.appendChild(h('p', { class: 'note', text: review.missing_text + ' answers have no saved wording.' }));
-        review.answers.forEach(function (answer) {
-          var claims = review.claims.filter(function (claim) { return claim.answer_id === answer.answer_id; });
-          var details = h('details', {},
-            h('summary', { text: CB.engine(answer.engine) + ' · ' + answer.question }),
-            h('p', { class: 'saved-answer', text: answer.text }),
-            answer.truncated ? h('p', { class: 'note', text: 'Only part of this answer was available.' }) : null);
-          if (!claims.length) details.appendChild(h('p', { class: 'note', text: 'No claims reviewed yet.' }));
-          claims.forEach(function (claim) {
-            var label = { 'true': 'True', 'false': 'False', unverified: 'Unverified' }[claim.verdict];
-            details.appendChild(h('p', {}, h('strong', { text: label + ' · ' }), claim.quote));
-            if (claim.evidence) details.appendChild(h('p', { text: claim.evidence }));
-            if (claim.source_url && /^https:\/\//.test(claim.source_url)) details.appendChild(h('p', {},
-              h('a', { href: claim.source_url, target: '_blank', rel: 'noopener noreferrer', text: 'Read the source' })));
-          });
-          body.appendChild(details);
-        });
-        if (!review.answers.length) body.appendChild(h('p', { class: 'note', text: 'No answer text is available in this AI check.' }));
-        if (review.next_offset != null) body.appendChild(h('button', { class: 'btn', type: 'button', text: 'Next answers',
-          onclick: function () { load(review.next_offset); } }));
-      }).catch(function (e) { errorIn(body, e); });
-    }
-    load(0);
-  };
-
-  // F.report (share a report, report for a prospect) lives in share.js.
+  /* ---------- report, questions ---------- */
+  // F.factChecks lives in fact-checks.js, F.report (share a report, report for a prospect) in share.js.
   /* ---------- rename and delete a project ---------- */
   // The name in the address (the slug) never changes. Rename edits only the name people see.
   F.renameProject = function (project, current, done) {

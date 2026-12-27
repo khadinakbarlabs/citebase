@@ -36,7 +36,13 @@
     var x = a.by_engine || {}, y = b.by_engine || {};
     return (list(tools).length > 0 || sameReading(a, b)) && (list(tools).length ? list(tools) : Object.keys(x)).every(function (k) { return !x[k] || !y[k] || sameReading(x[k], y[k]); });
   }
+  // A share as whole points, for comparing two as they are read on screen. More than nothing is never the same as nothing.
+  function point(share) { return Math.round(share * 100) || (share > 0 ? 0.5 : 0); }
+  function pointWords(p) { return p === 0.5 ? 'less than 1%' : p + '%'; }
+  function shareWords(share) { return pointWords(point(share)); }
   function scored(snapshots) { return list(snapshots).filter(function (r) { return isCurrent(r) && isJudged(r); }); }
+  // Did a check before the newest one find you recommended? Then a 0 is "not any more", never "not yet".
+  function everRecommended(snapshots) { return scored(snapshots).slice(0, -1).some(function (r) { return r.recommendation_share > 0; }); }
   // The newest check, when it has answers but no score.
   function unjudged(snapshots) {
     var rounds = list(snapshots).filter(isCurrent), newest = rounds[rounds.length - 1];
@@ -54,6 +60,11 @@
     if (!g || !finite(g.without) || !g.without) return '';
     return g.without >= g.searches ? 'Google showed no AI answer for ' + (g.searches === 1 ? 'your question' : 'any of your ' + g.searches + ' questions') + '.'
       : 'Google showed an AI answer for ' + (g.searches - g.without) + ' of ' + g.searches + ' questions.';
+  }
+  // "Each question was asked 3 times." Nothing for once, the usual check. Counted in the saved answers, so a missing answer lowers it.
+  function askedText(round) {
+    var n = round && round.asked_times;
+    return finite(n) && n > 1 ? 'Each question was asked ' + n + ' times. The likely range uses all answers.' : '';
   }
 
   /* ---------- the change since the check before ---------- */
@@ -118,13 +129,13 @@
     var at = brands.findIndex(function (b) { return b.you; });
     if (at < 0 || brands.length < 2) return null;
     var full = rv.place && finite(rv.place.rank) ? rv.place : null;
-    var rank = full ? full.rank : at + 1, mine = toPct(brands[at].share);
+    var rank = full ? full.rank : at + 1, mine = point(brands[at].share);
     // level: a brand whose share reads the same as yours. It has your place too, never the one below.
     function rankOf(b, i) {
       var own = finite(b.rank) ? b.rank : i + 1;
-      return b.you || (toPct(b.share) === mine && own > rank) ? rank : own;
+      return b.you || (point(b.share) === mine && own > rank) ? rank : own;
     }
-    return { rank: rank, level: brands.find(function (b) { return !b.you && toPct(b.share) === mine; }) || null, rankOf: rankOf, of: full && finite(full.of) ? full.of : brands.length, brands: brands,
+    return { rank: rank, level: brands.find(function (b) { return !b.you && point(b.share) === mine; }) || null, rankOf: rankOf, of: full && finite(full.of) ? full.of : brands.length, brands: brands,
       before: full && finite(full.before) ? full.before : null, now: full && finite(full.now) ? full.now : null, told: !!full };
   }
   // The length of a bar beside a percentage. Every track runs from 0 to 100, so one number has one length on every page.
@@ -159,6 +170,6 @@
     return name;
   }
 
-  CB.compare = { scored: scored, sameTools: sameTools, sameCounting: sameCounting, sameReading: sameReading, reading: reading, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, since: since, question: question, judgedAnswers: judgedAnswers,
+  CB.compare = { scored: scored, point: point, shareWords: shareWords, pointWords: pointWords, everRecommended: everRecommended, sameTools: sameTools, sameCounting: sameCounting, sameReading: sameReading, reading: reading, unjudged: unjudged, unjudgedText: unjudgedText, silentText: silentText, askedText: askedText, since: since, question: question, judgedAnswers: judgedAnswers,
     siteChecks: siteChecks, sinceText: sinceText, place: place, barWidth: barWidth, shareMove: shareMove, nextRound: nextRound };
 })();

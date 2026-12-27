@@ -51,8 +51,6 @@ test('nothing was saved tomorrow, and an old check says how old it is', () => {
 test('the days of Home and the name of the next check are the reader’s', () => {
   const now = Date.parse(EARLY), run = {id: 'r', startedAt: EARLY, finishedAt: EARLY, status: 'SUCCEEDED', actorTitle: 'Citebase'};
   const {homeQueue, compare} = at('America/Los_Angeles', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js');
-  const strip = plain(homeQueue.strip({audits: [{date: '2026-12-25', health_score: 80}]}, {runs: [run], project: {attributed_runs: {r: 'x'}}}, now, 2));
-  assert.deepEqual(strip.map(d => [d.day, d.state]), [['2026-12-23', 'none'], ['2026-12-24', 'ok']]);
   assert.equal(homeQueue.week({}, {runs: [run], project: {attributed_runs: {r: 'x'}}}, now)[0].day, '2026-12-24');
   assert.equal(compare.nextRound([{snapshot: 'baseline'}], new Date(now)), '2026-12-24');
 });

@@ -1,10 +1,10 @@
-// Proof of results (site/app/proof.js): dated changes, where they sit between rounds, and the brand leaderboard.
+// Proof of results (site/app/proof.js): dated changes, where they sit between rounds, and your place among the brands.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {test} = require('node:test');
 
-// Tiny element stand-in: enough for the leaderboard to build and for tests to read its text.
+// Tiny element stand-in: enough for the change list to build and for tests to read its text.
 function h(tag, attrs, ...kids) {
   const el = {tag, attrs: attrs || {}, kids: [], style: {}};
   kids.flat().forEach(k => { if (k != null && k !== false) el.kids.push(k); });
@@ -80,28 +80,16 @@ test('the change list states what the line did across the gap and flags shared g
   const effects = find(list, 'proof-effect').map(text);
   assert.equal(effects[0], '15% → 23% by the next check (1 other change in the same gap)');
   assert.equal(effects[2], 'Waiting for the next check');
-  assert.ok(find(list, 'proof-effect')[0].attrs.class.includes('flat'), 'an older gap: nobody measured whether it is more than chance');
+  assert.doesNotMatch(find(list, 'proof-effect')[0].attrs.class, /is-(good|bad)/, 'an older gap: nobody measured whether it is more than chance');
   // The last gap reads the same as Home: the questions both checks asked, green or red only for a clear move.
   const last = proof.place([{t: proof.time('2027-01-01'), date: '2027-01-01', text: 'Page'}], ROUNDS.slice(0, 3));
   const said = move => find(proof.changeList(last, [0.12, 0.55, 0.62], pct, move), 'proof-effect')[0];
   const down = {from: 55, to: 50, change: -5, clear: false};
   assert.deepEqual([last[0].where, last[0].gap], ['chart', 1]);
   assert.match(text(said(down)), /^55% → 50%/);
-  assert.ok(said(down).attrs.class.includes('flat'));
-  assert.ok(said({from: 55, to: 20, change: -35, clear: true}).attrs.class.includes('down'));
+  assert.doesNotMatch(said(down).attrs.class, /is-(good|bad)/);
+  assert.ok(said({from: 55, to: 20, change: -35, clear: true}).attrs.class.includes('is-bad'));
   assert.equal(proof.changeList([], [], pct, null), null);
-});
-
-test('leaderboard ranks by share, marks you and states your rank and change', () => {
-  const arrow = (d, u) => h('span', {class: 'delta', text: (d > 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(d)) + u});
-  const board = proof.leaderboard({brands: [
-    {name: 'Acme', answers: 99, share: 0.5, you: true, before: 0.41},
-    {name: 'Gusto', answers: 112, share: 0.566, you: false, before: 0.61},
-    {name: 'ADP', answers: 44, share: 0.222, you: false, before: null}]}, v => Math.round(v * 100) + '%', arrow);
-  assert.match(text(find(board, 'board-head')[0]), /^#2 of 3 brands · 50% of buying answers name you · ▲ 9 pts since the check before$/);
-  const names = find(board, 'board-name').map(text);
-  assert.deepEqual(names, ['Gusto', 'AcmeYou', 'ADP']);
-  assert.equal(find(board, 'board-bar').filter(b => b.attrs.class.includes('you')).length, 1);
 });
 
 test('place shift says how many places you moved since the check before', () => {
@@ -110,11 +98,7 @@ test('place shift says how many places you moved since the check before', () => 
   assert.equal(proof.placeShift({brands: [{name: 'Acme', share: 0.5, you: true}, {name: 'Gusto', share: 0.57, before: 0.6}]}), null);
 });
 
-test('scale position, squares and stacked parts', () => {
-  assert.equal(proof.scalePos(2.3, 5), 32.5);
-  assert.equal(proof.scalePos(9, 5), 100);
-  assert.equal(proof.scalePos(0, 5), 0);
-  assert.equal(proof.scalePos(NaN, 5), null);
+test('squares and stacked parts', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(proof.squares(2, 3, 5))), [true, true, false]);
   assert.deepEqual(JSON.parse(JSON.stringify(proof.squares(5, 10, 5))), [true, true, true, false, false]);
   assert.deepEqual(JSON.parse(JSON.stringify(proof.squares(0, 0, 5))), []);

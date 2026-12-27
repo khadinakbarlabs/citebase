@@ -48,11 +48,12 @@
   // The single move to suggest for the current step.
   function summary(item) {
     var health = typeof item.health_score === 'number' && item.health_score >= 0 && item.health_score <= 100 ? item.health_score : null;
-    var site = !!item.last_site_check || health !== null, rounds = item.rounds || 0, open = item.open_todos || 0;
+    var site = !!item.last_site_check || health !== null, rounds = item.rounds || 0;
+    var open = item.open_todos === null ? null : item.open_todos || 0; // null: the saved to-dos could not be read just now
     var due = item.due || [];
     var steps = [site, rounds > 0, rounds > 0 && site && (open === 0 || rounds >= 2), rounds >= 2];
     var next = !site ? 'Check the website' : !rounds ? 'Run the first AI check' : due.length ? due[0]
-      : open ? plural(open, 'open to-do', 'open to-dos') + ' to work on' : rounds < 2 ? 'Check again to see progress' : 'On track';
+      : open ? plural(open, 'open to-do', 'open to-dos') + ' to work on' : rounds < 2 ? 'Check again to see progress' : open === null ? 'Open the project to see your to-dos' : 'On track';
     var pages = health !== null && Number.isInteger(item.pages_checked) ? item.pages_checked : null;
     return { health: health, pages: pages, rounds: rounds, open: open, steps: steps, next: next, due: due.length };
   }
@@ -79,7 +80,7 @@
         h('div', { class: 'pc-stat' }, ring(sm.health), h('span', { class: 'pc-k', text: 'Site health' }),
           sm.pages === null ? null : h('small', { class: 'pc-pages', text: CB.pagesRead(sm.pages) })),
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.rounds) }), h('span', { class: 'pc-k', text: sm.rounds === 1 ? 'AI check' : 'AI checks' })),
-        h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: String(sm.open) }), h('span', { class: 'pc-k', text: 'Open to-dos' }))),
+        h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: sm.open === null ? '–' : String(sm.open) }), h('span', { class: 'pc-k', text: 'Open to-dos' }))),
       // Dots show the steps; the count in words is the dots' text alternative. The next move keeps its words and an arrow.
       h('div', { class: 'pc-progress', role: 'img', 'aria-label': stepsDone + ' of 4 steps done', title: stepsDone + ' of 4 steps done' }, dots),
       h('p', { class: 'pc-next', title: 'Next: ' + sm.next }, icon('arrow-right', 'jr-icon sm'), h('span', { class: 'pc-next-v', text: sm.next })));
@@ -101,6 +102,7 @@
   function emptyState(opts) {
     var actions = h('div', { class: 'es-actions' });
     (opts.actions || []).forEach(function (a, i) {
+      if (i && !a.icon && CB.parts) { actions.appendChild(CB.parts.button(a.label, a.run)); return; }
       var b = h('button', { type: 'button', class: 'btn' + (i ? ' ghost' : '') }, a.icon ? icon(a.icon, 'jr-icon sm') : null, h('span', { text: a.label }));
       b.addEventListener('click', a.run);
       actions.appendChild(b);
@@ -111,5 +113,5 @@
         opts.actions && opts.actions.length ? actions : null, opts.note ? h('p', { class: 'es-note', text: opts.note }) : null));
   }
 
-  CB.journey = { progress: progress, badge: badge, cards: cards, emptyState: emptyState, icon: icon };
+  CB.journey = { progress: progress, summary: summary, badge: badge, cards: cards, emptyState: emptyState, icon: icon };
 })();

@@ -6,7 +6,7 @@ Run like project_work_journey.py. CITEBASE_BROWSER_CHANNEL=webkit walks through 
 import project_work_journey as dashboard
 from honest_home_journey import JourneyComplete, seed
 from playwright.sync_api import expect
-from public_ui_journey import fits_viewport
+from public_ui_journey import fits_viewport, press_ai_check
 from walk_browser import CHANNEL
 
 SCREENS = ((375, 812), (320, 568), (1366, 657), (683, 328))  # the last one is a laptop at 200% zoom
@@ -37,7 +37,7 @@ def windows(page, base):
         page.locator("details.c6-more > summary").click()
         press("Set project brief")()
 
-    return (("home", press("Run AI check"), "AI check", "Start the AI check"),
+    return (("home", lambda: press_ai_check(page), "AI check", "Start the AI check"),
             ("todo", press("New to-do"), "New to-do", "Save to-do"),
             ("todo", press("New content draft"), "New content draft", "Save draft"),
             ("settings/schedules", brief, "Edit project brief", "Save brief"),
@@ -84,6 +84,30 @@ def check_fields(page, base):
             fits_viewport(page)
 
 
+def check_activity(page, base):
+    """Every check shows its status, its start and how long it took without scrolling sideways."""
+    runs = [{"id": "actFixtureRun00001", "actId": "monitor", "status": "SUCCEEDED", "meta": {"origin": "API"},
+             "startedAt": "2026-12-20T09:00:00.000Z", "finishedAt": "2026-12-20T09:07:00.000Z"}]
+    def answer(route):
+        item = {"items": runs} if "actor-runs" in route.request.url else {"id": "monitor", "username": "khadinakbar",
+                "name": "ai-search-brand-monitor", "title": "AI Search Brand Monitor for brands, rivals and sources"}
+        route.fulfill(json={"data": item}, headers={"access-control-allow-origin": "*"})
+    sources = ("https://api.apify.com/v2/actor-runs?*", "https://api.apify.com/v2/acts/monitor")
+    for source in sources:
+        page.context.route(source, answer)
+    for width in (390, 320):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.goto(base + "/app/#/")
+        page.goto(base + "/app/#/activity")
+        took = page.get_by_text("took 7 min")
+        expect(took).to_be_visible()
+        box = took.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width, (width, box)
+        fits_viewport(page)
+    for source in sources:
+        page.context.unroute(source, answer)
+
+
 def check_connection(page, base):
     page.set_viewport_size({"width": 375, "height": 812})
     strip = page.get_by_text("No connection. Changes will not save until it is back.", exact=True)
@@ -102,12 +126,55 @@ def check_connection(page, base):
     expect(strip).to_have_count(0, timeout=8000)
 
 
+PLACES = """() => { const at = e => { const r = e && e.getBoundingClientRect(); return r && {top: Math.round(r.top), bottom: Math.round(r.bottom)}; };
+  const bar = document.querySelector('#bottombar');
+  return {bar: at(document.querySelector('#side')), card: at(document.querySelector('#workspace-guide')),
+    target: at(document.querySelector('#main .tour-target')), end: bar && bar.offsetHeight ? at(bar.firstElementChild).top : innerHeight}; }"""
+
+
+def check_tour(browser, base):
+    """The tour on a phone: the whole card stands under the top bar, and the control it talks about under the card."""
+    context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+    page = context.new_page()
+    for width, height in ((390, 844), (375, 667), (320, 568)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.goto("about:blank")
+        page.goto(base + "/app/?demo=1&tour=1#/p/acme-payroll/home")
+        card = page.get_by_role("region", name="Guided dashboard tour")
+        for step in range(1, 7):
+            expect(card).to_contain_text(f"Step {step} of 6")
+            expect(page.locator("#main .tour-target")).to_have_count(1)
+            page.wait_for_timeout(1800)  # the page scrolls to the control, and looks once more when it is quiet
+            seen = page.evaluate(PLACES)
+            assert seen["target"]["bottom"] - seen["target"]["top"] >= 16, (width, step, seen)  # something that can be seen
+            assert seen["bar"]["bottom"] <= seen["card"]["top"] and seen["card"]["bottom"] < seen["end"], (width, step, seen)
+            assert seen["card"]["bottom"] <= seen["target"]["top"] and seen["target"]["top"] + 24 <= seen["end"], (width, step, seen)
+            fits_viewport(page)
+            if step < 6:
+                card.get_by_role("link", name="Skip", exact=True).click()
+    context.close()
+
+
+def check_rail(page, base):
+    """Between a phone and a computer the menu is narrow: every word in it is whole."""
+    for width in (768, 1000):
+        page.set_viewport_size({"width": width, "height": 1024})
+        for where in ("", "p/desk/home"):
+            page.goto(f"{base}/app/#/{where}")
+            page.wait_for_timeout(600)
+            cut = page.locator("#side .nav-l").evaluate_all("(all) => all.filter(e => e.checkVisibility() && e.scrollWidth > e.clientWidth).map(e => e.textContent)")
+            assert not cut, (width, where, cut)
+
+
 def walk(page, base, call, ops):
     seed(call, "desk")
     call("save_results", {"project": "desk", "settings": {"country": "us", "language": "en"}})  # or the AI check asks where the buyers are
     dashboard.saved_project(call, "zero", "Zero Percent", ["Which shared inbox is best?"])
+    check_rail(page, base)
+    check_tour(page.context.browser, base)
     check_windows(page, base)
     check_fields(page, base)
+    check_activity(page, base)
     page.goto(base + "/app/#/p/zero/home")
     first = page.get_by_role("region", name="AI tools do not recommend you yet.")
     expect(first).to_be_visible()

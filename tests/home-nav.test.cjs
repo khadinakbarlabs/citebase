@@ -9,7 +9,7 @@ const vm = require('node:vm');
 function load(projectWork) {
   const window = {CB: {hasProjectWork: projectWork}};
   const context = vm.createContext({window});
-  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js']) {
+  for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
   }
   return window;
@@ -92,24 +92,21 @@ test('Home says when data will arrive instead of showing zeros', () => {
   assert.ok(scores.every(s => s.has === false && /Shows up after/.test(s.empty)));
   assert.match(H.weekSentence(empty), /not in yet/);
   const next = H.nextSteps(empty, {projectWork: true});
-  assert.deepEqual(plain(next.top.map(x => x.id)), ['setup-questions', 'setup-site', 'setup-ai']);
-  assert.equal(H.pipeline(null, null), null);
+  assert.deepEqual(plain(next.all.map(x => x.id)), ['setup-website'], 'one setup step at a time, the first open one');
+  const named = H.nextSteps({...empty, brand: {name: 'New', site: 'https://new.example/'}}, {projectWork: true});
+  assert.deepEqual(plain(named.all.map(x => x.id)), ['setup-questions']);
 });
 
-test('Do this next merges every source into one ranked list of three', () => {
+test('the next step comes from every source in one order, and the emails stay in "Needs your yes"', () => {
   const H = full.CB.homeData, d = sample('acme-payroll');
   const next = H.nextSteps(d, {projectWork: true,
-    queue: {to_approve: [{}, {}]},
+    queue: {to_approve: [{}, {}]}, waiting: {total: 2, groups: [{items: [{action: {label: 'Read and approve', section: 'outreach'}}]}]},
     alerts: {alerts: [{kind: 'rank_drop', severity: 'high', title: 'Two searches fell', items: ['a']}, {severity: 'good', title: 'Ignored'}]},
     focus: {items: [{kind: 'action', priority: 'overdue', record_id: 'r1', title: 'Fix pricing page', next_step: 'Rewrite it'},
       {kind: 'opportunity', priority: 'opportunity', record_id: 'o1', title: 'Answer a question'}]}});
-  assert.equal(next.top.length, 3);
-  assert.deepEqual(plain(next.top.map(x => x.id)), ['approve', 'alert-0', 'focus-r1']);
-  assert.ok(next.total > 3);
-  for (const item of next.top) {
-    assert.ok(item.title && item.help && item.action.label);
-  }
-  assert.equal(next.top[0].action.section, 'outreach');
+  assert.equal(next.next.id, 'alert-0');
+  assert.deepEqual(plain(next.rest.map(x => x.id)), ['focus-r1', 'site-fixes', 'focus-o1']);
+  for (const item of next.all) assert.ok(item.title && item.action.label && item.action.section, item.id);
 });
 
 test('Home never talks about what a check costs', () => {
@@ -118,21 +115,21 @@ test('Home never talks about what a check costs', () => {
   assert.equal(H.scores(empty)[0].empty, 'Shows up after your first AI check: how often AI tools recommend you.');
   const due = {...empty, questions: [{}], snapshots: [{snapshot: 'baseline'}], audits: [{date: '2026-01-01', health_score: 70}], due: ['AI recommendation check is due (last round saved 2026-01-01).']};
   const again = {...due, due: []};
-  const items = [empty, due, again].flatMap(d => H.nextSteps(d, {projectWork: true, queue: {to_approve: [{}]}}).top);
-  assert.deepEqual([...new Set(items.map(x => x.id))].sort(), ['approve', 'due', 'setup-ai', 'setup-questions', 'setup-site']);
-  items.push(...H.nextSteps(again, {projectWork: true}).top);
+  const site = {brand: {name: 'New', site: 'https://new.example/'}}, waiting = {total: 1, groups: [{key: 'emails', items: [{title: 'Email', action: {label: 'Read and approve', section: 'outreach'}}]}]};
+  // Every setup step in its turn, then a check that is due, then what waits for a yes.
+  const rivals = {questions: [{}], brand: {...site.brand, competitors: ['Rival']}};
+  const setup = [empty, {...empty, ...site}, {...empty, ...site, questions: [{}]}, {...empty, ...rivals}, {...empty, ...rivals, audits: due.audits}];
+  const items = [...setup, {...due, ...site}, {...again, ...site}].flatMap(d => H.nextSteps(d, {projectWork: true, waiting}).all);
+  assert.deepEqual([...new Set(items.map(x => x.id))].sort(), ['due', 'setup-ai', 'setup-questions', 'setup-rivals', 'setup-site', 'setup-website', 'yes']);
+  items.push(...H.nextSteps({...again, ...site}, {projectWork: true, schedules: []}).all);
+  assert.equal(items.at(-1).id, 'rivals', 'the one step of the setup that is left');
+  items.push(...H.nextSteps({...again, ...rivals}, {projectWork: true, schedules: []}).all);
   assert.equal(items.at(-1).id, 'again');
   for (const item of items) {
     assert.equal('cost' in item, false, item.id);
-    assert.doesNotMatch([item.title, item.text, item.help, item.time, item.action.label].join(' '), MONEY, item.id);
+    assert.doesNotMatch([item.title, item.why, item.action.label].join(' '), MONEY, item.id);
   }
   for (const score of H.scores(empty)) assert.doesNotMatch(score.help + ' ' + score.empty, MONEY);
-});
-
-test('outreach pipeline counts each stage from the prospects', () => {
-  const H = full.CB.homeData;
-  const pipe = H.pipeline([{outcome: 'new'}, {outcome: 'contacted'}, {outcome: 'replied'}, {outcome: 'placement_verified'}], {to_approve: [1]});
-  assert.deepEqual(plain(pipe.map(s => [s.label, s.value])), [['Found', 4], ['Need your OK', 1], ['Sent', 3], ['Replied', 2], ['Link won', 1]]);
 });
 
 test('rival bars keep the user brand even when it is not in the top four', () => {
@@ -150,5 +147,5 @@ test('the update for an assistant is plain text built from the same numbers', ()
   const text = H.copyText('Northwind Café', d, scores, H.nextSteps(d, {projectWork: false}));
   assert.match(text, /^Citebase update for Northwind Café/);
   assert.match(text, /- Site health: \d+ out of 100/);
-  assert.match(text, /Suggested next:\n1\. /);
+  assert.match(text, /\nNext step: \S/);
 });

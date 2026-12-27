@@ -21,9 +21,9 @@
   const HOW = {
     approval:'You approve the exact text of every email. Then there are two ways it goes out. You press Send here. Or, if you set up the weekly task, your assistant sends the approved emails from your own mail without asking again. So your approval is the last yes.',
     autopilot:'Autopilot is on, so your assistant can approve the text of an email and send it from your own mail without asking you. You can still read, change, approve and send a draft here yourself.',
-    unknown:'An email goes out only after its exact text is approved. You approve it, or your assistant does if you turned on autopilot.'};
+    unknown:'Every email waits for your yes, unless you turn on autopilot.'};
   const FOLLOW_UP = {approval:'It shows up here as a draft for your yes.', autopilot:'On autopilot, it can approve and send that too.'};
-  const EVERY = 'Every email needs your yes.', OFF_BUTTON = 'Turn autopilot off';
+  const EVERY = 'Every email waits for your yes, unless you turn on autopilot.', OFF_BUTTON = 'Turn autopilot off';
   // Today's limit can be lower than the saved one: it grows during the first week of sending.
   function limitWords(limits) {
     const most = limits.settings.dailyCap, today = limits.cap_today;
@@ -31,7 +31,7 @@
     return today != null && today < most ? 'up to ' + today + ' today, rising to ' + most + ' a day' : 'up to ' + most + ' a day';
   }
   function offWords(approved) {
-    return 'Autopilot is off. Every new email needs your yes.' + (!approved ? '' : approved === 1
+    return 'Autopilot is off. Every new email waits for your yes.' + (!approved ? '' : approved === 1
       ? ' 1 approved email can still go out. To stop it, change its draft.' : ' ' + approved + ' approved emails can still go out. To stop one, change its draft.');
   }
   const changedElsewhere = error => /revision has changed/i.test(String((error && (error.raw || error.message)) || ''));

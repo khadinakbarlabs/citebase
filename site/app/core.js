@@ -75,7 +75,7 @@
   })();
 
   /* ---------- formatting (days and dates: days.js) ---------- */
-  CB.pct = function (x) { return x == null || isNaN(x) ? '–' : Math.round(x * 100) + '%'; };
+  CB.pct = function (x) { return x == null || isNaN(x) ? '–' : x > 0 && x < 0.005 ? '<1%' : Math.round(x * 100) + '%'; };
   CB.num = function (x) { return x == null || isNaN(x) ? '–' : Math.round(Number(x)).toLocaleString('en-US'); };
   // Always beside a site score: 100 from one page is not 100 from thirty.
   CB.pagesRead = function (n) { return n + (n === 1 ? ' page read' : ' pages read'); };

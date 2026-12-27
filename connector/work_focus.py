@@ -10,6 +10,7 @@ import re
 from urllib.parse import unquote
 
 import history
+import next_step_proof
 import saved_records
 import site_todos
 import storage
@@ -29,7 +30,7 @@ INLINE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
 UNSAFE_PLAIN = re.compile(r"[?#\\\x00-\x1f]")
 ENCODED = re.compile(r"%[a-fA-F0-9]{2}")
 SUMMARY_FIELDS = ("id", "title", "status", "finding_id", "page_url", "evidence_url", "due_date", "owner", "evidence",
-                  "rationale", "acceptance_condition")
+                  "rationale", "acceptance_condition", "updated_at")
 EDIT_FIELDS = ("after_title", "after_description", "technical_check")
 
 
@@ -136,7 +137,8 @@ async def evidence(be, slug, meta, left_out=None):
             rows, bad = saved_records.answers(rows, label)
             left_out += bad
             # Answers to questions that were since removed or reworded are left out, as everywhere else.
-            rows = [r for r in rows if r["prompt_id"] in prompt_ids]
+            # A search for which Google showed no AI answer is no answer.
+            rows = [r for r in rows if r["prompt_id"] in prompt_ids and not history.cl.no_answer(r)]
             if not rows:
                 continue
             day = max((day for r in rows if (day := work_insights._date(r.get("date")))), default=None)
@@ -149,7 +151,8 @@ async def evidence(be, slug, meta, left_out=None):
     dates = {latest: latest_day.isoformat()} if latest else {}
     project = {"slug": slug, "meta": {**meta, "snapshots": dates}, "panel": panel, "runs": latest_rows,
                "audits": [audit] if audit else []}
-    return with_problems(work_insights._opportunities(project, demand, {}), audit, slug)
+    findings = next_step_proof.of_findings(work_insights._opportunities(project, demand, {}), project, source_url, excerpt)
+    return with_problems(findings, audit, slug)
 
 
 def with_problems(findings, audit, slug):
@@ -161,8 +164,10 @@ def with_problems(findings, audit, slug):
     known = {}
     for place, problem in enumerate(problems):
         check, urls = problem.get("check"), problem.get("example_urls") or []
-        ids = [work_insights.site_finding_id(slug, check, page) for page in map(work_insights._url, urls) if page]
-        known.setdefault(check, {"place": place, "how_to_fix": problem.get("how_to_fix"), "page_ids": ids})
+        pages = [page for page in map(work_insights._url, urls) if page]
+        known.setdefault(check, {"place": place, "how_to_fix": problem.get("how_to_fix"),
+                                 "page_ids": [work_insights.site_finding_id(slug, check, page) for page in pages],
+                                 **next_step_proof.with_lines(next_step_proof.of_problem(problem, [p for p in pages if source_url(p)]))})
     return [{**f, **known.get(f["title"], {})} if f["channel"] == "technical" else f for f in findings]
 
 
@@ -247,6 +252,10 @@ def action_item(action, today, finding):
     url = source_url(action.get("page_url")) or source_url(action.get("evidence_url")) or finding.get("evidence_url")
     if url:
         item["evidence_url"] = url
+    item.update({name: value for name, value in {"finding_id": action.get("finding_id"), "check": finding.get("check"),
+                                                 "prompt_id": finding.get("prompt_id")}.items() if value})
+    item.update(next_step_proof.with_lines(next_step_proof.of_action(
+        action, excerpt(action.get("evidence") or action.get("rationale"), 140), finding.get("proof") or [])))
     if due:
         item["due_date"] = due
     owner = action.get("owner")
@@ -265,32 +274,30 @@ def site_item(finding, slug, pages):
     seen = "" if detail == "Inspect the affected page." else detail
     url = source_url(finding["evidence_url"]) if pages == 1 else ""
     return {"id": finding["id"], "record_id": finding["id"], "kind": "opportunity", "section": "evidence",
-            "title": excerpt(site_todos.title(check)), "priority": "opportunity",
+            "title": excerpt(site_todos.title(check)), "priority": "opportunity", "check": check,
             "reason": excerpt(site_todos.reason(check) or seen or "The latest site check found this."),
             "next_step": excerpt(site_todos.advice(check, finding.get("how_to_fix")) or "Fix it, then run the site check again.", 300),
             **({"observed_on": finding["observed_on"]} if finding.get("observed_on") else {}),
-            "evidence_url": url or f"#/p/{slug}/site"}
+            "evidence_url": url or f"#/p/{slug}/site", **({"proof": finding["proof"]} if finding.get("proof") else {})}
 
 
 def opportunity_item(finding, slug):
     ident, channel = finding["id"], finding["channel"]
     if channel == "technical":
         return site_item(finding, slug, 1)
-    title = finding["title"]
-    if finding.get("question"):
-        title += " · " + finding["question"]
     # Answer findings carry only an exact dataset URL constructed from a validated Apify ID.
     url = (finding["evidence_url"] if channel in {"answers", "off_page"} else source_url(finding["evidence_url"]))
     if not url and channel == "search":
         url = f"#/p/{slug}/traffic"
     reason = finding["source"] + " · " + finding["coverage"]
     step = finding["suggested_action"]
-    item = {"id": ident, "record_id": ident, "kind": "opportunity", "section": "evidence", "title": excerpt(title),
+    item = {"id": ident, "record_id": ident, "kind": "opportunity", "section": "evidence", "title": excerpt(finding["job"]),
             "priority": "opportunity", "reason": excerpt(reason), "next_step": excerpt(step)}
     if finding.get("observed_on"):
         item["observed_on"] = finding["observed_on"]
     if url:
         item["evidence_url"] = url
+    item.update({name: finding[name] for name in ("prompt_id", "proof") if finding.get(name)})
     return item
 
 
@@ -299,6 +306,23 @@ def finding_order(finding):
     day = work_insights._date(finding.get("observed_on")) or date.min
     return (CHANNELS.index(finding["channel"]), -day.toordinal(), severity, -(finding.get("observations") or 0),
             finding["title"].casefold(), finding["id"])
+
+
+def same_jobs(findings, by_finding):
+    """Every id a to-do can be saved under, with the finding it is about: the finding's own, the plan item's, the whole
+    problem's and the one of each of its pages."""
+    names = {}
+    for finding in findings:
+        item = by_finding.get(finding["id"])
+        whole = site_todos.finding_id(finding["title"]) if finding["channel"] == "technical" else finding.get("plan_id")
+        for ident in filter(None, (whole, question_id(finding), *finding.get("page_ids", ()))) if item else ():
+            names.setdefault(ident, item)
+    return {**names, **by_finding}
+
+
+def question_id(finding) -> str:
+    """The name under which the page of a question saves its to-do (site/app/page-answers.js)."""
+    return "question/" + finding["prompt_id"] if finding["channel"] == "answers" and finding.get("prompt_id") else ""
 
 
 def still_open(findings, by_finding, saved, slug):
@@ -310,7 +334,7 @@ def still_open(findings, by_finding, saved, slug):
         if finding["id"] in by_finding:
             if finding["channel"] == "technical":
                 problems[finding["title"]] += [finding["id"], *finding.get("page_ids", [])]
-            elif finding["id"] not in linked:
+            elif not linked.keys() & {finding["id"], finding.get("plan_id"), question_id(finding)}:
                 items.append(by_finding[finding["id"]])
     first = {f["id"]: f for f in reversed(findings)}
     site = []
@@ -340,10 +364,14 @@ async def execute(project, operation, data):
             item = opportunity_item(finding, project)
             if item["title"] and item["reason"] and item["next_step"]:
                 by_finding[finding["id"]] = item
+    names = same_jobs(findings, by_finding)
     assigned = {row["id"] for row in saved if row.get("owner")}
-    items = [item for action in saved if (item := action_item(action, today, by_finding.get(action.get("finding_id"), {})))]
+    items = [item for action in saved if (item := action_item(action, today, names.get(action.get("finding_id"), {})))]
+    # Of two alike the one saved last comes first: the To-do page (page-todo.js) sorts by the same rule.
+    changed = {row["id"]: str(row.get("updated_at") or "") for row in saved}
+    items.sort(key=lambda item: changed.get(item["id"], ""), reverse=True)
     items.sort(key=lambda item: (PRIORITIES.index(item["priority"]), item.get("due_date", "9999-12-31"),
-                                 item["id"] not in assigned, item["title"].casefold(), item["id"]))
+                                 item["id"] not in assigned))
     # A saved action consumes its finding, including when the action is complete or dismissed.
     items.extend(still_open(findings, by_finding, saved, project))
     counts = dict.fromkeys(PRIORITIES, 0)

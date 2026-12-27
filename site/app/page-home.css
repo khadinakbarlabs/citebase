@@ -1,0 +1,22 @@
+/* Home: only where the parts stand. Their look is in parts.css. */
+.home-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.home-since { display: grid; gap: 16px; }
+.home-since > .p-card-top { margin-bottom: 0; }
+/* The same height as a short next step, so nothing moves when it comes. */
+.home-step-wait { display: grid; align-content: center; gap: 4px; min-height: 120px; }
+/* The first-week card stands here on phones and tablets; wide screens have it in the side menu. */
+@media (min-width: 1001px) { .home-firstweek { display: none; } }
+@media (max-width: 480px) {
+  .home-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .home-row > .p-btn { justify-self: start; }
+}
+/* Alerts: rows under what moved, with the line of the rows between them. */
+.home-since .project-alerts { display: grid; gap: 16px; }
+.home-since .project-alerts:empty { display: none; }
+.home-since .alert-row { display: grid; justify-items: start; gap: 4px; }
+/* The empty Projects page (first-project.js). */
+.first-project { display: grid; grid-template-columns: minmax(0, 480px); gap: 12px; }
+.first-project > :empty { display: none; }
+.first-project-go { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+/* The step on the page is the one next step: the first-week card in the menu does not name another one beside it. */
+body:has(.home-page) .cb-setup-next { display: none; }

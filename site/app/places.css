@@ -4,18 +4,11 @@
 /* the project switcher in the sidebar, and in the top bar of a phone; the workspace links wait at their place below */
 html.opens-project .side-project:empty { display: block; min-height: 50px; }
 
-/* To-do: the next steps, and the list under them */
-.focus-content:has(> .focus-loading) { min-height: 400px; }
-.work-card:has(> .todo-toolbar) > [aria-busy="true"] { min-height: 320px; }
-
 /* AI answers, Questions: the saved list */
 .qe[aria-busy="true"]:has(> p:only-child) { min-height: 400px; }
 
 /* Settings, Automatic checks */
 .c6-auto:has(> .loading2) { min-height: 544px; }
-
-/* Home: what waits for a yes */
-.home-queue[aria-busy="true"] { min-height: 160px; }
 
 /* Settings, Project setup: what Citebase knows about the business */
 .bz-page:has(> .bz-note:first-child) { min-height: 620px; align-content: start; }
@@ -33,8 +26,7 @@ html.opens-project .side-project:empty { display: block; min-height: 50px; }
   html.opens-project .side-project:empty { min-height: 42px; }
 }
 @media (max-width: 600px) {
-  html.opens-project .side-project:empty { min-height: 32px; min-width: 96px; }
-  .home-queue[aria-busy="true"] { min-height: 560px; }
+  html.opens-project .side-project:empty { min-height: 36px; min-width: 64px; }
   .c4-pipe-host + .work-card:has(> [aria-busy="true"]) { min-height: 460px; }
   .google-slot + .setup-work:has(> .loading2) { min-height: 520px; }
   .c6-auto:has(> .loading2) { min-height: 760px; }

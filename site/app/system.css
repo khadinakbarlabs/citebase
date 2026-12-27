@@ -7,13 +7,14 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 
 /* ---------- page heads ---------- */
 .project-page { max-width: 1180px; padding: 24px 32px 72px; }
-.project-masthead { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 16px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
-.project-identity h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
-.project-identity.has-badge { column-gap: 12px; }
-.project-meta { margin-top: 1px; font-size: var(--fs-sm); }
-.project-commands { gap: 8px; }
-.project-commands .start-check { box-shadow: none; }
+/* One line: the name once, its address on wide screens, the tools. The filled button belongs to the page below (parts.css). */
+.project-masthead { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 16px; margin: 0 0 24px; border-bottom: 1px solid var(--line); }
+.project-identity { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
+.project-identity h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.project-meta { color: var(--muted); font-size: var(--fs-sm); }
 .start-check, .project-tool-trigger { min-height: 34px; padding: 6px 12px; font-size: var(--fs-sm); }
+.btn.start-check { background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
+.btn.start-check:hover { background: var(--card-2); color: var(--ink); }
 .project-tool-trigger { border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font-weight: 500; gap: 8px;
   transition: background var(--fast), border-color var(--fast); }
 .project-tools[open] .project-tool-trigger, .project-tool-trigger:hover { background: var(--card-2); border-color: var(--line-2); color: var(--ink); }
@@ -39,7 +40,6 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .load-bar { height: 8px; border-radius: var(--r-md); background: var(--grid); overflow: hidden; }
 .load-bar i { display: block; height: 100%; background: var(--solid); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s ease; }
 .load-error:empty { display: none; }
-.portfolio-start-go { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .load-bar i { transition: none; } }
 @media (pointer: coarse) { body :is(.del-backup .btn, .load-window .dlg-foot .btn, .btn.load-other, .btn.load-entry) { min-height: 44px !important; } } /* full.css says 40px with the same word */
 .btn.danger:disabled { opacity: .45; cursor: not-allowed; }
@@ -48,8 +48,8 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .jr-badge.lg { width: 40px; height: 40px; border-radius: var(--r-md); font-size: var(--fs-lg); }
 .head h1, .portfolio-head h1 { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: -.02em; }
 .portfolio-head { margin: 0 0 20px; padding: 0; }
-.audit-heading h2, .snapshot-heading h2, .cn-title { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.02em; }
-.eyebrow, .home-eyebrow { font: 600 var(--fs-xs)/1.3 var(--sans); letter-spacing: .01em; color: var(--muted); }
+.audit-heading h2, .cn-title { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.02em; }
+.eyebrow { font: 600 var(--fs-xs)/1.3 var(--sans); letter-spacing: .01em; color: var(--muted); }
 
 /* ---------- small tabs inside a page: a hairline row with an accent underline ---------- */
 .section-tabs, .tabs { display: flex; flex-wrap: nowrap; gap: 4px; width: auto; max-width: 100%; margin: 0 0 20px; padding: 0; overflow-x: auto; scrollbar-width: none;
@@ -93,7 +93,7 @@ tbody tr { transition: background var(--fast); }
 .chip-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .chip-btn .lt { margin-left: -5px; }
 .chip-btn .lt + .dot { display: none; }
-.home-word, .portfolio-due, .audit-level, .cn-badge, .speed-score, .speed-verdict { font-weight: 500; }
+.portfolio-due, .audit-level, .cn-badge, .speed-score, .speed-verdict { font-weight: 500; }
 
 /* ---------- inputs ---------- */
 input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="number"], input[type="date"], input[type="time"], input:not([type]), textarea, select {
@@ -158,23 +158,21 @@ dialog.dlg::backdrop, .cz-panel::backdrop { background: rgb(17 17 24 / .45); bac
 .btn:not(.ghost):not(.link) > .g-logo { box-sizing: content-box; padding: 2px; border-radius: var(--r-xs); background: #fff; }
 .btn.ghost > .lchip { width: 16px; margin-left: 0; background: transparent; }
 :root[data-theme="dark"] .btn.ghost > .lchip { width: 20px; margin-left: -3px; background: #fff; }
-.engine-reading-name, .engine-preview span { display: inline-flex; align-items: center; gap: 8px; }
 
 /* ---------- Home ---------- */
-.home-score::before { display: none; }
-.home-score { border-radius: var(--r); padding: 16px 18px; }
+
 .home-big { font-size: 32px; font-weight: 600; letter-spacing: -.02em; }
-.home-title { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: -.02em; line-height: 1.25; }
 
 /* ---------- motion ---------- */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 /* ---------- small screens ---------- */
+@media (min-width: 601px) { .project-tool-list .phone-only { display: none; } }
 @media (max-width: 1000px) { main, .project-page { padding: 20px 24px 72px; } }
 @media (max-width: 600px) {
   main, .project-page { padding: 16px 16px 72px; }
-  .project-masthead { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 0 12px; margin-bottom: 14px; }
-  .project-identity h1 { font-size: var(--fs-2xl); }
-  .project-identity .jr-badge.lg { width: 34px; height: 34px; font-size: var(--fs-sm); }
+  .project-masthead { padding: 0 0 12px; margin-bottom: 16px; }
+  .project-meta, .project-commands > .start-check, .project-commands .wide-only { display: none; }
+  .project-commands .phone-cap { text-transform: capitalize; }
   .head h1, .portfolio-head h1 { font-size: var(--fs-2xl); }
 }

@@ -54,7 +54,7 @@ Menu names and file names can differ a little by app version. Apps that cannot s
 
 ## How to update
 
-- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.22.
+- **Claude Code plugin:** type `/plugin`, open the marketplaces list and update `citebase`. Then update the citebase plugin there, or install it again with `claude plugin install citebase@citebase`. Restart Claude Code. `/plugin` should now show citebase 0.5.23.
 - **ChatGPT, Claude app, Cursor, Codex, Gemini and other apps (and Claude Code connector only):** remove the Citebase connector, then add it again with the setup address above and sign in. Your assistant then sees the newest tool text.
 
 Your saved projects stay in your Apify account when you update.
@@ -62,7 +62,7 @@ Your saved projects stay in your Apify account when you update.
 ## What it does
 
 1. **Checks your site** for what stops AI crawlers and search engines from reading it, with a 0–100 score and a fix list.
-2. **Asks the AI engines** the buying questions your customers ask, several times each, and reports **Recommendation Share**: how often you are actually recommended, with a likely range so a lucky answer is never sold as progress.
+2. **Asks the AI engines** the buying questions your customers ask, once or three times each, and reports **Recommendation Share**: how often you are actually recommended, with a likely range so a lucky answer is never sold as progress.
 3. **Finds the gaps**: your share of voice against each rival, how AI talks about you, the sites AI cites for your rivals but not you, the questions people search but you never win, the AI bots your server turns away.
 4. **Plans the work**: page briefs, link and PR targets, honest outreach drafts, one ranked next step at a time.
 5. **Re-checks** monthly and shows what really moved.
@@ -180,7 +180,7 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ## Measuring honestly
 
-Recommendation Share counts how often an engine actively recommends you across a frozen list of customer-style questions, asked several times, with control questions to estimate noise. Ranges resample questions, not single answers. It shows whether a change is associated with movement; it cannot prove cause, and answers from the Actors can differ from what a signed-in person sees. Details in `references/measurement.md`.
+Recommendation Share counts how often an engine actively recommends you across a frozen list of customer-style questions, asked once or three times each, with control questions to estimate noise. Ranges resample questions, not single answers. It shows whether a change is associated with movement; it cannot prove cause, and answers from the Actors can differ from what a signed-in person sees. Details in `references/measurement.md`.
 
 The checklists distil about 600 expert SEO and AI-search video transcripts into tactics graded A (test or large dataset), B (consensus or one clear study) or C (anecdote). Disputed tactics are labelled, and `citation-loop` lets you test them on your own site.
 

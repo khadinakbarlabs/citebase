@@ -1,12 +1,11 @@
-/* Citebase project Competitors section: who you compete with, their websites, how often AI names
-   them next to you, and where they get cited when you do not. Add, rename, pause or remove competitors in place.
+/* The list of competitors a project keeps, on the Competitors page (page-competitors.js): who you compete with and their
+   websites. Add, rename, pause or remove competitors in place.
    Reads onboarding_get (competitor list) and research_get (traffic estimates); saves through onboarding_save.
    In the sample nothing is saved: the list changes on screen only and the card says so.
    Text is always set with textContent. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h;
-  function J() { return CB.journey; }
   // The service's own limits (connector/work_onboarding.py): 20 tracked competitors, names up to 160 characters.
   var MAX = 20, MAX_NAME = 160;
 
@@ -64,12 +63,7 @@
   function sourceLabel(row) {
     if (row.source === 'user') return 'You added';
     if (row.source === 'project') return 'Saved';
-    return 'Suggested';
-  }
-  // The hint is a hover tip and stays for screen readers; it shows on screen only when the box needs the person to act (loud).
-  function stat(label, value, hint, tone, loud) {
-    return h('div', { class: 'cx-stat' + (tone ? ' is-' + tone : ''), title: hint && !loud ? hint : null }, h('span', { class: 'cx-k', text: label }),
-      h('b', { class: 'cx-v', text: value }), hint ? h('span', { class: loud ? 'cx-hint' : 'sr-only', text: hint }) : null);
+    return '';   // where a tracked name came from says nothing about it
   }
   // Competitor rows from setup, with the names the project already tracks as a fallback.
   function rowsFrom(state, d) {
@@ -78,51 +72,12 @@
     return ((d.brand || {}).competitors || []).map(function (name) { return { name: name, selected: true, source: 'project' }; });
   }
 
-  function render(body, d, slug, tools) {
-    var share = {}, you = null, rv = d.rivals, traffic = {}, state = null, open = null, after = null, busy = false;
-    (rv && rv.brands || []).forEach(function (b) { if (b.you) you = b; else share[String(b.name).toLowerCase()] = b; });
-    var head = h('section', { class: 'cx-hero', 'aria-label': 'Competition at a glance' });
-    var listCard = h('section', { class: 'card cx-list', 'aria-labelledby': 'cx-list-title' });
-    var status = h('p', { class: 'cx-status qe-note', role: 'status', 'aria-live': 'polite' });
-    function tell(text, bad) { status.textContent = text || ''; status.classList.toggle('bad', !!bad); }
-    var aiBlock = h('div', { class: 'cx-ai' }), steps = h('ol', { class: 'cx-steps', 'aria-label': 'Competitor setup' });
-    body.append(head, steps, listCard, aiBlock);
-
-    function drawHero(rows) {
-      var tracked = rows.filter(function (r) { return r.selected; });
-      var rivals = (rv && rv.brands || []).filter(function (b) { return !b.you; }).sort(function (a, b) { return b.share - a.share; });
-      var top = rivals[0];
-      var gap = d.citation_gap && d.citation_gap.sites ? d.citation_gap.sites.length : null;
-      var withSite = tracked.filter(function (r) { return domainOf(r); }).length;
-      var stepList = [
-        ['Add competitors', tracked.length ? tracked.length + ' tracked' : 'Who buyers compare you with', tracked.length > 0],
-        ['Add their websites', tracked.length ? withSite + ' of ' + tracked.length + ' have a website' : 'Lets Citebase match citations', tracked.length > 0 && withSite === tracked.length],
-        ['Compare in AI', rivals.length ? 'Latest AI check compared you' : 'Run an AI check to compare', rivals.length > 0]];
-      // Three dots joined by a line. Only the step you are on is named on screen; the others keep their words for screen readers and a hover tip.
-      var firstOpen = stepList.findIndex(function (x) { return !x[2]; });
-      steps.replaceChildren.apply(steps, stepList.map(function (x, i) {
-        var now = i === firstOpen;
-        var li = h('li', { class: 'cx-step' + (x[2] ? ' is-done' : now ? ' is-now' : ''), title: x[0] + ': ' + x[1] },
-          h('span', { class: 'cx-step-dot', 'aria-hidden': 'true' }, x[2] ? J().icon('check', 'jr-icon sm') : String(i + 1)),
-          h('span', { class: now ? 'cx-step-text' : 'sr-only' }, h('b', { text: x[0] }), h('span', { class: now ? 'cx-step-sub' : null, text: (now ? '' : '. ') + x[1] })),
-          h('span', { class: 'jr-sr', text: x[2] ? ', done' : ', not done' }));
-        if (now) li.setAttribute('aria-current', 'step');
-        return li;
-      }));
-      if (head.childElementCount) head.classList.add('is-static');
-      var trackedStat = stat('Competitors tracked', String(tracked.length), tracked.length ? 'Looked for in every AI check' : 'Add the rivals buyers compare you with', tracked.length ? '' : 'warn', !tracked.length);
-      // Before the first comparison, one box says what an AI check fills in instead of three boxes saying "Needs an AI check".
-      if (!you && !top) {
-        var waiting = stat('AI comparison', 'Not run yet', 'One AI check fills in how often AI names you, your top rival and the sites that cite rivals but not you.', '', true);
-        waiting.classList.add('is-wide');
-        head.replaceChildren(trackedStat, waiting);
-        return;
-      }
-      head.replaceChildren(trackedStat,
-        stat('AI names you', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check', '', !you),
-        stat('Rival AI names most', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && CB.compare.barWidth(top.share) !== CB.compare.barWidth(you.share) && top.share > you.share ? 'bad' : '', !top),
-        stat('Sites citing rivals, not you', gap == null ? '–' : String(gap), gap ? 'Your outreach list' : 'Needs an AI check', '', !gap));
-    }
+  // The card with the list. Returns {node, add}: add() goes to the form that adds one.
+  function mount(d, slug) {
+    var P = CB.parts, traffic = {}, state = null, open = null, after = null, busy = false;
+    var listCard = h('section', { class: 'p-card cx-list', 'aria-labelledby': 'cx-list-title' });
+    var status = h('p', { class: 'cx-status p-text', role: 'status', 'aria-live': 'polite' });
+    function tell(text, bad) { status.textContent = text || ''; status.className = 'cx-status ' + (bad ? 'p-error' : 'p-text'); }
 
     function find(name) { return rowsFrom(state, d).filter(function (r) { return same(r.name, name); })[0] || null; }
     // Whether the saved list already says what a change asked for: its answer was lost, but the save went through.
@@ -174,9 +129,6 @@
         drawList();
       });
     }
-    function iconButton(icon, cls, label, run) {
-      return h('button', { type: 'button', class: 'icon-btn ' + cls, 'aria-label': label, title: label.split(':')[0], onclick: run }, CB.icon(icon, 'ic'));
-    }
     // Focus for after the list is drawn again: a control in the row with this name, else the "add" name field.
     function focusRow(name, selector) {
       return function () {
@@ -187,24 +139,11 @@
     }
     function redraw(focus) { after = focus || null; tell(''); drawList(); }
 
-    // One thin bar for the rival, from 0 to 100. Your share is the marker line every row shares (--you on the list); the
-    // chip says who leads. Two shares that read the same on screen are level.
-    function lane(name, theirs, yours) {
-      var ahead = CB.pct(theirs) !== CB.pct(yours) && theirs > yours, level = CB.pct(theirs) === CB.pct(yours);
-      var fill = h('i', { class: 'cx-bar-fill ' + (ahead ? 'is-ahead' : 'is-them') });
-      fill.style.setProperty('--cx-w', String(Math.min(1, theirs)));
-      var said = ahead ? 'AI names them more often' : level ? 'AI names you just as often' : 'AI names you more often';
-      return [h('span', { class: 'cx-lane', role: 'img', 'aria-label': 'AI names ' + name + ' in ' + CB.pct(theirs) + ' of buying answers and you in ' + CB.pct(yours) },
-          h('span', { class: 'cx-bar-track' }, fill), h('b', { class: 'cx-lane-v', text: CB.pct(theirs) })),
-        h('span', { class: 'cx-lead ' + (ahead ? 'is-bad' : level ? 'is-level' : 'is-good'), title: said },
-          h('span', { 'aria-hidden': 'true', class: 'cx-lead-i', text: ahead ? '▲' : level ? '=' : '✓' }),
-          h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : level ? 'Level' : 'You lead' }), h('span', { class: 'sr-only', text: said }))];
-    }
     function editKey(name) { return slug + '/rivals/edit/' + name; }
     function editTile(row) {
-      var name = h('input', { type: 'text', class: 'cx-edit-name', value: row.name, maxlength: String(MAX_NAME), 'aria-label': 'Name for ' + row.name });
-      var site = h('input', { type: 'text', class: 'cx-edit-site', value: domainOf(row), maxlength: '253', inputmode: 'url', placeholder: 'website.com', 'aria-label': 'Website for ' + row.name });
-      var back = focusRow(row.name, '.cx-edit-btn'), err = h('p', { class: 'cx-err', role: 'alert' });
+      var name = h('input', { type: 'text', class: 'p-field', value: row.name, maxlength: String(MAX_NAME), 'aria-label': 'Name for ' + row.name });
+      var site = h('input', { type: 'text', class: 'p-field', value: domainOf(row), maxlength: '253', inputmode: 'url', placeholder: 'website.com', 'aria-label': 'Website for ' + row.name });
+      var back = focusRow(row.name, '.cx-edit-btn'), err = h('p', { class: 'p-error', role: 'alert' });
       function cancel() { open.words.discard(); shut(); redraw(back); }
       function submit(event) {
         if (event) event.preventDefault();
@@ -215,23 +154,21 @@
         if (!data) { cancel(); return; }
         save(data, tidy(name.value) + ' saved', focusRow(tidy(name.value), '.cx-edit-btn'), 'edit');
       }
-      var form = h('form', { class: 'cx-edit', 'aria-label': 'Edit ' + row.name }, name, site,
-        h('button', { type: 'submit', class: 'btn tiny', text: 'Save' }), h('button', { type: 'button', class: 'btn tiny ghost', text: 'Cancel', onclick: cancel }), err);
+      var form = h('form', { class: 'cx-form cx-edit', 'aria-label': 'Edit ' + row.name }, name, site,
+        h('div', { class: 'cx-actions' }, P.button('Save', null, { small: true, attrs: { type: 'submit' } }), P.button('Cancel', cancel, { small: true, look: 'text' })), err);
       form.addEventListener('submit', submit);
       form.addEventListener('keydown', function (event) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!open.words.changed()) cancel(); } }); // Esc throws no new words away
       open.field = name; open.site = site;
-      open.node = h('li', { class: 'cx-tile is-open', 'data-rival': row.name }, J().badge(row.name), form);
+      open.node = h('li', { class: 'p-row cx-tile is-open', 'data-rival': row.name }, form);
       open.words = CB.addBox.guard(form, editKey(row.name));
       if (!open.quiet) after = after || function () { name.focus(); name.select(); };
     }
     function removeTile(row, next) {
-      var keep = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Keep', onclick: function () { shut(); redraw(focusRow(row.name, '.cx-remove-btn')); } });
+      var keep = P.button('Keep', function () { shut(); redraw(focusRow(row.name, '.cx-remove-btn')); }, { small: true });
       after = after || function () { keep.focus(); };
-      return h('li', { class: 'cx-tile is-open', 'data-rival': row.name }, J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name })),
-        h('div', { class: 'cx-confirm', role: 'group', 'aria-label': 'Remove ' + row.name + '?' }, h('span', { class: 'qe-ask', text: 'Remove?' }),
-          h('button', { type: 'button', class: 'btn tiny qe-yes', text: 'Remove', 'aria-label': 'Yes, remove: ' + row.name,
-            onclick: function () { save({ remove: [row.name] }, row.name + ' removed', focusRow(next || '', '.cx-remove-btn')); } }), keep,
-          h('small', { class: 'qe-hint', text: 'Past results stay saved.' })));
+      return h('li', { class: 'p-row cx-tile is-open', 'data-rival': row.name }, h('div', { class: 'cx-row' }, h('div', { class: 'cx-name' }, h('h3', { class: 'p-title', text: 'Remove ' + row.name + '?' }), h('p', { class: 'p-note', text: 'Past results stay saved.' })),
+        h('div', { class: 'cx-actions', role: 'group', 'aria-label': 'Remove ' + row.name + '?' },
+          P.button('Remove', function () { save({ remove: [row.name] }, row.name + ' removed', focusRow(next || '', '.cx-remove-btn')); }, { small: true, look: 'danger', attrs: { 'aria-label': 'Yes, remove: ' + row.name } }), keep)));
     }
     function tile(row, next, full) {
       if (open && same(open.id, row.name)) {
@@ -241,34 +178,28 @@
         open.node.querySelectorAll('button, input').forEach(function (el) { el.disabled = false; });
         return open.node;
       }
-      var domain = domainOf(row), key = String(row.name).toLowerCase();
-      var ai = share[key], est = traffic[domain] || traffic[key];
+      var domain = domainOf(row), est = traffic[domain] || traffic[String(row.name).toLowerCase()];
       var toggle = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Track ' + row.name + ' in AI checks', disabled: !row.selected && full });
       toggle.checked = !!row.selected;
       toggle.addEventListener('change', function () {
-        save(pauseChange(rowsFrom(state, d), row, toggle.checked), toggle.checked ? row.name + ' is tracked again' : row.name + ' paused', focusRow(row.name, '.cx-switch input'));
+        save(pauseChange(rowsFrom(state, d), row, toggle.checked), toggle.checked ? row.name + ' is tracked again' : row.name + ' paused', focusRow(row.name, 'input'));
       });
-      var site = domain ? h('a', { class: 'cx-domain', href: 'https://' + domain, target: '_blank', rel: 'noopener noreferrer' }, domain, h('span', { 'aria-hidden': 'true', text: ' ↗' }))
-        : h('span', { class: 'cx-domain is-missing', title: 'No website saved' }, h('span', { 'aria-hidden': 'true', text: 'No website' }), h('span', { class: 'sr-only', text: ' saved' }));
-      var facts = [row.selected ? sourceLabel(row) : 'Paused',
-        est && est.estimated_organic_traffic != null ? CB.num(est.estimated_organic_traffic) + ' est. monthly visits' : null].filter(Boolean).join(' · ');
-      return h('li', { class: 'cx-tile' + (row.selected ? '' : ' is-paused'), title: facts, 'data-rival': row.name },
-        J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name }), site),
-        ai && you ? lane(row.name, ai.share, you.share) : h('span', { class: 'cx-lane-none' }, h('span', { class: ai ? null : 'sr-only', text: ai ? 'In ' + CB.pct(ai.share) : 'Not compared yet' })),
-        h('div', { class: 'cx-act' },
-          h('label', { class: 'cx-switch', title: row.selected ? 'Tracked in AI checks' : full ? 'The list is full' : 'Paused' }, toggle, h('i', { class: 'cx-track', 'aria-hidden': 'true' })),
-          iconButton('edit', 'cx-edit-btn', 'Edit competitor: ' + row.name, function () { openRow(row, 'edit'); }),
-          iconButton('x', 'cx-remove-btn', 'Remove competitor: ' + row.name, function () { openRow(row, 'remove'); })),
-        h('span', { class: 'sr-only', text: facts + (row.reason ? '. ' + row.reason : '') }));
+      var facts = [row.selected ? sourceLabel(row) : 'Paused, not looked for in AI checks', est && est.estimated_organic_traffic != null ? 'about ' + CB.num(est.estimated_organic_traffic) + ' visits a month from search' : null].filter(Boolean).join(' · ');
+      return h('li', { class: 'p-row cx-tile', 'data-rival': row.name }, h('div', { class: 'cx-row' },
+        h('div', { class: 'cx-name' }, h('h3', { class: 'p-title', text: row.name }), h('p', { class: 'p-note' }, domain ? h('a', { href: 'https://' + domain, target: '_blank', rel: 'noopener noreferrer', text: domain }) : 'No website saved', facts ? ' · ' + facts : ''),
+          row.reason ? h('span', { class: 'sr-only', text: row.reason }) : null),
+        h('div', { class: 'cx-actions' }, h('label', { class: 'p-check', title: !row.selected && full ? 'The list is full' : null }, toggle, h('span', { text: 'In AI checks' })),
+          P.button('Edit', function () { openRow(row, 'edit'); }, { small: true, look: 'text', cls: 'cx-edit-btn', attrs: { 'aria-label': 'Edit competitor: ' + row.name } }),
+          P.button('Remove', function () { openRow(row, 'remove'); }, { small: true, look: 'text', cls: 'cx-remove-btn', attrs: { 'aria-label': 'Remove competitor: ' + row.name } }))));
     }
 
     // The form to add one stays in the page while the list above it is drawn again, so what is typed in it is never lost.
     function addForm() {
-      var name = h('input', { type: 'text', 'aria-label': 'Competitor name', maxlength: String(MAX_NAME) });
-      var site = h('input', { type: 'text', placeholder: 'website.com (optional)', 'aria-label': 'Competitor website', maxlength: '253', inputmode: 'url' });
-      var err = h('p', { class: 'cx-err', role: 'alert' });
-      var btn = h('button', { type: 'submit', class: 'btn' }, h('span', { text: 'Add competitor' }));
-      var el = h('form', { class: 'cx-add', 'aria-label': 'Add a competitor' }, name, site, btn, err), box = h('div', { class: 'cx-add-box' }, el);
+      var name = h('input', { type: 'text', class: 'p-field', 'aria-label': 'Competitor name', maxlength: String(MAX_NAME) });
+      var site = h('input', { type: 'text', class: 'p-field', placeholder: 'website.com (optional)', 'aria-label': 'Competitor website', maxlength: '253', inputmode: 'url' });
+      var err = h('p', { class: 'p-error', role: 'alert' });
+      var btn = P.button('Add competitor', null, { attrs: { type: 'submit' } });
+      var el = h('form', { class: 'cx-form cx-add', 'aria-label': 'Add a competitor' }, name, site, btn, err), box = h('div', { class: 'cx-add-box' }, el);
       el.addEventListener('submit', function (event) {
         event.preventDefault(); err.textContent = '';
         var rows = rowsFrom(state, d), problem = nameError(name.value, rows) || siteError(site.value);
@@ -301,38 +232,21 @@
     function drawList() {
       rescue();
       var rows = rowsFrom(state, d), tracked = trackedNames(rows).length, full = tracked >= MAX;
-      drawHero(rows);
       var sorted = rows.slice().sort(function (a, b) { return (b.selected ? 1 : 0) - (a.selected ? 1 : 0); });
-      // The "You" marker belongs to the bars: it shows only when a listed rival has a bar to compare with.
-      var compared = !!you && rows.some(function (r) { return !!share[String(r.name).toLowerCase()]; });
-      var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, compared ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-head-k', text: 'Named in AI answers' }), h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
-        sorted.map(function (r, i) { return tile(r, (sorted[i + 1] || sorted[i - 1] || {}).name, full); })) :
-        h('div', { class: 'cx-empty' }, J().icon('target', 'es-icon'), h('div', {}, h('b', { text: 'No competitors yet' }),
-          h('p', { text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks how often AI names them, and how often it names you.' })));
-      if (you && grid.classList && grid.classList.contains('cx-grid')) grid.style.setProperty('--you', String(Math.min(1, you.share)));
+      var grid = rows.length ? h('ul', { class: 'p-rows cx-grid', 'aria-label': 'Your competitors' }, sorted.map(function (r, i) { return tile(r, (sorted[i + 1] || sorted[i - 1] || {}).name, full); })) :
+        h('div', { class: 'cx-name' }, h('h3', { class: 'p-title', text: 'No competitors yet' }),
+          h('p', { class: 'p-text', text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks how often AI names them, and how often it names you.' }));
       listCard.replaceChildren(
-        h('div', { class: 'card-top' }, h('div', {}, h('h3', { id: 'cx-list-title', text: 'Your competitors' }),
-          h('p', { class: 'sub', text: 'Looked for in every AI check.' })),
-          h('div', { class: 'tools' }, h('span', { class: 'qe-count' + (full ? ' is-full' : ''), 'aria-label': tracked + ' of ' + MAX + ' competitors tracked', text: tracked + ' of ' + MAX }),
-            h('a', { class: 'btn ghost small', href: CB.nav ? CB.nav.href(slug, 'setup') + '?step=competitors&show=1' : '#/p/' + encodeURIComponent(slug) + '/settings', text: 'Get suggestions' }))),
-        grid, extra, form.box, status);
+        h('div', { class: 'p-card-top' }, h('div', { class: 'p-card-words' }, h('h2', { class: 'p-title', id: 'cx-list-title', text: 'Your competitors' }),
+          h('p', { class: 'p-note', 'aria-label': tracked + ' of ' + MAX + ' competitors tracked', text: 'Looked for in every AI check. ' + tracked + ' of ' + MAX + ' competitors tracked.' })),
+          P.button('Get suggestions', CB.nav.href(slug, 'setup') + '?step=competitors&show=1', { look: 'text' })),
+        h('div', { class: 'cx-body' }, grid, extra, form.box, status));
       form.draw(full);
       var next = after; after = null;
       if (next && listCard.isConnected) next();
     }
 
-    function drawAI() {
-      if (rv && rv.brands && rv.brands.length > 1) aiBlock.appendChild(tools.rivalsCard(d));
-      else aiBlock.appendChild(J().emptyState({ icon: 'spark', title: 'See which rivals AI names',
-        text: 'After an AI check, this shows how often each competitor is named next to you, and where AI cites them but not you.',
-        actions: [{ label: 'Run AI check', icon: 'spark', run: tools.aiCheck }],
-        note: 'You see the questions first. Nothing starts until you say so.' }));
-      if (d.citation_gap && d.citation_gap.sites && d.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(d.citation_gap, d));
-    }
-
     var form = addForm(), extra = h('div', {});
-    drawHero(rowsFrom(null, d));
-    drawAI();
     // The visits of each rival are an extra. When only they are missing, the list works and one line says so.
     function visits(research) {
       CB.clear(extra); CB.retry.forget(extra);
@@ -359,8 +273,9 @@
         if (row && !CB.typed.kept(editKey(row.name))) { shut(); drawList(); } // its words are saved already
       });
     } });
+    return { node: listCard, add: function () { form.name.scrollIntoView({ block: 'center' }); form.name.focus({ preventScroll: true }); } };
   }
 
-  CB.competitorsUI = { render: render, MAX: MAX, tidy: tidy, cleanSite: cleanSite, nameError: nameError, siteError: siteError,
+  CB.competitorsUI = { mount: mount, MAX: MAX, tidy: tidy, cleanSite: cleanSite, nameError: nameError, siteError: siteError,
     addChange: addChange, editChange: editChange, pauseChange: pauseChange, practise: practise, staleList: staleList };
 })();

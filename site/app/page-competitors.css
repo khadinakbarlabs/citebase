@@ -1,0 +1,26 @@
+/* Competitors: where the parts of the page stand. How they look is in parts.css. */
+.cp-table .cp-place { width: 56px; }
+.cp-table .cp-bar { width: 30%; }
+.cp-table .is-number { width: 88px; }
+.cp-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.cp-site, .cx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; }
+.cp-site-words { display: grid; gap: 4px; min-width: 0; }
+.cp-site-top, .cx-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cx-actions { gap: 12px; }
+.cx-name { display: grid; gap: 4px; min-width: 0; }
+.cx-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.cx-form .p-error { grid-column: 1 / -1; }
+.cx-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (max-width: 640px) {
+  .cp-table, .cp-table tbody { display: block; }
+  .cp-table tr { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
+  .cp-table :is(.cp-place, .cp-bar, .is-number) { width: auto; }
+  .cp-table .cp-bar { grid-column: 2 / -1; }
+  .cp-table .cp-place { grid-area: 1 / 1; }
+  .cp-table .cp-brand { grid-area: 1 / 2; }
+  .cp-table .cp-share { grid-area: 1 / 3; }
+  .cp-table .cp-bar { grid-area: 2 / 2 / auto / -1; }
+  .cp-table .cp-answers { grid-area: 3 / 2; justify-self: start; }
+  .cp-table .cp-change { grid-area: 3 / 3; }
+  .cp-site, .cx-row, .cx-form { grid-template-columns: minmax(0, 1fr); }
+}

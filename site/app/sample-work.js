@@ -10,13 +10,13 @@
     const find = [], round = last(d.snapshots), audit = last(d.audits);
     for (const q of d.questions || []) {
       if (!q.answers || q.recommended) continue;
-      find.push({id:'sample/'+q.prompt_id, title:'Review a buyer question', channel:'answers', question:q.question,
+      find.push({id:'sample/'+q.prompt_id, prompt_id:q.prompt_id, job:'Answer “'+q.question+'” on your website', title:'Review a buyer question', channel:'answers', question:q.question,
         source:'Sample AI answers', observed_on:round.saved_on, observations:q.answers, coverage:'0 recommendations in '+q.answers+' sample answers.',
         suggested_action:'Check that your page answers this clearly.',
         manual_alternative:'Compare the question with the current page.', evidence_url:section(d,'questions')});
     }
     for (const site of (d.citation_gap || {}).sites || []) {
-      find.push({id:'sample/publisher/'+site.site,title:'Review coverage on '+site.site,channel:'off_page',
+      find.push({id:'sample/publisher/'+site.site,site:site.site,job:'Get included on '+site.site,title:'Review coverage on '+site.site,channel:'off_page',
         source:'Cited domains',observed_on:round.saved_on,observations:site.answers_for_rivals_without_you,coverage:site.answers_for_rivals_without_you+' answers cited this site and named a competitor without naming you.',
         suggested_action:'Find the article behind the citation and see whether it would help its readers to include your business.',
         manual_alternative:'Review the cited domains in AI answers.',evidence_url:section(d,'answers')});
@@ -27,8 +27,8 @@
         manual_alternative:'Open the affected page and check it yourself.',evidence_url:section(d,'site')});
     }
     for (const gap of (d.search_demand || {}).gaps || []) {
-      find.push({id:'sample/search/'+gap.query,title:'Review a low-click search',channel:'search',question:gap.query,
-        source:'Sample Search Console export',observations:gap.impressions,coverage:CB.num(gap.impressions)+' impressions and '+CB.num(gap.clicks)+' clicks in the export.',
+      find.push({id:'sample/search/'+gap.query,job:'Improve the result for “'+gap.query+'”',title:'Review a low-click search',channel:'search',question:gap.query,
+        source:'Sample Search Console export',observations:gap.impressions,coverage:'Shown '+CB.num(gap.impressions)+' times in Google, with '+CB.num(gap.clicks)+' clicks.',
         suggested_action:'Compare the title and opening paragraph with what this searcher wants to know.',
         manual_alternative:'Open the query in your Search Console export.',evidence_url:section(d,'traffic')});
     }
@@ -190,11 +190,8 @@
       return {keywords,competitors,ai,pages:[],citations:[],coverage:{keywords:keywords.length,competitors:competitors.length,ai:ai.length,pages:0,citations:0}};
     }
     if (operation === 'business_get') return CB.setupSample.facts(project);
-    // These two are worked out by the pages that show them, which come later (late.js).
-    const later = {project_focus:'focusUI', seo_plan:'seoPlan'}[operation];
-    if (later && !CB[later]) return CB.late.load(['tools']).then(() => CB.demoWork(project, operation, data));
-    if (operation === 'project_focus') return CB.focusUI.demo(project,data);
-    if (operation === 'seo_plan') return CB.seoPlan.demo({...d,project});
+    if (operation === 'project_focus') return CB.samplePlan.focus(project,data);
+    if (operation === 'seo_plan') return CB.samplePlan.plan({...d,project});
     if (operation === 'brief_get') {
       const local = project === 'northwind-cafe';
       return {brief:{revision:1,language:'English',key_pages:[],business_type:local ? 'Café' : 'Payroll software',

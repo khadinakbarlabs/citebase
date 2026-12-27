@@ -59,7 +59,7 @@
     webflow: ['Webflow', 'Fixes and articles stop going to Webflow.', 'webflow'],
     shopify: ['Shopify', 'Fixes and articles stop going to Shopify.', 'shopify'],
     slack: ['Slack', 'Alerts stop.', 'slack'],
-    github: ['GitHub', 'Pull requests stop.', 'github'],
+    github: ['GitHub', 'Citebase stops sending fixes to it.', 'github'],
     wordpress: ['WordPress', 'Drafts and fixes stop going to WordPress.', 'wordpress', 'wp']
   };
   function disconnectCopy(app) {

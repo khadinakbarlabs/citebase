@@ -8,33 +8,31 @@
   // Each step points at one real control, notices when the visitor uses it, and can do it for them.
   // [route, title, instruction, find target, event that completes it, check, "Show me" action, result]
   const steps = [
-    [project + 'home', 'Read your week at a glance', 'Press the highlighted ? next to Site health. It explains the number in one plain sentence.',
-      () => $('.home-help[aria-label="What is site health?"]'), 'click', () => true,
-      el => el.click(), 'Every score has a ? like this. Below it, Do this next picks the 3 steps that help most.'],
+    [project + 'home', 'Read your week at a glance', 'The first sentence says how you are doing. The four numbers say why. Press the highlighted number.',
+      () => $('[data-tile="site"]'), 'click', () => true,
+      el => el.click(), 'Every number opens the page behind it. Below the numbers stands the one thing to do next.'],
     [project + 'settings', 'Choose the competitors to track', 'Turn on "Try changes in practice", then tick a competitor. Citebase suggests rivals from your site and public sources, and you decide which ones count.',
-      () => $('#main input[role=switch]') || $('input[type=checkbox]:not([disabled])'),
-      'change', () => true,
-      el => { if (el.tagName === 'BUTTON') { el.click(); setTimeout(() => { const box = $('input[type=checkbox]:not([disabled])'); if (box) box.click(); }, 300); } else el.click(); },
+      () => $('.setup-practice label'), 'change', () => true, el => el.querySelector('input').click(),
       'Citebase now compares answers against your pick. In your workspace it also suggests search terms, markets, buyer types and the questions to track.'],
     [project + 'answers/questions', 'Follow a buyer question', 'Type “10 person” in the highlighted search box. Read across the row to see which assistants recommended Acme.',
-      () => $('input.search'), 'input', el => el.value.trim().length >= 2,
+      () => $('input.pq-search'), 'input', el => el.value.trim().length >= 2,
       el => { el.value = '10 person'; fire(el, 'input'); }, 'Each row is one buyer question, checked in every assistant.'],
     [project + 'site', 'Inspect a website finding', 'Filter the list to “Fix first”, then open a problem to see its pages and what was found there.',
       () => $('select[aria-label="Filter findings"]'), 'change', el => el.value === 'fail',
       el => { el.value = 'fail'; fire(el, 'change');
         setTimeout(() => { const finding = $('details.audit-finding'); if (finding) finding.open = true; }, 150); },
       'The worst problem comes first, and each one says how to fix it.'],
-    [project + 'home/todo', 'Choose the next to-do', 'Open the highlighted proof. See the suggested fix, who owns it and how the team will check the change.',
-      () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
-      'Each to-do links back to the finding or AI answer behind it.'],
-    ['#/schedules', 'Review a schedule', 'Open the scope of the sample schedule. In your workspace you set limits and an end date before a check runs.',
-      () => $('details.work-details'), 'toggle', el => el.open, el => { el.open = true; },
+    [project + 'home/todo', 'Choose the next to-do', 'Press the highlighted “Details”. See what was found, the page it is about and the new wording.',
+      () => $('article[data-record-id] .todo-go [aria-expanded]'), 'click', el => el.getAttribute('aria-expanded') === 'true', el => el.click(),
+      'Each to-do from a check links back to the finding or AI answer behind it.'],
+    ['#/schedules', 'Review a schedule', 'Open the highlighted details of the sample schedule. In your workspace you set limits and an end date before a check runs.',
+      () => $('details.sched-more'), 'toggle', el => el.open, el => { [el, ...el.querySelectorAll('details.work-details')].forEach(one => { one.open = true; }); },
       'Automatic checks repeat a check you already approved, within the limits you set.']
   ].map(([path, title, text, find, event, check, show, result]) => ({path, title, text, find, event, check, show, result}));
   const tourUrl = './?demo=1&tour=1' + steps[0].path;
   const host = document.getElementById('workspace-guide');
   const completed = new Set();
-  let previousStep = 0, moveFocus = false, target = null, watcher = null, settleTimer = 0;
+  let previousStep = 0, moveFocus = false, target = null, watcher = null, settleTimer = 0, placed = false;
   function clearTarget() {
     if (target) target.classList.remove('tour-target');
     target = null;
@@ -52,25 +50,28 @@
       clearTarget();
       target = el;
       if (!completed.has(index)) el.classList.add('tour-target');
-      el.addEventListener(step.event, () => {
+      el.addEventListener(step.event, event => {
+        if (el.tagName === 'A' && !completed.has(index)) event.preventDefault(); // the tour goes on from this page
         if (!step.check(el) || completed.has(index)) return;
         completed.add(index);
         renderTour();
       });
       reveal(el, index, true);
     };
-    // The page above the control can still grow after it appears (lists load late), so look again once things
-    // go quiet: if the control is behind the tour card or off screen, bring it to the middle of the free space.
+    // The control stands in the free space between the tour card and the menu at the bottom of a phone. The page above
+    // it can still grow after it appears (lists load late), so this looks again once things go quiet.
+    const bring = el => {
+      const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      const box = el.getBoundingClientRect(), menu = document.querySelector('.bottombar');
+      const from = (host.hidden ? 0 : host.getBoundingClientRect().bottom) + 12, to = innerHeight - (menu ? menu.offsetHeight : 0) - 12;
+      if (!box.height || (box.top >= from && box.bottom <= to)) return;
+      scrollBy({top:box.top - from - Math.max(0, (to - from - box.height) / 2), behavior:smooth});
+    };
     const reveal = (el, i, now) => {
       if (completed.has(i)) return;
-      const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-      if (now) el.scrollIntoView({block:'center', behavior:smooth});
+      if (now) bring(el);
       clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        if (el !== target || completed.has(i)) return;
-        const box = el.getBoundingClientRect(), top = host.hidden ? 0 : host.getBoundingClientRect().bottom;
-        if (box.top < top + 8 || box.bottom > innerHeight - 70) el.scrollIntoView({block:'center', behavior:smooth});
-      }, 700);
+      settleTimer = setTimeout(() => { if (el === target && !completed.has(i)) bring(el); }, 700);
     };
     watcher = new MutationObserver(() => { bind(); if (target) reveal(target, index, false); });
     watcher.observe(main, {childList:true, subtree:true});
@@ -116,6 +117,7 @@
       actions.append(h('button',{class:'guide-exit',type:'button',text:'Exit tour',onclick:()=>tourState(null)}));
     }
     host.classList.toggle('step-done', finished);
+    if (!placed && CB.belowTopBar) { placed = true; CB.belowTopBar(host); }
     host.append(h('div',{class:'guide-copy','aria-live':'polite'},h('span',{class:'guide-label',text:eyebrow}),title,h('p',{text})),actions);
     if (active && !done) host.append(h('div',{class:'tour-progress','aria-hidden':'true'},steps.map((_,i)=>h('i',{class:completed.has(i)?'filled':i===index?'current':''}))));
     attachTarget(active && !done ? index : -1);
@@ -124,18 +126,14 @@
 
   // With a project, the assistants tab inside that project's Settings; without one, the older account page.
   function assistantRoute(slug) {return slug && CB.nav ? CB.nav.href(slug,'assistants') : '#/assistants' + (slug ? '?project='+encodeURIComponent(slug) : '');}
-  function workspaceGuide(projects, fresh) {
-    const box=h('section',{class:'welcome-guide','aria-label':'Workspace guide'});
-    const name = fresh ? 'Signed in with Apify' : 'Workspace guide';
+  // Stands on the Projects page only when there is an audit to put to work.
+  function workspaceGuide(projects) {
     const next = projects.find(p=>p.last_site_check);
-    box.append(h('div',{class:'guide-copy'},h('span',{class:'guide-label',text:name}),
-      h('h2',{text:projects.length ? 'Put your latest audit to work' : 'Start with your website'}),
-      h('p',{text:projects.length ? 'Review a saved finding here, or ask your assistant to explain the same result.' :
-        'Add a website to save its first audit. You can connect an assistant now or after you have a result.'})),
-      h('div',{class:'guide-actions'},
-        next ? h('a',{class:'btn ghost',href:'#/p/'+encodeURIComponent(next.project)+'/site',text:'Read a saved audit'}) : null,
-        h('a',{class:'btn ghost',href:assistantRoute(next?.project || projects[0]?.project),text:'Connect an AI assistant'})));
-    return box;
+    if (!next) return null;
+    return h('section',{class:'welcome-guide','aria-label':'Workspace guide'},h('div',{class:'guide-copy'},
+      h('h2',{text:'Put your latest audit to work'}),h('p',{text:'Review a saved finding here, or ask your assistant to explain the same result.'})),
+      h('div',{class:'guide-actions'},h('a',{class:'btn ghost',href:'#/p/'+encodeURIComponent(next.project)+'/site',text:'Read a saved audit'}),
+        h('a',{class:'btn ghost',href:assistantRoute(next.project),text:'Connect an AI assistant'})));
   }
 
   const address = F.setupAddress;

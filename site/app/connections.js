@@ -31,11 +31,11 @@
     if (over) return over;
     if (state.error) return CB.connectionTrouble(state, 'Reconnect');
     if (!state.connected) return { tone: 'off', label: 'Not set up', detail: 'Connect Gmail to send outreach emails you approve, from your own address.' };
-    return { tone: 'good', label: 'Connected', detail: 'Ready to send outreach emails you approve. Nothing is sent without your OK.' };
+    return { tone: 'good', label: 'Connected', detail: 'Ready to send outreach emails. Every email waits for your yes, unless you turn on autopilot.' };
   }
   var HOW = {
-    bots: 'Paste a few days of your website’s access log (server log) into a chat with Citebase and ask it to save the AI bot visits here.',
-    traffic: 'Export visits by source from your analytics tool, paste the file into a chat with Citebase and ask it to save the AI visits here.'
+    bots: 'Choose your website’s access log.',
+    traffic: 'Choose a file from your analytics tool.'
   };
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function month(m) { var x = /^(\d{4})-(\d{2})/.exec(m || ''); return x ? MONTHS[+x[2] - 1] + ' ' + x[1] : ''; }
@@ -50,7 +50,7 @@
     if (!record) return { tone: 'off', label: 'Not set up', detail: HOW[kind] };
     var covers = coverage(kind, record);
     var sync = record.date ? 'Last saved ' + CB.day(record.date) + (covers ? ' · ' + covers : '') : covers ? covers[0].toUpperCase() + covers.slice(1) : '';
-    return { tone: 'good', label: 'Saved', sync: sync, detail: 'To update it, paste a newer file into a chat with Citebase.' };
+    return { tone: 'good', label: 'Saved', sync: sync, detail: 'Add a newer file to update it.' };
   }
   function summary(tones) {
     var count = function (t) { return tones.filter(function (x) { return x === t; }).length; };
@@ -66,7 +66,7 @@
 
   /* ---------- page ---------- */
   var SOON = [
-    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', short: 'AI bot stats, no log file', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file to paste.' }
+    { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', short: 'AI bot stats, no log file', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file needed.' }
   ];
   function route(slug) { return CB.nav.href(slug, 'connections'); }
   // Cards whose key is not itself a mark name. null: no brand mark (the card is not one service).
@@ -273,7 +273,7 @@
     if (bing.slot) { bing.set(CB.bingUI.status(null)); bing.slot.appendChild(CB.bingUI.panel(slug, { returnTo: 'connections', onOpen: function () { bing.openUp(); },
       onState: function (state) { bing.set(CB.bingUI.status(state)); } })); } else offline(bing, 'Bing account');
     var github = card({ key: 'github', name: 'GitHub', icon: 'plug', manage: live && Boolean(CB.githubUI), accountLabel: 'Repository',
-      short: 'Approved fixes as pull requests', text: 'Sends the fixes you approve to your website code as a pull request. Nothing goes live until it is merged.' });
+      short: 'Approved fixes to your website’s code', text: 'Sends the fixes you approve to the code of your website. Nothing goes live until you or your developer accept it on GitHub.' });
     if (live && CB.githubUI) CB.githubUI.manage(github, slug); else offline(github, 'GitHub');
 
     var slack = card({ key: 'slack', name: 'Slack alerts', icon: 'alert', manage: live && !!CB.slackUI, accountLabel: 'Channel',
@@ -291,10 +291,13 @@
       short: 'Drafts and fixes to WordPress', text: 'Sends drafts and approved title and description fixes to your WordPress site. Nothing goes live until you publish.' });
     if (live && CB.wordpressUI) CB.wordpressUI.manage(wordpress, slug); else offline(wordpress, 'WordPress site');
 
-    var bots = card({ key: 'bots', name: 'AI bot visits', icon: 'activity', short: 'AI crawler visits', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
+    var bots = card({ key: 'bots', manage: true, name: 'AI bot visits', icon: 'activity', short: 'AI crawler visits', text: 'Which AI crawlers read your site and whether any are refused. From your server log.' });
     bots.set(savedStatus('bots', d && d.ai_bot_visits));
-    var traffic = card({ key: 'traffic', name: 'Analytics export', icon: 'traffic', short: 'Monthly AI visits', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
+    var traffic = card({ key: 'traffic', manage: true, name: 'Analytics export', icon: 'traffic', short: 'Monthly AI visits', text: 'Monthly visits from AI assistants, from a file you export from your analytics tool.' });
     traffic.set(savedStatus('traffic', d && d.ai_traffic));
+    [bots, traffic].forEach(function (c) {
+      c.slot.appendChild(CB.parts.button('Choose a file', function () { CB.fileUpload.open(slug, c.key, reload); }, { small: true }));
+    });
 
     // Email replies: the user's own assistant reads their mail; Citebase never does (site/app/replies.js).
     var replies = card({ key: 'replies', name: 'Email replies', icon: 'outreach',
@@ -322,7 +325,7 @@
       stuck,
       group('Live connections', 'Read-only. You approve sending. Disconnect any time.', [gsc, ga4, bing, gbp, gmail, outlook, slack, sheets, docs, indexnow, webflow, github, shopify, wordpress]),
       group('Through your AI assistant', 'Citebase never reads your inbox.', [replies]),
-      group('Data you paste in a chat', 'Paste a file into a chat. No sign-in.', [bots, traffic]),
+      group('Files you add', 'Choose a file on this device. No sign-in.', [bots, traffic]),
       group('Coming soon', null, soon),
       h('p', { class: 'logo-note', text: 'Logos belong to their owners. Citebase is not affiliated with them.' })));
     refreshSummary();

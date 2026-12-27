@@ -34,31 +34,21 @@
     });
   }
   function button(fix, label, slug, entry, opts, ghost) {
-    var b = h('button', { type: 'button', class: 'btn small' + (ghost ? ' ghost' : ''), 'aria-label': opts.name ? label + ': ' + opts.name : null, text: label, onclick: function () {
+    // parts: on a page made of parts the first button is the one of the next step, and the other is text.
+    var b = h('button', { type: 'button', class: opts.parts ? 'p-btn ' + (ghost ? 'is-text' : 'is-main') : 'btn small' + (ghost ? ' ghost' : ''), 'aria-label': opts.name ? label + ': ' + opts.name : null, text: label, onclick: function () {
       b.disabled = true;
       act(fix, slug, entry, opts).then(null, function (e) { CB.toast(e.message, true); }).then(function () { b.disabled = false; });
     } });
     return b;
   }
   /* The button for the trouble of this schedule, and "Turn off" beside it when it was changed in Apify.
-     opts: {questions, reload, ghost: another button on the screen is the main one, name: the project, for screen readers}. */
+     opts: {questions, reload, ghost: another button on the screen is the main one, name: the project, for screen readers,
+     parts: draw them for the next step of Home}. */
   function buttons(slug, entry, opts) {
     var t = told(entry); opts = opts || {};
     if (!t || !t.button || t.fix === 'resume' || (CB.demo && t.fix !== 'retry')) return [];
     return [button(t.fix, t.button, slug, entry, opts, opts.ghost),
       t.state === 'changed' ? button('off', 'Turn off', slug, entry, opts, true) : null].filter(Boolean);
-  }
-
-  /* ---------- Home: above everything else, like a big fall ---------- */
-  function homeCard(slug, rows, opts) {
-    var entry = trouble(rows), t = entry && told(entry);
-    if (!t) return null;
-    return h('section', { class: 'card home-queue home-falls home-checks', 'aria-labelledby': 'home-checks-h' },
-      h('h2', { id: 'home-checks-h', text: 'Automatic checks' }),
-      h('ul', { class: 'hq-list' }, h('li', { class: 'hq-item', 'data-health': t.state },
-        h('span', { class: 'hq-ic', 'aria-hidden': 'true' }, CB.icon('alert')),
-        h('div', { class: 'hq-body' }, h('p', { class: 'hq-title', text: t.label }), h('p', { class: 'hq-where', text: t.reason })),
-        h('div', { class: 'sched-acts' }, buttons(slug, entry, opts)))));
   }
 
   /* ---------- Projects page: cards and table ---------- */
@@ -103,5 +93,5 @@
     };
   }
 
-  CB.scheduleHealth = { trouble: trouble, buttons: buttons, homeCard: homeCard, directory: directory };
+  CB.scheduleHealth = { trouble: trouble, buttons: buttons, directory: directory };
 })();

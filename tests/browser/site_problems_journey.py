@@ -126,7 +126,7 @@ def walk(page, base, call, ops):
     at_each_width("2-site-fixes")
 
     # A problem becomes one to-do, under the same title, wherever it is asked for.
-    unique.get_by_role("button", name="Add to my to-dos").click()
+    unique.get_by_role("button", name="Add to your To-do").click()
     expect(unique.get_by_role("link", name="In your to-dos")).to_be_focused()
     saved = call("project_work", {"project": "oak", "operation": "actions_list"})["result"]["actions"]
     assert [(a["title"], a["finding_id"]) for a in saved] == [(UNIQUE, "audit/unique-title-tags")], saved
@@ -139,6 +139,24 @@ def walk(page, base, call, ops):
     expect(unique.get_by_role("link", name="In your to-dos")).to_be_visible()
     again = call("project_work", {"project": "oak", "operation": "actions_list"})["result"]["actions"]
     assert [(a["id"], a["status"]) for a in again] == [(saved[0]["id"], "open")], again
+    # On the To-do page the job is there once, as a to-do, and its way back opens this very problem.
+    page.goto(base + "/app/#/p/oak/home/todo")
+    mine = page.locator(f'article[data-record-id="{saved[0]["id"]}"]')
+    mine.get_by_role("button", name="Details").click()
+    expect(page.locator("#main").get_by_role("heading", name=UNIQUE, level=3)).to_have_count(1)
+    at_each_width("2-to-do")
+    mine.get_by_role("link", name="Open original finding").click()
+    expect(page).to_have_url(base + "/app/#/p/oak/site?problem=Unique%20title%20tags")
+    unique = findings.locator("details.audit-finding").nth(1)
+    expect(unique.locator("summary").first).to_be_focused()
+    expect(unique.locator("summary").first).to_be_in_viewport()
+    expect(unique).to_contain_text(FIX_TITLES)
+    # An old link to a problem that is gone says so and keeps the page.
+    page.goto(base + "/app/#/p/oak/site?problem=No%20such%20problem")
+    expect(page.get_by_text("Your latest site check no longer finds this problem.")).to_be_visible()
+    expect(findings.locator("details.audit-finding")).to_have_count(4)
+    page.goto(base + "/app/#/p/oak/site")
+    expect(page.get_by_text("Your latest site check no longer finds this problem.")).to_have_count(0)
 
     # An older check was counted another way: no arrow, no line, no list of what changed.
     checks.older = [{"date": "2026-11-20", "health_score": 84, "subscores": {"technical": 90, "on-page": 80}}]

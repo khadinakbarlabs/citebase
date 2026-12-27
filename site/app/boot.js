@@ -10,6 +10,8 @@
   // An address inside a project: the sidebar keeps the room of the project switcher until its name is read (places.css).
   if (/^#\/p\/./.test(location.hash)) document.documentElement.classList.add('opens-project');
 
+  document.documentElement.classList.add('booted');   // the sentence in index.html for a page without any script stays away
+
   function started() { return !!(window.__CB && window.CB && window.CB.started); }
   function make(tag, words, name) {
     var el = document.createElement(tag);

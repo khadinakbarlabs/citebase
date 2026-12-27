@@ -73,15 +73,6 @@
 
 /* ---------- compare with a rival ---------- */
 .fv-compare { margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
-.fv-cmp-pick { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: 500; color: var(--ink-2); }
-.fv-cmp-sel { min-height: 34px; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font-size: var(--fs-sm); max-width: 100%; }
-.fv-cmp-text { margin: 0; font-weight: 600; font-size: var(--fs-md); }
-.fv-cmp-text[data-state="ahead"] { color: var(--good); }
-.fv-cmp-text[data-state="behind"] { color: var(--bad); }
-.fv-cmp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
-.fv-cmp-facts dt { font-size: var(--fs-xs); color: var(--muted); }
-.fv-cmp-facts dd { margin: 2px 0 0; font-size: var(--fs-sm); }
-.fv-cmp-since, .fv-cmp-note { margin: 0; font-size: var(--fs-sm); }
 
 /* ---------- compact spacing, Full view only: tighter tables and lists ---------- */
 :root[data-view="full"][data-density="compact"] .fv-table tbody :is(th, td) { padding-block: 5px; font-size: var(--fs-sm); }
@@ -95,7 +86,7 @@
 :root[data-view="full"][data-density="compact"] .hq-group { padding-top: 6px; }
 :root[data-view="full"][data-density="compact"] .fv-ib { gap: 8px; }
 :root[data-view="full"][data-density="compact"] .fv-ib-card { padding-block: 10px; }
-:root[data-view="full"][data-density="compact"] .home-bars li, :root[data-view="full"][data-density="compact"] .hq-title { line-height: 1.25; }
+:root[data-view="full"][data-density="compact"] .hq-title { line-height: 1.25; }
 
 /* ---------- narrow cards: the table becomes stacked cards, nothing scrolls sideways ----------
    The card's own width decides (the table needs about 900px), not the window, so a sidebar never clips the buttons. */
@@ -120,7 +111,7 @@
   .fv-tile-v { font-size: var(--fs-2xl); }
   .fv-search { max-width: none; flex-basis: 100%; }
   .fv-act .btn { min-height: 36px; }
-  .fv-cmp-facts { grid-template-columns: 1fr; }
+
   .fv-ib-head { flex-wrap: wrap; }
   .fv-head { flex-wrap: wrap; }
   .portfolio-head-actions { width: 100%; }
@@ -132,17 +123,16 @@
 .portfolio-filter-bar button.is-zero .filter-count { color: var(--muted); }
 
 /* ---------- project Home, Full view: room between "Needs your yes" and its count ---------- */
-.home-queue h2 .hq-cnt { margin-left: 8px; vertical-align: middle; }
 
 /* ---------- touch screens and phones: every button, menu and tab is at least 40px to hit ----------
    Written last on purpose so it wins over each page's own sizes. Wide screens keep their tighter, quieter sizes. */
 @media (max-width: 768px) {
   body :is(.btn, button.fv-pill, .seg button, button.sorter, button.fv-sort, summary, select, .cz-seg button, a.ext, .portfolio-filter-bar button,
-    .portfolio-view button, .cb-setup-hide, .cb-setup-go, .proj-sw-main, .toast-act, .err-actions a, .err-actions button,
-    .section-tabs a, .tabs a, .chip-btn, .src-name, .comparison-evidence, .project-identity a, .focus-more) { min-height: 40px !important; }
-  body :is(.btn, .seg button, .portfolio-view button, a.ext, .cb-setup-hide, .section-tabs a, .tabs a, .chip-btn, .src-name, .comparison-evidence, .project-identity a) {
+    .portfolio-view button, .cb-setup-hide, .proj-sw-main, .toast-act, .err-actions a, .err-actions button,
+    .section-tabs a, .tabs a, .chip-btn, .project-identity a) { min-height: 40px !important; }
+  body :is(.btn, .seg button, .portfolio-view button, a.ext, .cb-setup-hide, .section-tabs a, .tabs a, .chip-btn, .project-identity a) {
     display: inline-flex; align-items: center; justify-content: center; }
-  body :is(.customize-open, .side [data-theme-toggle], .icon-btn, .info-dot, .home-help, .cz-x, .toast-x, .x, .sp-x, .chip-x, .topic-x, button.sorter, .cb-setup-hide, .c4-info > summary, .home-worked-why > summary) { min-width: 40px !important; min-height: 40px !important; }
+  body :is(.customize-open, .side [data-theme-toggle], .icon-btn, .info-dot, .cz-x, .toast-x, .x, .sp-x, .chip-x, .topic-x, button.sorter, .cb-setup-hide, .c4-info > summary) { min-width: 40px !important; min-height: 40px !important; }
   body .side :is(.customize-open, [data-theme-toggle], .icon-btn) { width: 40px; height: 40px; }
   body .brand { min-width: 40px; min-height: 40px; }
   body .who .btn.link { min-height: 40px; display: inline-flex; align-items: center; }

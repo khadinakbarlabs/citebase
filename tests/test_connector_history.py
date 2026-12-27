@@ -465,6 +465,54 @@ class RunnerTests(Base):
         self.assertIsNone(out["saved"])
         self.assertEqual(run(hist.list_projects()), [])
 
+    def test_a_site_that_could_not_be_read_is_remembered_until_a_check_reads_it(self):
+        run(runner.run_tool("save_results", {"project": "acme-site", "audit": AUDIT}))
+        unread = {"site": "https://acme.com", "status": "unreadable", "unreadable_kind": "robot_check", "health_score": None,
+                  "headline": "A robot check stopped Citebase.", "problems": []}
+        with mock.patch.object(tools, "run_audit", return_value=unread):
+            out = run(runner.run_tool("audit_site", {"url": "acme.com", "project": "acme-site"}))
+        self.assertIsNone(out["saved"])
+        seen = run(hist.history("acme-site"))
+        self.assertEqual(seen["site_unread"], {"date": hist.today(), "unreadable_kind": "robot_check", "headline": "A robot check stopped Citebase."})
+        self.assertEqual(len(seen["audits"]), 1)  # no point on the trend, and the last check that worked stays
+        self.assertEqual(seen["latest_audit"]["health_score"], AUDIT["health_score"])
+        try:
+            import models  # needs pydantic, which the minimal CI job does not install
+        except ImportError:
+            pass
+        else:
+            self.assertEqual(models.HistoryResult(**seen).site_unread["unreadable_kind"], "robot_check")
+        run(runner.run_tool("save_results", {"project": "acme-site", "audit": AUDIT}))
+        self.assertIsNone(run(hist.history("acme-site"))["site_unread"])
+
+    def test_a_check_of_more_runs_than_one_import_takes_says_how_to_import_them(self):
+        def after(questions, repeats):
+            stg.set_backend(stg.MemoryBackend())
+            panel = [{"prompt_id": f"q{n}", "prompt": f"Which shop tool number {n} is best?", "type": "consideration"} for n in range(questions)]
+            run(hist.save_results("big", [], panel=panel, brand={"name": "Acme", "domain": "acme.example"}))
+            quote = run(runner.quote(None, "ai_check", "big", ["chatgpt", "perplexity", "gemini", "google-aio"], repeats))
+            return sum(r["times"] for r in quote["ready_runs"]), quote["after_the_runs"]
+        count, words = after(100, 5)
+        self.assertGreater(count, runner.MAX_DATASETS)
+        self.assertIn(f"this check has {count}: import them in groups of at most {runner.MAX_DATASETS} under the same round name", words)
+        self.assertNotIn("in groups of", after(12, 5)[1])
+
+    def test_an_old_note_about_an_unread_site_makes_way_for_a_later_check(self):
+        """An engine before 0.5.23 keeps the note when it saves a check that did read the site."""
+        note = {"date": "2026-12-20", "unreadable_kind": "robot_check", "headline": "x"}
+        self.assertIsNone(hist.site_unread({"site_unread": note, "last_audit": {"date": "2026-12-24"}}))
+        self.assertEqual(hist.site_unread({"site_unread": note, "last_audit": {"date": "2026-12-10"}}), note)
+        self.assertEqual(hist.site_unread({"site_unread": note}), note)
+        self.assertIsNone(hist.site_unread({}))
+
+    def test_a_note_about_an_unread_site_never_costs_the_answer(self):
+        run(runner.run_tool("save_results", {"project": "acme-site", "audit": AUDIT}))
+        unread = {"site": "https://acme.com", "status": "unreadable", "unreadable_kind": "no_answer", "health_score": None, "problems": []}
+        with mock.patch.object(tools, "run_audit", return_value=unread), \
+                mock.patch.object(hist, "note_unread", side_effect=RuntimeError("store is away")):
+            out = run(runner.run_tool("audit_site", {"url": "acme.com", "project": "acme-site"}))
+        self.assertEqual(out["unreadable_kind"], "no_answer")
+
     def test_addresses_of_the_checked_site_are_kept_as_they_were_read(self):
         kept = ["http://acme.com/a", "https://acme.com/shoes?color=red"]
         bad = ["javascript:alert(1)", "https://u:p@acme.com/", "https://acme.com/a b"]
