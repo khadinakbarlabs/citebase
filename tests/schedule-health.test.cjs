@@ -34,11 +34,12 @@ Object.defineProperty(El.prototype, 'isConnected', {value: true, configurable: t
 
 function load(work, more) {
   const dialogs = [], calls = [], toasts = [];
-  const CB = {h, clear, s: h, sessionId: () => 1, plainText, demo: false, hasProjectWork: true, cfg: {}, ENGINES: [['chatgpt', 'ChatGPT', 'e1']], icon: () => new El('svg'), num: String,
+  const CB = {h, clear, s: h, late: {load: async parts => { assert.deepEqual(plain(parts), ['tools']); }}, sessionId: () => 1, plainText, demo: false, hasProjectWork: true, cfg: {}, ENGINES: [['chatgpt', 'ChatGPT', 'e1']], icon: () => new El('svg'), num: String,
     day: String, short: String, engine: e => e, safeUrl: u => u, host: u => new URL(u).host, summaryBar: () => null, toast: t => toasts.push(t), pagesRead: n => n + ' pages',
     nav: {href: (slug, tab) => '#/p/' + slug + '/' + tab, path: (slug, tab) => '#/p/' + slug + '/' + tab}, usage: {async verify() {}, errorDetails: () => null},
     work: async (project, op, data) => { calls.push([op, plain(data || {}), project]); return work(op, data, project); }, history: async () => ({questions: [{prompt_id: 'q1', question: 'Which payroll app?'}]}),
     flows: {dialog(title, body, buttons) { const d = standInWindow(title, body, buttons); dialogs.push(d); return d; }, aboutLink: () => h('a', {text: 'About this check'})}, ...more};
+  require('./browser/_retry.cjs').real(CB);
   const document = {body: new El('body'), createElement: tag => new El(tag), createTextNode: text};
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, Event: class { constructor(type) { this.type = type; } }, location: {hash: ''}, requestAnimationFrame() {}, setTimeout};
   for (const file of ['settings-models.js', 'record-save.js', 'work.js', 'page-models.js', 'schedule-health.js', 'settings-ui.js', 'pages.js', 'journey.js'])

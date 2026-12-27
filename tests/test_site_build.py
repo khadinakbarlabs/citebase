@@ -1,5 +1,7 @@
 """Build the public pages and their same-origin sign-in service."""
+import gzip
 import json
+import os
 import re
 import subprocess
 import sys
@@ -293,34 +295,91 @@ if __name__ == "__main__":
 
 
 class DashboardBundleTests(unittest.TestCase):
+    PARTS = ["sample", "setup", "results", "tools"]
+    FIRST_LOAD_LIMIT = 300_000  # bytes of script, packed, before the first page can show
+
+    def built(self, **options):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        build_site.build("https://citebase.example/", Path(folder.name), **options)
+        return Path(folder.name)
+
+    @staticmethod
+    def parts(page):
+        return dict(re.findall(r'<meta name="late-(\w+)" content="([^"]+)">', page))
+
     def test_built_page_loads_one_script_bundle_and_one_style_bundle(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp)
-            build_site.build("https://citebase.example/", out)
-            built = (out / "app/index.html").read_text()
-            source = (ROOT / "site/app/index.html").read_text()
-            scripts = re.findall(r'<script src="([^"]+)"', built)
-            sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', built)
-            self.assertEqual(len(scripts), 3, scripts)  # appearance.js, config.js, the bundle
-            self.assertEqual(scripts[:2], ["../appearance.js", "config.js"])
-            self.assertRegex(scripts[2], r"^bundle\.[0-9a-f]{12}\.js$")
-            self.assertEqual(sheets[0], "../appearance.css")
-            self.assertEqual(len(sheets), 2, sheets)
-            self.assertRegex(sheets[1], r"^bundle\.[0-9a-f]{12}\.css$")
+        out = self.built()
+        built = (out / "app/index.html").read_text()
+        source = (ROOT / "site/app/index.html").read_text()
+        scripts = re.findall(r'<script src="([^"]+)"', built)
+        sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', built)
+        self.assertEqual(scripts[:3], ["boot.js", "../appearance.js", "config.js"])
+        self.assertEqual(len(scripts), 4, scripts)
+        self.assertRegex(scripts[3], r"^bundle\.[0-9a-f]{12}\.js$")
+        self.assertEqual(sheets[0], "../appearance.css")
+        self.assertEqual(len(sheets), 2, sheets)
+        self.assertRegex(sheets[1], r"^bundle\.[0-9a-f]{12}\.css$")
+        self.assertNotIn("<!--LATE", built)
 
-            bundle = (out / "app" / scripts[2]).read_text()
-            order = [name for name in re.findall(r'<script src="([a-z0-9-]+\.js)"', source) if name != "config.js"]
-            places = [bundle.index((ROOT / "site/app" / name).read_text()) for name in order]
+        # Each script is in exactly one bundle, and each bundle keeps the page's order.
+        parts = self.parts(built)
+        self.assertEqual(list(parts), self.PARTS)
+        first, *late = re.split(r"<!--LATE (\w+)-->", source)
+        listed = {"": first, **dict(zip(late[::2], late[1::2]))}
+        for part, name in {"": scripts[3], **parts}.items():
+            bundle = (out / "app" / name).read_text()
+            order = [file for file in re.findall(r'<script src="([a-z0-9-]+\.js)"', listed[part]) if file not in ("config.js", "boot.js")]
+            places = [bundle.index((ROOT / "site/app" / file).read_text()) for file in order]
             self.assertEqual(places, sorted(places), "scripts keep the page's order")
+            self.assertEqual(len(bundle), 2 + sum(len((ROOT / "site/app" / file).read_text()) for file in order) + 3 * (len(order) - 1) + 1, part)
             self.assertNotIn("window.__CB=", bundle)
+            if part:
+                self.assertRegex(name, rf"^bundle\.{part}\.[0-9a-f]{{12}}\.js$")
 
-            styles = (out / "app" / sheets[1]).read_text()
-            self.assertNotIn("@import", styles)
-            self.assertTrue(styles.rstrip().endswith((ROOT / "site/app/consistency.css").read_text().rstrip()))
+        styles = (out / "app" / sheets[1]).read_text()
+        self.assertNotIn("@import", styles)
+        self.assertTrue(styles.rstrip().endswith((ROOT / "site/app/consistency.css").read_text().rstrip()))
 
-            hosting = json.loads((out / "vercel.json").read_text())
-            cached = [rule for rule in hosting["headers"] if rule["source"] == "/app/bundle.(.*)"]
-            self.assertEqual(cached[0]["headers"][0]["value"], "public, max-age=31536000, immutable")
+    def test_the_first_page_needs_less_than_the_limit(self):
+        out = self.built()
+        page = (out / "app/index.html").read_text()
+        first = [(out / "app" / name).resolve() for name in re.findall(r'<script src="([^"]+)"', page)]
+        size = sum(len(gzip.compress(path.read_bytes(), 9)) for path in first)
+        self.assertLessEqual(size, self.FIRST_LOAD_LIMIT,
+                             "Projects and a project's Home load too much script. Move a file to a late part in site/app/index.html.")
+        sample = size + sum(len(gzip.compress((out / "app" / self.parts(page)[part]).read_bytes(), 9)) for part in ("sample",))
+        self.assertLessEqual(sample, self.FIRST_LOAD_LIMIT, "the sample projects (?demo=1) load too much script")
+
+    def test_only_files_that_exist_are_kept_for_a_year(self):
+        out = self.built()
+        rules = json.loads((out / "vercel.json").read_text())["headers"]
+
+        def kept(address):
+            said = [header["value"] for rule in rules if re.fullmatch(rule["source"], address)
+                    for header in rule["headers"] if header["key"] == "Cache-Control"]
+            self.assertLessEqual(len(said), 1, address)
+            return said[0] if said else ""
+        names = [path.name for path in (out / "app").glob("bundle.*")]
+        self.assertEqual(len(names), 6)
+        for name in names:
+            self.assertEqual(kept("/app/" + name), "public, max-age=31536000, immutable", name)
+            self.assertEqual(kept("/app/" + name + ".map"), "no-store")
+        for gone in ("bundle.000000000000.js", "bundle.tools.000000000000.js", "bundle.000000000000.css"):
+            self.assertEqual(kept("/app/" + gone), "no-store")
+        self.assertEqual(kept("/app/version.json"), "no-store")
+        self.assertEqual(kept("/app/index.html"), "")
+        self.assertTrue(all(len(rule["source"]) <= 4096 for rule in rules))
+
+    def test_the_page_and_the_website_name_the_same_version(self):
+        out = self.built()
+        page = (out / "app/index.html").read_text()
+        own = re.search(r'<meta name="version" content="([0-9a-f]{12})">', page).group(1)
+        self.assertEqual(json.loads((out / "app/version.json").read_text()), {"version": own})
+        again = re.search(r'<meta name="version" content="(\w+)">', (self.built() / "app/index.html").read_text()).group(1)
+        self.assertEqual(own, again, "building the same files again is not a new version")
+        other = re.search(r'<meta name="version" content="(\w+)">', (self.built(history_only=True) / "app/index.html").read_text()).group(1)
+        self.assertNotEqual(own, other)
 
     def test_a_rebuild_leaves_no_old_bundle_behind(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -328,7 +387,53 @@ class DashboardBundleTests(unittest.TestCase):
             build_site.build("https://citebase.example/", out)
             (out / "app/bundle.000000000000.js").write_text("old")
             build_site.build("https://citebase.example/", out)
-            self.assertEqual(len(list((out / "app").glob("bundle.*.js"))), 1)
+            self.assertFalse((out / "app/bundle.000000000000.js").exists())
+            self.assertEqual(len(list((out / "app").glob("bundle.*.js"))), 5)
+
+
+class KeptReleaseTests(unittest.TestCase):
+    """A tab that was open before a release still finds its own files: the build adds those of the last two releases."""
+
+    def repository(self, versions):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        repo = Path(folder.name)
+
+        def git(*words):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                            "-c", "core.hooksPath=/dev/null", *words], cwd=repo, check=True, capture_output=True,
+                           env={name: value for name, value in os.environ.items() if not name.startswith("GIT_")})
+        git("init", "-q", "-b", "main")
+        (repo / ".claude-plugin").mkdir()
+        (repo / "scripts").mkdir()
+        # A stand-in for the build script of each release: it writes the bundle its page asks for.
+        (repo / "scripts/build_site.py").write_text(
+            "import sys, pathlib\nout = pathlib.Path(sys.argv[sys.argv.index('--out') + 1]) / 'app'\nout.mkdir(parents=True)\n"
+            "name = pathlib.Path('name.txt').read_text()\n(out / f'bundle.{name}.js').write_text(name)\n(out / 'index.html').write_text('x')\n")
+        for number, version in enumerate(versions):
+            (repo / ".claude-plugin/plugin.json").write_text(json.dumps({"version": version}))
+            (repo / "name.txt").write_text(f"{number:012x}")
+            git("add", "-A")
+            git("commit", "-qm", f"{version} {number}")
+        return repo
+
+    def test_the_last_state_of_the_two_releases_before_this_one(self):
+        repo = self.repository(["0.5.18", "0.5.19", "0.5.19", "0.5.20", "0.5.20", "0.5.21"])
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)
+            self.assertEqual(build_site.keep_releases(app, 2, repo), ["bundle.000000000004.js", "bundle.000000000002.js"])
+            self.assertEqual(sorted(path.name for path in app.iterdir()), ["bundle.000000000002.js", "bundle.000000000004.js"])
+
+    def test_a_version_that_is_not_committed_yet_counts_as_this_one(self):
+        repo = self.repository(["0.5.19", "0.5.20", "0.5.21"])
+        (repo / ".claude-plugin/plugin.json").write_text(json.dumps({"version": "0.5.22"}))
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(build_site.keep_releases(Path(tmp), 2, repo), ["bundle.000000000002.js", "bundle.000000000001.js"])
+
+    def test_it_stops_when_the_earlier_releases_cannot_be_found(self):
+        repo = self.repository(["0.5.20", "0.5.21"])
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "earlier releases"):
+            build_site.keep_releases(Path(tmp), 2, repo)
 
 
 class ActivityFilterTests(unittest.TestCase):

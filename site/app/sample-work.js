@@ -190,8 +190,10 @@
       return {keywords,competitors,ai,pages:[],citations:[],coverage:{keywords:keywords.length,competitors:competitors.length,ai:ai.length,pages:0,citations:0}};
     }
     if (operation === 'business_get') return CB.setupSample.facts(project);
+    // These two are worked out by the pages that show them, which come later (late.js).
+    const later = {project_focus:'focusUI', seo_plan:'seoPlan'}[operation];
+    if (later && !CB[later]) return CB.late.load(['tools']).then(() => CB.demoWork(project, operation, data));
     if (operation === 'project_focus') return CB.focusUI.demo(project,data);
-    if (operation === 'seo_plan' && !CB.seoPlan) throw new Error('The plan is still loading.');
     if (operation === 'seo_plan') return CB.seoPlan.demo({...d,project});
     if (operation === 'brief_get') {
       const local = project === 'northwind-cafe';

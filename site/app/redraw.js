@@ -38,9 +38,14 @@
   }
   // May the page ask for itself again right now? Not under an open window or menu, typed words, or a sign-in that is starting.
   function free() { return !document.querySelector(OPEN) && !typedIn(document.querySelector('main')); }
+  // Words that are half typed, the cursor in a field, or an open window.
+  function typing() {
+    var at = document.activeElement;
+    return !!document.querySelector(OPEN) || !!(at && at.matches && at.matches(CURSOR)) || typed();
+  }
   function busy() {
-    var at = document.activeElement, picked = window.getSelection ? window.getSelection() : null;
-    return !!document.querySelector(OPEN) || !!(at && at.matches && at.matches(CURSOR)) || typed() ||
+    var picked = window.getSelection ? window.getSelection() : null;
+    return typing() ||
       (window.scrollY || 0) > READING_PX || !!(picked && !picked.isCollapsed && String(picked).trim());
   }
 
@@ -79,5 +84,5 @@
     };
   }
 
-  CB.redraw = { busy: busy, keepPlace: keepPlace, typedIn: typedIn, free: free };
+  CB.redraw = { busy: busy, typing: typing, keepPlace: keepPlace, typedIn: typedIn, free: free };
 })();

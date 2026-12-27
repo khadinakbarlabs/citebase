@@ -362,7 +362,7 @@ def check_webflow(page, base, call, shot, width):
     page.goto(base + "/app/#/")
     page.reload()
     page.goto(base + "/app/#/p/calm/settings/connections")
-    page.evaluate("() => CB.webflowUI.sendDialog('calm')")
+    page.evaluate("() => CB.late.load(['tools']).then(() => { CB.webflowUI.sendDialog('calm'); })")
     window = page.get_by_role("dialog", name="Send to Webflow")
     steps = [("Send to Webflow", "Change this page in Webflow?", "Send to Webflow", "send_fix", "Saved in Webflow."),
              ("Approve", "Approve this article?", "I read it, approve", "article_approve", "Approved."),

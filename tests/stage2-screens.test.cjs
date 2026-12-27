@@ -28,7 +28,7 @@ function load(work) {
   };
   require('./browser/_retry.cjs').real(CB);
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
-  for (const file of ['settings-models.js', 'record-save.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
+  for (const file of ['settings-models.js', 'record-save.js', 'alerts.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
   // The Outreach page is drawn by outreach-page.js from the forms work.js shares; its side panel is a small stand-in here.
   const panels = [];
   CB.sidePanel = {open(opts) {
@@ -549,7 +549,7 @@ test('why the last automatic check went wrong is in view on both pages, with the
   try {
     for (const [last, shown] of [[wrong, true], [{...wrong, fix: undefined}, false], [{...wrong, plan_id: 'older'}, false], [{status: 'completed', plan_id: 'p0'}, false]]) {
       const {CB, dialogs} = load(op => op === 'schedule_list' ? {schedules: [entry(last)]} : {});
-      Object.assign(CB, {hasProjectWork: true, icon: () => new El('svg'), short: d => String(d)});
+      Object.assign(CB, {hasProjectWork: true, late: {load: async () => {}}, icon: () => new El('svg'), short: d => String(d)});
       for (const file of ['schedule-health.js', 'settings-ui.js', 'pages.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), {window: {CB}, location: {hash: ''}, URLSearchParams, Intl});
       const settings = new El('div'), page = new El('main');
       CB.settingsUI.automatic(settings, {questions: []}, 'acme', () => {});

@@ -102,7 +102,7 @@ test('Keywords is a tab on the Google page, not a new menu item', () => {
   assert.equal(full.nav.redirect('#/p/acme/keywords'), '#/p/acme/google/keywords');
   assert.equal(basic.nav.href('acme', 'keywords'), '#/p/acme/google');
   const html = read('index.html');
-  assert.ok(html.indexOf('questions-editor.js') < html.indexOf('keywords-editor.js') && html.indexOf('keywords-editor.js') < html.indexOf('app.js'));
+  assert.ok(html.indexOf('questions-editor.js') < html.indexOf('keywords-editor.js'));
 });
 
 test('lists refresh after a save and a failed to-do read is never shown as an empty list', () => {

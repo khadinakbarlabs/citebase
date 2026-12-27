@@ -6,6 +6,7 @@
 <!--CSP-->
 <meta name="referrer" content="no-referrer">
 <title>Citebase dashboard</title>
+<script src="boot.js"></script>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="preload" href="../assets/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../appearance.css">
@@ -39,10 +40,11 @@
 <link rel="stylesheet" href="business-card.css">
 <link rel="stylesheet" href="setup-report.css">
 <link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="places.css">
 <link rel="stylesheet" href="consistency.css">
 <meta name="theme-color" content="#fafafb">
 </head>
-<body>
+<body class="is-in">
 <a class="skip-link" id="skip-content" href="#main">Skip to content</a>
 <header class="side" id="side">
   <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M16.5 7.8a6 6 0 1 0 0 8.4"></path></svg></span><span>Citebase</span></a>
@@ -60,11 +62,12 @@
 </header>
 <div class="app-main">
 <section id="workspace-guide" class="tour-guide" aria-label="Guided dashboard tour" hidden></section>
-<main id="main" tabindex="-1"></main>
+<main id="main" tabindex="-1"><div class="loading2" role="status"><p class="load-line"><span class="spin" aria-hidden="true"></span><span>Loading your projects</span><span class="load-note"></span></p><noscript><p>Citebase needs JavaScript. Turn it on in your browser, then reload the page.</p></noscript><div class="bones" aria-hidden="true"><i class="bone-title"></i><div class="bone-stats"><i></i><i></i><i></i><i></i></div><div class="bone-rows"><i></i><i></i><i></i><i></i></div></div></div></main>
 </div>
 <div id="bottombar" class="bottombar-slot"></div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
 <script src="config.js"></script>
+<!-- Loaded with the page: the frame, Projects and a project's Home. -->
 <script src="session.js"></script>
 <script src="core.js"></script>
 <script src="days.js"></script>
@@ -75,31 +78,63 @@
 <script src="retry.js"></script>
 <script src="customize.js"></script>
 <script src="journey.js"></script>
-<script src="competitors.js"></script>
 <script src="usage.js"></script>
 <script src="redraw.js"></script>
 <script src="report-problem.js"></script>
 <script src="account-settings.js"></script>
-<script src="demo.js"></script>
-<script src="sample-work.js"></script>
-<script src="question-drafts.js"></script>
 <script src="business-model.js"></script>
-<script src="business-saver.js"></script>
 <script src="audit-words.js"></script>
 <script src="site-findings.js"></script>
 <script src="host-name.js"></script>
-<script src="setup-report-model.js"></script>
-<script src="setup-sample.js"></script>
 <script src="waiting.js"></script>
 <script src="setup-card.js"></script>
 <script src="compare.js"></script>
 <script src="check-job.js"></script>
 <script src="check-place.js"></script>
 <script src="typed.js"></script>
-<script src="add-box.js"></script>
 <script src="flows.js"></script>
-<script src="business-card.js"></script>
 <script src="site-report.js"></script>
+<script src="project-file.js"></script>
+<script src="project-load.js"></script>
+<script src="history-ui.js"></script>
+<script src="proof.js"></script>
+<script src="page-models.js"></script>
+<script src="side-panel.js"></script>
+<script src="a11y.js"></script>
+<script src="pages.js"></script>
+<script src="guide.js"></script>
+<script src="connect-steps.js"></script>
+<script src="google.js"></script>
+<script src="outlook.js"></script>
+<script src="site-health.js"></script>
+<script src="brand-details.js"></script>
+<script src="search-data.js"></script>
+<script src="home-data.js"></script>
+<script src="home-queue.js"></script>
+<script src="first-result.js"></script>
+<script src="full-data.js"></script>
+<script src="full-ui.js"></script>
+<script src="home.js"></script>
+<script src="settings-models.js"></script>
+<script src="schedule-health.js"></script>
+<script src="shell.js"></script>
+<script src="cookies-off.js"></script>
+<script src="alerts.js"></script>
+<script src="late.js"></script>
+<script src="app.js"></script>
+<script src="motion.js"></script>
+<script src="new-version.js"></script>
+<!-- Loaded when first needed, one file for each part. late.js says which page or button needs which part. -->
+<!--LATE sample-->
+<script src="demo.js"></script>
+<script src="sample-work.js"></script>
+<script src="setup-sample.js"></script>
+<script src="search-sample.js"></script>
+<!--LATE setup-->
+<script src="question-drafts.js"></script>
+<script src="business-saver.js"></script>
+<script src="setup-report-model.js"></script>
+<script src="business-card.js"></script>
 <script src="ai-reading.js"></script>
 <script src="setup-draft.js"></script>
 <script src="setup-save.js"></script>
@@ -107,40 +142,32 @@
 <script src="setup-report.js"></script>
 <script src="setup-screens.js"></script>
 <script src="setup-flow.js"></script>
-<script src="share.js"></script>
-<script src="project-file.js"></script>
-<script src="project-load.js"></script>
-<script src="history-ui.js"></script>
-<script src="action-tags.js"></script>
-<script src="proof.js"></script>
+<script src="research-collection.js"></script>
+<script src="about-website.js"></script>
+<script src="onboarding.js"></script>
+<!--LATE results-->
+<script src="competitors.js"></script>
+<script src="add-box.js"></script>
 <script src="cited-sources.js"></script>
-<script src="page-models.js"></script>
-<script src="side-panel.js"></script>
-<script src="a11y.js"></script>
 <script src="answers-page.js"></script>
+<script src="traffic-sources.js"></script>
+<script src="traffic-page.js"></script>
+<script src="questions-editor.js"></script>
+<script src="keywords-editor.js"></script>
+<script src="search.js"></script>
+<script src="search-history.js"></script>
+<!--LATE tools-->
+<script src="share.js"></script>
+<script src="action-tags.js"></script>
 <script src="record-save.js"></script>
 <script src="work.js"></script>
-<script src="schedule-health.js"></script>
 <script src="outreach-page.js"></script>
-<script src="pages.js"></script>
 <script src="focus.js"></script>
-<script src="guide.js"></script>
-<script src="connect-steps.js"></script>
-<script src="google.js"></script>
 <script src="google-docs.js"></script>
-<script src="outlook.js"></script>
 <script src="citation-outreach.js"></script>
 <script src="linkedin-people.js"></script>
 <script src="replies.js"></script>
-<script src="research-collection.js"></script>
 <script src="plan.js"></script>
-<script src="site-health.js"></script>
-<script src="traffic-sources.js"></script>
-<script src="questions-editor.js"></script>
-<script src="keywords-editor.js"></script>
-<script src="brand-details.js"></script>
-<script src="about-website.js"></script>
-<script src="onboarding.js"></script>
 <script src="indexnow.js"></script>
 <script src="sheets.js"></script>
 <script src="bing.js"></script>
@@ -152,21 +179,8 @@
 <script src="wordpress.js"></script>
 <script src="connections.js"></script>
 <script src="local-profile.js"></script>
-<script src="search-data.js"></script>
-<script src="search.js"></script>
-<script src="search-history.js"></script>
-<script src="home-data.js"></script>
-<script src="home-queue.js"></script>
-<script src="first-result.js"></script>
-<script src="full-data.js"></script>
-<script src="full-ui.js"></script>
-<script src="home.js"></script>
-<script src="settings-models.js"></script>
 <script src="settings-ui.js"></script>
 <script src="project-pages.js"></script>
-<script src="shell.js"></script>
-<script src="traffic-page.js"></script>
-<script src="app.js"></script>
-<script src="motion.js"></script>
+<!--END-->
 </body>
 </html>

@@ -117,6 +117,8 @@
     CB.clear(sideProject); CB.clear(sideNav);
     state.project = null; state.tab = null; state.badges = {}; state.links = [];
     document.body.classList.remove('in-project');
+    // Its room stays while another project is being read, so the menu below does not jump (places.css; boot.js sets it first).
+    document.documentElement.classList.toggle('opens-project', /^#\/p\/./.test(location.hash));
     if (had) workspace(state.section);
   }
 
@@ -182,7 +184,7 @@
   }
 
   // Signed out: no menu, only the brand and the look controls in a slim top bar (shell.css).
-  // `shell-ready` says the sign-in check has finished, so the page can show in its final layout (see shell.css).
+  // `shell-ready` says that the buttons of the sidebar work (see shell.css).
   function signedIn() { document.body.classList.add('is-in', 'shell-ready'); }
   function signedOut() {
     clearProject(); CB.clear(crumbs); CB.clear(bottomSlot); setTools([]);

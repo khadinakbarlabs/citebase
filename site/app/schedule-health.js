@@ -22,11 +22,12 @@
     h('p', { class: 'muted', text: told(entry).reason + ' This puts back the plan below.' }));
   }
   function act(fix, slug, entry, opts) {
-    var T = CB.workUI.scheduleTools, session = CB.sessionId();
+    var session = CB.sessionId();
     if (fix === 'retry') { if (opts.reload) opts.reload(); return Promise.resolve(); }
     // The window lists the questions by name. Pages that did not load the project ask for them first.
-    return (opts.questions ? Promise.resolve(opts.questions) : CB.history(slug).then(function (d) { return d.questions || []; })).then(function (questions) {
+    return Promise.all([opts.questions || CB.history(slug).then(function (d) { return d.questions || []; }), CB.late.load(['tools'])]).then(function (r) {
       if (session !== CB.sessionId()) return;
+      var questions = r[0], T = CB.workUI.scheduleTools; // the windows are in a part that comes later
       if (fix === 'restore') restore(slug, entry, opts.reload, questions);
       else if (fix === 'off') T.pause(slug, entry, opts.reload, questions, true);
       else T.editor(slug, opts.reload, entry, questions);
