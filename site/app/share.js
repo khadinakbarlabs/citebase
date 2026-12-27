@@ -224,6 +224,12 @@
   }
 
   /* ---------- live links on the Reports page ---------- */
+  // Read again after a link was made or stopped in a window. One listener for the one card that is on the page.
+  var shown = null, listening = false;
+  function readAgain(event) {
+    if (shown && !shown.card.isConnected) shown = null;
+    if (shown && event.detail.project === shown.project) shown.load();
+  }
   function linksCard(project, brand) {
     var list = h('div', { class: 'share-links' }), turn = 0;
     var card = h('section', { class: 'card share-card', 'aria-label': 'Live links' }, h('div', { class: 'card-top' }, h('h3', { text: 'Live links' })), list);
@@ -248,11 +254,8 @@
       CB.work(project, 'share_get', {}).then(function (state) { if (mine === turn) draw(state); },
         function (e) { if (mine === turn) CB.clear(list).appendChild(problem(e, load)); });
     }
-    // Reads again after a link was made or stopped in a window. Stops listening once the page has gone.
-    document.addEventListener('cb-share', function again(event) {
-      if (!card.isConnected) { document.removeEventListener('cb-share', again); return; }
-      if (event.detail.project === project) load();
-    });
+    shown = { card: card, project: project, load: load };
+    if (!listening) { document.addEventListener('cb-share', readAgain); listening = true; }
     load();
     return card;
   }

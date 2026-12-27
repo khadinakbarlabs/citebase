@@ -54,6 +54,19 @@ button[aria-busy="true"]>.ic:first-child{display:none}
 @keyframes bone{from{background-position:100% 0}to{background-position:0 0}}
 @media (max-width:760px){.bone-split{grid-template-columns:1fr}.bone-nav{height:44px}.bone-stats{grid-template-columns:1fr 1fr}}
 
+/* the inside of a project page, and one card of it */
+.bones.inner{display:grid;gap:16px}.bones.inner .bone-stats{margin:0}
+.bones.part{display:grid;gap:8px}.bones.part i{height:56px}
+.loading2.part{padding:0}.loading2.part .load-line{margin-bottom:12px}
+.load-slow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.loading2 .load-slow{margin:0 0 12px;padding-left:1.75rem}
+.load-slow .load-note{flex-basis:auto;padding-left:0}
+.loading2.part .load-slow{padding-left:0;margin:12px 0 0}.load-slow .load-note:empty{min-height:0}
+
+/* a part of a page that could not be read: one sentence, one button */
+.read-failed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px;padding:12px 16px;border-radius:var(--r-md);background:var(--warn-soft);color:var(--ink);font-size:var(--fs-md);line-height:1.45}
+.read-failed p{margin:0;flex:1 1 240px}
+.read-failed-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+
 /* error page */
 .err2{display:flex;gap:1.1rem;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--bad);border-radius:var(--r);
   padding:1.4rem 1.5rem;max-width:660px;margin:1rem 0;box-shadow:var(--shadow);animation:pop .3s cubic-bezier(.16,1,.3,1)}
