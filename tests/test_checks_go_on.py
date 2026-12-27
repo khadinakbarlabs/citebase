@@ -40,6 +40,10 @@ class GoesOn(checks.AutomaticChecks):
         """The daily check of that day, with what Apify sends now. Returns (its message, its result)."""
         return await self.account.start(self.sent(schedule), schedule=schedule, when=self.morning(number), name=f"parent{number:02d}", **more)
 
+    def latest(self):
+        """The newest daily check that must have run by now. Its day depends on the hour: a later one that left nothing is missed."""
+        return 0 if dt.datetime.now(dt.timezone.utc) - self.morning(0) >= dt.timedelta(hours=1) else -1
+
     async def shown(self):
         row, = (await self.work("schedule_list"))["schedules"]
         return row
@@ -206,7 +210,7 @@ class TheRun(GoesOn):
                 raise CutOff("gone")
         self.account.meanwhile = meanwhile
         with self.assertRaises(CutOff):
-            await self.check(-1, schedule)
+            await self.check(self.latest(), schedule)
         self.account.meanwhile = None
         self.account.next_day()
         return schedule
@@ -216,14 +220,14 @@ class TheRun(GoesOn):
             with self.subTest(paid=paid):
                 self.setUp()
                 schedule = await self.cut(at, **options)
-                error, _ = await self.check(-1, schedule, moved=True)
+                error, _ = await self.check(self.latest(), schedule, moved=True)
                 last = (await self.shown())["last_occurrence"]
                 self.assertEqual((error, last["status"], last.get("reason"), self.names_paid()), (None, "completed", None, paid))
                 self.assertTrue(self.saved(".signal.ranks."))
 
     async def test_a_moved_check_starts_nothing_new_once_it_has_paid_and_says_what_is_missing(self):
         schedule = await self.cut(("wait", 1), **CHATGPT, **POSITIONS)
-        error, result = await self.check(-1, schedule, moved=True)
+        error, result = await self.check(self.latest(), schedule, moved=True)
         last = (await self.shown())["last_occurrence"]
         self.assertEqual((error, result["ai_import"]["status"], self.names_paid()), (None, "imported", ["ai"]))
         self.assertEqual((last["status"], last["reason"]), ("partial", work_schedules.MOVED))
@@ -235,7 +239,7 @@ class TheRun(GoesOn):
             return [] if name.endswith("backlink-checker") else checks.found(name, run_input)
         self.account.answer = answer
         schedule = await self.cut(("start", 2), **POSITIONS, track_backlinks=True, backlink_rows=100)
-        error, result = await self.check(-1, schedule, moved=True)
+        error, result = await self.check(self.latest(), schedule, moved=True)
         last = (await self.shown())["last_occurrence"]
         self.assertEqual((error, result["tracking"]["status"], self.names_paid()), (None, "partial", ["ranks"]))
         self.assertTrue(self.saved(".signal.ranks."))
@@ -257,10 +261,10 @@ class TheRun(GoesOn):
         self.read.side_effect = CutOff("gone")
         schedule, _ = await self.confirmed(**CHATGPT, **POSITIONS)
         with self.assertRaises(CutOff):
-            await self.check(-1, schedule)
+            await self.check(self.latest(), schedule)
         self.read.side_effect = lambda *a, **k: {**day.AUDIT, "headline": "Read."}
         self.account.next_day()
-        error, result = await self.check(-1, schedule, moved=True)
+        error, result = await self.check(self.latest(), schedule, moved=True)
         self.assertEqual((error, result["ai_import"]["status"], result["tracking"]["status"]), (None, "imported", "completed"))
         self.assertEqual(((await self.shown())["last_occurrence"]["status"], self.names_paid()), ("completed", ["ai", "ranks"]))
 

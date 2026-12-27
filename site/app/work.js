@@ -848,7 +848,9 @@
       const rows = result.schedules || [];
       const reloaded = () => { refresh(); if (done) done(); };
       if (rows.length) rows.forEach(entry => content.appendChild(scheduleRow(project,entry,reloaded,questions)));
-      else content.appendChild(h('div', {}, note('No shared schedule for this project. Choose a time for site checks, and add your AI questions if you want.'), actions(button('Plan a check', () => scheduleEditor(project,reloaded,null,questions)),button('One-time reminder',()=>reminder(project)))));
+      // "None" is only said after Apify was also asked for older schedules (below).
+      const none = note('No shared schedule for this project yet.'); none.hidden = !!listLegacy;
+      if (!rows.length) content.appendChild(h('div', {}, none, note('Choose a time for site checks, and add your AI questions if you want.'), actions(button('Plan a check', () => scheduleEditor(project,reloaded,null,questions)),button('One-time reminder',()=>reminder(project)))));
       if (listLegacy) {
         const legacy = h('div',{}); content.appendChild(legacy);
         reader(legacy, async () => {
@@ -860,8 +862,8 @@
             offset += batch.length;
             if (!batch.length || (page.total == null ? batch.length < 100 : offset >= page.total)) return schedules;
           }
-        }, (el,old) => old.forEach(s => el.appendChild(row(heading('Earlier Apify schedule'),
-          note((s.isEnabled ? 'Enabled' : 'Paused') + ' · Managed in Apify Console'), source('https://console.apify.com/schedules/'+encodeURIComponent(s.id),'Manage in Console')))), 'your earlier schedules');
+        }, (el,old) => { none.hidden = false; old.forEach(s => el.appendChild(row(heading('Earlier Apify schedule'),
+          note((s.isEnabled ? 'Enabled' : 'Paused') + ' · Managed in Apify Console'), source('https://console.apify.com/schedules/'+encodeURIComponent(s.id),'Manage in Console')))); }, 'your earlier schedules');
       }
     }, 'your automatic checks');
     return box;

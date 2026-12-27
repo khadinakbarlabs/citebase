@@ -9,7 +9,7 @@
     var has = { gsc: !!(reports && reports.gsc), ga4: !!(reports && reports.ga4) };
     if (has.gsc || has.ga4) {
       function state(key, label, mark) {
-        return h('span', { class: 'gm-state' + (has[key] ? '' : ' is-off') }, CB.journey.icon(mark, 'g-logo sm'), ' ' + label + (has[key] ? ' connected' : ': not connected'));
+        return h('span', { class: 'gm-state' + (has[key] ? '' : ' is-off') }, CB.journey.icon(mark, 'g-logo sm'), ' ' + label + (has[key] ? ' connected' : ': no numbers yet'));
       }
       var manage = h('details', { class: 'google-manage' }, h('summary', {}, h('span', { text: 'Google connections' }),
         state('gsc', 'Search Console', 'logo-gsc'), state('ga4', 'Google Analytics', 'logo-ga')));
@@ -17,13 +17,16 @@
       if (!has.gsc || !has.ga4) { manage.open = true; manage.appendChild(CB.googleUI.panel(slug)); }
       return manage;
     }
-    var panel = CB.googleUI.panel(slug);
+    var heard = {}, panel = CB.googleUI.panel(slug, { heard: function (service, state) { heard[service] = CB.googleUI.asks(state); say(); } });
     panel.classList.add('google-entry');
     var title = panel.querySelector('h3');
-    if (title) {
-      title.textContent = 'Connect Google to see your real traffic';
-      title.insertAdjacentElement('afterend', h('p', { class: 'sub', text: 'Read-only. Citebase imports the last 28 days from Search Console and Google Analytics for this website. You can disconnect any time.' }));
+    // "Connect" only after a look at both services found one that is not connected. A failed look is not that.
+    function say() {
+      var asks = [heard.gsc, heard.ga4], known = asks.every(Boolean);
+      if (title) title.textContent = known && asks.indexOf('connect') >= 0 ? 'Connect Google to see your real traffic' : 'Your real traffic from Google';
     }
+    say();
+    if (title) title.insertAdjacentElement('afterend', h('p', { class: 'sub', text: 'Read-only. Citebase imports the last 28 days from Search Console and Google Analytics for this website. You can disconnect any time.' }));
     return panel;
   }
   // tools: the shared pieces of app.js.
@@ -82,9 +85,13 @@
       slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
       var first = slot.querySelector('button, summary'); if (first) first.focus({ preventScroll: true });
     }
-    var googleAction = CB.hasProjectWork && !CB.demo ? [{ label: 'Connect Google', icon: 'logo-google', run: toGoogle }] : [];
+    var googleAction = CB.hasProjectWork && !CB.demo ? [{ label: 'Use Google’s numbers', icon: 'logo-google', run: toGoogle }] : [];
     // Each empty block gets one way forward: the matching card in Settings › Connections.
     function connectLink(item, label) { return [{ label: label, run: function () { location.hash = projectUrl(slug, 'connections') + '?item=' + item; } }]; }
+    // The two things only the person has: a log and an export. Chosen here, checked, then saved (file-upload.js).
+    function pick(kind) { return function () { CB.fileUpload.open(slug, kind, tools.reload); }; }
+    function fromFile(kind) { return [{ label: 'Choose a file', run: pick(kind) }]; }
+    function newer(kind) { return h('div', { class: 'up-row' }, CB.parts.button('Add a newer file', pick(kind), { small: true })); }
     if (bots && bots.bots && bots.bots.length) {
       var chart = CB.barChart({ aria: 'AI bot requests', labelWidth: 140, items: bots.bots.slice(0, 10).map(function (b) {
         var refused = b.requests && b.blocked / b.requests >= .5;
@@ -94,10 +101,9 @@
         { key: 'requests', label: 'Requests', num: true }, { key: 'blocked', label: 'Refused', num: true }], bots.bots, { sort: 'requests' }));
       row.appendChild(card('AI bot visits', 'From your server log, ' + day(bots.period && bots.period.from) + ' to ' + day(bots.period && bots.period.to) + '.',
         h('div', {}, legend([['Answers questions', 'cb'], ['Training only', 'dimk'], ['Mostly refused', 'badk']]), t.body,
-          bots.findings && bots.findings.length ? h('ul', { class: 'story compact' }, bots.findings.slice(0, 4).map(function (f) { return h('li', { class: 'warn', text: f }); })) : null), t.button));
+          bots.findings && bots.findings.length ? h('ul', { class: 'story compact' }, bots.findings.slice(0, 4).map(function (f) { return h('li', { class: 'warn', text: f }); })) : null, newer('bots')), t.button));
     } else row.appendChild(CB.journey.emptyState({ compact: true, icon: 'activity', title: 'AI bot visits',
-      text: 'See which AI crawlers read your site. Paste a few days of your website’s access log into a chat and ask Citebase to save it here.',
-      actions: connectLink('bots', 'See how to add it') }));
+      text: 'See which AI bots read your site. Choose your website’s access log and Citebase counts them.', actions: fromFile('bots') }));
     if (tr && ((tr.by_month && tr.by_month.length) || (tr.assistants && tr.assistants.length))) {
       var months = (tr.by_month || []).slice(-12);
       row.appendChild(card('Visits from AI assistants', 'From your analytics export.', h('div', {},
@@ -106,9 +112,9 @@
           fmt: function (v) { return v == null ? '–' : num(v); }, aria: 'AI visits by month', series: [{ name: 'Visits from AI', cls: 'cb', vals: months.map(function (m) { return m.ai_visits; }) }],
           tipTitle: function (i) { return months[i].month; }, tipExtra: function (i) { return [num(months[i].all_visits) + ' visits in all']; } }) : null,
         tr.assistants && tr.assistants.length ? CB.barChart({ aria: 'Visits by assistant', labelWidth: 110, items: tr.assistants.map(function (a) { return { label: a.assistant, value: a.visits }; }) }) : null,
-        fold('Why real visits are higher', 'People who read an AI answer without clicking are not counted.'))));
+        fold('Why real visits are higher', 'People who read an AI answer without clicking are not counted.'), newer('traffic'))));
     } else row.appendChild(aiEmpty = CB.journey.emptyState({ compact: true, icon: 'traffic', title: 'Visits from AI assistants',
-      text: 'People who click through from ChatGPT, Perplexity and others. Comes from Google Analytics.', actions: googleAction.length ? googleAction : connectLink('ga4', 'See how to connect') }));
+      text: 'People who click through from ChatGPT, Perplexity and others. Comes from Google Analytics, or from a file you export.', actions: (googleAction.length ? googleAction : connectLink('ga4', 'See how to connect')).concat(fromFile('traffic')) }));
     if (aiEmpty) aiEmpty.hidden = unknown;
     body.appendChild(row);
     var sd = d.search_demand;

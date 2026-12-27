@@ -7,10 +7,12 @@
   var OWNER = 'khadinakbar';
   var IMPORTABLE = ['ai-search-brand-monitor', 'google-ai-overviews-scraper', 'google-ai-mode-scraper', 'ai-search-visibility-tracker', 'ai-citations-tracker'];
   var actorCache = {};
-  // Written by the build from the connector's code. Missing on an older config: then every Actor by OWNER counts.
-  var DATA_TOOLS = Array.isArray((window.__CB || {}).dataTools) ? window.__CB.dataTools : null;
+  // Written by the build from the connector's code. Missing on an older config: then the AI checks and Citebase itself count.
+  var ENGINE = 'citebase', DATA_TOOLS = Array.isArray((window.__CB || {}).dataTools) ? window.__CB.dataTools : IMPORTABLE.concat(ENGINE);
   var MAX_SQUARES = 5;   // squares that fit in one day's column; busier charts switch to scaled bars
-  function isCitebaseActor(a) { return !!a && a.username === OWNER && (!DATA_TOOLS || DATA_TOOLS.indexOf(a.name) >= 0); }
+  function isCitebaseActor(a) { return !!a && a.username === OWNER && DATA_TOOLS.indexOf(a.name) >= 0; }
+  // The engine also runs every time a page reads or saves something. Only the runs its own schedule started are checks.
+  function isCheck(r, a) { return isCitebaseActor(a) && (a.name !== ENGINE || (r.meta || {}).origin === 'SCHEDULER'); }
 
   function card(title, sub, body, tools) {
     return h('section', { class: 'card' }, h('div', { class: 'card-top' }, h('div', {}, h('h3', { text: title }), sub ? h('p', { class: 'sub', text: sub }) : null),
@@ -48,8 +50,8 @@
       var runs = page.items || [];
       var ids = runs.map(function (r) { return r.actId; }).filter(function (x, i, all) { return all.indexOf(x) === i; }).slice(0, 40);
       return Promise.all(ids.map(actor)).then(function () {
-        return runs.filter(function (r) { return isCitebaseActor(actorCache[r.actId]); })
-          .map(function (r) { var a = actorCache[r.actId]; return Object.assign({}, r, { actorName: a.name, actorTitle: a.title || a.name }); });
+        return runs.filter(function (r) { return isCheck(r, actorCache[r.actId]); })
+          .map(function (r) { var a = actorCache[r.actId]; return Object.assign({}, r, { actorName: a.name, actorTitle: a.name === ENGINE ? 'Automatic check' : a.title || a.name }); });
       });
     });
   };
@@ -104,7 +106,7 @@
       h('p', { class: 'act-axis', 'aria-hidden': 'true' }, h('span', { text: CB.short(days[0]) }), h('span', { text: CB.short(days[days.length - 1]) })));
   }
   P.activity = function (main, projects) {
-    var lede = 'Checks that Citebase and its data tools ran in your Apify account.';
+    var lede = 'The checks Citebase ran in your Apify account.';
     main.appendChild(h('div', { class: 'head' }, h('div', {}, h('h1', { title: lede, 'aria-describedby': 'act-lede', text: 'Activity' }), h('p', { id: 'act-lede', hidden: true, text: lede }))));
     var body = h('div', {});
     main.appendChild(body);
@@ -151,10 +153,11 @@
         } },
         { key: 'status', label: 'Status', render: function (r) { return P.badge(r.status); } },
         { key: 'startedAt', label: 'Started', render: function (r) { return P.ago(r.startedAt); } },
-        { key: 'dur', label: 'Took', num: true, sortValue: function (r) { return r.finishedAt ? new Date(r.finishedAt) - new Date(r.startedAt) : null; }, render: dur },
+        { key: 'dur', label: 'Took', num: true, sortValue: function (r) { return r.finishedAt ? new Date(r.finishedAt) - new Date(r.startedAt) : null; }, render: function (r) { return [h('span', { class: 'act-took', text: r.finishedAt ? 'took ' : '' }), dur(r)]; } },
         { key: 'open', label: '', sortable: false, render: function (r) {
           return h('a', { class: 'ext', href: 'https://console.apify.com/view/runs/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open ' + r.actorTitle + ' in Apify', title: 'Open in Apify' }, CB.icon('arrow', 'ic')); } }],
         runs, { sort: 'startedAt', dir: -1 });
+      tbl.classList.add('act-table');
       body.appendChild(card('Recent checks', 'Tick finished AI checks to import them into a project. A plug icon means not saved to a project yet.', tbl, importBtn));
     } });
   };

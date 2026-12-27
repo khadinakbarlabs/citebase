@@ -1,0 +1,16 @@
+/* Activity on a phone: every check on two lines, so its status, its start and how long it took are in sight together. */
+.act-took { display: none; }
+@media (max-width: 768px) {
+  .act-table thead { display: none; }
+  .act-table table { display: block; width: 100%; min-width: 0; }
+  .act-table tbody { display: grid; }
+  .act-table tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; }
+  .act-table td { display: block; grid-row: 2; text-align: left; }
+  .act-table td:nth-child(2) { grid-column: 1 / span 3; grid-row: 1; white-space: normal; }
+  .act-table td:nth-child(1) { grid-column: 4; grid-row: 1; }
+  .act-table td:nth-child(6) { grid-column: 5; grid-row: 1; }
+  .act-table td:nth-child(3) { grid-column: 1; }
+  .act-table td:nth-child(4) { grid-column: 2; }
+  .act-table td:nth-child(5) { grid-column: 3 / span 3; }
+  .act-took { display: inline; }
+}

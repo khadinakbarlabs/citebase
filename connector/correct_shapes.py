@@ -28,7 +28,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_account_usage": {},
     "what_next": {"project": PROJECT},
     "audit_site": {"url": "https://acme.example", "max_pages": 15, "project": PROJECT, "ai_reading": False},
-    "quote_cost": {"pack": "starter", "items": [{"job": "serp_page", "units": 15, "requests": 1}], "project": PROJECT, "platforms": ["chatgpt"]},
+    "quote_cost": {"pack": "starter", "items": [{"job": "serp_page", "units": 15, "requests": 1}], "project": PROJECT, "platforms": ["chatgpt"], "repeats": 3},
     "measure_recommendation_share": {"panel": [QUESTION], "runs": [RUN], "baseline": "baseline", "current": "2026-12",
                                      "experiments": [CHANGE], "brand": BRAND, "project": PROJECT},
     "save_results": {"project": PROJECT, "runs": [RUN], "panel": [QUESTION], "experiments": [CHANGE], "brand": BRAND, "audit": AUDIT,

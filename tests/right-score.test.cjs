@@ -144,6 +144,15 @@ test('the page says for how many questions Google showed an AI answer', () => {
   assert.equal(said(null), '');
 });
 
+test('the result says how often each question was asked, and nothing for a usual check', () => {
+  const CB = load(['days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'page-models.js']);
+  const said = n => CB.compare.askedText({asked_times: n});
+  assert.equal(said(3), 'Each question was asked 3 times. The likely range uses all answers.');
+  assert.deepEqual([said(1), said(null), said(undefined), CB.compare.askedText(null)], ['', '', '', '']);
+  const d = {snapshots: [{snapshot: 'a', saved_on: '2026-12-01', prompts: 20, engines: ['chatgpt'], recommendation_share: .5, asked_times: 3, by_engine: {}}]};
+  assert.match(CB.homeData.scores(d)[0].note, /Each question was asked 3 times/);
+});
+
 test('a report strip and the projects table follow the same rule', () => {
   const CB = load(['days.js', 'compare.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'page-models.js', 'full-data.js']);
   const d = clear => ({snapshots: [{snapshot: 'a', saved_on: '2026-12-01', prompts: 20, engines: ['chatgpt'], recommendation_share: .5, by_engine: {}},

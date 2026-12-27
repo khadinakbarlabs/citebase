@@ -304,24 +304,31 @@
   var MORE = [['ga4', 'Google Analytics 4', 'Count the visits that come from ChatGPT and other AI tools.'],
     ['gbp', 'Google Business Profile', 'See your stars and reviews from Google Maps.'],
     ['bing', 'Bing Webmaster Tools', 'Add Bing searches. Bing also feeds some AI tools.']];
+  var TITLES = { connect: 'Connect Search Console to fill this page', choose: 'Choose your website to fill this page',
+    import: 'Import your numbers to fill this page', again: 'Sign in to Google again to fill this page' };
   // imported: the last import from Search Console came in without a single search.
   function empty(body, slug, imported) {
     body.append(h('header', { class: 'sr-head' }, h('div', {}, h('h2', { text: 'Google Search' }),
       h('p', { class: 'sub', text: 'Clicks, positions, pages and searches from your own Search Console.' }))));
-    var action;
-    if (CB.googleUI && !CB.demo) action = CB.googleUI.panel(slug, { only: 'gsc', returnTo: 'search' });
+    var action, title = h('h3', { title: 'See which Google searches bring people to you. Citebase only reads your numbers and cannot change anything in Google. Disconnect any time.' });
+    var hero = h('section', { class: 'card sr-card c4-hero c4-gsc-empty' });
+    // The title follows what the look at the connection found. Until that is known, nobody is asked to connect.
+    function say(state) {
+      var ask = CB.googleUI && !CB.demo ? CB.googleUI.asks(state) : 'connect';
+      title.textContent = imported ? 'The last import found no Google searches yet' : TITLES[ask] || 'Your Google searches show here';
+      hero.setAttribute('aria-label', !imported && ask === 'connect' ? 'Connect Search Console' : 'Search Console');
+    }
+    say(null);
+    if (CB.googleUI && !CB.demo) action = CB.googleUI.panel(slug, { only: 'gsc', returnTo: 'search', heard: function (service, state) { say(state); } });
     else action = h('button', { type: 'button', class: 'btn c4-connect', onclick: function () {
       if (CB.toast) CB.toast(CB.demo ? 'This is the sample. Sign in with Apify to connect your own Search Console.' : 'Search Console is not available here yet.');
     } }, CB.logo && CB.logo('gsc', 16, 'g-logo sm'), h('span', { text: 'Connect Search Console' }));
     var chart = CB.lineChart({ labels: SAMPLE_SHAPE.map(function () { return ''; }), height: 230, width: 820, max: 50,
       aria: 'Sample chart', series: [{ name: 'Sample', cls: 'cb', vals: SAMPLE_SHAPE }], fmt: function () { return ''; } });
-    body.append(h('section', { class: 'card sr-card c4-hero c4-gsc-empty', 'aria-label': imported ? 'Search Console' : 'Connect Search Console' },
-      h('div', { class: 'c4-sample', 'aria-hidden': 'true' }, chart),
-      h('span', { class: 'c4-pill sample c4-sample-tag', text: 'Sample' }),
-      h('div', { class: 'c4-empty-over' }, (CB.logoTile && CB.logoTile('gsc', 'xl')) || null,
-        imported ? h('h3', { text: 'The last import found no Google searches yet' })
-          : h('h3', { text: 'Connect Search Console to fill this page', title: 'See which Google searches bring people to you. Citebase only reads your numbers and cannot change anything in Google. Disconnect any time.' }),
-        action)));
+    if (imported) title.removeAttribute('title');
+    hero.append(h('div', { class: 'c4-sample', 'aria-hidden': 'true' }, chart), h('span', { class: 'c4-pill sample c4-sample-tag', text: 'Sample' }),
+      h('div', { class: 'c4-empty-over' }, (CB.logoTile && CB.logoTile('gsc', 'xl')) || null, title, action));
+    body.append(hero);
     var href = CB.nav ? CB.nav.href(slug, 'connections') : null;
     body.append(h('details', { class: 'card sr-card c4-more sr-fold', 'aria-label': 'More numbers you can add' },
       h('summary', { text: 'More numbers you can add' }),

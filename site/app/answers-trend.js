@@ -81,7 +81,7 @@
         h('tbody', {}, snaps.map(function (x, i) {
           return h('tr', {}, h('th', { scope: 'row', text: (x.snapshot === 'baseline' ? 'Starting point, ' : '') + saved(x) + (recommendation && x.older_metric ? ' (older way of counting)' : '') }),
             series.map(function (se) { return h('td', { class: 'is-number', text: CB.pct(se.vals[i]) }); }));
-        }))));
+        }).reverse())));   // the newest check first
     }
     draw();
     return { node: node, draw: draw, changes: changes };

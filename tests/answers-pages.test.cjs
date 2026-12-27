@@ -115,7 +115,7 @@ test('the chart draws you in one line, the rivals named most in grey, from 0 to 
   assert.equal(chart.series.map(s => s.name + ' ' + s.cls).join(), 'You is-you,Zentro is-rival');
   assert.equal(chart.max, 1); assert.equal(chart.endLabels, true, 'readable without colour');
   await button(body, 'Show as table').fire('click');
-  assert.match(cls(body, 'pa-trend')[0].textContent, /AI checkYouZentro.*40%60%.*50%57%/);
+  assert.match(cls(body, 'pa-trend')[0].textContent, /AI checkYouZentro.*50%57%.*40%60%/, 'the newest check first');
   assert.ok(byText(body, 'Show as chart'));
   const zero = await draw('answersView', project({snapshots: [round('baseline', 0), round('2026-12', 0)]}));
   assert.equal(zero.charts.length, 0); assert.match(zero.body.textContent, /Recommended: 0% in all 2 checks so far\./);

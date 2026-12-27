@@ -115,7 +115,7 @@
         msg ? h('p', { class: 'signin-notice', role: 'status', text: msg + kept }) : null,
         h('p', { class: 'lead', text: 'People now ask ChatGPT, Gemini and Google what to buy. Citebase shows what they say about you, and helps you get named more often.' }),
         h('ul', { class: 'signin-points' }, ['See what AI tools say about you and your rivals', 'A plain to-do list: what to fix and who can do it',
-          'You approve changes and emails before they go out'].map(function (text) {
+          'Every email waits for your yes, unless you turn on autopilot'].map(function (text) {
           return h('li', {}, h('span', { class: 'signin-tick', 'aria-hidden': 'true' }, CB.icon('check')), h('span', { text: text }));
         })),
         h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
@@ -617,8 +617,8 @@
     // A page of a part that comes later (late.js) is looked up when it is drawn.
     function from(part, name) { return function () { CB[part][name].apply(null, arguments); }; }
     // On this page a saved fact draws everything again: the person stays where they were.
-    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: function (body, d, slug) { CB.answersView.render(body, d, slug, journeyActions(slug, d), ownRun); },
-      questions: function (body, d, slug) { CB.questionsPage.render(body, d, slug, journeyActions(slug, d), route); }, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
+    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: function (body, d, slug) { CB.answersView.render(body, d, slug, journeyActions(slug, d), ownRun, route); },
+      questions: function (body, d, slug) { CB.questionsPage.render(body, d, slug, journeyActions(slug, d), route); }, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl, reload: showNew }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
       todo: tabTodo, evidence: from('workUI', 'evidence'), outreach: from('workUI', 'outreach'), connections: from('connectionsUI', 'render'),
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
       schedules: from('projectPages', 'schedules'), all: from('settingsUI', 'all'), assistants: from('settingsUI', 'assistants'),
@@ -641,22 +641,14 @@
       live.awaitingCheck = false; CB.retry.forget(live);
       if (!st && live.querySelector('.read-failed')) CB.clear(live);
       if (!st || !document.body.contains(live)) return;
-      CB.clear(live);
-      if (st.gone) { if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
-      if (st.imported || st.error) {
-        live.appendChild(h('div', { class: 'livebox ' + (st.error ? 'bad' : 'good') }, h('b', { text: st.error ? 'AI check finished with a problem' : 'AI check finished' }),
-          h('span', { text: st.error || 'Saved as AI check "' + CB.roundName({ snapshot: st.job.round }) + '".' })));
+      if (st.gone) { CB.clear(live); if (mountedProject) arrived(mountedProject, true); return; }   // finished in another tab or device: show its saved results
+      if (st.imported || st.error || st.nothing) {
+        CB.waiting.ended(live, st);
         if (st.imported) watchTimer = setTimeout(function () { if (live.isConnected && mountedProject) arrived(mountedProject, true); }, 1200);
         if (st.retry) watchTimer = setTimeout(function () { watchRuns(slug, live); }, 60000);
         return;
       }
-      var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(st.done / st.total * 100) + '%';
-      // Real job progress: runs finished out of runs started. A tip changes every few seconds while it waits.
-      live.appendChild(h('div', { class: 'livebox' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
-        h('div', {}, h('b', { text: CB.waiting.counter('Checking AI tools', st.done, st.total) }),
-          h('span', { text: 'You can leave this page. When the runs finish, the results are saved while this project is open, on any device.' }),
-          CB.waiting.tip().el),
-        h('span', { class: 'track' }, bar)));
+      CB.waiting.running(live, st, mountedProject && mountedProject.data, function () { watchRuns(slug, live); });
       watchTimer = setTimeout(function () { watchRuns(slug, live); }, 15000);
     }, function (e) {
       live.awaitingCheck = false;

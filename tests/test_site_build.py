@@ -451,8 +451,8 @@ class ActivityFilterTests(unittest.TestCase):
 
     def test_activity_keeps_only_citebase_actors_and_survives_an_older_config(self):
         source = (ROOT / "site/app/pages.js").read_text()
-        self.assertIn("a.username === OWNER && (!DATA_TOOLS || DATA_TOOLS.indexOf(a.name) >= 0)", source)
-        self.assertIn("return runs.filter(function (r) { return isCitebaseActor(actorCache[r.actId]); })", source)
+        self.assertIn("a.username === OWNER && DATA_TOOLS.indexOf(a.name) >= 0", source)
+        self.assertIn("return runs.filter(function (r) { return isCheck(r, actorCache[r.actId]); })", source)
 
 
 class FindingsWordingTests(unittest.TestCase):

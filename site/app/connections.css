@@ -52,7 +52,7 @@
 .cn-card[data-tone="action"] .cn-detail{color:var(--ink)}
 
 /* Embedded Google panel: the card header already names the service and its status. */
-.cn-manage{display:grid;gap:.4rem}
+.cn-manage{display:grid;gap:8px}
 .cn-manage .google-service{padding:0;border:0;gap:.5rem}
 .cn-manage .google-service > h4{display:none}
 .cn-manage .google-service > p{margin:0;font-size:var(--fs-md);color:var(--muted)}

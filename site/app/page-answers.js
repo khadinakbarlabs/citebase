@@ -66,12 +66,12 @@
   function fold(title, note, body) {
     return h('details', { class: 'p-more' }, h('summary', { class: 'p-more-top' }, h('span', { class: 'pa-fold-words' }, h('span', { text: title }), note ? h('span', { class: 'p-note', text: note }) : null)), h('div', { class: 'p-more-body' }, body));
   }
-  function facts(d) {
+  function facts(d, reload) {
     var P = CB.parts, f = d.fact_check_summary;
     if (!f) return null;
-    var n = f['true'] + f['false'] + f.unverified, note = n ? f['true'] + ' true, ' + f['false'] + ' false, ' + f.unverified + ' not checked yet' : f.answers_with_text ? 'Nothing checked yet' : 'No saved answers';
-    return fold('Is what AI says about you true?', note, [h('p', { class: 'p-text', text: !f.answers_with_text ? 'This AI check has no saved answer wording.' : 'Read the claims in the saved answers and mark each one true or false. Your AI assistant can do it for you.' }),
-      f.answers_with_text ? P.button('Review answers', function () { CB.flows.factChecks(d.project, f.snapshot); }, { small: true }) : null]);
+    var n = f['true'] + f['false'] + f.unverified, note = n ? f['true'] + ' true · ' + f['false'] + ' false · ' + f.unverified + ' not clear' : f.answers_with_text ? 'No sentence checked yet' : 'No saved answers';
+    return fold('Is what AI says about you true?', note, [h('p', { class: 'p-text', text: !f.answers_with_text ? 'This AI check has no saved answer wording.' : 'Read what AI said in the latest AI check and mark what is true.' }),
+      f.answers_with_text ? P.button('Check the answers', function () { CB.flows.factChecks(d.project, f.snapshot, reload); }, { small: true }) : null]);
   }
   function tone(d) {
     var rv = d.rivals || {}, s = rv.sentiment || {}, keys = ['positive', 'neutral', 'mixed', 'negative'], total = keys.reduce(function (n, k) { return n + (s[k] || 0); }, 0);
@@ -80,9 +80,9 @@
     return fold('Where in the answer, and in what tone', note, [rv.avg_position != null ? h('p', { class: 'p-text', text: 'When an answer names you, you come at place ' + rv.avg_position + ' in its list on average. 1 means named first.' }) : null,
       total ? h('dl', { class: 'p-facts' }, keys.filter(function (k) { return s[k]; }).map(function (k) { return h('div', {}, h('dt', { text: k.charAt(0).toUpperCase() + k.slice(1) }), h('dd', { text: Math.round(s[k] / total * 100) + '% of the answers that name you' })); })) : null]);
   }
-  function details(d, slug, tools, changes) {
+  function details(d, slug, tools, changes, reload) {
     var P = CB.parts, sites = (d.citation_gap && d.citation_gap.sites) || [], compare = CB.answersCompare.body(d, tools);
-    var rows = [compare ? fold('Compare two AI checks', 'What moved, for each AI tool', compare) : null, changes ? fold('Your changes and what happened next', null, changes) : null, facts(d), tone(d),
+    var rows = [compare ? fold('Compare two AI checks', 'What moved, for each AI tool', compare) : null, changes ? fold('Your changes and what happened next', null, changes) : null, facts(d, reload), tone(d),
       sites.length && CB.hasProjectWork ? h('div', { class: 'pa-link-row' }, h('span', { text: P.plural(sites.length, 'site', 'sites') + ' quoted for rivals, not you' }), P.button('See the sites', to(slug, 'competitors'), { look: 'text' })) : null].filter(Boolean);
     return rows.length ? P.card({ title: 'Details' }, P.rows(rows, function (r) { return r; })) : null;
   }
@@ -126,10 +126,11 @@
 
   /* ---------- the page ---------- */
   // run: {aiCheck}. ownRun(): this page shows its own "Run AI check", so the one in the header steps back.
-  function render(body, d, slug, run, ownRun) {
+  // reload(): draws the page again after a checked answer is saved.
+  function render(body, d, slug, run, ownRun, reload) {
     var P = CB.parts, page = body.appendChild(h('div', { class: 'p-page pa-page' })), snaps = d.snapshots || [];
     d.project = d.project || slug;
-    if (!snaps.length) { ownRun(); page.appendChild(start(d, slug, run)); if (d.fact_check_summary) page.appendChild(P.card({ title: 'Details' }, facts(d))); return; }
+    if (!snaps.length) { ownRun(); page.appendChild(start(d, slug, run)); if (d.fact_check_summary) page.appendChild(P.card({ title: 'Details' }, facts(d, reload))); return; }
     if (asked('question')) { oneQuestion(page, d, slug, asked('question')); return; }
     var have = CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return snaps.some(function (x) { return x.by_engine && x.by_engine[k]; }); });
     var tool = have.indexOf(asked('tool')) >= 0 ? asked('tool') : null, said = A.verdict(d), done = d._doneActions || [];
@@ -152,7 +153,7 @@
     var answers = CB.answersPage.latest(d, slug, { tool: tool }), heading = P.card({ title: 'Latest answers', sub: 'Choose one to read it word for word and see the sites it quoted.' }, answers.node);
     function title() { heading.querySelector('.p-title').textContent = tool ? 'Latest answers of ' + CB.engine(tool) : 'Latest answers'; }
     title(); page.appendChild(heading);
-    var more = details(d, slug, have, trend.changes);
+    var more = details(d, slug, have, trend.changes, reload);
     if (more) page.appendChild(more);
     if (CB.hasProjectWork && !CB.demo && !d._doneActions) {
       var readDone = function () { return CB.work(d.project, 'actions_list').then(function (r) {

@@ -55,7 +55,7 @@ class ParityTests(unittest.TestCase):
 
     def test_the_parser_sees_real_functions(self):
         found = declared_tools()
-        self.assertEqual(found["quote_cost"], {"pack", "items", "project", "platforms"})
+        self.assertEqual(found["quote_cost"], {"pack", "items", "project", "platforms", "repeats"})
         self.assertGreaterEqual(len(found), 11)
 
 

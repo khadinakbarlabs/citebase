@@ -1,5 +1,5 @@
 'use strict';
-// "Publish as pull request": why it cannot open is said in place, waiting fixes are linked, and a lost answer is looked up.
+// "Send fixes to GitHub": why it cannot open is said in place, waiting fixes are linked, and a lost answer is looked up.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
@@ -30,7 +30,7 @@ function site(replies) {
 async function opened(replies) {
   const ui = site(replies);
   ui.CB.githubUI.publish('shop'); await settle();
-  const agree = async () => { const box = all(ui.last().body).find(n => n.attrs.type === 'checkbox'); box.checked = true; await box.fire('change'); await ui.press('Open pull request', ui.last().foot); };
+  const agree = async () => { const box = all(ui.last().body).find(n => n.attrs.type === 'checkbox'); box.checked = true; await box.fire('change'); await ui.press('Send to GitHub', ui.last().foot); };
   return {...ui, agree};
 }
 
@@ -38,7 +38,7 @@ test('without GitHub or a repository the button says why in place, with a link, 
   for (const [state, words, link] of [[{configured: true, connected: false}, /^Connect GitHub first\./, true], [{configured: true, connected: true, repo: null}, /^Choose your repository first\./, true],
     [{configured: false}, /not switched on/, false]]) {
     const ui = site({status: state}), slot = ui.CB.githubUI.publishButton('shop');
-    await ui.press('Publish as pull request', slot);
+    await ui.press('Send fixes to GitHub', slot);
     const note = all(slot).find(n => n.attrs.role === 'status');
     assert.match(note.textContent, words);
     assert.equal(all(note).find(n => n.tag === 'a')?.attrs.href, link ? '#/p/shop/connections' : undefined);
@@ -50,19 +50,19 @@ test('fixes that wait in an open pull request are named with its link', async ()
   let ui = await opened({preview: {...PLAN, waiting: [{...WAITS[0], title: 'Fix 2'}]}});
   assert.match(ui.said(), /Already waiting on GitHub.*Fix 2.*#9/s);
   assert.equal(all(ui.last().body).find(n => n.tag === 'a').attrs.href, URL9);
-  assert.ok(byText(ui.last().foot, 'Open pull request'));
+  assert.ok(byText(ui.last().foot, 'Send to GitHub'));
   ui = await opened({preview: {...PLAN, files: [], applied: [], waiting: WAITS}});
-  assert.match(ui.said(), /Every approved fix is in an open pull request already\./);
-  assert.doesNotMatch(ui.said(), /Approve a title/); assert.equal(byText(ui.last().foot, 'Open pull request'), undefined);
+  assert.match(ui.said(), /Every approved fix waits on GitHub already\./);
+  assert.doesNotMatch(ui.said(), /Approve a title/); assert.equal(byText(ui.last().foot, 'Send to GitHub'), undefined);
 });
 
 test('a lost answer leaves one button, and it looks', async () => {
   const ui = await opened({preview: [PLAN, PLAN, {...PLAN, files: [], applied: [], waiting: WAITS}], publish: LOST});
   await ui.agree();
   assert.match(ui.said(), /We don’t know if it arrived/);
-  assert.equal(byText(ui.last().foot, 'Open pull request'), undefined);
+  assert.equal(byText(ui.last().foot, 'Send to GitHub'), undefined);
   await ui.press('Look on GitHub', ui.last().foot);
-  assert.equal(ui.windows[0].closed, true); assert.match(ui.said(), /It did not arrive\. You can open it again\./);
+  assert.equal(ui.windows[0].closed, true); assert.match(ui.said(), /It did not arrive\. You can send it again\./);
   await ui.agree(); await ui.press('Look on GitHub', ui.last().foot);
   assert.match(ui.said(), /It arrived\..*#9/s);
   assert.deepEqual(ui.asked, ['preview', 'publish', 'preview', 'publish', 'preview']);
@@ -80,7 +80,7 @@ test('a plan that changed since the review is shown again as it is now', async (
   const ui = await opened({preview: PLAN, publish: {refusal: 409, body: {error: 'Something changed since you reviewed this. Review the changes again before publishing.', review: {...PLAN, files: [], applied: [], waiting: WAITS}}}});
   await ui.agree();
   assert.match(ui.said(), /Something changed.*#9/s);
-  assert.equal(byText(ui.last().foot, 'Open pull request'), undefined);
+  assert.equal(byText(ui.last().foot, 'Send to GitHub'), undefined);
 });
 
 test('the chooser says how many repositories are not shown', async () => {

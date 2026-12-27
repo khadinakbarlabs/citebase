@@ -101,6 +101,7 @@
   function emptyState(opts) {
     var actions = h('div', { class: 'es-actions' });
     (opts.actions || []).forEach(function (a, i) {
+      if (i && !a.icon && CB.parts) { actions.appendChild(CB.parts.button(a.label, a.run)); return; }
       var b = h('button', { type: 'button', class: 'btn' + (i ? ' ghost' : '') }, a.icon ? icon(a.icon, 'jr-icon sm') : null, h('span', { text: a.label }));
       b.addEventListener('click', a.run);
       actions.appendChild(b);
