@@ -204,6 +204,7 @@
     CB.toast('Sign in with Apify to save your own project or run a check.', { tone: 'info' });
     return true;
   }
+  F.sampleOnly = sampleOnly;
 
   /* ---------- site audit and web addresses (new projects: setup-flow.js) ---------- */
   var activeSiteAudits = new Set();
