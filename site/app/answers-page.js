@@ -129,5 +129,186 @@
     } };
   }
 
-  CB.answersPage = { latest: latest, openAnswer: openAnswer, toolMark: toolMark };
+  /* ---------- the parts of the AI answers page drawn the earlier way (answers-classic.js) ---------- */
+  var PAGE = 6;   // answers shown per "Show more" in the earlier list
+  var FILTERS_BEFORE = [['all', 'All'], ['yes', 'Names you'], ['no', 'Leaves you out']];
+
+  // quiet: the unit and the "since" words stay for screen readers and a hover tip, not on screen.
+  // clear: the move is bigger than chance. Only then it is green or red.
+  function change(n, unit, after, quiet, clear) {
+    if (n == null) return null;
+    var tone = !n || !clear ? 'flat' : n > 0 ? 'up' : 'down';
+    if (quiet) return h('span', { class: 'c4-chg', title: !n ? 'No change' : Math.abs(n) + (unit || '') + (after ? ' ' + after : '') },
+      h('span', { class: tone === 'flat' ? 'flat' : 'delta ' + tone }, !n ? '–' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n),
+        h('span', { class: 'sr-only', text: (n > 0 ? ' up' : n < 0 ? ' down' : ' no change') + (unit || '') + (after ? ' ' + after : '') })));
+    return h('span', { class: 'c4-chg' }, h('span', { class: tone === 'flat' ? 'flat' : 'delta ' + tone, text: !n ? 'No change' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + (unit || '') }),
+      after ? h('span', { class: 'sr-only', text: ' ' + after }) : null);
+  }
+  function brandMark(name, you) {
+    var el = CB.journey.badge(name, 'xs');
+    if (you) el.classList.add('is-you');
+    return el;
+  }
+
+  /* lead card */
+  // view.engines is the page's AI tool filter (shared with the chips and the chart). onPick runs after a bar changes it.
+  function leadCard(d, view, onPick) {
+    var top = M.lead(d.snapshots);
+    if (!top) return null;
+    var bars = M.toolBars(d.snapshots), yard = CB.homeQueue && CB.homeQueue.yardstick ? CB.homeQueue.yardstick(d) : null;
+    var group = h('div', { class: 'c4-bars', role: 'group', 'aria-label': 'How often each AI tool recommends you. Choose one to filter this page.' });
+    function only(key) { return !!(view.engines && view.engines.length === 1 && view.engines[0] === key); }
+    bars.forEach(function (bar) {
+      var fill = h('span', { class: 'c4-bar-fill ' + CB.ecls(bar.key) });
+      fill.style.width = CB.compare.barWidth(bar.value);
+      var name = CB.engine(bar.key), said = bar.pct == null ? name + ': not judged' : name + ': recommends you in ' + bar.pct + '% of answers';
+      group.appendChild(h('button', { type: 'button', class: 'c4-bar', 'data-engine': bar.key, 'aria-pressed': String(only(bar.key)),
+        'aria-label': said + '. Show only ' + name,
+        onclick: function () { view.engines = only(bar.key) ? null : [bar.key]; onPick(); } },
+        h('span', { class: 'c4-bar-name' }, toolMark(bar.key), h('span', { text: name })),
+        h('span', { class: 'c4-bar-track', 'aria-hidden': 'true' }, fill),
+        h('span', { class: 'c4-bar-val' }, h('b', { text: bar.pct == null ? '–' : bar.pct + '%' }), bar.change == null ? null : change(bar.change, ' pts', null, true))));
+    });
+    var card = h('section', { class: 'card c4-hero c4-lead', 'aria-label': 'Recommended by AI' },
+      h('div', { class: 'c4-hero-grid' },
+        h('div', { class: 'c4-lead-score' },
+          h('p', { class: 'c4-k', title: (top.snapshot === 'baseline' ? 'Starting point' : 'Latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') },
+            'Recommended by AI', h('span', { class: 'sr-only', text: ' · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') })),
+          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }), change(top.change, ' pts', 'since the check before', false, top.clear)),
+          top.low != null && top.high != null ? [h('p', { class: 'c4-range', text: 'Likely ' + CB.pct(top.low) + ' to ' + CB.pct(top.high) }),
+            h('p', { class: 'c4-why', text: 'AI tools answer a little differently each time, so one check gives a range.' })] : null,
+          // Named counts answers and recommended counts questions: when the two do not fit on one card, only the score is shown.
+          yard && yard.you >= (top.pct || 0) ? h('p', { class: 'c4-yard', title: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text },
+            h('span', { 'aria-hidden': 'true', text: 'Named in ' + yard.you + '%' }), h('span', { class: 'sr-only', text: 'Your name appears in ' + yard.you + '% of answers (recommended is stricter). ' + yard.text })) : null,
+          top.note ? h('p', { class: 'c4-lead-note', text: top.note }) : null),
+        bars.length ? h('div', { class: 'c4-lead-tools' },
+          h('p', { class: 'c4-k' }, 'By AI tool', h('span', { class: 'sr-only', text: ' · choose one to filter this page' })), group) : null));
+    return { node: card, sync: function () {
+      Array.from(group.children).forEach(function (b) { b.setAttribute('aria-pressed', String(only(b.dataset.engine))); });
+    } };
+  }
+
+  /* You vs rivals: your place as one big number and a table with letter avatars */
+  // "2nd of 5" is the big number; a chip says if you moved since the check before. The sentence stays for screen readers.
+  function rankBlock(spot, rv) {
+    var shift = CB.proof && CB.proof.placeShift ? CB.proof.placeShift(rv) : null, chip = null;
+    if (shift) {
+      var up = shift.delta > 0, down = shift.delta < 0;
+      var words = up ? 'up ' + shift.delta + (shift.delta === 1 ? ' place' : ' places') : down ? 'down ' + -shift.delta + (shift.delta === -1 ? ' place' : ' places') : 'same place';
+      chip = h('span', { class: 'c4-rank-chg ' + (up ? 'up' : down ? 'down' : 'flat'), title: words + ' since the check before' },
+        h('span', { 'aria-hidden': 'true', text: up ? '▲ ' + shift.delta : down ? '▼ ' + -shift.delta : 'Same' }),
+        h('span', { class: 'sr-only', text: words + ' since the check before' }));
+    }
+    var of = ordinalOf(spot);
+    return h('p', { class: 'c4-place' }, h('b', { class: 'c4-rank-big', 'aria-hidden': 'true', text: of }), chip,
+      h('span', { class: 'sr-only', text: spot.text }));
+  }
+  function ordinalOf(spot) { return spot.head.replace(/^You are /, '').replace(/\.$/, ''); }
+
+  function rivalsBoard(rv) {
+    var spot = M.place(rv);
+    if (!spot) return null;
+    var rows = spot.rows.map(function (r) {
+      var bar = h('span', { class: 'board-bar' + (r.you ? ' you' : '') });
+      bar.style.width = CB.compare.barWidth(r.share);
+      return h('tr', { class: r.you ? 'is-you' : null },
+        h('td', { class: 'board-rank', text: String(r.rank) }),
+        h('th', { scope: 'row', class: 'board-name' }, h('span', { class: 'c4-name' }, brandMark(r.name, r.you), h('span', { text: r.name }),
+          r.you ? h('span', { class: 'you-tag', text: 'You' }) : null)),
+        h('td', { class: 'board-share' }, h('span', { class: 'board-track' }, bar), h('span', { class: 'board-val', text: CB.pct(r.share) })),
+        h('td', { class: 'n', text: r.answers == null ? '–' : String(r.answers) }),
+        h('td', { class: 'n' }, r.change == null ? h('span', { class: 'flat', text: '–' }) : change(r.change, ' pts', null, true)));
+    });
+    return h('div', { class: 'leaderboard c4-board' },
+      rankBlock(spot, rv),
+      h('div', { class: 'scroll' }, h('table', { class: 'board' },
+        h('thead', {}, h('tr', {}, [['Place'], ['Brand'], ['Named', ' in answers'], ['Answers'], ['Change', ' in named, since last check']].map(function (t, i) {
+          return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, title: t[1] ? t[0] + t[1] : null }, t[0], t[1] ? h('span', { class: 'sr-only', text: t[1] }) : null);
+        }))), h('tbody', {}, rows))));
+  }
+
+  /* latest answers: a short list; a row opens the side panel */
+  // view.engines filters the list by AI tool. Returns {node, sync}; sync redraws after the filter changes.
+  function latestClassic(d, slug, view) {
+    var facts = d.fact_check_summary, box = h('div', { class: 'c4-latest' });
+    if (!facts || !facts.answers_with_text) {
+      box.appendChild(h('p', { class: 'note', text: 'The exact wording of AI answers shows here after your next AI check.' }));
+      return { node: box, sync: function () {} };
+    }
+    var brand = d.brand || {};
+    var ctx = { brand: brand.name, domain: brand.domain, rivals: ((d.rivals && d.rivals.brands) || []).filter(function (b) { return !b.you; }).map(function (b) { return b.name; }),
+      gapSites: (d.citation_gap && d.citation_gap.sites) || [], outreachHref: CB.hasProjectWork && CB.nav ? CB.nav.href(slug, 'outreach') : '' };
+    var state = { answers: [], next: 0, filter: 'all', shown: PAGE, busy: false };
+    var list = h('ul', { class: 'c4-ans-list' }), trouble = h('div', {}), slow = null, status = h('p', { class: 'note c4-ans-status', role: 'status' });
+    var more = h('button', { type: 'button', class: 'btn ghost small c4-ans-more', text: 'Show more answers' });
+    var seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Filter answers' }, FILTERS_BEFORE.map(function (f) {
+      return h('button', { type: 'button', 'aria-pressed': String(f[0] === 'all'), text: f[1], onclick: function () {
+        state.filter = f[0]; state.shown = PAGE;
+        Array.from(seg.children).forEach(function (b, i) { b.setAttribute('aria-pressed', String(FILTERS_BEFORE[i][0] === f[0])); });
+        draw();
+      } });
+    }));
+    function counted(a) { return M.countedAs(a, CB.sources.checkAnswer(a.text, ctx)); }
+    function keep(a) {
+      if (view.engines && view.engines.indexOf(a.engine) < 0) return false;
+      return state.filter === 'all' || ((counted(a) !== 'not named') === (state.filter === 'yes'));
+    }
+    function row(a) {
+      var how = counted(a), names = how !== 'not named', says = how === 'recommended' ? 'recommends you' : names ? 'names you' : 'leaves you out', tool = CB.engine(a.engine), question = String(a.question || '').trim() || 'Saved question';
+      return h('li', {}, h('button', { type: 'button', class: 'c4-ans-row ans-row', 'aria-haspopup': 'dialog',
+        'aria-label': tool + ', ' + says + ': ' + question + '. Read the full answer.',
+        onclick: function () { openAnswer(a, ctx); } },
+        toolMark(a.engine),
+        h('span', { class: 'c4-ans-text' }, h('span', { class: 'c4-ans-q', text: question }),
+          h('span', { class: 'sr-only', text: tool + ' · ' + says })),
+        h('span', { class: 'c4-pill ' + (names ? 'ok' : 'wait'), text: how === 'recommended' ? 'Recommended' : names ? 'Named' : 'Not named' }),
+        CB.icon('chev', 'ic c4-chev')));
+    }
+    function draw() {
+      var rows = state.answers.filter(keep);
+      list.replaceChildren.apply(list, rows.slice(0, state.shown).map(row));
+      var filtered = state.filter !== 'all' || !!view.engines;
+      status.textContent = trouble.firstChild ? '' : (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
+        ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.');
+      status.hidden = !status.textContent;
+      var hadFocus = document.activeElement === more;
+      more.hidden = !!trouble.firstChild || !(rows.length > state.shown || state.next != null);
+      // aria-disabled, not disabled: a disabled button drops keyboard focus while the answers load.
+      more.setAttribute('aria-disabled', String(state.busy));
+      if (hadFocus && more.hidden) { var last = list.querySelector('li:last-child button'); if (last) last.focus(); }
+    }
+    var turn = 0;
+    function load() {
+      if (state.busy || state.next == null) return Promise.resolve();
+      return read();
+    }
+    // The next answers. Asked a second time because the first question took long, the first answer to arrive counts.
+    function read() {
+      var mine = ++turn, from = state.next;
+      state.busy = true; draw();
+      if (slow) slow.stop();
+      slow = CB.retry.slowly(status, read);
+      return CB.tool('get_history', { project: d.project, answer_review: { snapshot: facts.snapshot, offset: from } }).then(function (r) {
+        if (state.next !== from) return;
+        CB.clear(trouble); CB.retry.forget(trouble);
+        var review = (r && r.answer_review) || {};
+        state.answers = state.answers.concat(review.answers || []);
+        state.next = review.next_offset == null ? null : review.next_offset;
+      }, function (e) {
+        if (mine !== turn || state.next !== from || !box.isConnected || e.message === 'signed out') return;
+        CB.clear(trouble).appendChild(CB.retry.note(e, 'the saved answers', read)); CB.retry.watch(trouble, read);
+      }).then(function () { if (mine !== turn && state.next === from) return; state.busy = false; slow.stop(); if (box.isConnected) draw(); });
+    }
+    more.addEventListener('click', function () {
+      if (state.busy) return;
+      var rows = state.answers.filter(keep);
+      state.shown += PAGE;
+      if (rows.length > state.shown - PAGE) draw(); else load();
+    });
+    box.append(h('div', { class: 'ans-controls' }, seg), list, trouble, status, more);
+    load();
+    return { node: box, sync: function () { state.shown = PAGE; draw(); } };
+  }
+
+  CB.answersPage = { latest: latest, openAnswer: openAnswer, toolMark: toolMark, leadCard: leadCard, rivalsBoard: rivalsBoard, latestClassic: latestClassic };
 })();

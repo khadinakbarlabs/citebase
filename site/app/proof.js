@@ -138,6 +138,74 @@
     });
   }
 
+  /* ---------- for the pages drawn the earlier way (answers-classic.js) ---------- */
+  // On screen only the numbers; the rest stays for screen readers and a hover tip.
+  function effectShort(text) {
+    var cut = text.indexOf(' by the next check');
+    return cut > 0 ? text.slice(0, cut) : text;
+  }
+  function proofEffect(tone, text) {
+    var short = effectShort(text);
+    if (short === text) return h('span', { class: 'proof-effect' + tone, text: text });
+    return h('span', { class: 'proof-effect' + tone, title: text }, short, h('span', { class: 'sr-only', text: text.slice(short.length) }));
+  }
+  // The same list as changeList, as one "5 changes" row until it is opened; the numbered marks on the chart stay as they were.
+  function changeFold(placed, vals, fmt, latest, breaks) {
+    if (!placed.length) return null;
+    var items = h('ol', {}, placed.map(function (m) {
+      var tone = '', pair = vals, told = latest && m.gap === vals.length - 2,
+        apart = !told && m.where === 'chart' && (breaks || []).indexOf(m.gap + 1) >= 0;
+      if (m.where === 'chart' && vals[m.gap] != null && vals[m.gap + 1] != null) {
+        tone = ' flat';
+        if (told) {
+          pair = vals.slice(0, -2).concat([latest.from == null ? null : latest.from / 100, latest.to == null ? null : latest.to / 100]);
+          if (latest.clear) tone = latest.change > 0 ? ' up' : ' down';
+        }
+      }
+      return h('li', { class: 'proof-item' + (m.where === 'chart' ? '' : ' off') },
+        h('span', { class: 'proof-num', text: m.where === 'chart' ? String(m.n) : '·' }),
+        h('span', { class: 'proof-what' }, h('b', { text: m.text }), h('small', { text: label(m.date) })),
+        proofEffect(apart ? '' : tone, apart ? 'Counted another way by the next check' : effect(m, pair, fmt, placed)));
+    }));
+    return h('div', { class: 'proof-list' },
+      h('details', { class: 'proof-all' },
+        h('summary', {}, h('span', { text: placed.length + (placed.length === 1 ? ' change' : ' changes') }), h('span', { class: 'sr-only', text: ' on this chart. Open to read them.' })),
+        items),
+      h('details', { class: 'proof-why' }, h('summary', { text: 'Is this proof?' }),
+        h('p', { class: 'proof-note', text: 'A line moving after a change does not prove the change caused it. Other changes and normal swings also move it.' })));
+  }
+  // Where a number sits on a 1..of scale, as 0..100 (1 = left end). Out-of-range values stick to the ends.
+  function scalePos(value, of) {
+    var n = Math.max(2, Math.round(of || 5));
+    if (!Number.isFinite(value)) return null;
+    return Math.round((Math.min(n, Math.max(1, value)) - 1) / (n - 1) * 10000) / 100;
+  }
+  // The brands as a table, for a list of brands without you in it (the table with your place is in answers-page.js).
+  function leaderboard(rv, pct, arrow) {
+    var spot = CB.compare.place(rv), brands = spot ? spot.brands : (rv.brands || []);
+    var me = spot && brands.find(function (b) { return b.you; });
+    function moved(b) { var n = CB.compare.shareMove(b); return n == null ? null : arrow(n, ' pts'); }
+    var head = me ? h('p', { class: 'board-head' },
+      h('b', { text: '#' + spot.rank }), ' of ' + spot.of + ' brands · ',
+      h('b', { text: pct(me.share) }), ' of buying answers name you',
+      me.before != null ? h('span', {}, ' · ', moved(me), ' since the check before') : null) : null;
+    var rows = brands.map(function (b, i) {
+      var bar = h('span', { class: 'board-bar' + (b.you ? ' you' : '') }); bar.style.width = CB.compare.barWidth(b.share);
+      return h('tr', { class: b.you ? 'is-you' : null },
+        h('td', { class: 'board-rank', text: '#' + (spot ? spot.rankOf(b, i) : b.rank || i + 1) }),
+        h('th', { scope: 'row', class: 'board-name' }, h('span', { text: b.name }), b.you ? h('span', { class: 'you-tag', text: 'You' }) : null),
+        h('td', { class: 'board-share' }, h('span', { class: 'board-track' }, bar), h('span', { class: 'board-val', text: pct(b.share) })),
+        h('td', { class: 'n', text: String(b.answers) }),
+        h('td', { class: 'n' }, moved(b) || h('span', { class: 'flat', text: '–' })));
+    });
+    var table = h('div', { class: 'scroll' }, h('table', { class: 'board' },
+      h('thead', {}, h('tr', {}, ['Rank', 'Brand', 'Named in answers', 'Answers', 'Named, since last check'].map(function (t, i) {
+        return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, text: t });
+      }))),
+      h('tbody', {}, rows)));
+    return h('div', { class: 'leaderboard' }, head, table);
+  }
+
   CB.proof = { time: time, doneDate: doneDate, changes: changes, place: place, chartMarks: chartMarks, changeList: changeList,
-    placeShift: placeShift, squares: squares, stackParts: stackParts };
+    placeShift: placeShift, squares: squares, stackParts: stackParts, changeFold: changeFold, scalePos: scalePos, leaderboard: leaderboard };
 })();

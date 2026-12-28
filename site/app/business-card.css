@@ -22,8 +22,8 @@
 /* ---------- one fact per row ---------- */
 .bz-facts { border-top: 1px solid var(--line); }
 .bz-row { display: grid; grid-template-columns: 144px minmax(0, 1fr) 32px; gap: 4px 16px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.bz-label { padding-top: 6px; color: var(--muted); font-size: var(--fs-md); line-height: 20px; }
-.bz-value { min-width: 0; padding-top: 6px; font-size: var(--fs-md); line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
+.bz-label { padding-top: 8px; color: var(--muted); font-size: var(--fs-md); line-height: 20px; }
+.bz-value { min-width: 0; padding-top: 8px; font-size: var(--fs-md); line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
 .bz-value p { margin: 0; }
 .bz-value .bz-ask { color: var(--muted); }
 .bz-value select { margin-top: 8px; }

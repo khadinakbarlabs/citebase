@@ -7,14 +7,13 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 
 /* ---------- page heads ---------- */
 .project-page { max-width: 1180px; padding: 24px 32px 72px; }
-/* One line: the name once, its address on wide screens, the tools. The filled button belongs to the page below (parts.css). */
-.project-masthead { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 16px; margin: 0 0 24px; border-bottom: 1px solid var(--line); }
-.project-identity { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
+.project-masthead { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 16px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
 .project-identity h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
-.project-meta { color: var(--muted); font-size: var(--fs-sm); }
+.project-identity.has-badge { column-gap: 12px; }
+.project-meta { margin-top: 1px; font-size: var(--fs-sm); }
+.project-commands { gap: 8px; }
+.project-commands .start-check { box-shadow: none; }
 .start-check, .project-tool-trigger { min-height: 34px; padding: 6px 12px; font-size: var(--fs-sm); }
-.btn.start-check { background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
-.btn.start-check:hover { background: var(--card-2); color: var(--ink); }
 .project-tool-trigger { border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font-weight: 500; gap: 8px;
   transition: background var(--fast), border-color var(--fast); }
 .project-tools[open] .project-tool-trigger, .project-tool-trigger:hover { background: var(--card-2); border-color: var(--line-2); color: var(--ink); }
@@ -90,7 +89,7 @@ tbody tr { transition: background var(--fast); }
 .chip-btn { min-height: 30px; padding: 0 12px; border-color: var(--line); font-size: var(--fs-sm); font-weight: 500; color: var(--ink-2); gap: 6px;
   transition: background var(--fast), border-color var(--fast), color var(--fast); }
 .chip-btn:hover { border-color: var(--line-2); background: var(--card-2); }
-.chip-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.chip-btn[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
 .chip-btn .lt { margin-left: -5px; }
 .chip-btn .lt + .dot { display: none; }
 .portfolio-due, .audit-level, .cn-badge, .speed-score, .speed-verdict { font-weight: 500; }
@@ -167,12 +166,15 @@ dialog.dlg::backdrop, .cz-panel::backdrop { background: rgb(17 17 24 / .45); bac
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 /* ---------- small screens ---------- */
-@media (min-width: 601px) { .project-tool-list .phone-only { display: none; } }
+/* The header shows "Run AI check" on every screen, so the copy in the tools menu stays away. */
+.project-tool-list .phone-only { display: none; }
 @media (max-width: 1000px) { main, .project-page { padding: 20px 24px 72px; } }
 @media (max-width: 600px) {
   main, .project-page { padding: 16px 16px 72px; }
-  .project-masthead { padding: 0 0 12px; margin-bottom: 16px; }
-  .project-meta, .project-commands > .start-check, .project-commands .wide-only { display: none; }
+  .project-masthead { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 0 12px; margin-bottom: 14px; }
+  .project-identity h1 { font-size: var(--fs-2xl); }
+  .project-identity .jr-badge.lg { width: 34px; height: 34px; font-size: var(--fs-sm); }
+  .project-commands .wide-only { display: none; }
   .project-commands .phone-cap { text-transform: capitalize; }
   .head h1, .portfolio-head h1 { font-size: var(--fs-2xl); }
 }

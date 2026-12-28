@@ -67,7 +67,8 @@
     return todos.find(t => t && ids.includes(t.finding_id) && CB.jobs.isOpen(t)) || null;
   }
 
-  async function addAction(ctx, s, type, btn) {
+  // done(): what stands in for the button once the site is saved (the pages drawn the earlier way have their own mark).
+  async function addAction(ctx, s, type, btn, done) {
     btn.disabled = true;
     const label = btn.textContent;
     btn.textContent = 'Adding…';
@@ -78,7 +79,7 @@
         rationale: type.how};
       if (finding && CB.safeUrl(finding.evidence_url)) payload.evidence_url = finding.evidence_url;
       await CB.work(ctx.project, 'action_save', payload);
-      btn.replaceWith(CB.parts.tag('In your To-do', 'good'));
+      btn.replaceWith(done ? done() : CB.parts.tag('In your To-do', 'good'));
     } catch (e) {
       btn.disabled = false;
       btn.textContent = label;
@@ -109,6 +110,70 @@
     return CB.parts.rows(sites, s => siteRow(s, ctx));
   }
 
+  /* ---------- 1b. the same sites drawn the earlier way (answers-classic.js, competitors-classic.js) ---------- */
+  const ORDER = ['review', 'media', 'community', 'reference', 'rival', 'other'];
+  function breakdown(sites, rivals) {
+    const by = {};
+    (sites || []).forEach(s => {
+      const key = siteType(s.site, rivals).key;
+      by[key] = by[key] || {key: key, label: TYPES[key].label, sites: 0, answers: 0};
+      by[key].sites += 1;
+      by[key].answers += Number(s.answers_for_rivals_without_you) || 0;
+    });
+    return ORDER.filter(k => by[k]).map(k => by[k]).sort((a, b) => b.answers - a.answers || ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+  }
+  // One bar made of the kinds of site, with its key.
+  function mix(groups) {
+    const total = groups.reduce((n, g) => n + g.answers, 0) || 1;
+    const segs = groups.map(g => {
+      const seg = h('span', {class: 'src-seg src-' + g.key, title: g.label + ': ' + g.answers + ' answers'});
+      seg.style.flexGrow = String(Math.max(g.answers / total, 0.04));
+      return seg;
+    });
+    const bar = h('div', {class: 'src-mix', role: 'img', 'aria-label': 'Answers by type of site: ' +
+      groups.map(g => g.label + ' ' + g.answers).join(', ')}, segs);
+    const key = h('ul', {class: 'src-key'}, groups.map(g => h('li', {title: g.answers + (g.answers === 1 ? ' answer' : ' answers') + ' · ' + g.sites + (g.sites === 1 ? ' site' : ' sites')},
+      h('i', {class: 'src-' + g.key}), h('b', {text: g.label}),
+      h('span', {text: String(g.answers)}), h('span', {class: 'sr-only', text: (g.answers === 1 ? ' answer' : ' answers') + ' · ' + g.sites + (g.sites === 1 ? ' site' : ' sites')}))));
+    return h('div', {class: 'src-mixbox'}, bar, key);
+  }
+  function gapSite(s, ctx) {
+    const type = siteType(s.site, ctx.rivals);
+    const n = Number(s.answers_for_rivals_without_you) || 0;
+    const link = CB.safeUrl('https://' + hostOf(s.site));
+    const name = link ? h('a', {class: 'src-name', href: link, target: '_blank', rel: 'noopener noreferrer', text: s.site})
+      : h('b', {class: 'src-name', text: s.site});
+    const engines = (s.engines || []).map(CB.engine).join(', ');
+    const rivalsNamed = (s.rivals_named || []).join(', ');
+    const facts = [n + (n === 1 ? ' answer' : ' answers') + ' named a rival, not you']
+      .concat(engines ? [engines] : []).concat(rivalsNamed ? ['Rivals: ' + rivalsNamed] : []);
+    const tools = (s.engines || []).map(k => (CB.logoTile && CB.logoTile(k, 'sm')) || h('i', {class: 'dot ' + CB.ecls(k), title: CB.engine(k)}));
+    const btn = h('button', {type: 'button', class: 'btn small ghost src-add', text: type.key === 'rival' ? 'Add as to-do' : 'Add to outreach'});
+    btn.onclick = () => {
+      if (ctx.demo) { if (CB.toast) CB.toast('This is sample data, so nothing is saved. Signed in, this adds the site to your To-do list.'); return; }
+      addAction(ctx, s, type, btn, () => h('span', {class: 'src-done', text: '✓ In your To-do'}));
+    };
+    // A site that is on the To-do list already links to its to-do.
+    if (ctx.canSave) onList(ctx, s.site).then(todo => {
+      if (todo && btn.isConnected) btn.replaceWith(h('a', {class: 'btn small ghost src-add', href: CB.nav.href(ctx.project, 'todo', 'record=' + encodeURIComponent(todo.id)), text: 'See it in your To-do'}));
+    });
+    return h('li', {class: 'src-row'},
+      h('div', {class: 'src-head'}, name, h('span', {class: 'src-tag src-' + type.key, text: type.label}),
+        h('span', {class: 'src-n', title: facts.join(' · ')}, h('b', {text: String(n)}), h('span', {text: n === 1 ? ' answer' : ' answers'}),
+          h('span', {class: 'sr-only', text: ' named a rival, not you' + (engines ? ' · ' + engines : '') + (rivalsNamed ? ' · Rivals: ' + rivalsNamed : '')})),
+        tools.length ? h('span', {class: 'src-tools', 'aria-hidden': 'true'}, tools) : null,
+        ctx.canSave === false ? null : btn),
+      h('details', {class: 'src-more'}, h('summary', {text: 'How to get listed'}),
+        (s.example_questions || [])[0] ? h('p', {class: 'src-q', text: 'e.g. “' + s.example_questions[0] + '”'}) : null,
+        h('p', {class: 'src-how', text: type.how})));
+  }
+  function gapBody(gap, ctx) {
+    const sites = (gap && gap.sites) || [];
+    return h('div', {class: 'src'}, mix(breakdown(sites, ctx.rivals)),
+      h('ul', {class: 'src-list'}, sites.map(s => gapSite(s, ctx))),
+      gap && gap.note ? h('details', {class: 'src-more src-note'}, h('summary', {text: 'About this list'}), h('p', {class: 'note', text: gap.note})) : null);
+  }
+
   /* ---------- 2. what one answer says ---------- */
   function escape(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function names(text, name) {
@@ -135,5 +200,5 @@
       rivals: (ctx.rivals || []).filter(r => names(t, r)), links: linksIn(t)};
   }
 
-  CB.sources = {siteType: siteType, gapRows: gapRows, checkAnswer: checkAnswer, TYPES: TYPES};
+  CB.sources = {siteType: siteType, gapRows: gapRows, checkAnswer: checkAnswer, TYPES: TYPES, breakdown: breakdown, gapBody: gapBody};
 })();
