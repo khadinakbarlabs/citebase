@@ -166,14 +166,14 @@
       else body.appendChild(gapCard(d.citation_gap, d));
       if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
     }
-    // The checks themselves are those of fact-checks.js; a saved check draws the page again.
+    // The checks themselves are those of fact-checks.js; a saved check draws the page again. The words are those of 0.5.23.
     function factChecksCard(project, facts) {
       var reviewed = facts['true'] + facts['false'] + facts.unverified;
       var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' not clear'
-        : (facts.answers_with_text ? 'None reviewed yet' : 'No saved answers');
-      var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Review answers',
+        : (facts.answers_with_text ? 'No sentence checked yet' : 'No saved answers');
+      var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Check the answers',
         onclick: function () { CB.flows.factChecks(project, facts.snapshot, ctx.reload); } }) : null;
-      return card('Fact checks', 'Reviewed claims in the latest AI check. ' + (reviewed ? '' : facts.answers_with_text ? 'Read what AI said about this brand and mark what is true.' : 'This AI check has no saved answer wording.'), h('p', { text: message }), open);
+      return card('Is what AI says about you true?', facts.answers_with_text ? 'Read what AI said in the latest AI check and mark what is true.' : 'This AI check has no saved answer wording.', h('p', { text: message }), open);
     }
     // Five dots, 1 to 5 from the left; the big dot sits where your average place falls. Words are for screen readers.
     function positionScale(value) {
@@ -325,8 +325,11 @@
         var wonN = qs.filter(groups.won[1]).length, neverN = qs.filter(groups.never[1]).length, wonStat = stat('Recommended at least once', wonN + ' of ' + (wonN + neverN), 'good');
         var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: neverN, label: 'never recommended' }], 'q-stack');
         if (wonBar) wonStat.appendChild(wonBar);
+        // Named like the number cards on Home, so the count of tracked questions can be found by what it is.
+        var askedStat = stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || qs.length : trackedCount));
+        askedStat.setAttribute('data-tile', 'questions');
         CB.clear(statsBox);
-        [stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || qs.length : trackedCount)), wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
+        [askedStat, wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
           stat('Lost', String(lostN), lostN ? 'bad' : null)].forEach(function (tile) { statsBox.appendChild(tile); });
         shownNote.textContent = CB.questionsEditor.shownText(qs.length, trackedCount == null ? !CB.demo && d.panel_prompts : trackedCount);
         shownNote.hidden = !shownNote.textContent;

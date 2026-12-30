@@ -166,15 +166,15 @@ dialog.dlg::backdrop, .cz-panel::backdrop { background: rgb(17 17 24 / .45); bac
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 /* ---------- small screens ---------- */
-/* The header shows "Run AI check" on every screen, so the copy in the tools menu stays away. */
-.project-tool-list .phone-only { display: none; }
+/* On a phone the header is one line (the name and the tools), so "Run AI check" is started from the tools menu there. */
+@media (min-width: 601px) { .project-tool-list .phone-only { display: none; } }
 @media (max-width: 1000px) { main, .project-page { padding: 20px 24px 72px; } }
 @media (max-width: 600px) {
   main, .project-page { padding: 16px 16px 72px; }
-  .project-masthead { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 0 12px; margin-bottom: 14px; }
+  .project-masthead { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 0 0 12px; margin-bottom: 16px; }
   .project-identity h1 { font-size: var(--fs-2xl); }
-  .project-identity .jr-badge.lg { width: 34px; height: 34px; font-size: var(--fs-sm); }
-  .project-commands .wide-only { display: none; }
-  .project-commands .phone-cap { text-transform: capitalize; }
+  .project-identity .jr-badge.lg { width: 34px; height: 34px; font-size: var(--fs-sm); grid-row: auto; }
+  .project-meta, .project-commands > .start-check, .project-commands .wide-only { display: none; }
+  .project-commands .phone-cap { text-transform: capitalize; } .project-commands { width: auto; }
   .head h1, .portfolio-head h1 { font-size: var(--fs-2xl); }
 }

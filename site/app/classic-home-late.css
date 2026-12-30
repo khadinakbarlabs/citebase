@@ -21,7 +21,7 @@
 /* from places.css */
 .home-queue[aria-busy="true"] { min-height: 160px; }
 @media (max-width: 600px) {
-  .home-queue[aria-busy="true"] { min-height: 560px; }
+  .home-queue[aria-busy="true"] { min-height: 480px; }
 }
 
 /* from motion.css: the Home parts only. The bars do not grow in: they stayed empty on some screens. */
@@ -61,8 +61,8 @@ body :is(.home-score-top h3, .hq-group-head h3) { font-size: var(--fs-lg); lette
 body .home-help { width: 24px; height: 24px; }
 body .hq-toggle { width: var(--h-sm); height: var(--h-sm); }
 body .home-help { border: 0; background: transparent; color: var(--muted); }
-#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check { background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
-#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check:hover { background: var(--card-2); color: var(--ink); }
+#main[data-project-tab="home"]:has(.home-falls, .home-queue.is-setup, .hq-list:not([hidden]) .hq-go:not(.ghost)) .project-commands .start-check { background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
+#main[data-project-tab="home"]:has(.home-falls, .home-queue.is-setup, .hq-list:not([hidden]) .hq-go:not(.ghost)) .project-commands .start-check:hover { background: var(--card-2); color: var(--ink); }
 @media (min-width: 901px) {
   body .home-score:not(.has-engines) .home-spark { max-height: none; }
 }
@@ -79,5 +79,5 @@ body .cb-setup.is-side .cb-setup-go { min-height: var(--h-sm); padding-block: 0;
 }
 
 /* from consistency.css */
-#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check, #main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check { background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
-#main[data-project-tab="home"]:has(.home-falls) .project-commands .start-check:hover, #main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check:hover { background: var(--card-2); color: var(--ink); }
+#main[data-project-tab="home"]:has(.home-falls, .home-queue.is-setup, .hq-list:not([hidden]) .hq-go:not(.ghost)) .project-commands .start-check, #main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check { background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
+#main[data-project-tab="home"]:has(.home-falls, .home-queue.is-setup, .hq-list:not([hidden]) .hq-go:not(.ghost)) .project-commands .start-check:hover, #main[data-project-tab]:not([data-project-tab="home"]):not([data-project-tab="answers"]) .project-commands .start-check:hover { background: var(--card-2); color: var(--ink); }

@@ -146,6 +146,7 @@
       return h('li', {}, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true' }), action(step, step.label, 'cb-setup-step'));
     }));
     // The card as it was in 0.5.22: the next step in bold, one line on why, and its own "Continue".
+    // On Home these three are hidden (page-home.css): Home names the next step itself and keeps one strong button.
     var card = h('section', { class: 'cb-setup is-' + where, 'aria-label': 'Your first week' },
       h('div', { class: 'cb-setup-top' }, h('span', { class: 'cb-setup-mark', 'aria-hidden': 'true' }, CB.icon('flag')),
         h('h2', { text: 'Your first week' }), hide),

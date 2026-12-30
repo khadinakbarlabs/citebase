@@ -114,18 +114,21 @@ def check_demo_setup(page, base):
         expect(page.locator(".home-queue")).to_have_attribute("aria-busy", "false")
         expect(card).to_have_count(1)
         expect(card).to_contain_text("6 of 9 done")
-        # On Home the card shows how far the week is. What to do next is said once, in the step above.
+        # On Home the card shows how far the week is, without a "Next" or a button of its own. What to do next is
+        # said once: it is the first job under "Suggested next".
         expect(card.get_by_text("Next:").filter(visible=True)).to_have_count(0)
-        expect(page.get_by_role("region", name="Your next step")).to_have_count(1)
+        expect(card.get_by_role("button", name="Continue")).to_have_count(0)
+        expect(card.get_by_role("link", name="Continue")).to_have_count(0)
+        expect(suggested(page).first).to_have_text("Your next AI check is due")
         card.get_by_text("See all 9 steps").click()
         for step in ("Approve your first email", "Publish your first fix", "Connect Search Console", "Turn on automatic checks"):
             expect(card.get_by_role("listitem").filter(has_text=step)).to_have_count(1)
         # The rivals step is ticked because rivals exist, and it would open Competitors.
         expect(card.get_by_role("listitem").filter(has_text="Add your rivals (done)")).to_have_count(1)
         if width == 375:
-            # On phones: the result, the numbers, the one next step and what needs a yes. The card never pushes them down.
-            tops = [page.locator(part).bounding_box()["y"] for part in (".p-verdict", ".p-strip", ".p-step", ".home-queue")]
-            assert tops == sorted(tops) and tops[-1] < card.bounding_box()["y"], tops
+            # On phones: the date of the checks, what needs a yes, the card, then the numbers. The card never pushes the list down.
+            tops = [page.locator(part).bounding_box()["y"] for part in (".home-head", ".home-queue")] + [card.bounding_box()["y"]]
+            assert tops == sorted(tops) and tops[-1] < page.locator(".home-scores").bounding_box()["y"], tops
         fits_viewport(page)
         card.get_by_role("button", name="Hide the first week card for this project").click()
         expect(page.get_by_role("region", name="Your first week")).to_have_count(0)
@@ -146,6 +149,23 @@ def check_demo_setup(page, base):
         page.evaluate("() => window.CitebasePrefs.reset()")
 
 
+def suggested(page):
+    """The jobs under "Suggested next", in order. The first one is the next step."""
+    return page.get_by_role("region", name="Suggested next").get_by_role("heading", level=3)
+
+
+STRONG = """() => { const colour = getComputedStyle(document.querySelector('.home-queue .btn.hq-go:not(.ghost)')).backgroundColor;
+    return [...document.querySelectorAll('main :is(a, button)')].filter(e => e.checkVisibility() && getComputedStyle(e).backgroundColor === colour).map(e => e.innerText.trim()); }"""
+
+
+def one_strong_button(page, words):
+    """One button of the whole page is filled with the main colour, and it says `words`. A button that just went quiet fades for a moment."""
+    try:
+        page.wait_for_function("words => { const strong = (" + STRONG + ")(); return strong.length === 1 && strong[0] === words; }", arg=words, timeout=5000)
+    except Exception:
+        raise AssertionError(f"Strong buttons on the page: {page.evaluate(STRONG)}, expected only {words!r}") from None
+
+
 def check_demo_queue(page, base):
     """Sample Home: the "Waiting for you" list, its buttons and the menu counts. Read-only: nothing is approved or sent."""
     home = base + "/app/?demo=1#/p/acme-payroll/home"
@@ -155,18 +175,19 @@ def check_demo_queue(page, base):
     rows = queue.locator("[data-queue-item]")
 
     def ready():
-        """Every row can be read and pressed: the first ones stand there, "Show all" brings the rest."""
+        """Every row can be read and pressed: a group with more than one row starts folded, and its arrow opens it."""
         expect(queue).to_have_attribute("aria-busy", "false")
-        every = queue.get_by_role("button", name=re.compile("^Show all"))
-        if every.count():
-            every.click()
+        closed = queue.locator('.hq-toggle[aria-expanded="false"]')
+        while closed.count():
+            closed.first.click()
 
     expect(queue.get_by_role("heading", name="Waiting for you (5)", exact=True)).to_be_visible()
     ready()
     expect(rows).to_have_count(5)
-    # Every button here is quiet: the one strong button of the page is the next step above.
-    expect(queue.locator(".p-btn.is-main")).to_have_count(0)
-    expect(page.locator("main .p-btn.is-main")).to_have_count(1)
+    expect(rows.filter(visible=True)).to_have_count(5)
+    # One strong button on the whole page: the first row here. Every other button is quiet, the one in the header too.
+    expect(queue.locator(".btn.hq-go:not(.ghost)")).to_have_text(["Read and approve"])
+    one_strong_button(page, "Read and approve")
     expect(queue).to_contain_text("Quoted in 6 AI answers")
     # The menu counts match the list.
     counts = {"emails": 2, "fixes": 2, "connections": 1}
@@ -176,18 +197,21 @@ def check_demo_queue(page, base):
         expect(link).to_have_accessible_description(f"{counts[key]} waiting for your yes")
         expect(link.locator(".nav-cnt")).to_have_text(str(counts[key]))
     expect(menu.get_by_role("link", name="Home", exact=True).locator(".nav-cnt")).to_have_count(0)
-    # The jobs after the next step do not repeat what waits for a yes.
-    later = page.locator(".home-after")
-    assert 1 <= later.locator("[data-job]").count() <= 3
+    # The suggested jobs, three at most, do not repeat what waits for a yes.
+    later = page.get_by_role("region", name="Suggested next")
+    assert 1 <= suggested(page).count() <= 3
     expect(later).not_to_contain_text("Approve")
     # What explains the result, and what moved. A small move and a change before it are never called proof.
-    expect(page.get_by_role("heading", name="Which AI tools recommend you", exact=True)).to_be_visible()
+    expect(page.get_by_role("list", name="Recommended by each AI tool").get_by_role("listitem")).to_have_count(4)
     expect(page.get_by_role("heading", name="How often AI names you and your rivals", exact=True)).to_be_visible()
-    since = page.locator(".home-since")
+    since = page.locator(".home-worked")
     expect(since).to_contain_text("AI recommendations rose 8 points by the next check")
     expect(since).to_contain_text("A move this small can be chance.")
-    since.get_by_text("Is this proof?", exact=True).click()
-    expect(since).to_contain_text("does not prove the change caused it")
+    proof = since.locator(".home-worked-note")
+    expect(proof).to_be_hidden()
+    since.get_by_label("Is this proof?").click()
+    expect(proof).to_be_visible()
+    expect(proof).to_contain_text("does not prove the change caused it")
     fits_viewport(page)
 
     # The first email opens its draft; nothing is approved by that.
@@ -244,13 +268,14 @@ def check_demo_queue(page, base):
     assert "Do not send it." in page.evaluate("() => navigator.clipboard.readText()")
     sheet.get_by_role("button", name="Close", exact=True).first.click()
 
-    # Phone: the result and its first number stand above the bottom bar, nothing scrolls sideways, and the bar carries the counts.
+    # Phone: what waits for a yes stands above the bottom bar and above the numbers, nothing scrolls sideways, and the bar carries the counts.
     page.set_viewport_size({"width": 375, "height": 812})
     page.goto(home)
     expect(queue).to_have_attribute("aria-busy", "false")
     bar = page.locator(".bottombar")
-    number = page.locator(".p-tile-value").first.bounding_box()
-    assert page.locator(".p-verdict").bounding_box()["y"] < number["y"] < bar.bounding_box()["y"] - number["height"], number
+    title = queue.get_by_role("heading", level=2).bounding_box()
+    assert page.locator(".home-head").bounding_box()["y"] < title["y"] < bar.bounding_box()["y"] - title["height"], title
+    assert queue.bounding_box()["y"] < page.locator(".home-scores").bounding_box()["y"], "The list should stand above the numbers on phones"
     expect(bar.get_by_role("link", name="Outreach").locator(".nav-cnt")).to_have_text("2")
     expect(bar.get_by_role("link", name="Site fixes").locator(".nav-cnt")).to_have_text("2")
     expect(bar.locator("summary .nav-cnt")).to_have_text("1")
@@ -262,6 +287,7 @@ def check_demo_queue(page, base):
     expect(queue.get_by_role("heading", name="Waiting for you (2)", exact=True)).to_be_visible()
     expect(rows).to_have_count(2)
     expect(queue.get_by_role("link", name=re.compile("^Connect"))).to_have_count(1)
+    one_strong_button(page, "Read and approve")
 
 
 def check_share_report(page, base):

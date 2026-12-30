@@ -193,8 +193,8 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
     border: 1px solid var(--line); border-radius: var(--r); background: var(--card); box-shadow: var(--lifted); }
   .bb-sheet .nav-btn { height: 40px; font-size: var(--fs-md); }
   .bb-sheet .nav-sec { padding: 10px 10px 2px; }
-  /* Toasts sit above the bottom bar. */
-  body.is-in .toast-dock { bottom: calc(var(--bottom-h) + 18px + env(safe-area-inset-bottom)); }
+  /* Toasts sit above the bottom bar. While one shows, the page scrolls a little further, so its last button can be lifted clear of the toast. */
+  body.is-in .toast-dock { bottom: calc(var(--bottom-h) + 18px + env(safe-area-inset-bottom)); } body.is-in:has(.toast2) main { padding-bottom: calc(var(--bottom-h) + 166px); }
 }
 @media (forced-colors: active) {
   .nav-btn[aria-current="page"], .bb-btn[aria-current="page"] { text-decoration: underline; text-underline-offset: .2em; }

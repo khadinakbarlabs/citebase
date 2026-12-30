@@ -85,7 +85,7 @@ def check_saved_check(new_page, base, call, ops, be, shots=None):
     third = device()
     third.goto(base + f"/app/#/p/{PROJECT}/home")
     expect(third.locator('[data-tile="ai"]')).to_contain_text("%")
-    expect(third.locator('[data-tile="ai"]')).not_to_contain_text("Shows after")
+    expect(third.locator('[data-tile="ai"]')).not_to_contain_text("after your first AI check")
     expect(third.locator(".livebox")).to_have_count(0)
     assert len(started) == first, "no second start"
     assert [sorted(r["dataset_ids"]) for r in imports()] == [sorted(r["defaultDatasetId"] for r in started)]

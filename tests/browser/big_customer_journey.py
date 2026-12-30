@@ -20,7 +20,7 @@ HOME_SECONDS = 10       # everything on Home of the big project is there
 SMALL_SECONDS = 1.5     # any answer for a small project while the big one is being opened
 INBOX_REQUESTS = 10
 READY = """() => { const main = document.querySelector('main');
-    return !!main.querySelector('.home-queue[aria-busy=false]') && !!main.querySelector('.p-step .p-btn')
+    return !!main.querySelector('.home-queue[aria-busy=false]') && !!main.querySelector('.p-step .p-btn, .home-next-list[aria-busy=false] > li')
         && !main.querySelector('[aria-busy=true], .spin, .bones') && main.getAttribute('aria-busy') !== 'true'; }"""
 
 

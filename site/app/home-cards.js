@@ -67,7 +67,7 @@
   function scoreCard(sc, slug, d) {
     var tip = helpTip(sc.help, sc.label.toLowerCase());
     var top = h('div', { class: 'home-score-top' }, h('h3', { text: sc.label }), tip.button);
-    var card = h('section', { class: 'home-score' + (sc.has ? ' tone-' + sc.tone : ' is-empty'), 'aria-label': sc.label }, top, tip.text);
+    var card = h('section', { class: 'home-score' + (sc.has ? ' tone-' + sc.tone : ' is-empty'), 'aria-label': sc.label, 'data-tile': sc.key }, top, tip.text);
     if (!sc.has && sc.key === 'ai' && checking(slug)) {
       // The first AI check is running: say so in words, never an empty chart.
       card.classList.add('is-checking');
@@ -164,20 +164,10 @@
   function doneCard(card, v) {
     var setup = CB.setupCard ? CB.setupCard.state(v.d, CB.hasProjectWork) : null, kind = HQ.emptyState(v.d, setup, v);
     if (kind === 'unread') { card.append(h('div', { class: 'card-top' }, h('h2', { id: 'home-queue-h', text: 'Could not check everything' })), unreadNote(v, true)); return; }
-    if (kind === 'fell') {
-      card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Needs your yes' }),
-        h('p', { class: 'hq-where', text: 'Nothing is waiting for your yes.' }))));
-      return;
-    }
-    if (kind === 'dropped') {
-      card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Nothing needs your yes' }),
-        h('p', { class: 'hq-where', text: v.drops.slice(0, DROPS_SHOWN).join(' ') }))));
-      return;
-    }
-    if (kind === 'todo') {
-      card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Nothing needs your yes' }),
-        h('p', { class: 'hq-where', text: 'Your next step is under Suggested next.' }))));
-      if (v.google) card.append(h('p', { class: 'hq-where hq-note', text: v.google }));
+    // A fall, a small step back or a job to do: only what is true is said, and never "All done".
+    if (kind === 'fell' || kind === 'dropped' || kind === 'todo') {
+      card.append(h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-queue-h', text: 'Waiting for you' }),
+        h('p', { class: 'hq-where', text: ['Nothing is waiting for your yes.'].concat(kind === 'dropped' ? v.drops.slice(0, DROPS_SHOWN) : [], v.google || []).join(' ') }))));
       return;
     }
     if (kind === 'setup') {
@@ -190,7 +180,7 @@
     card.append(h('span', { class: 'hq-done-mark', 'aria-hidden': 'true' }, CB.icon('check')),
       h('h2', { id: 'home-queue-h', text: fresh ? 'Nothing needs your yes yet' : 'All done' }),
       h('p', { class: 'sub', text: fresh ? 'Emails to approve and fixes to publish show up here as soon as they are ready.'
-        : 'Nothing needs your yes right now.' + (said ? ' ' + said : '') }),
+        : 'Nothing needs your yes right now.' + (said ? ' ' + said : '') + (v.google ? ' ' + v.google : '') }),
       h('button', { type: 'button', class: 'btn small ghost', onclick: v.openAsk }, CB.icon('spark'), h('span', { text: 'Ask what\u2019s next' })));
   }
   // v: {q, d, slug, rows, run, openAsk, missed, falls, drops, retry}
@@ -199,7 +189,7 @@
     CB.clear(card); card.setAttribute('aria-busy', 'false'); card.classList.remove('is-done', 'is-setup');
     if (!q.total) { doneCard(card, v); return; }
     card.append(h('div', { class: 'card-top' }, h('div', {},
-      h('h2', { id: 'home-queue-h' }, 'Needs your yes', countPill(few + q.total, few + q.total + (q.total === 1 ? ' thing' : ' things') + ' waiting for your yes')),
+      h('h2', { id: 'home-queue-h', 'aria-label': 'Waiting for you (' + few.toLowerCase() + q.total + ')' }, 'Waiting for you', countPill(few + q.total, few + q.total + (q.total === 1 ? ' thing' : ' things') + ' waiting for your yes')),
       h('p', { class: 'sub', text: 'Every email waits for your yes, unless you turn on autopilot.' }))));
     if (v.missed.length) card.append(unreadNote(v));
     q.groups.forEach(function (group) { card.appendChild(queueGroup(group, v.slug, v.falls.length > 0)); });
@@ -207,7 +197,7 @@
   }
   function queueCard() {
     return h('section', { class: 'card home-queue', 'aria-labelledby': 'home-queue-h', 'aria-busy': 'true' },
-      h('h2', { id: 'home-queue-h', text: 'Needs your yes' }), h('p', { class: 'muted', text: 'Checking what is waiting for you…' }));
+      h('h2', { id: 'home-queue-h', text: 'Waiting for you' }), h('p', { class: 'muted', text: 'Checking what is waiting for you…' }));
   }
 
   /* ---------- a big fall: the first card on the page (rules in home-data.js) ---------- */
@@ -363,7 +353,8 @@
     function measured(v) { return typeof v === 'number' && Number.isFinite(v); }
     function rate(v) { return measured(v) && v >= 0 && v <= 1; }
     if (!last) {
-      var start = h('button', { type: 'button', class: 'btn', onclick: function () { if (ctx.run.aiCheck) ctx.run.aiCheck(); } },
+      // Quiet: the one strong button of the page is the next step above, or "Run AI check" in the header.
+      var start = h('button', { type: 'button', class: 'btn ghost', onclick: function () { if (ctx.run.aiCheck) ctx.run.aiCheck(); } },
         CB.journey.icon('spark', 'jr-icon sm'), h('span', { text: 'Run AI check' }));
       return ctx.card('Recommendation by AI tool', 'How often each AI assistant recommends you.', h('div', {},
         h('div', { class: 'engine-preview', 'aria-label': 'AI assistants Citebase can check' }, CB.ENGINES.map(function (e) {
