@@ -2,10 +2,8 @@
    Only transform, opacity and clip-path move. app.css turns all of it off under prefers-reduced-motion. */
 
 /* ---------- always on: hover, press and focus feedback ---------- */
-.card, .pc, .hq-group, .audit-score {
-  transition: border-color var(--fast), box-shadow .3s var(--ease), transform .3s var(--ease);
-}
-:is(.card, .hq-group):hover { border-color: var(--line-2); box-shadow: 0 14px 30px -24px color-mix(in srgb, var(--ink) 55%, transparent); }
+/* Only what can be clicked reacts: a plain card stays still under the mouse. */
+.pc { transition: border-color var(--fast), box-shadow .3s var(--ease), transform .3s var(--ease); }
 .pc:hover { box-shadow: 0 18px 36px -24px color-mix(in srgb, var(--ink) 60%, transparent); }
 
 .btn { transition: background-color var(--fast), border-color var(--fast), color var(--fast), transform .2s var(--ease), box-shadow .2s var(--ease); }
@@ -20,10 +18,6 @@
 .nav-btn::before { content: ""; position: absolute; left: -6px; top: 22%; bottom: 22%; width: 3px; border-radius: var(--r-pill); background: var(--brand); transform: scaleY(0); transition: transform .3s var(--ease); }
 .nav-btn[aria-current="page"]::before { transform: scaleY(1); }
 
-/* Rows that open something: a soft tint and a moving chevron. */
-.hq-item { transition: background-color var(--fast); }
-.hq-go { transition: transform .25s var(--ease); }
-.hq-item:hover .hq-go { transform: translateX(3px); }
 .info-dot { transition: transform .2s var(--ease), background-color var(--fast), color var(--fast); }
 .info-dot:hover { transform: scale(1.12); }
 

@@ -27,14 +27,35 @@
     btn.addEventListener('keydown', function (e) { if (e.key === 'Escape') { btn.setAttribute('aria-expanded', 'false'); tip.hidden = true; } });
     return { button: btn, text: tip };
   }
-  function sparkline(values, max, label) {
-    var pts = values.filter(function (v) { return typeof v === 'number'; });
+  // One chart for all three scores: the same height, zero at the bottom, the first and the last value with their dates
+  // under it. Every check is a dot that says its own value on hover, and the whole line is spoken for screen readers.
+  // The top of the chart sits a little above the highest value, in steps of a twentieth, and never past the most possible.
+  var TREND_STEPS = 20, TREND_ROOM = 1.2;
+  function trendTop(values, most) {
+    var step = most / TREND_STEPS, high = Math.max.apply(null, values) * TREND_ROOM;
+    return Math.min(most, Math.max(step, Math.ceil(high / step - 1e-9) * step));
+  }
+  function trendChart(sc) {
+    var dates = sc.trendDates || [], pts = [], W = 120, H = 32;
+    (sc.trend || []).forEach(function (v, i) {
+      if (typeof v === 'number') pts.push({ v: v, value: sc.key === 'ai' ? Math.round(v * 100) + '%' : String(v), day: dates[i] ? CB.short(CB.days.saved(dates[i])) : '' });
+    });
     if (pts.length < 2) return null;
-    var W = 120, H = 32, step = W / (pts.length - 1);
-    var y = function (v) { return 3 + (1 - Math.max(0, Math.min(max, v)) / max) * (H - 6); };
-    var d = pts.map(function (v, i) { return (i ? 'L' : 'M') + (i * step).toFixed(1) + ' ' + y(v).toFixed(1); }).join(' ');
-    return s('svg', { class: 'home-spark', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label, preserveAspectRatio: 'none' },
-      s('path', { class: 'home-spark-area', d: d + ' L' + W + ' ' + H + ' L0 ' + H + ' Z' }), s('path', { d: d }), s('path', { class: 'home-spark-end', d: 'M' + W + ' ' + y(pts[pts.length - 1]) + 'l0 0' }));
+    var step = W / (pts.length - 1), end = pts.length - 1, max = trendTop(pts.map(function (p) { return p.v; }), sc.max);
+    var x = function (i) { return i * step; };
+    var y = function (v) { return (3 + (1 - Math.max(0, Math.min(max, v)) / max) * (H - 6)).toFixed(1); };
+    var said = function (p) { return (p.day ? p.day + ': ' : '') + p.value; };
+    var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.v); }).join(' ');
+    var svg = s('svg', { class: 'home-spark', viewBox: '0 0 ' + W + ' ' + H, role: 'img', preserveAspectRatio: 'none',
+      'aria-label': sc.label + ' over the last ' + pts.length + ' checks. ' + pts.map(said).join(', ') },
+      s('path', { class: 'home-spark-area', d: d + ' L' + W + ' ' + H + ' L0 ' + H + ' Z' }), s('path', { d: d }),
+      pts.map(function (p, i) { return s('path', { class: i === end ? 'home-spark-end' : 'home-spark-pt', d: 'M' + x(i).toFixed(1) + ' ' + y(p.v) + 'l0 0' }); }),
+      pts.map(function (p, i) {
+        var left = Math.max(0, x(i) - step / 2), right = Math.min(W, x(i) + step / 2);
+        return s('rect', { class: 'home-spark-hit', x: left.toFixed(1), y: '0', width: (right - left).toFixed(1), height: String(H) }, s('title', { text: said(p) }));
+      }));
+    var cap = function (p) { return h('span', {}, h('b', { text: p.value }), p.day ? ' ' + p.day : ''); };
+    return h('figure', { class: 'home-trend' }, svg, h('figcaption', { class: 'home-trend-ends', 'aria-hidden': 'true' }, cap(pts[0]), cap(pts[end])));
   }
   function checking(slug) {
     try { return !!(CB.flows && CB.flows.pending && CB.flows.pending().some(function (x) { return x.project === slug; })); }
@@ -59,7 +80,7 @@
     return h('ul', { class: 'home-eng', 'aria-label': 'Recommended by each AI tool' }, keys.map(function (k) {
       var value = be[k].recommendation_share, name = CB.engine(k);
       return h('li', {}, h('a', { href: CB.nav.href(slug, 'answers'), title: name + ' ' + CB.pct(value), 'aria-label': name + ', ' + CB.pct(value) + ' recommendation share' },
-        CB.logoTile(k, 'sm') || h('span', { class: 'home-eng-name', text: name }),
+        CB.logoTile(k, 'sm') || h('i', { class: 'dot ' + CB.ecls(k), 'aria-hidden': 'true' }), h('span', { class: 'home-eng-name', 'aria-hidden': 'true', text: name }),
         h('progress', { class: CB.ecls(k), value: String(value), max: '1', 'aria-hidden': 'true' }),
         h('span', { class: 'home-eng-val', 'aria-hidden': 'true', text: CB.pct(value) })));
     }));
@@ -80,7 +101,7 @@
       return card;
     }
     var value = sc.key === 'ai' ? sc.value + '%' : String(sc.value);
-    var spark = sparkline(sc.trend || [], sc.max, sc.label + ' over the last checks');
+    var spark = trendChart(sc);
     card.append(
       h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : sc.key === 'google' && sc.total ? h('small', { text: ' of ' + sc.total }) : null), deltaChip(sc)));
     if (sc.note) card.append(h('p', { class: 'home-score-note', text: sc.note }));
@@ -237,16 +258,15 @@
   }
   function nextCard(ctx) {
     var listEl = h('ol', { class: 'home-next-list', 'aria-busy': 'true' }, h('li', { class: 'muted', text: 'Picking your next steps…' }));
-    var count = h('span', { class: 'muted home-count' });
+    // No count here: these steps mix to-dos, ideas and alarms, and the To-do page counts each of them on its own.
     var card = h('section', { class: 'card home-next', 'aria-labelledby': 'home-next-h' },
       h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-next-h', text: 'Suggested next' }),
         h('p', { class: 'sub', text: 'Picked from all your checks. Ranked by how much each one helps.' })),
-        h('div', { class: 'tools' }, count, link(ctx.slug, 'todo', '', 'See all to-dos'))), listEl);
+        h('div', { class: 'tools' }, link(ctx.slug, 'todo', '', 'See all to-dos'))), listEl);
     card.fill = function (next) {
       CB.clear(listEl); listEl.setAttribute('aria-busy', 'false');
       if (!next.top.length) listEl.appendChild(h('li', { class: 'muted', text: 'Nothing to suggest right now.' }));
       next.top.forEach(function (item, i) { listEl.appendChild(nextItem(item, i, ctx)); });
-      count.textContent = next.total > next.top.length ? next.top.length + ' of ' + next.total + ' to-dos' : '';
     };
     return card;
   }
@@ -294,7 +314,8 @@
       var fill = h('span', { class: 'home-bar-fill' });
       fill.style.width = CB.compare.barWidth(r.share);
       bars.appendChild(h('li', { class: 'home-bar' + (r.you ? ' me' : '') },
-        h('span', { class: 'home-bar-name' }, r.name, r.you ? h('span', { class: 'sr-only', text: ' (you)' }) : null),
+        // Two lines, then cut: the full name stays on hover. The spoken "(you)" is kept inside the cell, so a long name never widens the page.
+        h('span', { class: 'home-bar-name', title: r.name }, r.name, r.you ? h('span', { class: 'sr-only', text: ' (you)' }) : null),
         h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
         h('span', { class: 'home-bar-val', text: CB.pct(r.share) })));
     });

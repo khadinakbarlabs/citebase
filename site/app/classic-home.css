@@ -46,7 +46,6 @@
 
 /* from home.css */
 .home-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 3px 0 24px; }
-.home-eyebrow { margin: 0 0 8px; color: var(--muted); font:600 var(--fs-xs)/1.3 var(--sans); letter-spacing:.01em; }
 .home-title { font-size: clamp(1.35rem, 1.05rem + 1.1vw, 1.9rem); line-height: 1.25; max-width: 34ch; }
 .home-lede { margin: 8px 0 0; color: var(--ink-2); font-size: var(--fs-lg); }
 .home-copy { flex: none; }
@@ -66,13 +65,9 @@
 .home-big { margin: 0; font:600 2.5rem/1 var(--display); letter-spacing:-.02em; font-variant-numeric: tabular-nums; }
 .home-big small { font-size: var(--fs-lg); color: var(--muted); font-weight: 600; letter-spacing: 0; margin-left: 2px; }
 .home-big.muted-big { font-size: var(--fs-3xl); color: var(--muted); }
-.home-word { font:600 var(--fs-xs)/1 var(--sans); padding: 4px 8px; border-radius: var(--r-pill); background: var(--card-2); color: var(--ink-2); }
-.home-word.tone-good { background: var(--good-soft); color: var(--good); }
-.home-word.tone-warn { background: var(--warn-soft); color: var(--warn); }
-.home-word.tone-bad { background: var(--bad-soft); color: var(--bad); }
 .home-delta { margin: 0; color: var(--ink-2); font-size: var(--fs-md); }
 .home-score-note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
-.home-spark { width: 100%; height: 32px; margin-top: 4px; overflow: visible; }
+.home-spark { display: block; width: 100%; height: 80px; overflow: visible; border-bottom: 1px solid var(--line); }
 .home-spark path { fill: none; stroke: var(--brand); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .home-spark path.home-spark-end { stroke-width: 7; }
 .home-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 16px; align-items: start; grid-template-areas: "first side" "rest side"; }
@@ -108,11 +103,6 @@
 .home-queue.is-setup .cb-setup-bar i { background: var(--brand); border-radius: var(--r-pill); }
 .home-queue.is-setup .read-failed { justify-content: center; margin: 12px 0 0; }
 .home-queue.is-setup + .home-firstweek { display: none; }
-.home-yard { margin-top: 8px; }
-.home-yard-track { position: relative; height: 6px; border-radius: 3px; background: var(--fill-2); }
-.home-yard-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--solid); }
-.home-yard-lead { position: absolute; top: -4px; width: 2px; height: 14px; margin-left: -2px; border-radius: 1px; background: var(--ink); }
-.home-yard-text { margin: 8px 0 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-2); }
 .home-worked { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 12px 16px; border: 1px solid var(--good-line); border-radius: var(--r); background: var(--good-soft); font-size: var(--fs-md); }
 .home-worked.tone-down { border-color: color-mix(in srgb, var(--warn-dot) 35%, var(--line)); background: var(--warn-soft); }
 .home-worked.tone-flat { border-color: var(--line); background: var(--card-2); }
@@ -131,7 +121,6 @@
 .home-week-list li.tone-bad .home-week-text { color: var(--bad); }
 .home-week-at { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .home-next h2, .home-rivals h2, .home-week h2 { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.01em; }
-.home-count { font-size: var(--fs-sm); }
 .home-next-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .home-next-item { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
 .home-next-item:first-child { border-top: 0; padding-top: 2px; }
@@ -145,17 +134,16 @@
 .home-side > .card { margin-bottom: 0; }
 .home-bars { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
 .home-bar { display: grid; grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) 3rem; gap: 8px; align-items: center; font-size: var(--fs-md); }
-.home-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.home-bar-name { position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; color: var(--ink-2); }
 .home-bar-track { height: 10px; border-radius: var(--r-pill); background: var(--card-2); overflow: hidden; }
 .home-bar-fill { display: block; height: 100%; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink-2) 45%, transparent); }
 .home-bar-val { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .home-bar.me .home-bar-name, .home-bar.me .home-bar-val { font-weight:600; color: var(--ink); }
 .home-bar.me .home-bar-fill { background: var(--brand); }
 .home-more { margin-top: 32px; }
-.home-section-title { font-size: var(--fs-xl); margin: 24px 0 12px; }
 @media (max-width: 900px) {
   .home-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "first" "side" "rest"; }
-  .home-layout .home-scores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-layout .home-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .home-head { flex-direction: column; gap: 12px; }
@@ -167,7 +155,6 @@
   .home-bar { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) 2.6rem; }
 }
 .home-head { align-items: center; margin: 0 0 12px; }
-.home-spark { height: 44px; margin-top: 8px; }
 .home-spark path.home-spark-area { fill: var(--brand-soft); stroke: none; }
 .hq-meta { display: none; }
 .home-next-body > p { display: none; }
@@ -185,7 +172,7 @@
 @media (min-width: 901px) {
   .home-layout { grid-template-areas: "scores scores" "first rivals" "first week" "rest week"; grid-template-rows: auto auto auto 1fr; }
   .home-layout > .home-side { display: contents; }
-  .home-layout .home-scores { grid-area: scores; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .home-layout .home-scores { grid-area: scores; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .home-layout .home-rivals { grid-area: rivals; margin-bottom: 0; }
   .home-layout .home-week-slot { grid-area: week; }
 }
@@ -193,9 +180,8 @@
 .home-delta-chip { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: var(--r-pill); background: var(--card-2); color: var(--ink-2); font: 600 var(--fs-xs)/1 var(--sans); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .home-delta-chip.tone-up { background: var(--good-soft); color: var(--good); }
 .home-delta-chip.tone-down { background: var(--bad-soft); color: var(--bad); }
-.home-score.has-engines { align-content: start; }
 .home-eng { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
-.home-eng a { display: grid; grid-template-columns: 24px minmax(0, 1fr) 2.6rem; gap: 12px; align-items: center; min-height: 36px; color: inherit; text-decoration: none; border-radius: var(--r-sm); }
+.home-eng a { display: grid; grid-template-columns: 24px minmax(0, 8.5rem) minmax(4rem, 1fr) 2.6rem; gap: 12px; align-items: center; min-height: 36px; color: inherit; text-decoration: none; border-radius: var(--r-sm); }
 .home-eng a:hover { background: var(--card-2); }
 .home-eng a:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
 .home-eng .lt.sm { width: 24px; height: 24px; }
@@ -204,7 +190,7 @@
 .home-eng progress::-webkit-progress-value { background: var(--brand); border-radius: 3px; }
 .home-eng progress::-moz-progress-bar { background: var(--brand); border-radius: 3px; }
 .home-eng-val { text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.home-eng-name { font-size: var(--fs-sm); color: var(--ink-2); }
+.home-eng-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.3; font-size: var(--fs-sm); color: var(--ink-2); }
 .home-yard-text { margin: 0 0 8px; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
 .hq-tiles { display: inline-flex; flex: none; }
 .hq-tiles .hq-ic, .hq-tiles .jr-badge.hq { width: 28px; height: 28px; border: 2px solid var(--card); margin-left: -8px; }
@@ -238,11 +224,27 @@
 @media (max-width: 600px) {
   .hq-group-head .hq-all { margin-left: auto; }
 }
-.home-score { display: flex; flex-direction: column; gap: 4px; }
-.home-score .home-spark { margin-top: auto; flex: none; }
-@media (min-width: 901px) {
-  .home-score:not(.has-engines) .home-spark { flex: 1 1 auto; height: auto; min-height: 44px; max-height: 140px; margin-top: 12px; }
+.home-spark path.home-spark-pt { stroke-width: 4; }
+.home-spark-hit { fill: transparent; }
+.home-trend { margin: 8px 0 0; min-width: 0; }
+.home-trend-ends { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.home-trend-ends b { font-weight: 600; color: var(--ink-2); }
+.home-score { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "help" "big" "note" "eng" "trend"; gap: 4px 24px; align-content: start; }
+.home-score-top { grid-area: top; }
+.home-help-text { grid-area: help; }
+.home-big-row, .home-score > .home-big { grid-area: big; }
+.home-score-note, .home-delta { grid-area: note; }
+.home-eng { grid-area: eng; align-self: center; }
+.home-trend, .home-trend-note { grid-area: trend; align-self: end; }
+@media (min-width: 601px) {
+  .home-scores > [data-tile="ai"] { grid-column: 1 / -1; }
 }
+@media (min-width: 768px) { .home-score.has-engines { grid-template-columns: minmax(0, 1fr) minmax(19.5rem, 1fr); grid-template-areas: "top eng" "help eng" "big eng" "note eng" "trend eng"; } }
+@media (min-width: 901px) {
+  .home-score:not(.has-engines, .is-empty) { grid-template-columns: minmax(min-content, 2fr) minmax(0, 3fr); grid-template-areas: "top top" "help help" "big trend" "note trend"; }
+  .home-eng a { min-height: 32px; }
+}
+@media (min-width: 1100px) { .home-score.has-engines { grid-template-columns: minmax(min-content, 1fr) minmax(0, 1.5fr) minmax(19.5rem, 1.5fr); grid-template-areas: "top top eng" "help help eng" "big trend eng" "note trend eng"; } }
 
 /* ---------- the project header: badge, name, address and the filled "Run AI check" ---------- */
 /* from app.css */

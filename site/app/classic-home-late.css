@@ -2,8 +2,7 @@
    places, motion, consistency). They load last, as they did. */
 
 /* from system.css */
-.home-eyebrow { font: 600 var(--fs-xs)/1.3 var(--sans); letter-spacing: .01em; color: var(--muted); }
-.home-word { font-weight: 500; }
+.home-eyebrow { margin: 0 0 8px; font: 600 var(--fs-xs)/1.3 var(--sans); letter-spacing: .01em; color: var(--muted); }
 .engine-reading-name, .engine-preview span { display: inline-flex; align-items: center; gap: 8px; }
 .home-score::before { display: none; }
 .home-score { border-radius: var(--r); padding: 16px 16px; }
@@ -24,14 +23,9 @@
   .home-queue[aria-busy="true"] { min-height: 480px; }
 }
 
-/* from motion.css: the Home parts only. The bars do not grow in: they stayed empty on some screens. */
-.home-score, .hq-group { transition: border-color var(--fast); }
-:is(.home-score, .hq-group):hover { border-color: var(--line-2); }
+/* from motion.css: the Home parts only. The bars do not grow in: they stayed empty on some screens. Nothing lifts or
+   darkens under the mouse unless it can be clicked. */
 :is(.hq-item, .home-next-item) { transition: background-color var(--fast); }
-.hq-go { transition: transform .25s var(--ease); }
-.hq-item:hover .hq-go { transform: translateX(3px); }
-.home-strip-day { transition: transform .2s var(--ease); }
-.home-strip-day:hover { transform: translateY(-2px) scale(1.12); }
 @media (prefers-reduced-motion: no-preference) {
   main.enter .home-score { animation: mo-rise .55s var(--ease) both; }
   main.enter .home-score:nth-child(2) { animation-delay: .06s; }
@@ -63,9 +57,6 @@ body .hq-toggle { width: var(--h-sm); height: var(--h-sm); }
 body .home-help { border: 0; background: transparent; color: var(--muted); }
 #main[data-project-tab="home"]:has(.home-falls, .home-queue.is-setup, .hq-list:not([hidden]) .hq-go:not(.ghost)) .project-commands .start-check { background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
 #main[data-project-tab="home"]:has(.home-falls, .home-queue.is-setup, .hq-list:not([hidden]) .hq-go:not(.ghost)) .project-commands .start-check:hover { background: var(--card-2); color: var(--ink); }
-@media (min-width: 901px) {
-  body .home-score:not(.has-engines) .home-spark { max-height: none; }
-}
 body .cb-setup-count b { font: 600 var(--fs-xs)/1 var(--sans); color: var(--ink); }
 body .cb-setup-next b { margin-top: 1px; font: 600 var(--fs-md)/1.35 var(--sans); color: var(--ink); }
 body .cb-setup.is-side .cb-setup-go { min-height: var(--h-sm); padding-block: 0; font-size: var(--fs-sm); }

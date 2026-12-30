@@ -41,12 +41,13 @@
     var moved = C.since(d.snapshots), change = moved ? moved.change : null;
     var word = !moved ? ['First check', 'none'] : change == null ? ['New check', 'none'] : !moved.clear ? ['No clear change', 'warn']
       : change > 0 ? ['Growing', 'good'] : ['Dropping', 'bad'];
+    // The line joins only checks that asked the same AI tools and were counted the same way as the newest one, or it would move for that reason alone.
+    var line = rounds.filter(function (s) { return C.sameTools(s, cur) && C.sameCounting(s, cur); });
     return Object.assign(base, { has: true, value: Math.round(cur.recommendation_share * 100), share: cur.recommendation_share, had: C.everRecommended(d.snapshots), word: word[0], tone: word[1], change: change, clear: !!(moved && moved.clear),
       from: moved ? moved.from : null, to: moved ? moved.to : null, note: [moved && moved.text, C.unjudgedText(cur), C.silentText(cur), C.askedText(cur)].filter(Boolean).join(' '),
       changeText: !moved ? 'First AI check, nothing to compare yet' : change == null ? 'Not compared with the last check'
         : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change) + ' pts') + ' since last check',
-      // The line joins only checks that asked the same AI tools and were counted the same way as the newest one, or it would move for that reason alone.
-      trend: rounds.filter(function (s) { return C.sameTools(s, cur) && C.sameCounting(s, cur); }).map(function (s) { return s.recommendation_share; }), max: 1, date: cur.saved_on,
+      trend: line.map(function (s) { return s.recommendation_share; }), trendDates: line.map(function (s) { return s.saved_on; }), max: 1, date: cur.saved_on,
       help: 'How often AI tools recommend you in their answers to the ' + (finite(cur.prompts) ? cur.prompts + ' ' : '') + 'buying questions you track.' });
   }
   function googleRows(ranks) {
@@ -70,7 +71,7 @@
     if (lost) parts.push('▼ ' + lost + ' lost');
     return Object.assign(base, { has: true, value: top, word: word[0], tone: word[1], gained: gained, lost: lost, total: rows.length,
       changeText: (parts.length ? parts.join(' · ') : 'No change') + ' · of ' + plural(rows.length, 'search', 'searches'),
-      trend: trend.length > 1 ? trend : [], max: Math.max(1, rows.length), date: ranks.saved_on,
+      trend: trend.length > 1 ? trend : [], trendDates: hist.dates || [], max: Math.max(1, rows.length), date: ranks.saved_on,
       help: 'How many of your ' + plural(rows.length, 'tracked search', 'tracked searches') + ' show you on the first page of Google.' });
   }
   function unreadSite(d) { return CB.siteFindings ? CB.siteFindings.unread(d) : null; }
@@ -87,7 +88,7 @@
     var problems = siteProblems(d), left = problems.length ? ' · ' + plural(problems.length, 'fix', 'fixes') + ' left' : '';
     return Object.assign(base, { has: true, value: v, word: word[0], tone: word[1], change: change, pages: pages,
       since: checks.since, changeText: (change == null ? CB.compare.sinceText(checks.since) || 'First site check' : (change === 0 ? 'No change' : (change > 0 ? '▲ ' : '▼ ') + Math.abs(change)) + ' since last check') + (pages ? ' · from ' + pages : '') + left,
-      trend: checks.same.map(function (a) { return a.health_score; }), max: 100, date: cur.date,
+      trend: checks.same.map(function (a) { return a.health_score; }), trendDates: checks.same.map(function (a) { return a.date; }), max: 100, date: cur.date,
       help: 'How easy your site is for Google and AI tools to read. ' + HOME_RULES.siteGood + ' or more is good.' +
         (cur.pages_checked === 1 ? ' A score from 1 page says little about a whole site.' : '') });
   }
