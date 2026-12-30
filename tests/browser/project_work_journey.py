@@ -117,14 +117,19 @@ def check_project_focus(page, base, call, ops):
     page.goto(base + "/app/#/p/new-clinic/overview")
     expect(page).to_have_url(base + "/app/#/p/new-clinic/home")
     # Before any AI check, Home's first number says when it comes; the old snapshot tiles are gone from Home.
-    expect(page.locator('[data-tile="ai"]')).to_contain_text("Shows after your first AI check")
+    expect(page.locator('[data-tile="ai"]')).to_contain_text("Shows up after your first AI check")
     expect(page.get_by_role("group", name="Visibility measures")).to_have_count(0)
     # One first-week card in the sidebar: website saved, and the follow-on steps that can be done now: no
     # email or fix is ready to approve, and Google is switched off here.
     setup = page.get_by_role("region", name="Your first week")
     expect(setup).to_contain_text("1 of 6 done")
-    # The step it stands at is the one next step of the page, with the page's one strong button.
-    step = page.get_by_role("region", name="Your next step")
+    # The step it stands at is the one next step of the page: the "Finish setup" card names it and holds the page's one
+    # strong button, and it is the first job under "Suggested next".
+    finish = page.locator(".home-queue")
+    expect(finish).to_contain_text("Next: Pick the questions buyers ask AI")
+    expect(finish.locator(".btn:not(.ghost)")).to_have_text(["Continue"])
+    expect(finish.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/new-clinic/settings")
+    step = page.get_by_role("region", name="Suggested next").get_by_role("listitem").first
     expect(step.get_by_role("heading", name="Pick the questions buyers ask AI")).to_be_visible()
     expect(step.get_by_role("link", name="Pick questions")).to_have_attribute("href", "#/p/new-clinic/settings")
     page.get_by_role("navigation", name="Home sections").get_by_role("link", name="To-do").click()

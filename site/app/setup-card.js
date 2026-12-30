@@ -1,6 +1,5 @@
 /* "Your first week": one checklist card per project (the Intercom, Wix and Searchable pattern):
-   "2 of 9 done. Next: Add your rivals". It holds links and no button of its own: the button of
-   the step is on Home (page-home.js). It grew out of the setup card: the same 5 setup steps come
+   "2 of 9 done. Next: Add your rivals. Continue". It grew out of the setup card: the same 5 setup steps come
    first, then the follow-on steps of a first week (approve an email, publish a fix, connect Search Console,
    turn on automatic checks). Every step ticks from saved project data, never from a click on the card.
    It shows in the project sidebar on wide screens and on Home after the "Needs your yes" queue on phones,
@@ -132,31 +131,32 @@
     ctx = ctx || {};
     var st = state(d, CB.hasProjectWork, ctx.src);
     if (st.complete || isHidden(slug)) return null;
-    var h = CB.h, run = ctx.run || {}, atHome = ctx.where === 'home', done = Math.round(st.done / st.total * 100);
-    function link(step, cls) {
+    var h = CB.h, run = ctx.run || {}, where = ctx.where === 'home' ? 'home' : 'side';
+    function action(step, text, cls) {
       var w = step.where;
-      if (w.run && run[w.run]) return h('button', { type: 'button', class: cls, text: step.label, onclick: run[w.run] });
-      return h('a', { class: cls, href: CB.nav.href(slug, w.section || 'home', w.query), text: step.label });
+      if (w.run && run[w.run]) return h('button', { type: 'button', class: cls, text: text, onclick: run[w.run] });
+      return h('a', { class: cls, href: CB.nav.href(slug, w.section || 'home', w.query), text: text });
     }
-    var progress = { role: 'progressbar', 'aria-label': 'First week progress', 'aria-valuemin': '0', 'aria-valuemax': String(st.total), 'aria-valuenow': String(st.done) };
-    var hide, card, more = 'See all ' + st.total + ' steps', P = CB.parts;
-    if (atHome) {
-      hide = P.button('Hide', null, { look: 'text', attrs: { 'aria-label': 'Hide the first week card for this project' } });
-      card = P.card({ title: 'Your first week', sub: st.summary, action: hide }, h('div', progress, P.bar(done, true)),
-        P.fold(more, P.rows(st.steps, function (step) { return step.done ? [h('s', { text: step.label }), h('span', { class: 'sr-only', text: ' (done)' })] : link(step, 'p-btn is-text'); })));
-    } else {
-      var fill = h('i', {});
-      fill.style.setProperty('--cb-setup-done', String(st.done / st.total));
-      hide = h('button', { type: 'button', class: 'cb-setup-hide', text: 'Hide', 'aria-label': 'Hide the first week card for this project' });
-      card = h('section', { class: 'cb-setup', 'aria-label': 'Your first week' },
-        h('div', { class: 'cb-setup-top' }, h('h2', { text: 'Your first week' }), hide),
-        h('p', { class: 'cb-setup-count', text: st.summary }), h('span', Object.assign({ class: 'cb-setup-bar' }, progress), fill),
-        h('p', { class: 'cb-setup-next' }, 'Next: ', link(st.next, 'cb-setup-step')),
-        h('details', { class: 'cb-setup-more' }, h('summary', { text: more }), h('ol', { class: 'cb-setup-list' }, st.steps.map(function (step) {
-          return h('li', { class: step.done ? 'is-done' : null }, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true' }, step.done ? CB.icon('check') : null),
-            step.done ? [h('s', { text: step.label }), h('span', { class: 'sr-only', text: ' (done)' })] : link(step, 'cb-setup-step'));
-        }))));
-    }
+    var fill = h('i', {});
+    fill.style.setProperty('--cb-setup-done', String(st.done / st.total));
+    var hide = h('button', { type: 'button', class: 'cb-setup-hide', text: 'Hide', 'aria-label': 'Hide the first week card for this project' });
+    var list = h('ol', { class: 'cb-setup-list' }, st.steps.map(function (step) {
+      if (step.done) return h('li', { class: 'is-done' }, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true' }, CB.icon('check')),
+        h('s', { text: step.label }), h('span', { class: 'sr-only', text: ' (done)' }));
+      return h('li', {}, h('span', { class: 'cb-setup-tick', 'aria-hidden': 'true' }), action(step, step.label, 'cb-setup-step'));
+    }));
+    // The card as it was in 0.5.22: the next step in bold, one line on why, and its own "Continue".
+    // On Home these three are hidden (page-home.css): Home names the next step itself and keeps one strong button.
+    var card = h('section', { class: 'cb-setup is-' + where, 'aria-label': 'Your first week' },
+      h('div', { class: 'cb-setup-top' }, h('span', { class: 'cb-setup-mark', 'aria-hidden': 'true' }, CB.icon('flag')),
+        h('h2', { text: 'Your first week' }), hide),
+      h('p', { class: 'cb-setup-count' }, h('b', { text: String(st.done) }), ' of ' + st.total + ' done'),
+      h('span', { class: 'cb-setup-bar', role: 'progressbar', 'aria-label': 'First week progress', 'aria-valuemin': '0',
+        'aria-valuemax': String(st.total), 'aria-valuenow': String(st.done) }, fill),
+      h('p', { class: 'cb-setup-next' }, h('span', { text: 'Next: ' }), h('b', { text: st.next.label })),
+      st.next.hint ? h('p', { class: 'cb-setup-hint', text: st.next.hint }) : null,
+      action(st.next, 'Continue', 'btn small cb-setup-go'),
+      h('details', { class: 'cb-setup-more' }, h('summary', { text: 'See all ' + st.total + ' steps' }), list));
     card.setAttribute('data-first-week', slug);
     hide.addEventListener('click', function () {
       var saved = setHidden(slug);

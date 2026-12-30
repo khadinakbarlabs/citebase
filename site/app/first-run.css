@@ -113,16 +113,26 @@ dialog.dlg.full .dlg-body { flex: 1; min-height: 0; padding: 0; }
 }
 
 /* ---------- "Your first week" card (setup-card.js) ---------- */
-.cb-setup-host:empty { display: none; }
+.cb-setup-host:empty, .home-firstweek:empty { display: none; }
 .cb-setup-top { justify-content: flex-start; gap: 8px; }
 .cb-setup-top h2 { flex: 1; min-width: 0; }
-
+.cb-setup-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--solid); color: var(--on-solid); }
+.cb-setup-mark svg { width: 14px; height: 14px; }
+.cb-setup-hint { margin: -2px 0 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
 .cb-setup-tick svg { width: 10px; height: 10px; }
+.cb-setup.is-home { margin: 0 0 16px; padding: 16px; }
+.cb-setup.is-home .cb-setup-go { width: auto; justify-self: start; min-width: 140px; }
 
 /* ---------- phone Home: a short headline, then the queue, then everything else ---------- */
+@media (max-width: 600px) {
+  .home-head { gap: 10px; margin: 0 0 12px; }
+  .home-head .home-eyebrow { margin-bottom: 4px; }
+  .home-head .home-title { font-size: var(--fs-2xl); line-height: 1.3; }
+  .home-head .home-lede { display: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .fr-confetti { display: none; }
   .fr { animation: none; }
 }
-
+.side .cb-setup-mark { display: none; }

@@ -1,7 +1,7 @@
 """The design check, the part that measures drawn pages. It opens the sample dashboard at five screen sizes and reads what the
 browser really drew: text sizes and weights, spaces, corners, colours of buttons, cards inside cards, sideways scrolling.
 
-The four rebuilt pages must keep every rule. The older pages may not get worse: their number of faults is in design-limits.json
+The rebuilt page (To-do) must keep every rule. The older pages may not get worse: their number of faults is in design-limits.json
 and may only go down. Run with one argument, `--count`, to print the numbers of today for that file.
 
 CITEBASE_SCREENSHOTS keeps a picture of every page. CITEBASE_BROWSER_CHANNEL chooses the browser (walk_browser.py)."""
@@ -23,8 +23,9 @@ ROOT = Path(__file__).resolve().parents[2]
 LIMITS = ROOT / "tests" / "design-limits.json"
 SCREENS = ((1440, 900), (1366, 657), (768, 1024), (375, 812), (320, 568))
 FIRST_LOOK = ((1366, 657), (375, 812))  # the result is in sight here without scrolling
-REBUILT = ("home", "home/todo", "answers", "answers/competitors")
-OLDER = ("answers/questions", "answers/evidence", "google", "google/traffic", "google/keywords", "site", "outreach", "reports",
+REBUILT = ("home/todo",)
+# Home, AI answers and Competitors are drawn the way they were in 0.5.22 (home-cards.js, answers-classic.js, competitors-classic.js).
+OLDER = ("home", "answers", "answers/competitors", "answers/questions", "answers/evidence", "google", "google/traffic", "google/keywords", "site", "outreach", "reports",
          "settings/all", "settings/setup", "settings/connections", "settings/schedules")
 
 MEASURE = """(rebuilt) => {

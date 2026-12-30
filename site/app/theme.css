@@ -13,7 +13,7 @@
 
   /* the one accent */
   --brand: #5b3df0; --brand-soft: #f3f0ff; --brand-soft-2: #e2daff;
-  --solid: #5b3df0; --solid-hover: #4a2ed6; --on-solid: #fff; --on-status: #fff;
+  --solid: #6d4aff; --solid-hover: #5b38f0; --on-solid: #fff; --on-status: #fff;
   --wash: #f3f0ff; --info-soft: #f4f4f7;
 
   /* change only: green up, red down, amber waiting */

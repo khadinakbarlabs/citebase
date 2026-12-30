@@ -125,7 +125,9 @@ def walk(page, base, call, ops):
     dashboard.saved_project(call, "fresh", "Fresh Start")
     dashboard.in_engine(waiting_email("desk"))
     service = Service(page, base + "/run")
-    queue = page.locator(".home-queue")
+    # A big fall has a card of its own, drawn like the list of what waits: the two are told apart here.
+    queue = page.locator(".home-queue:not(.home-falls)")
+    falls = page.locator(".home-falls")
 
     def home(slug):
         page.goto(base + "/app/#/")
@@ -136,8 +138,8 @@ def walk(page, base, call, ops):
     for width in WIDTHS:
         page.set_viewport_size({"width": width, "height": 900})
         check_unread(page, service, home, queue, shot)
-        check_slip(page, service, home, queue, shot)
-        check_falls(page, service, home, queue, shot)
+        check_slip(page, service, home, queue, falls, shot)
+        check_falls(page, service, home, queue, falls, shot)
         print(f"PASS at {width}px: a failed read is said with Try again, a big fall comes first, and All done only when both are clear")
         check_drafts(page, base, call, shot, width)
         check_webflow(page, base, call, shot, width)
@@ -217,6 +219,7 @@ def check_inbox(page, base, service, shot):
 def check_unread(page, service, home, queue, shot):
     home("desk")
     expect(queue.get_by_role("heading", level=2)).to_have_text(re.compile("Waiting for you"))
+    expect(queue.get_by_role("heading", name=re.compile(r"^Waiting for you \(\d+\)$"))).to_be_visible()  # the count is said in words too
     expect(queue).to_contain_text("Email to reviews.example")
     expect(queue.get_by_role("alert")).to_have_count(0)
 
@@ -258,43 +261,60 @@ def check_unread(page, service, home, queue, shot):
     expect(page.get_by_text("No alerts.", exact=True)).to_be_visible()
     shot("e1-all-done")
     # A schedule is the one offer that may stand beside "All done". Any other job, and the page says only what is true.
-    expect(step(page).get_by_role("heading")).to_have_text("Keep a regular check schedule")
+    expect(suggested(page).first).to_have_text("Keep a regular check schedule")
     service.idle = False
     home("calm")
-    expect(step(page).get_by_role("heading")).to_contain_text("Which shared inbox is best")
-    expect(queue).to_have_text("Nothing is waiting for your yes.")
+    expect(suggested(page).first).to_contain_text("Which shared inbox is best")
+    nothing_waits(queue, "Nothing is waiting for your yes.")
     expect(page.get_by_text("All done")).to_have_count(0)
     # A new project reads fine: its one step is setup, and nothing else is said about waiting work.
     home("fresh")
-    expect(step(page).get_by_role("heading")).to_have_text("Pick the questions buyers ask AI")
-    expect(queue).to_be_hidden()
-    one_strong_button(page)
+    setup_step(page, queue)
+    expect(queue).to_have_text(re.compile(r"^\s*Finish setup\s*Next: Pick the questions buyers ask AI\s*Continue\s*$"))
+    one_strong_button(page, queue)
     service.down = set(QUEUE_READS)
     home("fresh")
-    expect(step(page).get_by_role("heading")).to_have_text("Pick the questions buyers ask AI")
+    setup_step(page, queue)
     expect(queue.get_by_role("alert")).to_contain_text("Couldn’t load your saved work.")
-    one_strong_button(page)
+    one_strong_button(page, queue)
     shot("e1-setup-unread")
     service.down = set()
 
 
-def step(page):
-    return page.get_by_role("region", name="Your next step")
+def suggested(page):
+    """The jobs under "Suggested next", in order. When nothing fell, the first one is the next step."""
+    return page.get_by_role("region", name="Suggested next").get_by_role("heading", level=3)
 
 
-def one_strong_button(page):
+def setup_step(page, queue):
+    """A new project: the card names the one setup step, and the same step is the only job offered."""
+    expect(queue.get_by_role("heading", level=2)).to_have_text("Finish setup")
+    expect(queue).to_contain_text("Next: Pick the questions buyers ask AI")
+    expect(suggested(page)).to_have_text(["Pick the questions buyers ask AI"])
+
+
+def nothing_waits(queue, said):
+    """Under its heading the card holds this one sentence: no button, no alert and nothing else."""
+    expect(queue.get_by_role("heading", level=2)).to_have_text("Waiting for you")
+    expect(queue.locator("p")).to_have_text([said])
+    expect(queue.locator("a, button, [role=alert]")).to_have_count(0)
+
+
+def one_strong_button(page, step):
     """The page has one strong button, and it is the one of the next step."""
-    strong = page.locator("main :is(a, button)").evaluate_all("""all => {
-        const colour = getComputedStyle(document.querySelector('.p-step .p-btn.is-main')).backgroundColor;
-        return all.filter(e => e.checkVisibility() && getComputedStyle(e).backgroundColor === colour).map(e => [e.innerText.trim(), !!e.closest('.p-step')]); }""")
+    strong = page.locator("main :is(a, button)").evaluate_all("""(all, step) => {
+        const colour = getComputedStyle(step.querySelector('.btn:not(.ghost)')).backgroundColor;
+        return all.filter(e => e.checkVisibility() && getComputedStyle(e).backgroundColor === colour).map(e => [e.innerText.trim(), step.contains(e)]); }""",
+                                                                    step.element_handle())
     assert len(strong) == 1 and strong[0][1], strong
 
 
-def check_slip(page, service, home, queue, shot):
+def check_slip(page, service, home, queue, falls, shot):
     """One search left page one: no alarm, but also no "All done" and no "No alerts." under it."""
     service.slipping = True
     home("calm")
-    expect(queue).to_have_text("Nothing is waiting for your yes. 1 search dropped off Google page one.")
+    nothing_waits(queue, "Nothing is waiting for your yes. 1 search dropped off Google page one.")
+    expect(falls).to_have_count(0)
     expect(page.get_by_text(re.compile(" fell from "))).to_have_count(0)
     expect(page.get_by_text("All done")).to_have_count(0)
     expect(page.get_by_text("No other alerts.", exact=True)).to_be_visible()
@@ -303,44 +323,45 @@ def check_slip(page, service, home, queue, shot):
     service.slipping = False
 
 
-def check_falls(page, service, home, queue, shot):
-    """Four big falls: the biggest is the one next step, the others come first in the list after it."""
-    later = page.locator(".home-after [data-job]")
+def check_falls(page, service, home, queue, falls, shot):
+    """Four big falls: the biggest is the one next step, the others come right after it in the same card."""
+    rows = falls.locator("[data-fall]")
 
     def fallen():
-        expect(step(page).get_by_role("heading")).to_have_text("AI recommendations fell from 100% to 6%")
-        expect(later.locator(".p-row-title")).to_have_text(["Google clicks fell from 4,120 to 412", "Site health fell from 97 to 8",
-                                                            "Searches on Google page one fell from 5 to 0"])
+        expect(falls.get_by_role("heading", level=2)).to_have_text("4 big falls")
+        expect(rows.locator(".hq-title")).to_have_text(["AI recommendations fell from 100% to 6%", "Google clicks fell from 4,120 to 412",
+                                                        "Site health fell from 97 to 8", "Searches on Google page one fell from 5 to 0"])
 
     service.falling = True
     home("calm")
     fallen()
-    # The step stands above everything that waits.
-    assert step(page).bounding_box()["y"] < queue.bounding_box()["y"] < later.first.bounding_box()["y"]
+    # The step stands above everything that waits, above the other falls and above the numbers.
+    assert rows.first.bounding_box()["y"] < rows.nth(1).bounding_box()["y"] < queue.bounding_box()["y"]
+    assert falls.bounding_box()["y"] < page.locator(".home-scores").bounding_box()["y"]
     expect(page.get_by_text("All done")).to_have_count(0)
     expect(queue).to_contain_text("Nothing is waiting for your yes.")
     expect(page.get_by_text("No alerts.", exact=True)).to_have_count(0)
     expect(page.get_by_text("No other alerts.", exact=True)).to_be_visible()
-    one_strong_button(page)
+    one_strong_button(page, rows.first)
     shot("c6-falls")
     shot("c6-falls-page", full=True)
     # A waiting email comes after the fall, and its button is quiet.
     home("desk")
     fallen()
     expect(queue).to_contain_text("Email to reviews.example")
-    one_strong_button(page)
+    one_strong_button(page, rows.first)
     shot("c6-falls-and-email")
     # A failed read next to a fall: both are said.
     service.down = {"outreach_queue"}
     home("calm")
     fallen()
     expect(queue.get_by_role("alert")).to_contain_text("Couldn’t load your outreach emails.")
-    one_strong_button(page)
+    one_strong_button(page, rows.first)
     shot("c6-falls-unread")
     service.down = set()
     for n, address in enumerate(("answers", "google", "site", "google/traffic")):
         home("calm")
-        (step(page) if not n else later.nth(n - 1)).get_by_role("link").click()
+        rows.nth(n).get_by_role("link").click()
         expect(page).to_have_url(re.compile(rf"#/p/calm/{address}$"))
     service.falling = False
 

@@ -18,8 +18,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .4rem;
-  padding: .35rem;
+  gap: 8px;
+  padding: 4px;
   width: fit-content;
   max-width: 100%;
   background: var(--card-2);
@@ -42,7 +42,7 @@
 
 .setup-card {
   display: grid;
-  gap: .85rem;
+  gap: 12px;
   min-width: 0;
   padding: clamp(1rem, 3vw, 1.8rem);
   background: var(--card);
@@ -59,7 +59,7 @@
 }
 .setup-card label:has(input[type="checkbox"]) {
   align-items: center;
-  padding: .62rem .8rem;
+  padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   cursor: pointer;
@@ -178,12 +178,12 @@
 @media (max-width: 580px) {
   .setup-card label:has(input:not([type="checkbox"])) { flex-direction: column; align-items: stretch; }
   .question-list li { flex-direction: column; align-items: flex-start; }
-  .setup-steps { gap: .15rem; width: 100%; }
+  .setup-steps { gap: 2px; width: 100%; }
   .setup-steps .btn { padding-inline: .65rem; }
   .setup-record dl { gap: .7rem 1.1rem; }
 }
-.setup-practice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .6rem 0; }
+.setup-practice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
 .setup-practice small { color: var(--muted); }
 
-.setup-card label.rival-row{display:flex;align-items:center;gap:.6rem}
+.setup-card label.rival-row{display:flex;align-items:center;gap:8px}
 .setup-card label.rival-row .jr-badge{flex:none}

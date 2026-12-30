@@ -119,10 +119,14 @@ def full_dashboard(page, base, call, ops):
     for box in dialog.get_by_role("region", name="Questions buyers ask AI").get_by_role("checkbox").all():
         box.uncheck()
     dialog.get_by_role("button",name="Save project").click()
-    # A new project lands on Home: the first open step of the first week is the one next step, and the card counts them.
+    # A new project lands on Home: the first open step of setup is the one next step. The "Finish setup" card names it and
+    # counts the steps, and the same step is the first job under "Suggested next". Both open the same page.
     expect(page).to_have_url(base + "/app/#/p/copper-example/home")
-    step = page.get_by_role("region", name="Your next step")
-    expect(page.get_by_role("region", name="Your first week")).to_contain_text(re.compile(r"\d of \d done"))
+    setup, step = page.locator(".home-queue"), page.get_by_role("region", name="Suggested next").get_by_role("listitem").first
+    expect(setup.get_by_role("heading", level=2)).to_have_text("Finish setup")
+    expect(setup.get_by_role("progressbar", name="Setup progress")).to_have_attribute("title", re.compile(r"^\d of \d done$"))
+    expect(setup).to_contain_text("Next: Pick the questions buyers ask AI")
+    expect(setup.get_by_role("link", name="Continue")).to_have_attribute("href", "#/p/copper-example/settings")
     expect(step).to_contain_text("Pick the questions buyers ask AI")
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     step.get_by_role("link", name="Pick questions").click()
@@ -150,7 +154,8 @@ def full_dashboard(page, base, call, ops):
     page.goto(base + "/app/#/p/copper-example/home")
     # Rivals, questions and the site check are done, so the next step is the AI check: a button that opens its window,
     # never a run by itself.
-    step = page.get_by_role("region", name="Your next step")
+    expect(setup).to_contain_text("Next: Run your first AI check")
+    expect(setup.get_by_role("button", name="Continue")).to_be_visible()
     expect(step).to_contain_text("Run your first AI check")
     step.get_by_role("button", name="Run AI check").click()
     quote = page.get_by_role("dialog").last

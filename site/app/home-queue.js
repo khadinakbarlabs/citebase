@@ -7,7 +7,7 @@
   var CB = window.CB = window.CB || {};
 
   var QUEUE_RULES = {
-    weekDays: 7, weekRows: 6,
+    weekDays: 7, weekRows: 6, stripDays: 14,
     promptCount: 4
   };
   // key, label, icon, the menu page whose badge shows the count.
@@ -241,6 +241,20 @@
   // The reads that fill the queue itself: without one of them its number is only "at least".
   var FEEDS = ['outreach_queue', 'prospects_list', 'actions_list', 'research_get'];
 
-  CB.homeQueue = { RULES: QUEUE_RULES, FEEDS: FEEDS, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, weekSummary: weekSummary, emptyState: emptyState,
+  // One block per day for the last stripDays days, oldest first: 'bad' (a run failed), 'ok' (something was saved) or 'none'.
+  // Each block carries a plain-words label for people who cannot see the colour.
+  function strip(d, src, now, days) {
+    days = days || QUEUE_RULES.stripDays;
+    var seen = {};
+    weekRecords(d, src).forEach(function (r) {
+      var cur = seen[r.day];
+      if (r.tone === 'bad') seen[r.day] = 'bad'; else if (!cur) seen[r.day] = 'ok';
+    });
+    return CB.days.last(days, now).map(function (day) {
+      var state = seen[day] || 'none';
+      return { day: day, state: state, label: state === 'bad' ? 'a check failed' : state === 'ok' ? 'saved' : 'nothing saved' };
+    });
+  }
+  CB.homeQueue = { RULES: QUEUE_RULES, FEEDS: FEEDS, CAUTION: CAUTION, READS: READS, unreadText: unreadText, queue: queue, yardstick: yardstick, worked: worked, week: week, strip: strip, weekSummary: weekSummary, emptyState: emptyState,
     prompts: prompts, runBelongs: runBelongs, hostOf: hostOf };
 })();

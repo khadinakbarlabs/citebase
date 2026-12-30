@@ -151,7 +151,7 @@ body details[open]:not(.audit-finding, .c4-fold-card, .work-details, .project-pl
 /* One help button: the quiet outline "?" used on every other page. */
 
 /* Number tiles: one surface. State is carried by the number, not by a tinted tile. */
-body :is(.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
+body :is(button.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
 
 /* Phones: a site finding's title gets the wide column (it was landing in the 19px dot column). */
 @media (max-width: 580px) {

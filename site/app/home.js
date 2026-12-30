@@ -1,12 +1,13 @@
-/* Project Home, top to bottom: how it goes in one or two sentences, four numbers, the one thing to do, what needs a yes, the next
-   jobs, what explains the result and what changed. This file reads the project and puts the cards in order; page-home.js draws
-   them, home-data.js holds the sentences and numbers, home-queue.js the "Needs your yes" list and jobs.js the order of the work.
+/* Project Home, drawn the way it was in 0.5.22: a big fall when there is one, the "Needs your yes" queue, three score cards with
+   their trend lines, the rivals bars, "What worked", the last 14 days and a quiet "Suggested next" list. This file reads the
+   project and puts the cards in place; home-cards.js draws them, home-data.js holds the sentences and numbers, home-queue.js
+   the "Needs your yes" list and jobs.js the order of the work.
    "All done" needs every read to work, no number that went down and no job to offer. Every button only opens the screen that does
    the real work: nothing is approved, sent or published from here.
    ctx from app.js: {run: {checkSite, aiCheck}, badges(counts), week(src), notice}. */
 (function () {
   'use strict';
-  var CB = window.CB, h = CB.h, HD = CB.homeData, HQ = CB.homeQueue, PH = CB.pageHome;
+  var CB = window.CB, h = CB.h, HD = CB.homeData, HQ = CB.homeQueue, HC = CB.homeCards;
 
   // An AI check of this project runs now.
   function checking(slug) {
@@ -128,58 +129,72 @@
   function fallsOf(slug) { return onScreen && onScreen.slug === slug ? onScreen.falls : Promise.resolve([]); }
   function render(body, d, slug, ctx) {
     ctx = Object.assign({ slug: slug, run: {} }, ctx || {});
-    var scores = HD.scores(d), now = today(d), running = checking(slug), first = running && !scores[0].has, work = CB.hasProjectWork;
-    var name = (d.brand && d.brand.name) || slug, state = { queue: null, plan: null, seen: {} };
+    var scores = HD.scores(d), now = today(d), when = CB.days.saved(HD.latestDate(d)), age = CB.days.ago(when, now);
+    var running = checking(slug), first = running && !scores[0].has, work = CB.hasProjectWork;
+    var name = (d.brand && d.brand.name) || slug, yard = HQ.yardstick(d), state = { queue: null, plan: null, seen: { falls: HD.bigFalls(d, null), checking: first } };
+    scores[0] = Object.assign({}, scores[0], { yard: yard });
     function openAsk() {
       var site = (d.brand && (d.brand.domain || HQ.hostOf(d.brand.site))) || name;
-      askSheet(HQ.prompts({ name: name, site: site, queue: state.queue, yard: HQ.yardstick(d), update: HD.copyText(name, d, scores, state.plan, state.queue, state.seen) }));
+      askSheet(HQ.prompts({ name: name, site: site, queue: state.queue, yard: yard, update: HD.copyText(name, d, scores, state.plan, state.queue, state.seen) }));
     }
-    var page = body.appendChild(h('div', { class: 'p-page home-page' }));
-    // Each place keeps its spot; what stands in it is drawn again when the reads are in.
-    function place(cls) { return page.appendChild(h('div', { class: cls, hidden: true })); }
-    var top = place('home-verdict'), numbers = place('home-numbers'), step = place('home-step'), queueEl = place('home-queue'), week = place('home-firstweek'), jobs = place('home-jobs'), why = place('home-why p-pair'), since = place('home-changes');
-    function put(el, nodes) { nodes = [].concat(nodes || []).filter(Boolean); CB.clear(el); nodes.forEach(function (n) { el.appendChild(n); }); el.hidden = !nodes.length; }
-    queueEl.setAttribute('aria-busy', 'true');
-    function lead(seen) {
-      state.seen = seen;
-      put(top, PH.verdict(d, scores, seen, now));
-      put(numbers, PH.numbers(d, Object.assign({ projectWork: work, today: CB.days.today(now) }, seen), slug));
+    // The header keeps the one "Run AI check" of this page.
+    var main = document.getElementById('main');
+    if (main) delete main.dataset.ownRun;
+    var hasNumbers = scores.some(function (sc) { return sc.has; });
+    var ask = h('button', { type: 'button', class: 'btn small ghost home-copy home-ask', onclick: openAsk }, CB.icon('spark'), h('span', { text: 'Ask your assistant' }));
+    var title = h('h2', { class: 'home-title' + (hasNumbers ? ' sr-only' : ''), text: HD.weekSentence(d, scores, state.seen) });
+    body.appendChild(h('header', { class: 'home-head' },
+      h('div', {}, h('p', { class: 'home-eyebrow', text: when ? HD.lastChecks(d) + (age ? ', ' + age : '') : 'This week' }), title,
+        hasNumbers ? null : h('p', { class: 'home-lede', text: 'What needs your yes comes first. Everything else can wait.' })),
+      ask));
+    var queueEl = HC.queueCard(), story = h('div', { class: 'home-story' }), next = HC.nextCard(ctx), weekSlot = h('div', { class: 'home-week-slot' });
+    // "Your first week" on phones: after the queue, never above it.
+    var firstWeek = h('div', { class: 'home-firstweek' });
+    // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: queue, numbers, rivals, then the lists.
+    var layout = body.appendChild(h('div', { class: 'home-layout' },
+      h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story),
+      h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return HC.scoreCard(sc, slug, d); })), HC.rivalsCard(d, slug), weekSlot),
+      h('div', { class: 'home-main home-rest' }, next)));
+    var fallsEl = null, checksEl = null;
+    // Above everything else. The falls in the project's own numbers show at once; Google clicks join when the saved report is read.
+    function showFalls(falls) {
+      if (fallsEl) fallsEl.remove();
+      fallsEl = falls.length ? HC.fallsCard(falls, slug) : null;
+      if (fallsEl) layout.before(fallsEl);
     }
-    // The page has one "Run AI check": the one of the step, or the quiet one in the header.
-    function showStep(job, fixes) {
-      var main = document.getElementById('main');
-      if (main) { if (job && job.action.run === 'aiCheck') main.dataset.ownRun = '1'; else delete main.dataset.ownRun; }
-      put(step, job ? PH.nextStep(job, ctx, fixes) : null);
-    }
-    // What the project itself says is on the page at once. A fall or a setup step cannot be overtaken by anything the reads bring.
-    var known = HD.nextSteps(d, { projectWork: work, falls: HD.bigFalls(d, null), checking: first, running: running }), early = known.next && /^(alarm|setup)$/.test(known.next.kind) ? known.next : null;
-    lead({ falls: HD.bigFalls(d, null), checking: first });
-    if (early) showStep(early); else put(step, PH.stepWaiting());
-    put(queueEl, h('p', { class: 'p-text', text: 'Checking what is waiting for you…' }));
-    put(why, [PH.tools(d, slug, scores[0]), PH.named(d, slug)]);
-    why.classList.toggle('p-pair', why.children.length > 1);
-
+    showFalls(state.seen.falls);
     // again: "Try again" was pressed. Its button is gone after the redraw, so the keyboard stays in this card.
     function show(src, again) {
       var entry = CB.scheduleHealth && CB.scheduleHealth.trouble(src.schedules), trouble = entry ? CB.settingsModels.health(entry) : null;
-      var falls = HD.bigFalls(d, src.gsc), drops = HD.drops(d, src.gsc, src.alerts), rows = HQ.week(d, src, now);
-      state.queue = HQ.queue(d, src);
+      var rows = HQ.week(d, src, now), worked = HQ.worked(d, src.actions), falls = HD.bigFalls(d, src.gsc), drops = HD.drops(d, src.gsc, src.alerts);
+      // Trouble with the automatic checks leads the page like a big fall does, so "All done" never stands beside it.
+      var leads = trouble ? falls.concat({ key: 'schedule' }) : falls;
+      state.queue = HC.dress(HQ.queue(d, src));
+      state.seen = { falls: falls, trouble: trouble, checking: first, gsc: src.gsc, actions: src.actions };
       var plan = state.plan = HD.nextSteps(d, Object.assign({}, src, { falls: falls, trouble: trouble, checking: first, running: running, waiting: state.queue, queuedRecords: state.queue.records }));
-      lead({ falls: falls, trouble: trouble, checking: first, gsc: src.gsc, actions: src.actions });
-      showStep(plan.next, plan.next && plan.next.id === 'schedule' ? CB.scheduleHealth.buttons(slug, entry, { questions: d.questions || [], parts: true, reload: again_ }) : null);
-      put(queueEl, PH.needsYes({ q: state.queue, d: d, slug: slug, rows: rows, missed: src.missed, falls: trouble ? falls.concat({ key: 'schedule' }) : falls, drops: drops, next: plan.next, retry: again_, google: src.gscNote }));
-      queueEl.setAttribute('aria-busy', 'false');
+      var offered = HC.suggested(plan);
+      title.textContent = HD.weekSentence(d, scores, state.seen);
+      showFalls(falls);
+      if (checksEl) checksEl.remove();
+      checksEl = entry ? HC.checksCard(slug, entry, { questions: d.questions || [], ghost: falls.length > 0, reload: again_ }) : null;
+      if (checksEl) layout.before(checksEl);
+      HC.fillQueue(queueEl, { q: state.queue, d: d, slug: slug, rows: rows, run: ctx.run, openAsk: openAsk, missed: src.missed, falls: leads, drops: drops,
+        // A job in "Suggested next" means not everything is done. What waits for a yes is in this card already.
+        next: offered.top.length && plan.next && plan.next.id !== 'yes' ? plan.next : null, google: src.gscNote, retry: again_ });
       if (src.missed.length) CB.retry.watch(queueEl, repair); else CB.retry.forget(queueEl);
       if (again && (document.activeElement === document.body || queueEl.contains(document.activeElement))) { queueEl.tabIndex = -1; queueEl.focus({ preventScroll: true }); }
-      put(week, ctx.week ? ctx.week(src) : null);
-      put(jobs, PH.after(plan, ctx));
-      if (!CB.redraw || !CB.redraw.typedIn(since)) put(since, PH.since({ changes: HD.changes(d, src.gsc), worked: HQ.worked(d, src.actions), rows: rows, alerts: ctx.alerts ? ctx.alerts() : null, ask: openAsk }));
+      next.fill(offered);
+      CB.clear(story); CB.clear(weekSlot); CB.clear(firstWeek);
+      if (worked) story.appendChild(HC.workedStrip(worked));
+      if (rows.length) weekSlot.appendChild(HC.weekCard(rows, HQ.strip(d, src, now)));
       if (ctx.badges) ctx.badges(state.queue.counts);
-      return falls.concat(trouble ? { key: 'schedule' } : [], drops);
+      var card = ctx.week ? ctx.week(src) : null;
+      if (card) firstWeek.appendChild(card);
+      return leads.concat(drops);
     }
-    function again_() { return read(true); }
+    function again_() { return read(true).then(drawMore); }
     // The same without a press: nobody loses the place of their cursor.
-    function repair() { return read(false); }
+    function repair() { return read(false).then(drawMore); }
     var asked = 0, shown = 0, slow = null;
     function read(again) {
       var mine = ++asked;
@@ -191,8 +206,21 @@
       onScreen = { slug: slug, falls: falls };
       return falls;
     }
+    // The alerts read for themselves, so "Try again" draws them again too.
+    var more = ctx.alerts ? h('section', { class: 'home-more', 'aria-label': 'More about this project' }) : null;
+    function drawMore() {
+      if (!more || !queueEl.isConnected || CB.redraw && CB.redraw.typedIn(more)) return;
+      var alerts = ctx.alerts(), snaps = d.snapshots || [];
+      CB.clear(more);
+      if (alerts) more.appendChild(alerts);
+      // The bars per AI tool sit inside the "AI recommends you" card. Without them, the same reading stands here.
+      if (ctx.parts && !body.querySelector('.home-score.has-engines'))
+        more.appendChild(h('div', { class: 'overview-charts' }, HC.engineBoard(snaps[snaps.length - 1], slug, d, { card: ctx.parts.card, empty: ctx.parts.empty, run: ctx.run })));
+    }
+    if (more) body.appendChild(more);
     slow = CB.retry.slowly(queueEl, repair);
     read();
+    drawMore();
   }
 
   // The whole "Needs your yes" queue of one project, for the Full view's cross-project inbox and projects table.

@@ -577,8 +577,8 @@
     function reload() { CB.refresh(); route(); }
     main.classList.add('project-page');
     main.appendChild(h('header', { class: 'project-masthead' },
-      h('div', { class: 'project-identity' }, h('h1', { text: name }),
-        site ? h('div', { class: 'project-meta' }, h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' }))) : null),
+      h('div', { class: 'project-identity has-badge' }, CB.journey.badge(name, 'lg'), h('h1', { text: name }),
+        h('div', { class: 'project-meta' }, site ? h('a', { href: site, rel: 'noopener noreferrer', target: '_blank' }, CB.host(site), h('span', { 'aria-hidden': 'true', text: ' ↗' })) : h('span', { text: slug }))),
       h('div', { class: 'project-commands' },
         h('button', { type: 'button', class: 'btn start-check', text: 'Run AI check', onclick: function () { CB.flows.aiCheck(slug, d, reload); } }),
         projectTools(slug, d, site, reload))));
@@ -615,7 +615,10 @@
     CB.clear(shell.body); shell.body.style.minHeight = ''; CB.untip();
     var tabs = sectionTabs(shell.slug, page, tab);
     if (tabs) shell.body.appendChild(tabs);
-    return tabs ? shell.body.appendChild(h('div', { class: 'section-body' })) : shell.body;
+    // tidy.css puts sizes and spaces on the grid. To-do is built from parts.css, which is on the grid already.
+    var tidy = !(page.key === 'home' && tab === 'todo');
+    shell.body.classList.toggle('cl-tidy', tidy && !tabs);
+    return tabs ? shell.body.appendChild(h('div', { class: 'section-body' + (tidy ? ' cl-tidy' : '') })) : shell.body;
   }
   function askSide(shell) {
     shell.sideAsked = true;
@@ -635,15 +638,20 @@
     // A page of a part that comes later (late.js) is looked up when it is drawn.
     function from(part, name) { return function () { CB[part][name].apply(null, arguments); }; }
     // On this page a saved fact draws everything again: the person stays where they were.
-    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: function (body, d, slug) { CB.answersView.render(body, d, slug, journeyActions(slug, d), ownRun, route); },
-      questions: function (body, d, slug) { CB.questionsPage.render(body, d, slug, journeyActions(slug, d), route); }, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl, reload: showNew }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
+    var views = { setup: function (body, d, slug) { CB.onboarding(body, d, slug, showNew); }, home: tabHome, answers: function (body, d, slug) { CB.answersClassic.render(body, d, slug, classic(slug, d)); },
+      questions: function (body, d, slug) { CB.answersClassic.questions(body, d, slug, classic(slug, d)); }, site: tabSite, traffic: function (body, d, slug) { CB.trafficPage.render(body, d, slug, { card: card, legend: legend, arrow: arrow, tableToggle: tableToggle, fold: fold, measured: measured, projectUrl: projectUrl, reload: showNew }); }, search: function (body, d, slug) { CB.searchUI.render(body, d, slug); },
       todo: tabTodo, evidence: from('workUI', 'evidence'), outreach: from('workUI', 'outreach'), connections: from('connectionsUI', 'render'),
       reports: function (body, d, slug, reload) { CB.projectPages.reports(body, d, slug, reload, { exportProject: exportProject }); },
       schedules: from('projectPages', 'schedules'), all: from('settingsUI', 'all'), assistants: from('settingsUI', 'assistants'),
       keywords: tabKeywords,
-      competitors: function (body, d, slug) { CB.competitorsPage.render(body, d, slug, journeyActions(slug, d), ownRun); } };
+      competitors: function (body, d, slug) { CB.competitorsClassic.render(body, d, slug, classic(slug, d)); } };
     // This page shows its own "Run AI check", so the one in the header steps back.
     function ownRun() { main.dataset.ownRun = '1'; }
+    // What the pages drawn the earlier way (answers-classic.js, competitors-classic.js) take from this file.
+    function classic(slug, d) {
+      return { card: card, empty: empty, legend: legend, arrow: arrow, tableToggle: tableToggle, stackedBar: stackedBar, fold: fold, measured: measured,
+        projectUrl: projectUrl, actions: journeyActions(slug, d), ownRun: ownRun, route: route, reload: showNew };
+    }
     CB.late.show(host, CB.late.page(tab), currentRequest(), function () { views[tab](host, shell.data, shell.slug, route); });
     if (contentHadFocus && !/[?&](record|problem|show)=/.test(location.hash)) shell.body.focus({ preventScroll: true });
     CB.retry.forget(shell.live); // a click asks at once, however often the page asked before
@@ -727,7 +735,7 @@
     var mine = function () { return !!shell && shell === mountedProject && shell.slug === slug; };
     var first = firstResult(d, slug, shell ? shell.name : slug);
     if (first) body.appendChild(first);
-    CB.homeUI.render(body, d, slug, { run: run, alerts: function () { return homeAlerts(d, slug); },
+    CB.homeUI.render(body, d, slug, { run: run, parts: { card: card, empty: empty }, alerts: function () { return homeAlerts(d, slug); },
       badges: function (counts) { if (mine()) queueCounts(shell, counts); },
       // On phones the first-week card sits on Home after the queue (the sidebar is hidden there); CSS shows one or the other.
       week: function (src) {
@@ -737,8 +745,8 @@
   }
   // The alerts list includes the AI loss, so it replaces this notice once it loads.
   function homeAlerts(d, slug) {
-    var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('p', { class: 'p-text' }, d.scheduled_alert.message + ' ',
-      h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes' })) : null;
+    var aiAlert = d.scheduled_alert && d.scheduled_alert.message ? h('aside', { class: 'snapshot-alert' }, h('p', { text: d.scheduled_alert.message }),
+      h('a', { href: projectUrl(slug, CB.hasProjectWork ? 'evidence?view=changes' : 'site'), text: 'Review changes →' })) : null;
     return CB.hasProjectWork ? CB.projectAlerts(slug, aiAlert) : aiAlert;
   }
   /* ---------- tab: keywords (Google) ---------- */

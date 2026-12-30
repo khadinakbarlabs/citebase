@@ -1,0 +1,89 @@
+/* Sizes and spaces on the grid, for the pages that carry .cl-tidy (every project page but To-do, see sectionFrame
+   in app.js) and for the project header they share. Text is 12, 14, 16, 20, 24 or 32. Spaces are 4, 8, 12, 16, 24 or 32. Corners
+   are 8 or 12. The pages' own sheets (classic-*.css) already hold grid values; this file covers the shared pieces
+   they draw with: buttons, chips, tables, cards, legends. Loaded just before consistency.css. */
+
+/* ---------- the odd sizes of theme.css, moved onto the scale ---------- */
+.cl-tidy, .project-masthead, .section-tabs { --fs-micro: var(--fs-xs); --fs-sm: var(--fs-md); --fs-lg: var(--fs-body); --r-xs: var(--r-sm); --r-md: var(--r-sm);
+  --fs-xl: var(--fs-body); --fs-display: var(--fs-3xl); }
+.cl-tidy { --pad-card: 24px; --pad-card-sm: 16px; }
+.cl-tidy :is(b, strong) { font-weight: 600; }
+
+/* ---------- project header ---------- */
+.project-masthead { margin-bottom: 24px; }
+.section-tabs { margin-bottom: 24px; }
+.project-meta { column-gap: 12px; }
+body .project-masthead :is(.btn.start-check:not(.tiny):not(.icon):not(.link):not(.big), .project-tool-trigger) { padding: 4px 12px; gap: 8px; }
+@media (max-width: 600px) {
+  .project-masthead { gap: 12px; margin-bottom: 16px; }
+  .section-tabs { margin-bottom: 16px; }
+}
+
+/* ---------- cards ---------- */
+.cl-tidy .card { padding: 24px; }
+.cl-tidy .card-top { gap: 12px; margin-bottom: 16px; }
+.cl-tidy :is(.stat, .cx-stat, .cx-tile) { border-radius: var(--r); }
+.cl-tidy .stat { padding: 16px; }
+.cl-tidy .stats { gap: 12px; }
+.cl-tidy .verdict { padding: 8px 16px; margin-bottom: 12px; }
+.cl-tidy .record-meta { margin-bottom: 8px; }
+.cl-tidy .card > p:not([class]) { margin: 0; }
+.cl-tidy .alert-more p { margin: 8px 0 0; }
+
+/* ---------- buttons, chips and fields ---------- */
+.cl-tidy .btn { gap: 8px; }
+body .cl-tidy .btn:not(.tiny):not(.icon):not(.link):not(.big) { padding: 4px 12px; }
+.cl-tidy .btn.tiny { padding-inline: 8px; }
+.cl-tidy .chip-btn { gap: 8px; }
+body .cl-tidy .chip-btn { padding-block: 0; }
+.cl-tidy .chips { gap: 8px; }
+.cl-tidy .seg button { padding: 4px 12px; }
+.cl-tidy select { padding: 4px 8px; }
+.cl-tidy .search { padding-block: 4px; }
+.cl-tidy .tag { padding-inline: 8px; }
+.cl-tidy .controls { gap: 12px; margin-bottom: 16px; }
+.cl-tidy .controls .row { gap: 8px; }
+
+/* ---------- tables and legends ---------- */
+.cl-tidy td { padding-block: 12px; }
+.cl-tidy .legend { gap: 8px 16px; margin-bottom: 8px; font-size: var(--fs-xs); }
+.cl-tidy .legend span { gap: 4px; }
+.cl-tidy .mood .legend { margin-top: 8px; }
+.cl-tidy th { padding-block: 8px; }
+.cl-tidy tbody tr:last-child td { border-bottom: 0; }
+.cl-tidy .chart .ln { stroke-width: 2; }
+
+/* ---------- tiles that warn: the number carries the colour, the tile stays plain ---------- */
+.cl-tidy .stat:is(.bad, .warn) { background: var(--card); }
+.cl-tidy .stat.bad .v { color: var(--bad); }
+.cl-tidy .stat.warn .v { color: var(--warn); }
+.cl-tidy .cx-stat:is(.is-bad, .is-warn) { border-color: var(--line); }
+
+/* ---------- Site fixes, Reports and empty pages ---------- */
+.cl-tidy :is(.audit-finding summary, .audit-findings-head) { padding-inline: 24px; }
+.cl-tidy .audit-finding summary { padding-block: 12px; }
+.cl-tidy .es { gap: 16px; padding: 24px; }
+.cl-tidy .report-line { margin-bottom: 8px; }
+
+/* ---------- Home: the list that needs a yes ---------- */
+.cl-tidy .hq-cnt { padding-inline: 8px; }
+.cl-tidy .hq-item { padding-block: 12px; }
+body .cl-tidy .cb-setup { column-gap: 12px; }
+.cl-tidy .home-trend-note { margin-top: 4px; }
+.cl-tidy .cb-setup-hide { padding-inline: 4px; }
+
+/* ---------- Questions: the list you edit ---------- */
+.cl-tidy .qe { gap: 12px; }
+.cl-tidy .qe-row { padding: 4px 12px; }
+.cl-tidy .qe-row-act { gap: 4px; }
+.cl-tidy .qe-count { padding-inline: 8px; }
+.cl-tidy .qe-ideas h4 { margin-bottom: 8px; }
+.cl-tidy .qe-idea-list { gap: 8px; }
+
+@media (max-width: 600px) {
+  .cl-tidy { --pad-card: 16px; --pad-card-sm: 12px 16px; }
+  .cl-tidy .card { padding: 16px; }
+  .cl-tidy .home-head { gap: 12px; }
+  .cl-tidy :is(.audit-finding summary, .audit-findings-head) { padding-inline: 16px; }
+  .cl-tidy .es { padding: 16px; }
+}

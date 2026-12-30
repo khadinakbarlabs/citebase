@@ -8,14 +8,14 @@
   // Each step points at one real control, notices when the visitor uses it, and can do it for them.
   // [route, title, instruction, find target, event that completes it, check, "Show me" action, result]
   const steps = [
-    [project + 'home', 'Read your week at a glance', 'The first sentence says how you are doing. The four numbers say why. Press the highlighted number.',
-      () => $('[data-tile="site"]'), 'click', () => true,
-      el => el.click(), 'Every number opens the page behind it. Below the numbers stands the one thing to do next.'],
+    [project + 'home', 'Read your week at a glance', 'Press the highlighted ? next to Site health. It explains the number in one plain sentence.',
+      () => $('.home-help[aria-label="What is site health?"]'), 'click', () => true,
+      el => el.click(), 'Every score has a ? like this. Below the scores, Suggested next lists the steps that help most.'],
     [project + 'settings', 'Choose the competitors to track', 'Turn on "Try changes in practice", then tick a competitor. Citebase suggests rivals from your site and public sources, and you decide which ones count.',
       () => $('.setup-practice label'), 'change', () => true, el => el.querySelector('input').click(),
       'Citebase now compares answers against your pick. In your workspace it also suggests search terms, markets, buyer types and the questions to track.'],
     [project + 'answers/questions', 'Follow a buyer question', 'Type “10 person” in the highlighted search box. Read across the row to see which assistants recommended Acme.',
-      () => $('input.pq-search'), 'input', el => el.value.trim().length >= 2,
+      () => $('input.pq-search, input.search[aria-label="Search questions"]'), 'input', el => el.value.trim().length >= 2,
       el => { el.value = '10 person'; fire(el, 'input'); }, 'Each row is one buyer question, checked in every assistant.'],
     [project + 'site', 'Inspect a website finding', 'Filter the list to “Fix first”, then open a problem to see its pages and what was found there.',
       () => $('select[aria-label="Filter findings"]'), 'change', el => el.value === 'fail',
