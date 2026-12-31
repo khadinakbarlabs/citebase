@@ -34,7 +34,7 @@ from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
 from file_upload_journey import check_files
 from saved_check_journey import check_saved_check, check_stopped_check
-from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
+from setup_journey import asks_ai_price, audit_website, check_setup, section, setup_window
 from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
 from walk_browser import open_browser, unanswered
@@ -704,12 +704,13 @@ def main():
             assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[new_project_op:])
             audit_website(page, "weblog.example")
             # This made-up site says little: the name is corrected, a country and language picked and questions drafted from a topic.
+            section(new_project, "Your business")  # open by itself here, as the site names no country
             new_project.get_by_role("button", name="Edit name").click()
             new_project.get_by_role("textbox", name="Name", exact=True).fill("Weblog")
             page.keyboard.press("Enter")
             new_project.get_by_role("combobox", name="Country").select_option(label="Pakistan")
             new_project.get_by_role("combobox", name="Language").select_option(label="English")
-            for box in new_project.get_by_role("region", name="Questions buyers ask AI").get_by_role("checkbox").all():
+            for box in section(new_project, "Buying questions").get_by_role("checkbox").all():
                 box.uncheck()
             btn("Draft from a topic").click()
             new_project.get_by_label("What do people search for when they need you?").fill("blog hosting")
@@ -717,7 +718,7 @@ def main():
             expect(new_project.get_by_role("checkbox", name="What is the best blog hosting in Pakistan?")).to_be_checked()
             new_project.get_by_role("checkbox", name="Which blog hosting has the best reviews?").uncheck()
             expect(new_project.get_by_text("4 questions and 0 competitors ticked", exact=True)).to_be_visible()
-            btn("Save project").click()
+            btn("Save only").click()
             expect(page).to_have_url(base + "/app/#/p/weblog-example/home")
             expect(
                 page.get_by_role("heading", name="Weblog", exact=True)

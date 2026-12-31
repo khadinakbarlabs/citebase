@@ -282,7 +282,7 @@
     }
     async function start() {
       head(2); use.hidden = true;
-      body.append(h('p', { class: 'cs-empty', role: 'status', text: 'Loading…' }));
+      body.append(h('p', { class: 'cs-empty', role: 'status' }, CB.partWait('Loading…')));
       try { show(await (words ? opts.find(words) : opts.load())); } catch (e) { fail(e); }
     }
     // An empty box looks through all of them again, as at the start.

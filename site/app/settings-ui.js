@@ -122,7 +122,7 @@
     return h('section', { class: 'card c6-card-plain' }, h('h3', { text: title }), h('p', { class: 'c6-what', text: text }), action);
   }
   function whoCard() {
-    var name = h('dd', { text: 'Loading…' });
+    var name = h('dd', {}, CB.partWait('Loading your name…', 'line'));
     var says = h('span', { text: 'Sign out' });
     var out = h('button', { type: 'button', class: 'btn small ghost', onclick: function () { CB.signOutWith(out, says); } }, CB.icon('out', 'ic'), says);
     CB.whoami().then(function (who) { name.textContent = who || (CB.demo ? 'Sample data' : 'Name not available'); });

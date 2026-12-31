@@ -90,9 +90,9 @@
     var top = h('div', { class: 'home-score-top' }, h('h3', { text: sc.label }), tip.button);
     var card = h('section', { class: 'home-score' + (sc.has ? ' tone-' + sc.tone : ' is-empty'), 'aria-label': sc.label, 'data-tile': sc.key }, top, tip.text);
     if (!sc.has && sc.key === 'ai' && checking(slug)) {
-      // The first AI check is running: say so in words, never an empty chart.
+      // The first AI check is running: a grey block where the number will stand, and one sentence that says when.
       card.classList.add('is-checking');
-      card.append(h('p', { class: 'home-big muted-big', text: 'Checking now…' }),
+      card.append(h('p', { class: 'home-big muted-big' }, CB.partWait('Checking now…', 'number')),
         h('p', { class: 'home-delta', text: 'Your first number shows here when the AI check finishes.' }));
       return card;
     }
@@ -218,7 +218,7 @@
   }
   function queueCard() {
     return h('section', { class: 'card home-queue', 'aria-labelledby': 'home-queue-h', 'aria-busy': 'true' },
-      h('h2', { id: 'home-queue-h', text: 'Waiting for you' }), h('p', { class: 'muted', text: 'Checking what is waiting for you…' }));
+      h('h2', { id: 'home-queue-h', text: 'Waiting for you' }), CB.partWait('Checking what is waiting for you…'));
   }
 
   /* ---------- a big fall: the first card on the page (rules in home-data.js) ---------- */
@@ -257,7 +257,7 @@
       h('div', { class: 'home-next-go' }, main));
   }
   function nextCard(ctx) {
-    var listEl = h('ol', { class: 'home-next-list', 'aria-busy': 'true' }, h('li', { class: 'muted', text: 'Picking your next steps…' }));
+    var listEl = h('ol', { class: 'home-next-list', 'aria-busy': 'true' }, h('li', {}, CB.partWait('Picking your next steps…')));
     // No count here: these steps mix to-dos, ideas and alarms, and the To-do page counts each of them on its own.
     var card = h('section', { class: 'card home-next', 'aria-labelledby': 'home-next-h' },
       h('div', { class: 'card-top' }, h('div', {}, h('h2', { id: 'home-next-h', text: 'Suggested next' }),

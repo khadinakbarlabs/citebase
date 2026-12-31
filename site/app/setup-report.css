@@ -1,6 +1,6 @@
 /* New project: add a website, the wait, the report and what comes after (setup-flow.js, setup-wait.js, setup-report.js).
-   One full window: a scrolling page and one bar at the bottom. A report, not a wall of cards: sections are split by
-   space and hairlines. Text sizes 12, 14, 16, 20, 24, 32; spacing on the 4 px grid. */
+   One full window: a scrolling page and one bar at the bottom. The verdict and the rows of the report are placed in
+   page-setup.css and get their look in parts.css. Text sizes 12, 14, 16, 20, 24, 32; spacing on the 4 px grid. */
 
 dialog.dlg.su-window .dlg-body { overflow: hidden; }
 .su { display: flex; flex-direction: column; height: 100%; background: var(--card); }
@@ -17,7 +17,7 @@ dialog.dlg.su-window .dlg-body { overflow: hidden; }
 .su-start .su-address > input { min-height: 52px; padding: 12px 16px; font-size: var(--fs-body); }
 body .su-address .btn.big { min-height: 52px; padding: 12px 24px; font-size: var(--fs-body); }
 /* The tick box comes before the button in the page, and stands under the field where there is room beside it. */
-.su-address > :is(.bz-err, .bz-ai) { grid-column: 1 / -1; }
+.su-address > .bz-err { grid-column: 1 / -1; }
 .su-address > .btn { grid-area: 1 / 2; }
 .su-ask:empty { display: none; }
 .su-get { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
@@ -73,15 +73,8 @@ body .su-notice-go .btn.big { min-height: 40px; padding: 8px 16px; }
 .su-manual .bz-field { width: 100%; }
 
 /* ---------- 3. the report ---------- */
-.su-report { display: grid; grid-template-columns: 200px minmax(0, 760px) 200px; justify-content: center; gap: 0 48px; padding: 0 24px; }
-.su-page { grid-column: 2; min-width: 0; padding: 48px 0 64px; }
-.su-nav { position: sticky; top: 0; align-self: start; padding-top: 48px; }
-.su-nav ul { margin: 0; padding: 0; list-style: none; }
-.su-nav button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-left: 2px solid var(--line); background: none; color: var(--muted); font: 500 var(--fs-md)/1.4 var(--sans); text-align: left; cursor: pointer; transition: color var(--fast), border-color var(--fast); }
-.su-nav button:hover { color: var(--ink); }
-.su-nav button[aria-current="true"] { border-left-color: var(--solid); color: var(--ink); }
-.su-nav button:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; border-radius: var(--r-xs); }
-.su-nav span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.su-report { display: grid; justify-content: center; padding: 0 24px; }
+.su-page { min-width: 0; padding: 48px 0 64px; }
 .su-head { display: grid; gap: 16px; }
 .su-id { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .su-id > div { min-width: 0; }
@@ -90,11 +83,9 @@ body .su-notice-go .btn.big { min-height: 40px; padding: 8px 16px; }
 .su-host { display: inline-block; margin: 4px 0 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.4; text-decoration: none; overflow-wrap: anywhere; }
 a.su-host:hover { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .su-summary { max-width: 64ch; margin: 0; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.6; overflow-wrap: anywhere; }
-.su-health { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 24px 48px; align-items: start; margin-top: 16px; padding: 24px 0; border-block: 1px solid var(--line); }
 .su-big { margin: 4px 0 8px; color: var(--muted); font-size: var(--fs-2xl); line-height: 1.2; font-variant-numeric: tabular-nums; }
 .su-big b { font-size: var(--fs-4xl); font-weight: 600; letter-spacing: -.02em; }
 .su-big.is-good b { color: var(--good); } .su-big.is-warn b { color: var(--warn); } .su-big.is-bad b { color: var(--bad); }
-.su-score ul { margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: var(--fs-md); line-height: 24px; }
 .su-bars { display: grid; gap: 16px; margin: 0; }
 .su-bar { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: center; font-size: var(--fs-md); line-height: 24px; }
 .su-bar dt { color: var(--ink-2); }
@@ -104,8 +95,6 @@ a.su-host:hover { color: var(--brand); text-decoration: underline; text-underlin
 .su-track i { display: block; height: 100%; background: var(--good-dot); transform: scaleX(var(--su-v, 0)); transform-origin: 0 50%; }
 .su-track i.is-warn { background: var(--warn-dot); } .su-track i.is-bad { background: var(--bad); }
 
-.su-section { padding-top: 48px; }
-.su-section > h3 { margin: 0 0 16px; font: 600 var(--fs-3xl)/1.3 var(--sans); letter-spacing: -.02em; }
 .su-lead { margin: -8px 0 16px; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; }
 .su-problems { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .su-problem { display: grid; gap: 4px; justify-items: start; padding: 16px 0; border-bottom: 1px solid var(--line); outline: none; }
@@ -119,7 +108,6 @@ a.su-host:hover { color: var(--brand); text-decoration: underline; text-underlin
 .su-pages { width: 100%; }
 body .su-pages > summary { width: fit-content; padding: 8px 0; color: var(--ink-2); font-size: var(--fs-md); line-height: 24px; cursor: pointer; }
 body .su-pages > summary:hover { color: var(--ink); }
-.su-health .sf-notes { grid-column: 1 / -1; }
 
 .su-picks { margin: 0; padding: 0; list-style: none; }
 #su-rivals .su-picks { border-top: 1px solid var(--line); }
@@ -154,11 +142,8 @@ body .su-add .btn.big { min-height: 40px; }
 .su-practised .fr { margin: 16px 0 0; }
 .su-practised .fr-confetti { display: none; }
 
-@media (max-width: 1247px) { .su-report { grid-template-columns: 184px minmax(0, 760px); } }
 @media (max-width: 1023px) {
-  .su-report { grid-template-columns: minmax(0, 760px); }
-  .su-page { grid-column: 1; padding-top: 32px; }
-  .su-nav { display: none; }
+  .su-page { padding-top: 32px; }
   .su-foot { padding-inline: 24px; }
   .su-wait { grid-template-columns: minmax(0, 560px); gap: 40px; }
 }
@@ -173,11 +158,8 @@ body .su-add .btn.big { min-height: 40px; }
   .su-page { padding: 24px 0 48px; }
   .su-id { gap: 12px; }
   .su-notice > .bz-link { margin-left: 32px; }
-  .su-health { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 8px; }
   .su-bar { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; }
   .su-bar dd { gap: 12px; }
-  .su-section { padding-top: 40px; }
-  .su-section > h3 { font-size: var(--fs-2xl); }
   .su-problem .bz-source, .su-pick .bz-source { min-height: 44px; }
   .su-add > div { max-width: none; }
   .su-pick input[type="checkbox"] { width: 20px; height: 20px; }
@@ -190,4 +172,4 @@ body .su-add .btn.big { min-height: 40px; }
   dialog.dlg.su-window .dlg-head .x { width: 44px; height: 44px; margin-right: -8px; }
 }
 @media (max-width: 400px) { .su-get ul { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
-@media (prefers-reduced-motion: reduce) { .su-peek, .su-sk { animation: none; } .su-nav button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .su-peek, .su-sk { animation: none; } }

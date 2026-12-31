@@ -13,7 +13,7 @@ const NAMES = {chatgpt: 'ChatGPT', 'google-aio': 'Google AI Overviews', perplexi
 const window = {CB: {hasProjectWork: true, h, s: h, clear, icon: () => new El('svg'), logoTile: () => new El('span'), ecls: () => 'e1',
   pct: v => Math.round(v * 100) + '%', short: day => String(day), engine: k => NAMES[k] || k}};
 const context = vm.createContext({window, Intl});
-for (const file of ['demo.js', 'nav-map.js', 'days.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js', 'home-queue.js', 'home-cards.js'])
+for (const file of ['demo.js', 'nav-map.js', 'loading.js', 'days.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js', 'home-queue.js', 'home-cards.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
 const CB = window.CB, C = CB.homeCards, HD = CB.homeData;
 const d = window.CB_DEMO.call('get_history', {project: 'acme-payroll'});

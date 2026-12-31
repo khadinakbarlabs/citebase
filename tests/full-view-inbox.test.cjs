@@ -11,7 +11,7 @@ const {El, all, byText, settle, h} = require('./browser/_dom.cjs');
 El.prototype.querySelector = function (what) { return all(this).find(n => what === '.' + n.attrs.class) || null; };
 El.prototype.replaceWith = function (node) { this.parentNode.insertBefore(node, this); this.remove(); };
 const APP = path.join(__dirname, '../site/app');
-const FILES = ['nav-map.js', 'days.js', 'compare.js', 'home-data.js', 'home-queue.js', 'retry.js', 'full-data.js', 'full-ui.js'];
+const FILES = ['nav-map.js', 'loading.js', 'days.js', 'compare.js', 'home-data.js', 'home-queue.js', 'retry.js', 'full-data.js', 'full-ui.js'];
 const slug = n => 'client-' + String(n).padStart(2, '0');
 const row = (n, more) => ({project: slug(n), to_approve: [], to_send: [], actions: [], google_report: true, ...more});
 const email = id => ({prospectId: id, email: id + '@paper.example', sourceUrl: 'https://paper.example/best', subject: 'Hello', updated: '2026-12-01T08:00:00Z'});

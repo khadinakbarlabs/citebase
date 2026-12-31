@@ -117,7 +117,7 @@
     CB.clear(document.getElementById('tip'));
     Array.from(document.querySelectorAll('.toast2')).forEach(function (el) { el.remove(); });
     if (leaving) history.replaceState(null, '', location.pathname);
-    page(); CB.clear(who); CB.shell.signedOut(); document.title = 'Sign in · Citebase';
+    page(); CB.clear(who); CB.shell.signedOut(); CB.checkFollow.stop(); document.title = 'Sign in · Citebase';
     document.getElementById('workspace-guide').hidden = true;
     var signIn = h('button', { class: 'btn big apify', type: 'button', onclick: function () { CB.signIn(); } },
       h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('apify', 14)), 'Sign in with Apify');
@@ -290,7 +290,7 @@
     var current = currentRequest();
     topbar('projects'); document.title = 'Projects · Citebase';
     var read = CB.retry.first(savedProjects);
-    loading('Opening Citebase in your Apify account… the first look can take a few seconds.', '', read.again);
+    loading('Opening Citebase in your Apify account… the first look can take a few seconds.', 'projects', read.again);
     return read.answer.then(function (r) {
       if (!current()) return;
       page();
@@ -335,7 +335,7 @@
     var current = currentRequest();
     topbar('inbox'); document.title = 'Inbox · Citebase';
     var read = CB.retry.first(savedProjects);
-    loading('Opening your projects…', '', read.again);
+    loading('Opening your projects…', 'projects', read.again);
     return read.answer.then(function (r) {
       if (!current()) return;
       page(); banner();
@@ -377,7 +377,7 @@
     if (!open) {
       topbar('projects');
       var name = (known[slug] || {}).name;
-      loading(name ? 'Opening ' + name + '…' : 'Opening your project…', 'project', read.again);
+      loading(name ? 'Opening ' + name + '…' : 'Opening your project…', { shape: CB.bones.section(where.section), framed: true }, read.again);
       openingProject(slug, where);
     } else {
       main.setAttribute('aria-busy', 'true');
@@ -419,7 +419,7 @@
   function waitingFrame(shell, where, again) {
     var hadFocus = shell.body.contains(document.activeElement), host = sectionFrame(shell, where), tall = heights[shell.slug + '/' + where.section];
     if (tall) shell.body.style.minHeight = tall + 'px';
-    shell.wait = CB.loadingView(host, 'Loading ' + where.label + '…', 'page', again);
+    shell.wait = CB.loadingView(host, 'Loading ' + where.label + '…', CB.bones.section(where.section), again);
     if (hadFocus) shell.body.focus({ preventScroll: true });
   }
   // The project is open and its results could not be read again. Its menu stays, and so does a page that was there already.
@@ -766,7 +766,7 @@
     if (access !== 'in' && access !== 'demo') return;
     navigation++;
     CB.untip();
-    clearTimeout(watchTimer);
+    clearTimeout(watchTimer); CB.checkFollow.look();   // an AI check that runs in another project keeps its small card on this page
     leftFirstResult();
     if (event && event.type === 'hashchange') window.scrollTo(0, 0);
     // Older project addresses (overview, todo, questions, evidence, …) move to the new page and section.
@@ -796,7 +796,7 @@
       if (/^#\/./.test(path) && path !== '#/new' && path !== '#/') history.replaceState(history.state, '', location.pathname + location.search + '#/');
       return overview();
     }
-    topbar(section); document.title = { activity: 'Activity', schedules: 'Automatic checks', account: 'Account' }[section] + ' · Citebase';
+    var title = { activity: 'Activity', schedules: 'Automatic checks', account: 'Account' }[section]; topbar(section); document.title = title + ' · Citebase';
     var current = currentRequest();
     function mount(list) {
       if (!current()) return;
@@ -807,7 +807,7 @@
     if (section === 'account') mount();
     else {
       var read = CB.retry.first(savedProjects);
-      loading('Loading…', '', read.again);
+      loading('Loading ' + title + '…', section, read.again);
       return read.answer.then(function (r) { mount(r.projects || []); }, function (e) { if (current()) failed(e, routeAgain); });
     }
   }
@@ -816,8 +816,8 @@
   var SLOW_CHECK_MS = 4000, BACK_WAIT_MS = 4000;
   function waitingFor(text) {
     page(); document.body.classList.add('shell-ready');
-    var note = h('span', { class: 'load-note' });
-    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.bones()));
+    var note = h('span', { class: 'load-note' }), look = CB.bones.at(location.hash);   // the blocks index.html showed before any script: nothing moves
+    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'sr-only', text: text }), note), CB.bones(look.shape, look.framed)));
     setTimeout(function () { note.textContent = 'This is taking longer than usual. The page goes on by itself.'; }, SLOW_CHECK_MS);
   }
   // After a sign-in that ended by itself: back to the page the person was on, once the account is known to be theirs.

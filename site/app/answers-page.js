@@ -88,8 +88,9 @@
       var rows = state.answers.filter(keep);
       list.replaceChildren.apply(list, rows.slice(0, state.shown).map(row));
       var filtered = state.filter !== 'all' || !!tool || !!asked;
-      status.textContent = trouble.firstChild ? '' : (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
-        ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.');
+      // While it reads: grey blocks, and the sentence for a screen reader.
+      CB.waitLine(status, trouble.firstChild ? '' : (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
+        ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.'), state.busy);
       status.hidden = !status.textContent;
       var hadFocus = document.activeElement === more;
       more.hidden = !!trouble.firstChild || !(rows.length > state.shown || state.next != null);
@@ -284,8 +285,9 @@
       var rows = state.answers.filter(keep);
       list.replaceChildren.apply(list, rows.slice(0, state.shown).map(row));
       var filtered = state.filter !== 'all' || !!view.engines;
-      status.textContent = trouble.firstChild ? '' : (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
-        ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.');
+      // While it reads: grey blocks, and the sentence for a screen reader.
+      CB.waitLine(status, trouble.firstChild ? '' : (state.busy ? 'Reading saved answers…' : rows.length ? '' : state.next == null
+        ? (filtered ? 'No saved answers match this filter.' : 'No saved answers yet.') : 'None of the answers read so far match. Show more to keep looking.'), state.busy);
       status.hidden = !status.textContent;
       var hadFocus = document.activeElement === more;
       more.hidden = !!trouble.firstChild || !(rows.length > state.shown || state.next != null);

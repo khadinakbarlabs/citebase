@@ -43,7 +43,7 @@ function load(tool) {
   const window = {CB};
   const context = vm.createContext({window, location: {hash: ''}, document: {activeElement: null, addEventListener() {}}, URLSearchParams, URL, Intl, console,
     setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref(); return t; }, clearTimeout});
-  for (const file of ['days.js', 'compare.js', 'page-models.js', 'cited-sources.js', 'answers-page.js', 'answers-grouped.js']) vm.runInContext(read(file), context, {filename: file});
+  for (const file of ['loading.js', 'days.js', 'compare.js', 'page-models.js', 'cited-sources.js', 'answers-page.js', 'answers-grouped.js']) vm.runInContext(read(file), context, {filename: file});
   return {CB, calls, opened};
 }
 function draw(d = project(), tool, view = {engines: null}) {

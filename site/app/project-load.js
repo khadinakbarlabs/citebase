@@ -208,15 +208,25 @@
         h('button', { type: 'button', class: 'btn link load-other', text: 'Choose another file', onclick: function () { picker.click(); } })], 'Load project');
       main.focus();
     }
-    function bar() {
-      var fill = h('i', {}), track = h('div', { class: 'load-bar', role: 'progressbar', 'aria-label': 'Loading', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);
-      return { el: track, set: function (share) { fill.style.transform = 'scaleX(' + share + ')'; track.setAttribute('aria-valuenow', String(Math.round(share * 100))); } };
+    // The load as named steps with the time so far, as every long wait shows them (CB.jobSteps). share: how much of the
+    // file is sent, 0 to 1; before the first part goes, the place for the project is made ready.
+    function steps() {
+      var began = Date.now(), share = null;
+      function rows() {
+        var sent = share === 1;
+        return [{ label: 'Get the project ready', state: share == null ? 'now' : 'done' },
+          { label: 'Load the file', state: share == null ? 'todo' : sent ? 'done' : 'now', share: share || 0, note: share == null ? '' : null },
+          { label: 'Check that everything arrived', state: sent ? 'now' : 'todo' }];
+      }
+      var job = CB.jobSteps({ steps: rows(), elapsed: 0, small: true });
+      var clock = setInterval(function () { if (job.el.isConnected && state === 'loading') job.set({ elapsed: Date.now() - began }); else clearInterval(clock); }, 1000);
+      return { el: job.el, set: function (now) { share = now; job.set({ steps: rows() }); } };
     }
     async function start() {
       if (state !== 'ready') return;
-      var name = file.input.value.split(/\s+/).join(' ').trim(), shown = bar();
+      var name = file.input.value.split(/\s+/).join(' ').trim(), shown;
       if (!name) { say('Give the project a name.'); file.input.focus(); return; }
-      state = 'loading'; stop = false; say('');
+      state = 'loading'; stop = false; say(''); shown = steps();
       draw([h('p', { role: 'status', text: 'Loading ' + name + '. Keep this window open.' }), shown.el], 'Load project');
       main.hidden = true; cancel.textContent = 'Stop loading';
       try {
@@ -227,7 +237,7 @@
           target = { slug: slug, id: id };
         }
         var done = await send({ slug: target.slug, id: target.id, name: name, file: file, plan: planned, work: CB.work, stopped: function () { return stop; },
-          progress: function (share) { shown.set(share * .95); } });
+          progress: function (share) { shown.set(share); } });
         if (stop) return;
         finished(done, name);
       } catch (e) {

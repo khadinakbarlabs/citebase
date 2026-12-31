@@ -62,12 +62,12 @@ function fakePage(late) {
 }
 function lateLab({late = {setup: 'bundle.setup.1.js', results: 'bundle.results.1.js', tools: 'bundle.tools.1.js', sample: 'bundle.sample.1.js'}, demo = false} = {}) {
   const {document, scripts} = fakePage(late), toasts = [];
-  const watched = [];
-  const CB = {demo, flows: {}, clear: host => { host.length = 0; return host; }, loadingView: host => { host.push('loading'); return {stop() {}}; },
+  const watched = [], shapes = [];
+  const CB = {demo, flows: {}, clear: host => { host.length = 0; return host; }, loadingView: (host, text, shape) => { host.push('loading'); shapes.push(shape); return {stop() {}}; }, bones: {at: hash => ({shape: hash === '#/' ? 'projects' : 'page'})},
     errorView: (error, again) => ({error, again}), redraw: {free: () => true}, retry: {watch: (el, again) => { watched.push(again); return el; }}, toast: (text, options) => { toasts.push({text, options}); return {close() {}}; }};
   const window = {CB, setTimeout: () => 0, clearTimeout() {}};
   vm.runInNewContext(read('late.js'), {window, document, location: {hash: '#/'}, navigator: {}, setTimeout: () => 0, clearTimeout() {}, Promise});
-  return {CB, scripts, toasts, watched, arrives: el => { CB.late.came(el.dataset.late); el.onload(); }, broken: el => el.onload(), fails: el => el.onerror()};
+  return {CB, scripts, toasts, watched, shapes, arrives: el => { CB.late.came(el.dataset.late); el.onload(); }, broken: el => el.onload(), fails: el => el.onerror()};
 }
 
 test('a late part is fetched once, and asked for again after it failed', async () => {
@@ -98,11 +98,12 @@ test('a file that is not the part itself, such as the sign-in page of a guest ne
 });
 
 test('a page whose part did not arrive asks again by itself and keeps the card until it is there', async () => {
-  const {CB, scripts, watched, arrives, fails} = lateLab(), host = [], drawn = [];
+  const {CB, scripts, watched, shapes, arrives, fails} = lateLab(), host = [], drawn = [];
   host.appendChild = el => { host.push(el); return el; };
   let here = true;
   CB.late.show(host, ['tools'], () => here, () => drawn.push('page'));
   assert.deepEqual(host.slice(), ['loading']);
+  assert.deepEqual(shapes, ['projects'], 'grey blocks in the shape of the page in the address');
   fails(scripts[0]); await tick(); await tick();
   assert.match(host[0].error.message, /did not load/); assert.equal(watched.length, 1);
   const asked = watched[0](); fails(scripts[1]);
@@ -257,7 +258,7 @@ test('boot.js is tiny and needs nothing of the dashboard', () => {
 test('the page itself has the words and the grey placeholders, before any script', () => {
   const html = read('index.html'), main = /<main id="main"[^>]*>([\s\S]*?)<\/main>/.exec(html)[1];
   assert.match(main, /Loading your projects/);
-  assert.match(main, /class="bones"/);
+  assert.match(main, /class="bones is-projects" aria-hidden="true"/);   // in the shape of the Projects page; boot.js picks another for another address
   assert.ok(html.indexOf('Loading your projects') < html.indexOf('src="config.js"'));
 });
 

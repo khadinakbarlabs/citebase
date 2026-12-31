@@ -74,19 +74,7 @@
     setTimeout(function () { btn.classList.remove('is-done'); if (btn.isConnected) btn.textContent = was; }, 1600);
   };
 
-  /* ---------- page loading: shaped like the page that is coming ---------- */
-  // 'part': one card inside a page. 'page': the inside of a project page, below its menu and tabs.
-  var bones = CB.bones = function (shape) {
-    if (shape === 'part') return h('div', { class: 'bones part', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
-    if (shape === 'page') return h('div', { class: 'bones inner', 'aria-hidden': 'true' },
-      h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i')), h('i', { class: 'bone-panel' }), h('div', { class: 'bone-rows' }, h('i'), h('i')));
-    var stats = h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i'));
-    var rows = h('div', { class: 'bone-rows' }, h('i'), h('i'), h('i'), h('i'));
-    if (shape === 'project') return h('div', { class: 'bones project', 'aria-hidden': 'true' },
-      h('i', { class: 'bone-title' }), h('div', { class: 'bone-split' }, h('i', { class: 'bone-nav' }),
-        h('div', {}, stats, h('i', { class: 'bone-panel' }))));
-    return h('div', { class: 'bones', 'aria-hidden': 'true' }, h('i', { class: 'bone-title' }), stats, rows);
-  };
+  /* ---------- page loading: grey blocks in the shape of the page that is coming (CB.bones, loading.js) ---------- */
   // "Apify is still opening your account. Trying again.": a line a screen can hold. It shows itself while requests wait
   // for that (CB.accountWait in core.js).
   function showWait(el, on) { el.classList.toggle('is-on', on); el.textContent = on ? CB.accountWait.text : ''; }
@@ -97,11 +85,14 @@
   };
   var SLOW_MS = 6000, VERY_SLOW_MS = 16000, STUCK_MS = 30000;
   // again: asks once more, for the button that shows when no answer came for a long time. The first one may still come.
+  // text: the sentence a screen reader says; the blocks say it to the eye. shape: the name of a shape, or
+  // { shape, framed } for a project page that loads together with the name and tabs of its project.
   CB.loadingView = function (host, text, shape, again) {
+    var look = shape && shape.shape ? shape : { shape: shape };
     var note = h('span', { class: 'load-note' });
     var box = h('div', { class: 'loading2', role: 'status', 'aria-live': 'polite' },
-      h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.waitNote(),
-      bones(shape));
+      h('p', { class: 'load-line' }, h('span', { class: 'sr-only', text: text }), note), CB.waitNote(),
+      CB.bones(look.shape, look.framed));
     host.appendChild(box);
     var t1 = setTimeout(function () {
       if (box.isConnected) note.textContent = 'Still working. Citebase is starting in your Apify account.';

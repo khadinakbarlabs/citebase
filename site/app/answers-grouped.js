@@ -79,8 +79,9 @@
     function drawAnswers(row) {
       var shown = row.answers.filter(function (a) { return !view.engines || view.engines.indexOf(a.engine) >= 0; });
       row.list.replaceChildren.apply(row.list, shown.map(line));
-      row.status.textContent = row.trouble.firstChild ? '' : row.busy ? 'Reading saved answers…' : shown.length || row.next != null ? ''
-        : view.engines && row.answers.length ? 'No saved answers from the chosen AI tools.' : 'No saved answers for this question.';
+      // While it reads: grey blocks, and the sentence for a screen reader.
+      CB.waitLine(row.status, row.trouble.firstChild ? '' : row.busy ? 'Reading saved answers…' : shown.length || row.next != null ? ''
+        : view.engines && row.answers.length ? 'No saved answers from the chosen AI tools.' : 'No saved answers for this question.', row.busy);
       row.status.hidden = !row.status.textContent;
     }
 

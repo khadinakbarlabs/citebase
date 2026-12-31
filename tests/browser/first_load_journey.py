@@ -68,9 +68,9 @@ def check_words_first(browser, base, first):
             held = []
             page.route("**/app/bundle.*.js", lambda route: held.append(route))
             page.goto(base + "/app/", wait_until="commit")
-            expect(page.get_by_text("Loading your projects", exact=True)).to_be_visible()
+            expect(page.locator("#main [role=status]")).to_contain_text("Loading your projects")  # for a screen reader; the eye gets the blocks
             expect(page.locator(".side .brand")).to_be_visible()
-            expect(page.locator(".bones i").first).to_be_visible()
+            expect(page.locator(".bones.is-projects > i").filter(visible=True).first).to_be_visible()
             page.wait_for_timeout(200)
             held.pop(0).continue_()
             arrived(page)

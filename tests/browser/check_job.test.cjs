@@ -97,6 +97,7 @@ function tab(world, {values = new Map(), storageFails = false, demo = false, wor
   vm.runInContext(source('usage.js'), context);
   vm.runInContext(source('days.js'), context);
   vm.runInContext(source('compare.js'), context);
+  vm.runInContext(source('loading.js'), context);
   vm.runInContext(source('check-job.js'), context);
   vm.runInContext(source('flows.js'), context);
   const flows = CB.flows;

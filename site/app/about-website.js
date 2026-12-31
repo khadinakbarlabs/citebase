@@ -169,7 +169,7 @@
     async function load() {
       var turn = ++loads, slow = null;
       if (!saver) { // asked again, the page keeps what it shows until the answer is there
-        root.replaceChildren(h('p', { class: 'bz-note', role: 'status', text: 'Loading what Citebase knows about your business…' }), CB.waitNote());
+        root.replaceChildren(h('p', { class: 'bz-note', role: 'status' }, CB.partWait('Loading what Citebase knows about your business…', 'list')), CB.waitNote());
         slow = CB.retry.slowly(root, load);
       }
       var reply = null, trouble = null;

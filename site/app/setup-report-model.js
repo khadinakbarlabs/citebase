@@ -199,6 +199,38 @@
     function count(given, first) { return Number.isInteger(given) ? given : list.filter(function (p) { return p.first === first; }).length; }
     return { list: list, critical: list.filter(function (p) { return p.critical; }).length, fail: count(counts.fail, true), warn: count(counts.warn, false) };
   }
+  /* ---------- the verdict and the rows under it ---------- */
+  var TOP_FIXES = 3, NEEDED = ['name', 'country', 'language'], ASKED = ['name', 'other_names', 'summary', 'kind', 'audiences', 'country', 'language', 'places'];
+  // Where the site stands, in one sentence made of the check's own counts. '' when nothing was read.
+  function standing(draft) {
+    if (!readable(draft.audit)) return '';
+    var p = problems(draft.audit), first = Math.max(0, p.fail - p.critical), pages = pagesOf(draft.audit);
+    var found = [[p.critical, 'now'], [first, 'first'], [p.warn, 'soon']].filter(function (c) { return c[0] > 0; })
+      .map(function (c, i) { return (i ? c[0] : plural(c[0], 'thing', 'things')) + ' to fix ' + c[1]; });
+    var said = !found.length ? 'nothing to fix' : p.critical || first ? found.slice(0, -1).join(', ') + (found.length > 1 ? ' and ' : '') + found[found.length - 1] : 'nothing urgent, only ' + found[0];
+    return 'Citebase read ' + (draft.scope === 'home' ? 'your home page' : pages ? plural(pages, 'page', 'pages') : 'your site') + ' and found ' + said + '.';
+  }
+  // What the report opens with: {score or null, tone, sentence, fixes: the first three in the service's order}.
+  function verdict(draft) {
+    var audit = readable(draft.audit) ? draft.audit : null, score = audit && isScore(audit.health_score) ? audit.health_score : null;
+    return { score: score, tone: score === null ? '' : tone(score), sentence: standing(draft), fixes: problems(audit).list.slice(0, TOP_FIXES) };
+  }
+  function ticked(picked, all) { return all ? picked + ' of ' + all + ' ticked' : '0'; }
+  // The closed rows under the verdict: [{id, title, count, open}]. open: the row needs the person, so it starts open:
+  // nothing was found for it, the site was not read, a fact every project needs is missing or guessed from the address,
+  // or a question names the business.
+  function rows(draft) {
+    var shown = view(draft), plain = plainOnly(draft), facts = plain ? NEEDED : ASKED;
+    var known = facts.filter(function (field) { return !B.isEmpty(shown[field]); }).length;
+    var unsure = !draft.audit || plain || (shown.name_source === 'address' && !('name' in draft.edits)) || NEEDED.some(function (field) { return B.isEmpty(shown[field]); });
+    var named = picked(draft).some(function (q) { return namesBusiness(draft, q.prompt); });
+    return [plain ? null : { id: 'offers', title: 'What you sell', count: String(shown.offers.length), open: !shown.offers.length },
+      { id: 'business', title: 'Your business', count: known + ' of ' + facts.length + ' filled in', open: unsure },
+      draft.audit ? { id: 'fixes', title: 'All fixes', count: String(problems(draft.audit).list.length), open: false } : null,
+      { id: 'rivals', title: 'Competitors', count: ticked(pickedRivals(draft).length, draft.rivals.length), open: !draft.rivals.length },
+      { id: 'questions', title: 'Buying questions', count: ticked(picked(draft).length, draft.questions.length), open: !draft.questions.length || named }].filter(Boolean);
+  }
+
   // What the waiting screen may tick: a step is done only when its own data has arrived. withAi: AI reads the pages too.
   function steps(address, quick, full, withAi) {
     var all = readable(full), some = all || readable(quick), read = reading(quick, full), offers = read ? read.business.offers.length : 0, ai = all ? aiOf(full) : null;
@@ -339,7 +371,7 @@
   }
 
   CB.setupModel = { QUICK_PAGES: QUICK_PAGES, FULL_PAGES: FULL_PAGES, MAX_QUESTIONS: MAX_QUESTIONS, KEEP_DAYS: KEEP_DAYS, hostOf: hostOf, shownHost: shownHost, website: website, keepTyped: keepTyped, start: start, readable: readable, reading: reading, withRead: withRead,
-    wantAi: wantAi, readArgs: readArgs, aiNote: aiNote,
+    wantAi: wantAi, readArgs: readArgs, aiNote: aiNote, verdict: verdict, rows: rows,
     view: view, edit: edit, setQuestion: setQuestion, dropQuestion: dropQuestion, questionError: questionError, lengthError: lengthError, addQuestions: addQuestions, picked: picked,
     questionGroups: questionGroups, namesBusiness: namesBusiness, setRival: setRival, dropRival: dropRival, addRival: addRival, pickedRivals: pickedRivals,
     scores: scores, tone: tone, isScore: isScore, problems: problems, steps: steps, pack: pack, unpack: unpack, saveProblem: saveProblem, saveArgs: saveArgs, businessParts: businessParts,

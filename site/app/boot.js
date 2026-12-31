@@ -5,12 +5,12 @@
   'use strict';
   var SLOW_MS = 8000, VERY_SLOW_MS = 30000;
   var boot = window.CB_BOOT = { failed: false };
-  var isRead = document.readyState !== 'loading';
+  var isRead = document.readyState !== 'loading', root = document.documentElement;
 
   // An address inside a project: the sidebar keeps the room of the project switcher until its name is read (places.css).
-  if (/^#\/p\/./.test(location.hash)) document.documentElement.classList.add('opens-project');
+  if (/^#\/p\/./.test(location.hash)) root.classList.add('opens-project');
 
-  document.documentElement.classList.add('booted');   // the sentence in index.html for a page without any script stays away
+  root.classList.add('booted');   // the sentence in index.html for a page without any script stays away
 
   function started() { return !!(window.__CB && window.CB && window.CB.started); }
   function make(tag, words, name) {
@@ -50,7 +50,27 @@
     else if (!started()) fail();   // a file that arrived empty or broken
   });
 
-  function note() { return document.querySelector('#main .load-note'); }
+  function find(name) { return document.querySelector('#main .' + name); }
+  function note() { return find('load-note'); }
+
+  // The grey blocks take the shape of the page in the address, as CB.bones.at does (loading.js).
+  var at = /^#\/p\/[^/?]+(?:\/(\w+))?(?:\/(\w+))?/.exec(location.hash);
+  function shape() {
+    if (!at) return (/^#\/(activity|schedules|account)\b/.exec(location.hash) || [0, 'projects'])[1];
+    var a = at[1] || 'home', b = at[2] || '';
+    var s = /^home\/todo$|^answers\/(questions|competitors|evidence)$|^google\/(traffic|keywords)$/.test(a + '/' + b) ? b : a;
+    return /^(todo|answers|questions|competitors|search|traffic|keywords|site|outreach|reports|settings)$/.test(s) ? s :
+      /^(all|setup|connections|schedules|assistants)$/.test(s) ? 'settings' :
+      s === 'google' ? 'search' : s === 'evidence' ? 'questions' : 'home';
+  }
+  var seen = window.MutationObserver && new MutationObserver(function () {
+    var bones = find('bones');
+    if (!bones) return;
+    seen.disconnect();
+    bones.className = 'bones is-' + shape() + (at ? ' in-project' : '');
+  });
+  if (seen) seen.observe(root, { childList: true, subtree: true });
+
   setTimeout(function () {
     if (!started() && !boot.failed && note()) note().textContent = 'This is taking longer than usual. The page goes on by itself.';
   }, SLOW_MS);

@@ -189,7 +189,7 @@ def check_interrupted_creation(page, base, call, ops):
     dialog = page.get_by_role("dialog", name="New project")
     audit_website(page, "saved-once.example")
     # The project was saved but its confirmation got lost: it is found again and finished, never made twice.
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(page).to_have_url(base + f"/app/#/p/{slug}/home")
     expect(page.get_by_role("dialog")).to_have_count(0)
     writes = [r["arguments"] for r in ops[offset:] if r["tool"] == "save_results" or r["arguments"].get("operation") == "business_save"]
@@ -234,7 +234,7 @@ def check_older_actor(page, base, ops):
     page.goto(base + "/app/#/new")
     dialog = page.get_by_role("dialog", name="New project")
     audit_website(page, "older-contract.example")
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(page).to_have_url(base + "/app/#/p/older-contract-example/home")
     saves = [r["arguments"] for r in ops[offset:] if r["tool"] == "save_results"]
     assert len(saves) == 1 and "create_only" not in saves[0]

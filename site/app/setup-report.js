@@ -1,33 +1,41 @@
-/* The setup report: what one read of a website found, on one page that is corrected in place. Header with site health,
-   then What you sell, Your business, Fix first, Competitors and the buying questions. It changes the draft only;
-   saving and leaving belong to setup-flow.js, rules to setup-report-model.js. All text is set with textContent. */
+/* The setup report: what one read of a website found, verdict first. On top: who it is, the site health score, one
+   sentence on where things stand and the three fixes that matter most. Under it, closed rows that are corrected in
+   place: What you sell, Your business, All fixes, Competitors and Buying questions. A row opens by itself when it needs
+   the person (rows() in setup-report-model.js). It changes the draft only; saving and leaving belong to setup-flow.js,
+   rules to setup-report-model.js. All text is set with textContent. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, S = CB.setupModel, card = CB.businessCard;
   var FIRST = 5;
+  var LEADS = { rivals: 'Tick the ones buyers compare you with.', questions: 'Citebase asks AI tools the ticked questions and checks whether they recommend you.' };
 
-  function section(id, title, lead, body) {
-    return h('section', { class: 'su-section', id: 'su-' + id, 'aria-labelledby': 'su-h-' + id },
-      h('h3', { id: 'su-h-' + id, tabindex: '-1', text: title }), lead ? h('p', { class: 'su-lead', text: lead }) : null, body);
+  /* ---------- the verdict: the score, one sentence, the three fixes that matter most ---------- */
+  function standing(found) {
+    if (!found.sentence) return null;
+    return h('div', { class: 'su-verdict' }, found.score === null ? null : h('div', { class: 'su-score' }, h('p', { class: 'su-k', text: 'Site health' }),
+      h('p', { class: 'su-big is-' + found.tone }, h('b', { text: String(found.score) }), '/100')), h('p', { class: 'su-stand', text: found.sentence }));
+  }
+  // Read, not operated: the pages of each problem wait in the row "All fixes".
+  function topFix(p) {
+    return h('li', { class: p.critical ? 'is-critical' : p.first ? 'is-first' : 'is-soon' }, h('p', { class: 'su-top-what' }, h('b', { text: p.title }), ' ', h('span', { class: 'su-when', text: p.when })),
+      p.fix ? h('p', { class: 'su-fix' }, h('b', { text: 'How to fix it: ' }), p.fix) : null);
+  }
+  function topFixes(found) {
+    if (!found.fixes.length) return null;
+    return h('section', { class: 'su-top', 'aria-labelledby': 'su-h-top' }, h('h3', { id: 'su-h-top', text: found.fixes.length === 1 ? 'Fix this first' : 'Fix these first' }), h('ol', {}, found.fixes.map(topFix)));
   }
 
-  /* ---------- header: who it is and how healthy the site is ---------- */
+  /* ---------- the scores by area, in the row "All fixes" ---------- */
   function scoreBar(row) {
     var fill = h('i', { class: 'is-' + row.tone });
     fill.style.setProperty('--su-v', String(row.value / 100));
     return h('div', { class: 'su-bar' }, h('dt', { text: row.label }), h('dd', {}, h('span', { class: 'su-track', 'aria-hidden': 'true' }, fill), h('b', { text: row.value + '/100' })));
   }
-  function health(draft) {
-    var audit = draft.audit, p = S.problems(audit), scores = S.scores(audit);
-    if (!audit || !S.isScore(audit.health_score)) return null;
-    var first = p.fail - p.critical, facts = [CB.pagesRead(audit.pages_checked || 0), p.critical ? p.critical + ' to fix now' : null, first > 0 ? first + ' to fix first' : p.critical ? null : 'Nothing urgent to fix', p.warn ? p.warn + ' to fix soon' : null].filter(Boolean);
-    return h('div', { class: 'su-health' },
-      h('div', { class: 'su-score' }, h('p', { class: 'su-k', text: 'Site health' }),
-        h('p', { class: 'su-big is-' + S.tone(audit.health_score) }, h('b', { text: String(audit.health_score) }), '/100'),
-        h('ul', {}, facts.map(function (f) { return h('li', { text: f }); }))),
-      scores.length ? h('dl', { class: 'su-bars', 'aria-label': 'Scores by area' }, scores.map(scoreBar)) : null,
-      // Where a forwarded address went is said at the top already.
-      CB.siteReport.notes(CB.siteFindings.notes(audit).filter(function (n) { return n.kind !== 'forwarded' || !moved(draft); })));
+  function areas(draft) {
+    var scores = S.scores(draft.audit);
+    // Where a forwarded address went is said at the top already.
+    var notes = CB.siteReport.notes(CB.siteFindings.notes(draft.audit).filter(function (n) { return n.kind !== 'forwarded' || !moved(draft); }));
+    return scores.length || notes ? h('div', { class: 'su-areas' }, scores.length ? h('dl', { class: 'su-bars', 'aria-label': 'Scores by area' }, scores.map(scoreBar)) : null, notes) : null;
   }
   // Said when the typed address leads to another website, so the person sees which one the project is about.
   function moved(draft) {
@@ -47,19 +55,20 @@
       forwarded ? card.textButton('Keep ' + S.shownHost(draft.address), ctx.keep) : null, ctx.again ? card.textButton('Read it again', ctx.again) : null) : null;
   }
   function header(ctx) {
-    var root = h('header', { class: 'su-head' });
+    var root = h('header', { class: 'su-head' }), name = null;
     function draw() {
-      var draft = ctx.draft(), b = S.view(draft), site = S.website(draft).address, host = S.shownHost(site), aiNote = S.aiNote(draft);
-      root.replaceChildren.apply(root, [h('div', { class: 'su-id' }, CB.journey.badge(b.name || host, 'lg'), h('div', {}, h('h2', { tabindex: '-1', text: b.name || host }),
+      var draft = ctx.draft(), b = S.view(draft), site = S.website(draft).address, host = S.shownHost(site), aiNote = S.aiNote(draft), found = S.verdict(draft);
+      name = h('h2', { tabindex: '-1', text: b.name || host });
+      root.replaceChildren.apply(root, [h('div', { class: 'su-id' }, CB.journey.badge(b.name || host, 'lg'), h('div', {}, name,
         h('a', { class: 'su-host', href: site, target: '_blank', rel: 'noopener noreferrer', text: host }))),
         b.summary ? h('p', { class: 'su-summary', text: b.summary }) : null, notice(ctx),
-        aiNote ? h('p', { class: 'su-small' }, CB.aiReading.note(aiNote.text, aiNote.refused)) : null, health(draft)].filter(Boolean));
+        aiNote ? h('p', { class: 'su-small' }, CB.aiReading.note(aiNote.text, aiNote.refused)) : null, standing(found), topFixes(found)].filter(Boolean));
     }
     draw();
-    return { el: root, draw: draw };
+    return { el: root, draw: draw, focus: function () { name.focus({ preventScroll: true }); } };
   }
 
-  /* ---------- fix first ---------- */
+  /* ---------- all fixes ---------- */
   // The title and the advice stand open; the pages, with what was found on each, are one press away.
   function problemRow(p) {
     var shown = CB.siteReport.pages(p), where = p.where || (shown ? 'See the pages' : '');
@@ -200,60 +209,65 @@
   }
 
   /* ---------- the page ---------- */
-  function nav(ctx, items, scroller) {
-    var links = items.map(function (item) {
-      return h('li', {}, h('button', { type: 'button', 'data-to': item.id, onclick: function () { go(item.id); } }, item.short || item.title, h('span', { 'aria-hidden': 'true' })));
-    });
-    function go(id) {
-      var head = scroller().querySelector('#su-h-' + id);
-      if (!head) return;
-      head.closest('section').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      head.focus({ preventScroll: true });
-    }
-    // The section you are reading is marked: the last one whose top has passed the upper third of the page.
-    function mark() {
-      var box = scroller(), line = box.getBoundingClientRect().top + box.clientHeight / 3, now = items[0].id;
-      items.forEach(function (item) { var el = box.querySelector('#su-' + item.id); if (el && el.getBoundingClientRect().top <= line) now = item.id; });
-      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) now = items[items.length - 1].id;
-      links.forEach(function (li, i) { var b = li.firstChild; if (items[i].id === now) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
-    }
-    function counts() { links.forEach(function (li, i) { li.querySelector('span').textContent = items[i].count ? String(items[i].count(ctx.draft()) || '') : ''; }); }
-    counts();
-    return { el: h('nav', { class: 'su-nav', 'aria-label': 'Sections of this report' }, h('ul', {}, links)), mark: mark, counts: counts, go: go };
+  // One closed row: a real button that says what is in it and how much, and the part it opens.
+  // found: {id, title, count, open} from rows() in setup-report-model.js.
+  function row(found, body) {
+    var id = found.id, title = h('span', { class: 'su-row-title', id: 'su-t-' + id, text: found.title }), count = h('span', { class: 'su-row-count', text: found.count });
+    var button = h('button', { type: 'button', class: 'su-row-btn', 'aria-expanded': 'false', 'aria-controls': 'su-' + id, onclick: function () { set(button.getAttribute('aria-expanded') !== 'true'); } },
+      title, h('span', { class: 'sr-only', text: ': ' }), count);
+    var region = h('div', { class: 'su-row-body', id: 'su-' + id, role: 'region', 'aria-labelledby': 'su-t-' + id }, LEADS[id] ? h('p', { class: 'su-lead', text: LEADS[id] }) : null, body);
+    function set(open) { button.setAttribute('aria-expanded', String(open)); region.hidden = !open; }
+    set(found.open);
+    return { id: id, el: h('div', { class: 'su-row' }, h('h3', {}, button), region), button: button, region: region, set: set, count: function (text) { count.textContent = text; } };
   }
-  // ctx: {draft(), change(draft), again() or null, said, scroller()}. Returns {el, start(), focus(section)}.
+  // ctx: {draft(), change(draft), again() or null, said}. Returns {el, start(), commit(), go(section), openFact(fact)}.
   function mount(ctx) {
     var parts = [];
-    function change(next) { ctx.change(next); if (menu) menu.counts(); }
+    function change(next) {
+      ctx.change(next);
+      var now = S.rows(next);
+      parts.forEach(function (p) { var found = now.filter(function (r) { return r.id === p.id; })[0]; if (found) p.count(found.count); });
+    }
     var inner = Object.assign({}, ctx, { change: change, keep: function () {
-      change(S.keepTyped(ctx.draft())); top.draw(); about.draw(); top.el.querySelector('h2').focus({ preventScroll: true });
+      change(S.keepTyped(ctx.draft())); top.draw(); about.draw(); top.focus();
     } });
-    // A fact is used in more than one place: a new name changes the header and the notes under the questions.
+    // A fact is used in more than one place: a new name changes the verdict and the notes under the questions.
     var facts = { get: function () { return S.view(ctx.draft()); }, instant: true, byHand: !ctx.draft().audit, set: function (field, value, before) {
       change(S.edit(ctx.draft(), field, before === undefined ? value : CB.businessModel.applyChange(before, value, S.view(ctx.draft())[field])));
       top.draw(); if (field !== 'offers') asked.draw();
     } };
-    var plain = S.plainOnly(ctx.draft()), top = header(inner), sold = plain ? null : card.sells(facts), about = plain ? card.basics(facts) : card.about(facts), compare = rivals(inner), asked = questions(inner);
-    if (sold) parts.push({ id: 'offers', title: 'What you sell', count: function (d) { return S.view(d).offers.length; }, el: section('offers', 'What you sell', null, sold.el) });
-    parts.push({ id: 'business', title: 'Your business', el: section('business', 'Your business', plain ? 'Citebase checked your site but could not list what you sell. Fill in these three yourself.' : null, about.el) });
-    if (ctx.draft().audit) parts.push({ id: 'fixes', title: 'Fix first', count: function (d) { return S.problems(d.audit).fail; }, el: section('fixes', 'Fix first', null, fixes(inner)) });
-    parts.push({ id: 'rivals', title: 'Competitors', count: function (d) { return S.pickedRivals(d).length; }, el: section('rivals', 'Competitors', 'Tick the ones buyers compare you with.', compare.el) });
-    parts.push({ id: 'questions', title: 'Questions buyers ask AI', short: 'Buying questions', count: function (d) { return S.picked(d).length; },
-      el: section('questions', 'Questions buyers ask AI', 'Citebase asks AI tools the ticked questions and checks whether they recommend you.', asked.el) });
-    var menu = nav(inner, parts, ctx.scroller), root = h('div', { class: 'su-report' }, menu.el, h('div', { class: 'su-page' }, top.el, parts.map(function (p) { return p.el; })));
-    // Everything typed in an open field goes into the report, as its own button would do. False: one of them cannot,
-    // and it says why with the cursor in it. The list is read again each time, as every one that goes in draws anew.
+    var draft = ctx.draft(), plain = S.plainOnly(draft), top = header(inner), sold = plain ? null : card.sells(facts), about = plain ? card.basics(facts) : card.about(facts), compare = rivals(inner), asked = questions(inner);
+    var bodies = { offers: sold && sold.el, rivals: compare.el, questions: asked.el, fixes: draft.audit ? h('div', { class: 'su-fixes' }, areas(draft), fixes(inner)) : null,
+      business: plain ? [h('p', { class: 'su-lead', text: 'Citebase checked your site but could not list what you sell. Fill in these three yourself.' }), about.el] : about.el };
+    parts = S.rows(draft).map(function (found) { return row(found, bodies[found.id]); });
+    var root = h('div', { class: 'su-report' }, h('div', { class: 'su-page' }, top.el, h('div', { class: 'su-rows' }, parts.map(function (p) { return p.el; }))));
+    function rowOf(node) { return parts.filter(function (p) { return p.region.contains(node); })[0] || null; }
+    // A deep link, or a save that misses something: the row opens and is brought into view.
+    function go(id) {
+      var part = parts.filter(function (p) { return p.id === id; })[0];
+      if (!part) return;
+      part.set(true);
+      part.el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      part.button.focus({ preventScroll: true });
+    }
+    // Everything typed in an open field goes into the report, as its own button would do, also in a row that was closed
+    // again. False: one of them cannot, and its row opens with the cursor in it. The list is read again each time, as
+    // every one that goes in draws anew.
     function commit() {
       for (var n = 0; n < 20; n++) {
         var open = Array.from(root.querySelectorAll('form')).filter(function (f) { return f.pending && f.pending(); })[0];
         if (!open) return true;
-        if (!open.commit()) { open.scrollIntoView({ block: 'center' }); return false; }
+        if (!open.commit()) { showForm(open); return false; }
       }
       return true;
     }
-    return { el: root, commit: commit,
-      start: function () { ctx.scroller().onscroll = menu.mark; menu.mark(); top.el.querySelector('h2').focus({ preventScroll: true }); },
-      go: menu.go, openFact: about.open };
+    function showForm(form) {
+      var part = rowOf(form), field = form.querySelector('input, textarea, select');
+      if (part) part.set(true);
+      form.scrollIntoView({ block: 'center' });
+      if (field) field.focus({ preventScroll: true });
+    }
+    return { el: root, commit: commit, start: top.focus, go: go, openFact: about.open };
   }
 
   CB.setupReport = { mount: mount };

@@ -1,0 +1,177 @@
+/* What stands on a page while something loads or runs. One look for all of it. Loaded before feedback.js.
+     CB.bones(shape, framed)    grey blocks in the shape of the page that is coming. page-loading.css places them, so the
+                                blocks in index.html (before any script) and the ones drawn here are the same.
+                                'activity-body': the page without its title, for a page whose title stands already.
+     CB.bones.at(address)       { shape, framed }: the shape of the page at an address. boot.js follows the same rule.
+     CB.bones.section(key)      the shape of one section of a project.
+     CB.partWait(text, shape)   a part that is being read: blocks for the eye, the sentence for a screen reader.
+     CB.waitLine(el, text, busy) a status line: plain words, or blocks while it reads.
+     CB.jobSteps(o)             long work as named steps: the finished ones ticked, the running one marked, time so far.
+     CB.checkFollow             the small card of an AI check that runs while the person is on another page.
+   Text is always set with textContent. */
+(function () {
+  'use strict';
+  var CB = window.CB = window.CB || {};
+  function h() { return CB.h.apply(null, arguments); }
+
+  /* ---------- grey blocks in the shape of the page ---------- */
+  var PAGES = ['home', 'todo', 'answers', 'questions', 'competitors', 'search', 'traffic', 'keywords', 'site', 'outreach', 'reports', 'settings',
+    'projects', 'activity', 'schedules', 'account', 'page'];
+  // A section of a project whose shape has another name. The automatic checks of one project are a settings page.
+  var SECTIONS = { evidence: 'questions', all: 'settings', setup: 'settings', connections: 'settings', schedules: 'settings', assistants: 'settings' };
+  // A part of a page, or a list: the bar of its first line, then rows. One word of a line (a name, a date) and one big
+  // number have a block each.
+  var PARTS = { part: 3, rows: 3, list: 6, table: 6 }, ONE = { line: 'b-line', number: 'b-num' }, BODY = /-body$/;
+  var TILES = 4, CARDS = 6, LINES = 3;
+
+  function times(count, make) { var all = []; for (var i = 1; i <= count; i++) all.push(make(i)); return all; }
+  function bars(count) { return times(count, function () { return h('b'); }); }
+  function box(tag, shape, framed, kids) {
+    return h(tag, { class: 'bones is-' + shape + (framed ? ' in-project' : ''), 'aria-hidden': 'true' }, kids);
+  }
+  // Every page gets the same blocks: the head and tabs of a project, a title, a line, number tiles and cards.
+  // The style sheet shows the ones this page has and gives them their place and size.
+  function pageBlocks() {
+    return [h('i', { class: 'b-head' }), h('i', { class: 'b-tabs' }), h('i', { class: 'b-title' }), h('i', { class: 'b-sub' })]
+      .concat(times(TILES, function (n) { return h('i', { class: 'b-tile t' + n }, bars(2)); }),
+        times(CARDS, function (n) { return h('i', { class: 'b-card c' + n }, bars(3)); }));
+  }
+  // tag: 'span' where the blocks stand inside a line of text.
+  var bones = CB.bones = function (shape, framed, tag) {
+    if (shape === 'lines') return box(tag || 'div', 'lines', false, times(LINES, function () { return h('i', { class: 'b-line' }); }));
+    if (ONE.hasOwnProperty(shape)) return box(tag || 'div', shape, false, [h('i', { class: ONE[shape] })]);
+    if (PARTS.hasOwnProperty(shape)) return box(tag || 'div', 'rows', false, [h('i', { class: 'b-title' })].concat(times(PARTS[shape], function () { return h('i', { class: 'b-row' }, bars(2)); })));
+    var inner = BODY.test(shape), page = inner ? shape.replace(BODY, '') : shape;
+    return box(tag || 'div', (PAGES.indexOf(page) >= 0 ? page : 'page') + (inner ? ' is-body' : ''), framed, pageBlocks());
+  };
+  bones.SHAPES = PAGES.slice();
+  bones.section = function (key) {
+    var shape = Object.prototype.hasOwnProperty.call(SECTIONS, key) ? SECTIONS[key] : key;
+    return PAGES.indexOf(shape) >= 0 ? shape : 'page';
+  };
+  var PROJECT = /^#\/p\/[^/?]+(?:\/(\w+))?(?:\/(\w+))?/, WORKSPACE = /^#\/(activity|schedules|account)\b/;
+  bones.at = function (address) {
+    var hash = String(address || ''), project = PROJECT.exec(hash), other = WORKSPACE.exec(hash);
+    if (project) return { shape: bones.section(CB.nav ? CB.nav.resolve(project[1], project[2]).section : project[2] || project[1] || 'home'), framed: true };
+    return { shape: other ? other[1] : 'projects', framed: false };
+  };
+
+  /* ---------- a wait inside a page ---------- */
+  function partWait(text, shape) {
+    return h('span', { class: 'part-wait' }, h('span', { class: 'sr-only', text: text }), bones(shape || 'lines', false, 'span'));
+  }
+  function waitLine(el, text, busy) {
+    el.textContent = busy && text ? '' : text;
+    if (busy && text) el.appendChild(partWait(text, 'line'));
+  }
+  CB.partWait = partWait; CB.waitLine = waitLine;
+
+  /* ---------- long work as named steps ---------- */
+  var SAID = { done: 'Done', now: 'Working on it', todo: 'Next', fail: 'Did not work', skip: 'Left out' };
+  function clock(ms) {
+    var s = Math.floor(ms / 1000), m = Math.floor(s / 60);
+    return m ? m + ' min ' + (s % 60) + ' s' : s + ' s';
+  }
+  // A step that knows how far it is (share, 0 to 1) says so as a progress bar a screen reader can ask for.
+  function noteOf(step) {
+    if (typeof step.share !== 'number') return h('span', { class: 'job-note', text: step.note || '' });
+    var percent = Math.round(Math.min(1, Math.max(0, step.share)) * 100);
+    return h('span', { class: 'job-note', role: 'progressbar', 'aria-label': step.label, 'aria-valuemin': '0', 'aria-valuemax': '100',
+      'aria-valuenow': String(percent), text: step.note != null ? step.note : percent + '%' });
+  }
+  function stepRow(step) {
+    var state = SAID.hasOwnProperty(step.state) ? step.state : 'todo';
+    return h('li', { class: 'is-' + state, 'aria-current': state === 'now' ? 'step' : null },
+      h('span', { class: 'job-mark', 'aria-hidden': 'true' }, state === 'done' ? CB.icon('check', 'ic') : null),
+      h('span', { class: 'job-step' }, step.label, h('span', { class: 'sr-only', text: '. ' + SAID[state] })), noteOf(step));
+  }
+  // o: { title, level (of the heading: 3 when not given, 0 for a line that is no heading),
+  //      steps: [{ label, state: 'done'|'now'|'todo'|'fail'|'skip', note, share (0 to 1, when the step knows how far it is) }],
+  //      elapsed (ms so far), note (one sentence beside the time), more (what stands below: a tip, a link), onCancel, cancel (its words),
+  //      big (a screen of its own: a big button), small (inside a notice or a window: closer rows) }.
+  // Gives { el, title, set(next) }. set() draws again what is given and keeps the rest; a step that finished is said once.
+  function jobSteps(o) {
+    var now = {}, ticked = null;
+    var title = o.title ? h(o.level === 0 ? 'p' : 'h' + (o.level || 3), { class: 'job-title', tabindex: '-1', text: o.title }) : null;
+    var list = h('ol', { class: 'job-steps', role: 'list', 'aria-label': 'Progress' });
+    var time = h('p', { class: 'job-time' }), said = h('p', { class: 'sr-only', role: 'status' });
+    var stop = o.onCancel ? h('button', { type: 'button', class: 'btn ghost job-cancel' + (o.big ? ' big' : ''), text: o.cancel || 'Cancel', onclick: o.onCancel }) : null;
+    function drawSteps(steps) {
+      var done = steps.filter(function (step) { return step.state === 'done'; });
+      var fresh = ticked ? done.filter(function (step) { return ticked.indexOf(step.label) < 0; }) : [];
+      ticked = done.map(function (step) { return step.label; });
+      if (fresh.length) said.textContent = fresh.map(function (step) { return step.label + ': ' + (step.note || 'done'); }).join('. ');
+      list.replaceChildren.apply(list, steps.map(stepRow));
+    }
+    function set(next) {
+      now = Object.assign({}, now, next);
+      if (title && next.title != null) title.textContent = next.title;
+      if (next.steps) drawSteps(next.steps);
+      time.textContent = [now.note, now.elapsed == null ? '' : clock(now.elapsed) + ' so far.'].filter(Boolean).join(' ');
+    }
+    set({ steps: o.steps || [], note: o.note, elapsed: o.elapsed });
+    return { el: h('div', { class: 'job' + (o.small ? ' is-small' : '') }, title, list, time, o.more || null, said, stop), title: title, set: set };
+  }
+  jobSteps.clock = clock;
+  CB.jobSteps = jobSteps;
+
+  /* ---------- an AI check that follows the person ---------- */
+  // Inside its own project the notice at the top of every page says how the check goes (app.js, watchRuns). On every
+  // other page this card does: it names the check and its step, and leads back. It asks the same question as that
+  // notice (check-job.js), so the answers are saved when the check finishes, wherever the person is. Only the checks
+  // this tab knows of are followed; the sample has none that run. app.js calls look() on every page change.
+  var FOLLOW_MS = 15000;
+  CB.checkFollow = (function () {
+    var card = null, timer = null, turn = 0, ended = null, put = {};   // put: checks whose card the person put away
+    function here() { var m = /^#\/p\/([^/?]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : ''; }
+    function key(job) { return job.project + ' ' + job.at; }
+    function away() {
+      if (CB.demo || !CB.checkJob || !CB.flows || !CB.flows.watch) return null;
+      return CB.checkJob.pending().filter(function (job) { return job.project !== here() && !put[key(job)]; })[0] || null;
+    }
+    function remove() { if (card) card.remove(); card = null; }
+    function nameOf(project) {
+      return CB.history().then(function (r) {
+        var found = (r.projects || []).filter(function (p) { return p.project === project; })[0];
+        return found ? found.label || found.brand || '' : '';
+      }, function () { return ''; });
+    }
+    function words(st) {
+      if (st.error) return { title: 'AI check needs a look', step: 'Open the project to see what happened.', over: true };
+      if (st.stopped || st.nothing) return { title: 'AI check stopped', step: st.nothing ? 'Nothing was saved.' : 'See the results', over: true };
+      if (st.imported) return { title: 'AI check finished', step: 'See the results', over: true };
+      if (st.stopping) return { title: 'AI check', step: 'Stopping: ' + st.done + ' of ' + st.total };
+      return { title: 'AI check', step: st.done >= st.total ? 'Saving the answers' : 'Asking AI tools: ' + st.done + ' of ' + st.total };
+    }
+    function draw(job, st, name) {
+      var w = words(st), dock = document.querySelector('.toast-dock');
+      var title = w.over ? w.title + (name ? ': ' + name : '') : w.title + (name ? ' for ' + name : '');
+      var next = h('div', { class: 'job-card' + (w.over ? ' is-over' : ''), role: 'status' },
+        h('a', { class: 'job-card-go', href: '#/p/' + encodeURIComponent(job.project) + '/home' }, h('b', { text: title }), h('span', { text: w.step })),
+        h('button', { type: 'button', class: 'job-card-x', 'aria-label': 'Hide this note', onclick: function () { put[key(job)] = true; ended = null; remove(); look(); } }, CB.icon('x', 'ic')));
+      remove();
+      if (dock) card = dock.appendChild(next);
+      return w.over;
+    }
+    function look() {
+      var mine = ++turn;
+      clearTimeout(timer);
+      if (ended && (ended.project === here() || put[key(ended)])) ended = null;
+      var job = away();
+      if (!job) { if (!ended) remove(); return Promise.resolve(); }
+      return Promise.all([CB.flows.watch(job.project), nameOf(job.project)]).then(function (got) {
+        if (mine !== turn) return;
+        var st = got[0];
+        if (!st || st.gone) { remove(); return; }   // it ended somewhere else: the project shows its results
+        if (draw(job, st, got[1])) ended = job; else timer = setTimeout(look, FOLLOW_MS);
+      }, function (error) {
+        if (mine !== turn) return;
+        if (error && error.message === 'signed out') { remove(); return; }
+        timer = setTimeout(look, FOLLOW_MS);   // no answer this time: what the card says stays, and it asks again
+      });
+    }
+    // After a sign-out nothing of the account stays on the page.
+    function stop() { turn++; clearTimeout(timer); ended = null; remove(); }
+    return { look: look, stop: stop };
+  })();
+})();

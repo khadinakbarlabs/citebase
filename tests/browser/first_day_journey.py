@@ -153,13 +153,15 @@ def sign_in(page, base):
 def new_project(page, base):
     main = page.locator("#main")
     expect(main.get_by_role("textbox")).to_have_count(1)  # one card, one field, one button
+    expect(main.get_by_role("checkbox")).to_have_count(0)
+    expect(main.locator(".su-ai")).to_have_count(1)  # the line about AI, shown or taken away by a service that cannot
     expect(main.get_by_role("button", name="+ New project")).to_have_count(0)
     easy_to_use(main, "Audit my website")
     if SHOTS:
         page.screenshot(path=str(Path(SHOTS) / f"first-website-{page.viewport_size['width']}.png"))
     dialog = first_website(page, SITE)
-    easy_to_use(dialog, "Save project")
-    button(dialog, "Save project").click()
+    easy_to_use(dialog, "Save only")
+    button(dialog, "Save only").click()
     expect(page).to_have_url(f"{base}/app/#/p/{SLUG}/home")
     expect(page.get_by_role("heading", name=NAME, exact=True)).to_be_visible()
 

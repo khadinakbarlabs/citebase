@@ -7,6 +7,46 @@ import re
 from playwright.sync_api import expect
 
 from public_ui_journey import fits_viewport
+from setup_journey import PHONE, ROWS, row_button, section, small_taps
+
+# A report with its rows closed is at most one and a half phone screens tall: 1.5 x 812.
+CLOSED_REPORT_MAX = 1220
+
+
+# Each "Fix first" / "Fix soon" tag of the three top fixes: how many lines it takes, whether it stands under its title,
+# and how far its right end is from the right edge of the rows below.
+TAGS = """root => [...root.querySelectorAll('.su-top-what')].map(line => {
+  const tag = line.querySelector('.su-when'), box = tag.getBoundingClientRect(), title = line.querySelector('b').getBoundingClientRect();
+  return {oneLine: box.height < 1.5 * parseFloat(getComputedStyle(tag).lineHeight), under: box.top >= title.bottom - 1,
+    fromEdge: Math.round(root.querySelector('.su-row').getBoundingClientRect().right - box.right)};
+})"""
+
+
+def check_tags(dialog, phone):
+    """A tag never breaks inside itself. On a phone it has its own line under the title; on a wide screen it ends at the
+    right edge of the rows."""
+    tags = dialog.locator(".su-report").evaluate(TAGS)
+    assert len(tags) == 3 and all(t["oneLine"] for t in tags), tags
+    assert all(t["under"] for t in tags) if phone else all(abs(t["fromEdge"]) <= 1 and not t["under"] for t in tags), tags
+
+
+def check_closed_report(page, dialog):
+    """The practice bakery on a phone: the verdict, five closed rows, and no more than a screen and a half to scroll."""
+    page.set_viewport_size(PHONE)
+    for title in ROWS:
+        expect(row_button(dialog, title)).to_have_attribute("aria-expanded", "false")
+    expect(dialog.locator(".su-stand")).to_have_text("Citebase read 12 pages and found 2 things to fix first and 4 to fix soon.")
+    expect(dialog.get_by_role("region", name="Fix these first").get_by_role("listitem")).to_have_count(3)
+    tall = dialog.locator(".su-scroll").evaluate("el => el.scrollHeight")
+    assert tall <= CLOSED_REPORT_MAX, f"The closed report is {tall}px tall on a phone, the limit is {CLOSED_REPORT_MAX}px"
+    assert not small_taps(dialog), small_taps(dialog)
+    host = dialog.locator("a.su-host").bounding_box()
+    assert host["height"] >= 43.5 and host["width"] >= 43.5, host  # the address under the name, without the area around it
+    for width in (375, 320):
+        page.set_viewport_size({"width": width, "height": PHONE["height"]})
+        check_tags(dialog, True)
+    print(f"NOTE the closed practice report is {tall}px tall on a {PHONE['width']}x{PHONE['height']} phone (limit {CLOSED_REPORT_MAX}px)")
+    page.set_viewport_size({"width": 375, "height": 860})
 
 
 def check_signin(page, base):
@@ -49,13 +89,23 @@ def check_demo_setup(page, base):
         expect(dialog.get_by_role("heading", name="Reading maplelane.example")).to_be_visible()
         expect(dialog.get_by_role("heading", name="What you sell")).to_be_visible(timeout=8000)
         fits_viewport(page)
-        expect(dialog.get_by_role("listitem").filter(has_text="Sourdough loaf")).to_contain_text("\u00a34.20")
-        expect(dialog).to_contain_text("72/100")
+        # The verdict first: the score, where things stand and what to fix. The rest waits in closed rows.
+        expect(dialog.locator(".su-big")).to_have_text("72/100")
         expect(dialog.get_by_text("How to fix it:").first).to_be_visible()
-        rival = dialog.get_by_role("checkbox", name=re.compile("^Crumb and Co"))
+        if width == 375:
+            check_closed_report(page, dialog)
+        else:
+            check_tags(dialog, False)
+        expect(section(dialog, "What you sell").get_by_role("listitem").filter(has_text="Sourdough loaf")).to_contain_text("\u00a34.20")
+        rival = section(dialog, "Competitors").get_by_role("checkbox", name=re.compile("^Crumb and Co"))
         expect(rival).not_to_be_checked()
         rival.check()
-        expect(dialog.get_by_role("checkbox", name="How do I choose a wedding cake maker?")).to_be_checked()
+        expect(row_button(dialog, "Competitors")).to_have_text(re.compile("1 of 2 ticked"))
+        expect(section(dialog, "Buying questions").get_by_role("checkbox", name="How do I choose a wedding cake maker?")).to_be_checked()
+        section(dialog, "All fixes")
+        section(dialog, "Your business")
+        if width == 375:
+            assert not small_taps(dialog), small_taps(dialog)  # every row is open now
         # Facts are corrected in place; Esc throws no words away and never closes the window; Cancel leaves the small form.
         dialog.get_by_role("button", name="Edit name").click()
         name = dialog.get_by_role("textbox", name="Name", exact=True)
@@ -81,7 +131,7 @@ def check_demo_setup(page, base):
             expect(dialog.get_by_label("Add a question")).to_have_value("Who bakes rye bread?")
         dialog.get_by_label("Add a question").fill("")
         # Two ways to finish, both at the bottom of the screen.
-        both, only = dialog.get_by_role("button", name="Save and set up the AI check"), dialog.get_by_role("button", name="Save project")
+        both, only = dialog.get_by_role("button", name="Save and set up the AI check"), dialog.get_by_role("button", name="Save only")
         for button in (both, only):
             place = button.bounding_box()
             assert place["y"] + place["height"] <= 860 and (width > 640 or round(place["height"]) >= 44), place

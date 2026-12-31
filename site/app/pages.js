@@ -110,7 +110,7 @@
     main.appendChild(h('div', { class: 'head' }, h('div', {}, h('h1', { title: lede, 'aria-describedby': 'act-lede', text: 'Activity' }), h('p', { id: 'act-lede', hidden: true, text: lede }))));
     var body = h('div', {});
     main.appendChild(body);
-    CB.retry.load(body, { what: 'your checks', shape: 'list', ask: function () { return P.citebaseRuns(200); }, draw: function (runs) {
+    CB.retry.load(body, { what: 'your checks', shape: 'activity-body', ask: function () { return P.citebaseRuns(200); }, draw: function (runs) {
       if (!runs.length) { body.appendChild(CB.journey.emptyState({ compact: true, icon: 'clock', title: 'No checks yet',
         actions: [{ label: 'Open a project', run: function () { location.hash = '#/'; } }] })); return; }
       var running = runs.filter(function (r) { return /RUNNING|READY/.test(r.status); }).length;

@@ -133,7 +133,8 @@
 
   /* ---------- a part of a page ---------- */
   // o.what: what is read, as in "Could not load your keywords". o.ask(again) gives the promise of the read. o.draw(answer)
-  // fills the host itself. o.current(): whether the page is still the same one. o.look: what stands there while it loads.
+  // fills the host itself. o.current(): whether the page is still the same one. o.look: what stands there while it loads
+  // (o.shape: which grey blocks, when o.look is not given; see CB.bones).
   // o.question(): what is asked for, for a part with a choice such as a date or a filter.
   // Gives refresh(): reads again and keeps what is on the page until the answer is there. Something was saved or chosen, so
   // answers to what was asked before that do not count any more.
@@ -142,11 +143,13 @@
     function left() { seen = seen || host.isConnected; return (o.current && !o.current()) || (seen && !host.isConnected); }
     function quiet() { slow.stop(); }
     function show(node) { CB.clear(host).appendChild(node); }
+    // Grey blocks where the part will stand; the sentence is for screen readers. o.quiet: a part that mostly has
+    // nothing to show. It gets one slim line and no word about being slow.
     function placeholder() {
-      if (o.quiet) { CB.clear(host); return; }
       var box = o.look ? o.look() : h('div', { class: 'loading2 part', role: 'status' },
-        h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: 'Loading ' + o.what })), CB.bones(o.shape || 'part'));
-      show(box); slow = slowly(box, again);
+        CB.partWait('Loading ' + o.what, o.quiet ? 'line' : o.shape || 'part'));
+      show(box);
+      if (!o.quiet) slow = slowly(box, again);
     }
     function begin(isAgain, bySave) {
       if (bySave) { since = turn + 1; waiting = 0; }

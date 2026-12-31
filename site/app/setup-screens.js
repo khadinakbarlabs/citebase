@@ -8,14 +8,36 @@
 
   function main(label, run) { return h('button', { type: 'button', class: 'btn big', text: label, onclick: run }); }
   function plain(label, run) { return h('button', { type: 'button', class: 'btn ghost big', text: label, onclick: run }); }
+  // The second way beside the one main button: words, not a second button.
+  function quiet(label, run) { return h('button', { type: 'button', class: 'btn link', text: label, onclick: run }); }
   function unfinished(draft) { return !!draft && (!!draft.audit || Object.keys(draft.edits).length > 0); }
   function question(host, text, buttons) {
     CB.clear(host).appendChild(h('div', { class: 'su-notice' }, h('p', { text: text }), h('div', { class: 'su-notice-go' }, buttons)));
   }
 
+  /* ---------- the one choice before a read: AI reads along, unless it is turned off here ---------- */
+  // One line of words with a text button, in place of a tick box. on: how it starts. can: a promise, true when this
+  // service offers the AI reading. Until it says no the line stands, as a press must not wait for that answer.
+  // choice(): true or false, or null when the line is not there: then nothing was chosen and nothing is promised.
+  function aiChoice(on, can) {
+    var is = !!on, words = h('span', { role: 'status' }), button = h('button', { type: 'button', class: 'bz-link' });
+    var root = h('p', { class: 'su-ai' }, words, ' ', button);
+    // The words on the button change, so its name says the whole state: no second mark for the same thing.
+    function draw() {
+      words.textContent = is ? 'Citebase uses AI to read what you sell.' : 'AI reading is off for this website.';
+      button.textContent = is ? 'Turn off' : 'Turn on';
+      button.setAttribute('aria-label', is ? 'Turn off AI reading' : 'Turn on AI reading');
+    }
+    button.addEventListener('click', function () { is = !is; draw(); });
+    root.hidden = !!CB.demo; draw();
+    can.then(function (yes) { root.hidden = !yes; }, function () { root.hidden = true; });
+    return { el: root, choice: function () { return root.hidden ? null : is; }, set: function (next) { is = !!next; draw(); },
+      lock: function (locked) { button.disabled = locked; } };
+  }
+
   /* ---------- one address, one button ---------- */
   // Before a website is read: is it saved already, and would this replace a setup that is not finished?
-  // ai: the AI tick box. Every button here asks it anew, as the tick may have changed since the button before.
+  // ai: the choice about AI. Every button here asks it anew, as it may have changed since the button before.
   async function decide(url, host, ai, ctx) {
     var projects = await ctx.projects(), older = await CB.setupDraft.read();
     if (!ctx.active()) return;
@@ -33,23 +55,24 @@
     var older = await CB.setupDraft.read();
     if (!ctx.active() || !older) return;
     if (!unfinished(older)) {
-      if (!typed && !input.value) { input.value = S.shownHost(older.address); if (older.ai === false) ai.untick(); }
+      if (!typed && !input.value) { input.value = S.shownHost(older.address); if (older.ai === false) ai.set(false); }
       return;
     }
     host.appendChild(strip(older, function () { ctx.resume(older); }, function () { CB.setupDraft.drop(); CB.clear(host); input.focus(); }));
   }
-  // ctx: {practice, withAi (how the AI tick box starts), active(), projects() -> the saved ones or null,
-  // read(url, draft or null, the AI tick or null, projects), resume(draft), openSaved(project)}.
+  // ctx: {practice, withAi (how the choice about AI starts), active(), projects() -> the saved ones or null,
+  // read(url, draft or null, the choice about AI or null, projects), resume(draft), openSaved(project)}.
   function address(typed, ctx) {
     var input = h('input', { type: 'text', inputmode: 'url', id: 'su-address', autocapitalize: 'none', spellcheck: 'false', autocomplete: 'url', placeholder: 'yourbrand.com', readonly: ctx.practice,
       'aria-describedby': 'su-address-note su-address-err' });
     input.value = ctx.practice ? S.hostOf(CB.setupSample.address) : typed || '';
     var err = h('p', { class: 'bz-err', id: 'su-address-err', role: 'alert' }), ask = h('div', { class: 'su-ask', 'aria-live': 'polite' }), earlier = h('div', {}), wait = ctx.practice ? null : CB.waitNote();
-    var go = h('button', { type: 'submit', class: 'btn big', text: 'Audit my website' }), ai = CB.aiReading.box(ctx.withAi);
+    var go = h('button', { type: 'submit', class: 'btn big', text: 'Audit my website' });
+    // The line about AI stands under the button, also on a phone. Practice reads nothing, so it has none.
+    var ai = aiChoice(ctx.withAi, ctx.practice ? Promise.resolve(false) : CB.aiReading.ready(true));
     var note = h('p', { class: 'su-small', id: 'su-address-note', text: ctx.practice ? 'Practice with a made-up bakery. Nothing is read or saved.' : 'Reads up to ' + S.FULL_PAGES + ' public pages.' });
-    // The tick box stands before the button, also on a phone: it is read before the button is pressed.
     var form = h('form', { class: 'su-start', novalidate: true }, h('h2', { text: 'Add your website' }), earlier,
-      h('label', { class: 'su-k', for: 'su-address', text: 'Website address' }), h('div', { class: 'su-address' }, input, err, ai.el, go), wait, ask, note,
+      h('label', { class: 'su-k', for: 'su-address', text: 'Website address' }), h('div', { class: 'su-address' }, input, err, go, ai.el), wait, ask, note,
       h('div', { class: 'su-get' }, h('h3', { text: 'What you get' }), h('ul', {}, GET.map(function (t) { return h('li', { text: t }); }))));
     input.addEventListener('input', function () { err.textContent = ''; CB.clear(ask); });
     function busy(on) { go.disabled = on; go.textContent = on ? 'Checking…' : 'Audit my website'; ai.lock(on); }
@@ -134,5 +157,5 @@
       h('div', { class: 'su-notice-go' }, plain('Discard', discard), plain('Continue', resume)));
   }
 
-  CB.setupScreens = { address: address, unread: unread, practised: practised, strip: strip, trouble: trouble, isLost: isLost, unfinished: unfinished, main: main, plain: plain, reasonOf: reasonOf };
+  CB.setupScreens = { address: address, unread: unread, practised: practised, strip: strip, trouble: trouble, isLost: isLost, unfinished: unfinished, main: main, plain: plain, quiet: quiet, aiChoice: aiChoice, reasonOf: reasonOf };
 })();

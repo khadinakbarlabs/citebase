@@ -77,7 +77,7 @@
         answer.truncated ? h('p', { class: 'note', text: 'Only part of this answer was available.' }) : null, list, slot);
     }
     function load(offset) {
-      CB.clear(body).appendChild(h('p', { class: 'muted', text: 'Reading saved answers…' }));
+      CB.clear(body).appendChild(CB.partWait('Reading saved answers…'));
       CB.tool('get_history', { project: project, answer_review: { snapshot: snapshot, offset: offset } }).then(function (r) {
         var review = r.answer_review;
         CB.clear(body).appendChild(h('p', { class: 'note', text: CB.demo ? review.note : 'Choose a sentence AI said, mark whether it is true, and name the page that shows it.' }));

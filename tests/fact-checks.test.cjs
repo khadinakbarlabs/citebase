@@ -22,7 +22,7 @@ function open(over = {}) {
     tool: async (tool, args) => { calls.push(plain({tool, args})); if (tool === 'get_history') return {answer_review: plain(review)}; if (over.save) return over.save(args); return {fact_checks_saved: 1}; }};
   CB.flows = {dialog: (...a) => { const d = dom.standInWindow(...a); windows.push(d); return d; }, sampleOnly: () => !!over.demo, errorIn: (host, e) => { host.textContent = e.message; }};
   const context = {window: {CB}, URL};
-  for (const file of ['site/app/parts.js', 'site/app/fact-checks.js']) vm.runInNewContext(read(file), context);
+  for (const file of ['site/app/loading.js', 'site/app/parts.js', 'site/app/fact-checks.js']) vm.runInNewContext(read(file), context);
   CB.flows.factChecks('acme-payroll', 'r1', () => { told.done++; });
   const win = windows[0], find = test => all(win.body).find(test);
   return {CB, calls, win, told, leave: () => { session = 2; }, text: () => win.body.textContent, button: label => find(n => n.tag === 'button' && n.textContent === label),
