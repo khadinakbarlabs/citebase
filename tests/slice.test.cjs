@@ -195,6 +195,21 @@ test('every control has a name, and Topic shows only when there is something to 
   assert.equal(byLabel(S.row(single, 'acme', () => {}).node, 'Topic'), undefined);
 });
 
+test('on a phone one button opens the topic and the AI tools, and says how many are on', async () => {
+  const {S} = open(), row = S.row(project(), 'acme', () => {}).node, button = all(row).find(n => n.attrs['aria-controls']);
+  assert.equal(button.textContent, 'Filters');
+  assert.equal(button.attrs['aria-expanded'], 'false');
+  const box = all(row).find(n => n.attrs.id === button.attrs['aria-controls']);
+  assert.ok(byLabel(box, 'Topic') && byLabel(box, 'AI tools'), 'it names the box it opens');
+  assert.equal(byLabel(box, 'Dates'), undefined, 'the dates stay in sight');
+  await pick(row, 'Topic', 'HR'); await chip(row, 'gemini');
+  assert.equal(button.textContent, 'Filters (2)');
+  await button.fire('click');
+  assert.equal(button.attrs['aria-expanded'], 'true');
+  await button.fire('click');
+  assert.equal(button.attrs['aria-expanded'], 'false');
+});
+
 test('several AI tools can be on, and the last one off means all', async () => {
   const {S} = open(), row = S.row(project(), 'acme', () => {});
   await chip(row.node, 'gemini'); await chip(row.node, 'chatgpt');

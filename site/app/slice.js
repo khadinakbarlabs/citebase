@@ -81,6 +81,7 @@
     catch (error) { if (error.name !== 'SecurityError') throw error; } // Safari refuses many in a short time; the next choice writes it whole
   }
 
+  var made = 0;   // keeps the ids of two rows apart
   var kept = { slug: null, session: null, state: fresh() };
   function keep(slug, state) { kept = { slug: slug, session: CB.sessionId ? CB.sessionId() : null, state: state }; }
   // A choice in the address counts, whole. Without one the choice made earlier in this project stays.
@@ -195,13 +196,22 @@
     }) : [];
     if (!names.length) chips.appendChild(h('span', { class: 'note', text: 'These AI checks have no saved rates per AI tool.' }));
     var status = h('p', { class: 'p-note slice-status', role: 'status' });
+    // On a phone the topic and the AI tools wait behind one button, so the score stays near the top (page-slice.css).
+    var more = h('div', { class: 'slice-more', id: 'slice-more-' + (++made) }, subjects.length > 1 ? field('Topic', topic) : null, chips);
+    var toggle = h('button', { type: 'button', class: 'btn ghost small slice-toggle', 'aria-expanded': 'false', 'aria-controls': 'slice-more-' + made, onclick: function () {
+      var open = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open)); node.classList.toggle('is-open', open);
+    } });
     var node = h('div', { class: 'slice', role: 'group', 'aria-label': 'Filters' },
-      h('div', { class: 'slice-fields' }, field('Dates', dates), ends, subjects.length > 1 ? field('Topic', topic) : null, chips), status);
+      h('div', { class: 'slice-fields' }, field('Dates', dates), toggle, ends, more), status);
 
     function isOn(key) { return key ? list(state.engines).indexOf(key) >= 0 : !state.engines; }
     function sync() {
       dates.value = state.dates; topic.value = state.topic;
       ends.forEach(function (el) { el.hidden = state.dates !== 'custom'; });
+      // How many are on is told on the button, because on a phone they are out of sight.
+      var on = (state.topic ? 1 : 0) + list(state.engines).length;
+      toggle.textContent = on ? 'Filters (' + on + ')' : 'Filters';
       buttons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(isOn(i ? names[i - 1] : ''))); });
     }
     function set(next) {

@@ -248,6 +248,39 @@ def keyboard_and_words(page, base):
     page.keyboard.press("Escape")
 
 
+def slim_line(page, section, width):
+    """On a phone the topic and the AI tools wait behind one button; on a wider screen there is no such button."""
+    row, says = filters(page), f"{section} at {width}px"
+    button, topic = row.locator(".slice-toggle"), row.get_by_label("Topic", exact=True)
+    if width > 480:
+        expect(button).to_be_hidden()
+        expect(topic).to_be_visible()
+        return
+    expect(button).to_have_text("Filters (3)")
+    expect(topic).to_be_hidden()
+    tops = row.evaluate("row => ['.slice-field select', '.slice-toggle'].map(s => Math.round(row.querySelector(s).getBoundingClientRect().top))")
+    assert tops[0] == tops[1], f"{says}: the dates and the button are not on one line {tops}"
+    button.click()
+    expect(topic).to_be_visible()
+    settled(page)
+    assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0, f"{says}: wider than the screen with the filters open"
+    small = row.evaluate("row => [...row.querySelectorAll('select, input, button')].filter(e => e.offsetWidth && e.getBoundingClientRect().height < 44).length")
+    assert not small, f"{says}: {small} controls are lower than 44px with the filters open"
+    button.click()
+    expect(topic).to_be_hidden()
+
+
+def near_the_top(page, base):
+    """The score is what a person came for: on a phone it starts in the upper half of the screen."""
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto("about:blank")
+    page.goto(f"{base}/app/?demo=1#/p/acme-payroll/answers?dates=90&tool=chatgpt")
+    settled(page)
+    top = page.evaluate("document.querySelector('.c4-big').getBoundingClientRect().top + scrollY")
+    assert top <= 406, f"the score starts {top:.0f}px down on a phone"
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+
 def every_width(page, base):
     folder = os.environ.get("CITEBASE_SCREENSHOTS")
     for section in ("answers", "answers/questions", "answers/competitors"):
@@ -264,6 +297,7 @@ def every_width(page, base):
                 if width <= 768:
                     small = filters(page).evaluate("row => [...row.querySelectorAll('select, input, button')].filter(e => e.offsetWidth && e.getBoundingClientRect().height < 44).length")
                     assert not small, f"{section} at {width}px: {small} controls are lower than 44px"
+                slim_line(page, section, width)
                 if folder:
                     page.screenshot(path=f"{folder}/slicer-{section.replace('/', '-')}-{scheme}-{width}.png", full_page=True)
     page.emulate_media(color_scheme="light")
@@ -285,6 +319,7 @@ def main():
                 address_and_back(page, base, name, sample)
             keyboard_and_words(page, base)
             every_width(page, base)
+            near_the_top(page, base)
         server.shutdown()
     assert not errors, errors
     print(f"PASS slicer: {done} filter mixes on 3 pages of 2 projects show the numbers of their own rows")
