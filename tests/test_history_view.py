@@ -76,8 +76,23 @@ class ViewTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_range_keeps_both_its_ends(self):
         seen = await self.ask(first="two", last="three")
         self.assertEqual([s["snapshot"] for s in seen["snapshots"]], ["two", "three"])
-        self.assertIsNone(seen["snapshots"][0]["since_last"])  # nothing before it is in view
+        self.assertEqual([t["round"] for t in seen["rivals"]["trend"]], ["two", "three"])
         self.assertEqual(seen["view"]["checks"], 2)
+
+    async def test_dates_with_one_check_still_know_the_check_before_it(self):
+        whole, seen = await history.history("shop"), await self.ask(first="three", last="three")
+        self.assertEqual(seen["questions"], whole["questions"])  # not every question is "new"
+        self.assertEqual(seen["questions"][0]["before"]["answers"], 2)
+        self.assertEqual(seen["rivals"]["previous_round"], "two")
+        self.assertEqual(([s["snapshot"] for s in seen["snapshots"]], seen["view"]["since_first"]), (["three"], None))
+
+    async def test_a_check_without_the_topic_is_passed_over_and_the_other_one_is_named(self):
+        await self.add("four", {"chatgpt": (2,)}, questions=(2,))
+        await self.add("five", {"chatgpt": ()})
+        meta = await self.be.get(storage.key("shop", "meta"))
+        await self.be.set(storage.key("shop", "meta"), {**meta, "snapshots": {**meta["snapshots"], "four": "2026-12-10"}})
+        seen = await self.ask(topic="Payroll")
+        self.assertEqual((seen["snapshots"][-1]["since_last"]["previous"], seen["rivals"]["previous_round"]), ("three", "three"))
 
     async def test_checks_are_not_blended(self):
         whole, seen = await history.history("shop"), await self.ask(first="one", last="three")

@@ -208,11 +208,12 @@
     function rivalsCard(d) {
       var rv = d.rivals;
       if (!rv || !rv.brands || rv.brands.length < 2) return empty('You vs rivals', rv ? rv.note : 'Shown after the first AI check. Add competitors to the project so the checks look for them.');
+      var since = CB.slice ? CB.slice.sinceWords(d, rv.previous_round) : 'the check before';
       var chart = CB.barChart({ aria: 'Share of buying answers that name each brand', width: 820, labelWidth: 200, fmt: pct, max: 1,
         items: rv.brands.map(function (b) {
           return { label: b.you ? b.name + ' (you)' : b.name, value: b.share, cls: b.you ? '' : 'dim',
-            tip: [b.answers + ' of ' + rv.answers + ' buying answers name ' + (b.you ? 'you' : b.name)].concat(b.before != null ? ['Check before: ' + pct(b.before) + (b.now != null && pct(b.now) !== pct(b.share) ? ', now ' + pct(b.now) + ' on the same AI tools' : '')] : []) }; }) });
-      var board = CB.answersPage.rivalsBoard(rv) || CB.proof.leaderboard(rv, pct, arrow);
+            tip: [b.answers + ' of ' + rv.answers + ' buying answers name ' + (b.you ? 'you' : b.name)].concat(b.before != null ? [since.charAt(0).toUpperCase() + since.slice(1) + ': ' + pct(b.before) + (b.now != null && pct(b.now) !== pct(b.share) ? ', now ' + pct(b.now) + ' on the same AI tools' : '')] : []) }; }) });
+      var board = CB.answersPage.rivalsBoard(rv, since) || CB.proof.leaderboard(rv, pct, arrow);
       var t = tableToggle(board, chart, ['List', 'Bar chart']);
       var s = rv.sentiment || {}, total = ['positive', 'neutral', 'mixed', 'negative'].reduce(function (n, k) { return n + (s[k] || 0); }, 0);
       var mood = total ? h('div', { class: 'mood' }, h('span', { class: 'k', text: 'Tone' }),
@@ -355,7 +356,7 @@
         var wonBar = none ? null : stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: neverN, label: 'never recommended' }], 'q-stack');
         if (wonBar) wonStat.appendChild(wonBar);
         // Named like the number cards on Home, so the count of tracked questions can be found by what it is.
-        var all = (d.questions || []).length, askedStat = stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || all : trackedCount));
+        var all = (d.questions || []).length, askedStat = stat('Questions', !S.isDefault(row.state()) ? count(qs.length) : String(trackedCount == null ? (!CB.demo && d.panel_prompts) || all : trackedCount));
         askedStat.setAttribute('data-tile', 'questions');
         CB.clear(statsBox);
         [askedStat, wonStat, stat('New wins', count(none ? 0 : qs.filter(groups.gained[1]).length)),

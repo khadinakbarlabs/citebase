@@ -71,6 +71,10 @@ def walk(page, base, call, ops):
         fits_viewport(page)
         shot("3-home-after")
         page.goto(base + "/app/#/p/desk/answers")
+        # One row per question: opening it shows the answer of each AI tool.
+        question = page.locator(".ag-row").filter(has_text=re.compile("recommends you in 1 of"))
+        expect(question).to_have_count(1)
+        question.click()
         row = page.get_by_role("button", name=re.compile("recommends you: "))
         expect(row).to_contain_text("Recommended")
         shot("4-answers")

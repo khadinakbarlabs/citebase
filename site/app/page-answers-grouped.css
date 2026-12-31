@@ -2,8 +2,9 @@
    the earlier answers list and of parts.css. */
 .ag-row, .ag-answer { min-height: 48px; }
 .ag-row[aria-expanded="true"] .ag-q { display: block; overflow: visible; }
-.ag-marks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ag-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 4px 16px; }
 .ag-mark { display: inline-flex; align-items: center; gap: 8px; }
+.ag .c4-pill { margin: 0; } /* .ok of app.css pushes the green ones down */
 /* The answers of one question sit a step in, so they read as its own. */
 .ag-panel { margin-left: 16px; }
 .ag-words, .ag-name { overflow-wrap: anywhere; }

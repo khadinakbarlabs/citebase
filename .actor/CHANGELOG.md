@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.24
+- `get_history` takes `view`: a first and last round, one topic, some AI tools. The tables are those of the last round in view, counted as always. Rounds are never blended into a new number. `since_first` says what moved from the first round in view to the last, and `matched` is false when the last round has no answers for the filter.
+- Dashboard: one filter row above AI answers, Questions and Competitors, with dates, topic and AI tool. The choice goes along between the pages and stands in the address, so a copied link opens the same view.
+- Dashboard: Latest answers shows one row per question with a mark for each AI tool. A row opens to the answer of each tool.
+- Dashboard: a change names its check when that is not the one just before.
+
 ## 0.5.23
 - `project_focus` says why. A next step comes with its proof from saved results: the question you lose, the rival that is named most, the page the AI tool quoted and the draft that is ready.
 - One list of work, one count. A job is in the list once, and `open_todos` of a project counts every saved to-do, also those made on the dashboard.

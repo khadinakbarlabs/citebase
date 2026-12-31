@@ -132,9 +132,15 @@
     mine.promise = Promise.resolve(CB.tool('get_history', { project: slug, view: view })).then(function (r) {
       // An older service does not know `view` and sends the whole project.
       if (!r || !r.view) { older.add(d); mine.data = d; return d; }
-      mine.data = Object.assign({}, d, FIELDS.reduce(function (out, k) { out[k] = r[k]; return out; }, {}));
+      // checks: every check of the project, to name one that is not in view.
+      mine.data = Object.assign({}, d, { checks: d.snapshots }, FIELDS.reduce(function (out, k) { out[k] = r[k]; return out; }, {}));
       return mine.data;
-    }).catch(function (error) { if (all.get(key) === mine) all.delete(key); throw error; });
+    }).catch(function (error) {
+      // Or it refuses what it does not know (connector/runner.py). The website can be newer than the service for some minutes.
+      if (/does not take view\b/.test(error.raw || error.message)) { older.add(d); mine.data = d; return d; }
+      if (all.get(key) === mine) all.delete(key);
+      throw error;
+    });
     return mine.promise;
   }
   // The data when it is here already, else null. So a page without a filter is drawn at once, as before.
@@ -152,6 +158,14 @@
     return name.indexOf(CB.short(CB.days.saved(round.saved_on))) === 0 ? 'the AI check saved ' + savedDay(round) : 'AI check ' + name + ', saved ' + savedDay(round);
   }
   function find(d, name) { return list(d.snapshots).filter(function (x) { return x.snapshot === name; })[0] || null; }
+  // What the numbers of a project are compared with. Filtered, the check before can be one that did not ask this topic or AI
+  // tool: then the one that was used is named. d: the data of load().
+  function sinceWords(d, previous) {
+    if (!d || !d.view || !previous) return 'the check before';
+    var all = list(d.checks), at = all.map(function (x) { return x.snapshot; }).indexOf(d.view.last);
+    if (at > 0 && all[at - 1].snapshot === previous) return 'the check before';
+    return previous === 'baseline' ? 'the starting point' : 'AI check ' + CB.roundCalled(all, previous);
+  }
   function describe(d, state) {
     if (isDefault(state)) return '';
     if (older.has(d)) return OLDER;
@@ -278,6 +292,6 @@
   }
 
   CB.slice = { fresh: fresh, tools: tools, topics: topics, parse: parse, format: format, isDefault: isDefault, byDates: byDates, stateOf: stateOf,
-    windowOf: windowOf, nothing: nothing, viewOf: viewOf, load: load, ready: ready, describe: describe, tell: tell, isUnmatched: isUnmatched, isOlder: function (d) { return older.has(d); },
+    sinceWords: sinceWords, windowOf: windowOf, nothing: nothing, viewOf: viewOf, load: load, ready: ready, describe: describe, tell: tell, isUnmatched: isUnmatched, isOlder: function (d) { return older.has(d); },
     noAnswers: noAnswers, row: row, bar: function (d, slug, onChange) { return row(d, slug, onChange).node; }, reader: reader };
 })();

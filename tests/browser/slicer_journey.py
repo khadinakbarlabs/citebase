@@ -118,7 +118,7 @@ def choose(page, dates=None, topic=None, tools=None):
                 if box.input_value() == (value or ""):
                     continue  # a browser takes only so many new addresses in half a minute
                 box.fill(value or "")
-                box.press("Tab")  # leaving the box counts at once
+                box.blur()  # leaving the box counts at once; Tab only goes from the month to the day
     if topic is not None:
         row.get_by_label("Topic", exact=True).select_option(topic)
     if tools is not None and set(tools) != set(pressed):

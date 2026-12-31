@@ -391,8 +391,8 @@
       return { name: b.name, answers: n, share: split ? (answers ? r2(n / answers) : 0) : share, you: b.you };
     }).sort(function (a, b) { return b.share - a.share || (a.you ? -1 : 1); }) };
   }
-  function rivalsAt(project, seen, topic, tools, split) {
-    var p = projects[project], at = seen[seen.length - 1], before = seen.length > 1 ? seen[seen.length - 2] : null;
+  function rivalsAt(project, seen, before, topic, tools, split) {
+    var p = projects[project], at = seen[seen.length - 1];
     function board(i) { return brandsAt(project, i, rowsAt(project, i).filter(function (r) { return hasTopic(r.q, topic); }), tools, split); }
     var now = board(at), was = before == null ? null : board(before), top = now.brands.filter(function (b) { return !b.you; })[0], me = now.brands.filter(function (b) { return b.you; })[0];
     return Object.assign({}, p.rivals, { round: p.snapshots[at].snapshot, answers: now.answers, previous_round: was ? p.snapshots[before].snapshot : null,
@@ -434,9 +434,10 @@
     var tools = p.snapshots[to].engines.filter(function (t) { return !engines || engines.indexOf(t) >= 0; });
     var has = seen.filter(function (i) { return checkOf(project, i, topic); }), checks = has.map(function (i) { return checkOf(project, i, topic); });
     var matched = tools.length > 0 && has[has.length - 1] === to;
-    var before = has.length > 1 ? has[has.length - 2] : null, split = !!(topic || engines);
+    // As in history_view.py: "before" is the check before the last one, also when that is outside the dates.
+    var past = names.map(function (_, i) { return i; }).filter(function (i) { return i < to && checkOf(project, i, topic); }), before = past.length ? past[past.length - 1] : null, split = !!(topic || engines);
     return { snapshots: checks, questions: matched ? questionsAt(project, to, before, topic, tools) : [],
-      rivals: matched ? rivalsAt(project, has, topic, tools, split) : null,
+      rivals: matched ? rivalsAt(project, has, before, topic, tools, split) : null,
       citation_gap: matched ? !split && to === names.length - 1 ? p.citation_gap : gapAt(project, to, topic, tools) : null,
       engine_report: null, fact_check_summary: Object.assign({}, p.fact_check_summary, { snapshot: names[to], answers_with_text: wordsAt(project, to).length }),
       view: { first: names[from], last: names[to], topic: topic, engines: engines, checks: seen.length, matched: matched, since_first: has[has.length - 1] === to ? sinceFirst(checks) : null } };

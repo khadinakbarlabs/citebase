@@ -1,7 +1,8 @@
 """A project seen through a filter: some of its AI checks, one topic, some AI tools.
 
 The numbers of a view are counted by the same functions as those of the whole project, over a smaller copy of it. Checks are
-never blended: the tables are those of the last check in view, and the change runs from the first check to the last.
+never blended: the tables are those of the last check in view, and read as they did when that check was the newest one:
+their "before" is the check before it, also when that one is outside the dates. `since_first` runs from the first check in view.
 Pure functions over a loaded project: no network, no storage."""
 from __future__ import annotations
 
@@ -90,12 +91,17 @@ def counted(data: dict, wanted: dict, labels: list[str], trend, answer_views) ->
     imports this file. The checks keep every AI tool, so a page can still show the tools side by side."""
     seen = between(labels, wanted["first"], wanted["last"])
     last = seen[-1] if seen else None
-    part = cut(data, seen, wanted["topic"])
-    snaps = trend(part)
-    mine = cut(part, seen, None, wanted["engines"]) if wanted["engines"] else part
-    rounds = trend(mine) if wanted["engines"] else snaps
+    past = between(labels, None, last)
+    part = cut(data, past, wanted["topic"])
+    before = trend(part)
+    snaps = [s for s in before if s["snapshot"] in seen]
+    mine = cut(part, past, None, wanted["engines"]) if wanted["engines"] else part
+    rounds = trend(mine) if wanted["engines"] else before
     # A check that did not ask this topic or tool has no numbers for it. An older check must not stand in for it.
     matched = bool(rounds) and rounds[-1]["snapshot"] == last
-    return {"snapshots": snaps, **answer_views(mine, rounds if matched else []),
+    tables = answer_views(mine, rounds if matched else [])
+    if tables["rivals"]:
+        tables["rivals"] = {**tables["rivals"], "trend": [t for t in tables["rivals"]["trend"] if t["round"] in seen]}
+    return {"snapshots": snaps, **tables,
             "view": {**wanted, "first": seen[0] if seen else None, "last": last, "checks": len(seen), "matched": matched,
                      "since_first": since_first(part, snaps, last)}}

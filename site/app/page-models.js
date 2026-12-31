@@ -60,7 +60,7 @@
     if (!last) return null;
     var moved = blank ? null : moveOf(snapshots, sinceFirst), base = { saved_on: last.saved_on || '', snapshot: last.snapshot || '' };
     if (blank) return Object.assign(base, { value: null, pct: null, change: null, low: null, high: null, note: C.unjudgedText(last) });
-    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null, clear: !!(moved && moved.clear),
+    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null, from: moved ? moved.before.snapshot : null, clear: !!(moved && moved.clear),
       low: rate(last.rs_low) ? last.rs_low : null, high: rate(last.rs_high) ? last.rs_high : null,
       note: [moved && moved.text, C.unjudgedText(last), C.silentText(last), C.askedText(last)].filter(Boolean).join(' ') });
   }

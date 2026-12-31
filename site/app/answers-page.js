@@ -157,7 +157,9 @@
     var dated = !!(scope && scope.dated), sinceFirst = dated ? (d.view && d.view.since_first) || null : undefined, top = M.lead(d.snapshots, sinceFirst);
     if (!top) return null;
     // Any check but the newest one is named on the card, so an older number is never read as today's.
-    var older = !!scope && top.snapshot !== scope.latest, first = sinceFirst && top.change != null ? sinceFirst.previous : '';
+    var older = !!scope && top.snapshot !== scope.latest, since = scope && top.change != null ? CB.slice.sinceWords(d, top.from) : 'the check before';
+    // With dates on, the change starts at the first check in view, so that one is always named.
+    if (sinceFirst && top.change != null) since = top.from === 'baseline' ? 'the starting point' : called(top.from);
     function called(name) { return name === 'baseline' ? 'starting point' : 'AI check ' + CB.roundCalled(d.snapshots, name); }
     var check = older ? called(top.snapshot) : top.snapshot === 'baseline' ? 'starting point' : 'latest check';
     var bars = M.toolBars(d.snapshots, sinceFirst), yard = CB.homeQueue && CB.homeQueue.yardstick ? CB.homeQueue.yardstick(d) : null;
@@ -174,15 +176,18 @@
         h('span', { class: 'c4-bar-track', 'aria-hidden': 'true' }, fill),
         h('span', { class: 'c4-bar-val' }, h('b', { text: bar.pct == null ? '–' : bar.pct + '%' }), bar.change == null ? null : change(bar.change, ' pts', null, true))));
     });
+    // The big number is always that of all AI tools. With some of them picked, the tables beside it are not, so it says so.
+    var everyTool = h('span', { text: ' · all AI tools' });
+    everyTool.hidden = !view.engines;
     var card = h('section', { class: 'card c4-hero c4-lead', 'aria-label': 'Recommended by AI' },
       h('div', { class: 'c4-hero-grid' },
         h('div', { class: 'c4-lead-score' },
           h('p', { class: 'c4-k', title: check.charAt(0).toUpperCase() + check.slice(1) + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') },
-            'Recommended by AI', older ? h('span', { text: ' · ' + check }) : null,
+            'Recommended by AI', everyTool, older ? h('span', { text: ' · ' + check }) : null,
             h('span', { class: 'sr-only', text: (older ? '' : ' · ' + check) + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') })),
           h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }),
-            change(top.change, ' pts', dated ? null : 'since the check before', false, top.clear),
-            first ? h('span', { class: 'p-note', text: 'since ' + (first === 'baseline' ? 'the ' : '') + called(first) }) : null),
+            change(top.change, ' pts', since === 'the check before' ? 'since the check before' : null, false, top.clear),
+            since === 'the check before' ? null : h('span', { class: 'p-note', text: 'since ' + since })),
           top.low != null && top.high != null ? [h('p', { class: 'c4-range', text: 'Likely ' + CB.pct(top.low) + ' to ' + CB.pct(top.high) }),
             h('p', { class: 'c4-why', text: 'AI tools answer a little differently each time, so one check gives a range.' })] : null,
           // Named counts answers and recommended counts questions: when the two do not fit on one card, only the score is shown.
@@ -192,20 +197,21 @@
         bars.length ? h('div', { class: 'c4-lead-tools' },
           h('p', { class: 'c4-k' }, 'By AI tool', h('span', { class: 'sr-only', text: ' · choose one to filter this page' })), group) : null));
     return { node: card, sync: function () {
+      everyTool.hidden = !view.engines;
       Array.from(group.children).forEach(function (b) { b.setAttribute('aria-pressed', String(only(b.dataset.engine))); });
     } };
   }
 
   /* You vs rivals: your place as one big number and a table with letter avatars */
   // "2nd of 5" is the big number; a chip says if you moved since the check before. The sentence stays for screen readers.
-  function rankBlock(spot, rv) {
+  function rankBlock(spot, rv, since) {
     var shift = CB.proof && CB.proof.placeShift ? CB.proof.placeShift(rv) : null, chip = null;
     if (shift) {
       var up = shift.delta > 0, down = shift.delta < 0;
       var words = up ? 'up ' + shift.delta + (shift.delta === 1 ? ' place' : ' places') : down ? 'down ' + -shift.delta + (shift.delta === -1 ? ' place' : ' places') : 'same place';
-      chip = h('span', { class: 'c4-rank-chg ' + (up ? 'up' : down ? 'down' : 'flat'), title: words + ' since the check before' },
+      chip = h('span', { class: 'c4-rank-chg ' + (up ? 'up' : down ? 'down' : 'flat'), title: words + ' since ' + since },
         h('span', { 'aria-hidden': 'true', text: up ? '▲ ' + shift.delta : down ? '▼ ' + -shift.delta : 'Same' }),
-        h('span', { class: 'sr-only', text: words + ' since the check before' }));
+        h('span', { class: 'sr-only', text: words + ' since ' + since }));
     }
     var of = ordinalOf(spot);
     return h('p', { class: 'c4-place' }, h('b', { class: 'c4-rank-big', 'aria-hidden': 'true', text: of }), chip,
@@ -213,7 +219,9 @@
   }
   function ordinalOf(spot) { return spot.head.replace(/^You are /, '').replace(/\.$/, ''); }
 
-  function rivalsBoard(rv) {
+  // since: the check the changes start at, in words.
+  function rivalsBoard(rv, since) {
+    since = since || 'the check before';
     var spot = M.place(rv);
     if (!spot) return null;
     var rows = spot.rows.map(function (r) {
@@ -228,9 +236,9 @@
         h('td', { class: 'n' }, r.change == null ? h('span', { class: 'flat', text: '–' }) : change(r.change, ' pts', null, true)));
     });
     return h('div', { class: 'leaderboard c4-board' },
-      rankBlock(spot, rv),
+      rankBlock(spot, rv, since),
       h('div', { class: 'scroll' }, h('table', { class: 'board' },
-        h('thead', {}, h('tr', {}, [['Place'], ['Brand'], ['Named', ' in answers'], ['Answers'], ['Change', ' in named, since last check']].map(function (t, i) {
+        h('thead', {}, h('tr', {}, [['Place'], ['Brand'], ['Named', ' in answers'], ['Answers'], ['Change', ' in named, since ' + since]].map(function (t, i) {
           return h('th', { scope: 'col', class: i >= 3 ? 'n' : null, title: t[1] ? t[0] + t[1] : null }, t[0], t[1] ? h('span', { class: 'sr-only', text: t[1] }) : null);
         }))), h('tbody', {}, rows))));
   }

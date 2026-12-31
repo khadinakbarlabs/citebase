@@ -122,6 +122,22 @@ test('an older service without filters gives the whole project, and the row says
   assert.equal(asked.length, 1, 'it is not asked again');
 });
 
+test('an older service that refuses filters gives the whole project too, and no failed read', async () => {
+  const d = project(), {S, asked} = open(undefined, () => { throw new Error("'get_history' does not take view. It takes: answer_review, project."); });
+  assert.equal(await S.load(d, 'acme', {...S.fresh(), topic: 'HR'}), d);
+  assert.ok(S.isOlder(d));
+  assert.equal(await S.load(d, 'acme', {...S.fresh(), topic: 'Payroll'}), d);
+  assert.equal(asked.length, 1, 'it is not asked again');
+});
+
+test('a change names its check when that is not the one just before', () => {
+  const d = project(), {S} = open(), names = d.snapshots.map(s => s.snapshot), last = names.at(-1);
+  const seen = {...d, checks: d.snapshots, view: {last}};
+  assert.equal(S.sinceWords(d, names[0]), 'the check before', 'without a filter as before');
+  assert.equal(S.sinceWords(seen, names.at(-2)), 'the check before');
+  if (names.length > 2) assert.notEqual(S.sinceWords(seen, names[0]), 'the check before');
+});
+
 /* ---------- the address ---------- */
 test('a choice goes into the address and comes back out of it', () => {
   const {S} = open(), d = project();
