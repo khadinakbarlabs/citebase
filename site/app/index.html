@@ -39,6 +39,7 @@
 <link rel="stylesheet" href="business-card.css">
 <link rel="stylesheet" href="setup-report.css">
 <link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="loading.css">
 <link rel="stylesheet" href="places.css">
 <link rel="stylesheet" href="parts.css">
 <link rel="stylesheet" href="page-home.css">
@@ -72,7 +73,7 @@
 </header>
 <div class="app-main">
 <section id="workspace-guide" class="tour-guide" aria-label="Guided dashboard tour" hidden></section>
-<main id="main" tabindex="-1"><div class="load-lost"><h2>The dashboard did not load</h2><p>Your projects are safe. Reload the page. If this keeps happening, check your connection.</p><a class="btn" href="">Reload</a></div><div class="loading2" role="status"><p class="load-line"><span class="spin" aria-hidden="true"></span><span>Loading your projects</span><span class="load-note"></span></p><noscript><p>Citebase needs JavaScript. Turn it on in your browser, then reload the page.</p></noscript><div class="bones" aria-hidden="true"><i class="bone-title"></i><div class="bone-stats"><i></i><i></i><i></i><i></i></div><div class="bone-rows"><i></i><i></i><i></i><i></i></div></div></div></main>
+<main id="main" tabindex="-1"><div class="load-lost"><h2>The dashboard did not load</h2><p>Your projects are safe. Reload the page. If this keeps happening, check your connection.</p><a class="btn" href="">Reload</a></div><div class="loading2 is-whole" role="status"><div class="load-head"><div class="load-who"><i class="ink ink-badge"></i><div class="load-name"><i class="ink ink-title"></i><i class="ink ink-s"></i></div></div><div class="load-say"><p class="load-line"><span>Loading your projects</span><span class="load-note"></span></p><noscript><p>Citebase needs JavaScript. Turn it on in your browser, then reload the page.</p></noscript></div></div><div class="bones of-projects"><div class="b-card b-directory"><div class="b-tiles"><div class="b-card b-tile"><i class="ink ink-s"></i><i class="ink ink-big"></i></div><div class="b-card b-tile"><i class="ink ink-s"></i><i class="ink ink-big"></i></div><div class="b-card b-tile"><i class="ink ink-s"></i><i class="ink ink-big"></i></div><div class="b-card b-tile"><i class="ink ink-s"></i><i class="ink ink-big"></i></div></div><div class="b-row"><i class="ink ink-field"></i><i class="ink ink-s ink-end"></i></div><div class="b-three"><div class="b-card b-tile"><div class="b-row"><i class="ink ink-badge"></i><i class="ink ink-m"></i></div><i class="ink ink-l"></i><i class="ink ink-m"></i></div><div class="b-card b-tile"><div class="b-row"><i class="ink ink-badge"></i><i class="ink ink-m"></i></div><i class="ink ink-l"></i><i class="ink ink-m"></i></div><div class="b-card b-tile"><div class="b-row"><i class="ink ink-badge"></i><i class="ink ink-m"></i></div><i class="ink ink-l"></i><i class="ink ink-m"></i></div></div></div></div><div class="bones of-project"><div class="load-tabs"><i class="ink ink-xs"></i><i class="ink ink-xs"></i></div><div class="b-row b-bar"><i class="ink ink-s"></i></div><div class="b-card b-lead"><div class="b-number"><i class="ink ink-s"></i><i class="ink ink-big"></i></div><svg class="b-line" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25 C20 25 24 19 42 20 S70 15 84 13 S108 7 120 5"></path></svg><div class="b-stack"><div class="b-row b-meter"><i class="ink ink-dot"></i><i class="ink ink-s"></i><i class="ink ink-track"></i><i class="ink ink-xs ink-end"></i></div><div class="b-row b-meter"><i class="ink ink-dot"></i><i class="ink ink-s"></i><i class="ink ink-track"></i><i class="ink ink-xs ink-end"></i></div><div class="b-row b-meter"><i class="ink ink-dot"></i><i class="ink ink-s"></i><i class="ink ink-track"></i><i class="ink ink-xs ink-end"></i></div><div class="b-row b-meter"><i class="ink ink-dot"></i><i class="ink ink-s"></i><i class="ink ink-track"></i><i class="ink ink-xs ink-end"></i></div></div></div><div class="b-two"><div class="b-card b-score"><div class="b-number"><i class="ink ink-s"></i><i class="ink ink-big"></i></div><svg class="b-line" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25 C20 25 24 19 42 20 S70 15 84 13 S108 7 120 5"></path></svg></div><div class="b-card b-score"><div class="b-number"><i class="ink ink-s"></i><i class="ink ink-big"></i></div><svg class="b-line" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25 C20 25 24 19 42 20 S70 15 84 13 S108 7 120 5"></path></svg></div></div></div></div></main>
 </div>
 <div id="bottombar" class="bottombar-slot"></div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
@@ -87,6 +88,7 @@
 <script src="logos.js"></script>
 <script src="nav-map.js"></script>
 <script src="feedback.js"></script>
+<script src="loading.js"></script>
 <script src="retry.js"></script>
 <script src="customize.js"></script>
 <script src="journey.js"></script>

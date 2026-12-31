@@ -145,7 +145,7 @@
     function placeholder() {
       if (o.quiet) { CB.clear(host); return; }
       var box = o.look ? o.look() : h('div', { class: 'loading2 part', role: 'status' },
-        h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: 'Loading ' + o.what })), CB.bones(o.shape || 'part'));
+        h('p', { class: 'load-line' }, h('span', { text: 'Loading ' + o.what })), CB.bones(o.shape || 'part'));
       show(box); slow = slowly(box, again);
     }
     function begin(isAgain, bySave) {

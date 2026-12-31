@@ -14,7 +14,9 @@
   });
 
   function page() {
+    var waited = !!main.querySelector('.bones');
     CB.untip(); CB.clear(main); mountedProject = null; CB.shell.clearProject();
+    main.classList.toggle('from-load', waited); // what comes after a wait takes the place of its placeholders (loading.css)
     main.removeAttribute('aria-busy'); main.classList.remove('project-page', 'enter'); void main.offsetWidth; main.classList.add('enter');
   }
   function currentRequest() {
@@ -290,7 +292,7 @@
     var current = currentRequest();
     topbar('projects'); document.title = 'Projects · Citebase';
     var read = CB.retry.first(savedProjects);
-    loading('Opening Citebase in your Apify account… the first look can take a few seconds.', '', read.again);
+    loading('Opening your projects…', { section: 'projects', title: CB.demo ? 'Sample projects' : 'Your projects' }, read.again);
     return read.answer.then(function (r) {
       if (!current()) return;
       page();
@@ -335,7 +337,7 @@
     var current = currentRequest();
     topbar('inbox'); document.title = 'Inbox · Citebase';
     var read = CB.retry.first(savedProjects);
-    loading('Opening your projects…', '', read.again);
+    loading('Opening your projects…', { section: 'rows' }, read.again);
     return read.answer.then(function (r) {
       if (!current()) return;
       page(); banner();
@@ -377,7 +379,8 @@
     if (!open) {
       topbar('projects');
       var name = (known[slug] || {}).name;
-      loading(name ? 'Opening ' + name + '…' : 'Opening your project…', 'project', read.again);
+      loading(name ? 'Opening ' + name + '…' : 'Opening your project…', { section: where.section, name: name, site: (known[slug] || {}).site,
+        tabs: where.page.sections.length > 1 ? where.page.sections.length : 0 }, read.again);
       openingProject(slug, where);
     } else {
       main.setAttribute('aria-busy', 'true');
@@ -419,7 +422,7 @@
   function waitingFrame(shell, where, again) {
     var hadFocus = shell.body.contains(document.activeElement), host = sectionFrame(shell, where), tall = heights[shell.slug + '/' + where.section];
     if (tall) shell.body.style.minHeight = tall + 'px';
-    shell.wait = CB.loadingView(host, 'Loading ' + where.label + '…', 'page', again);
+    shell.wait = CB.loadingView(host, 'Loading ' + where.label + '…', where.section, again);
     if (hadFocus) shell.body.focus({ preventScroll: true });
   }
   // The project is open and its results could not be read again. Its menu stays, and so does a page that was there already.
@@ -605,7 +608,7 @@
   function sectionFrame(shell, where) {
     var page = where.page, tab = where.section, title = pageTitle(where);
     if (shell.tab && !shell.wait && !shell.unread) heights[shell.slug + '/' + shell.tab] = shell.body.offsetHeight;
-    if (shell.wait) shell.wait.stop();
+    if (shell.wait) { shell.wait.stop(); main.classList.add('from-load'); }
     shell.wait = null; shell.unread = false; CB.retry.forget(shell.body);
     shell.tab = tab; shell.page = page.key; shell.navigation.show(page.key);
     main.dataset.projectTab = tab;
@@ -807,7 +810,7 @@
     if (section === 'account') mount();
     else {
       var read = CB.retry.first(savedProjects);
-      loading('Loading…', '', read.again);
+      loading('Loading…', { section: 'rows' }, read.again);
       return read.answer.then(function (r) { mount(r.projects || []); }, function (e) { if (current()) failed(e, routeAgain); });
     }
   }
@@ -816,9 +819,9 @@
   var SLOW_CHECK_MS = 4000, BACK_WAIT_MS = 4000;
   function waitingFor(text) {
     page(); document.body.classList.add('shell-ready');
-    var note = h('span', { class: 'load-note' });
-    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.bones()));
-    setTimeout(function () { note.textContent = 'This is taking longer than usual. The page goes on by itself.'; }, SLOW_CHECK_MS);
+    var view = CB.loadingView(main, text, CB.loadingHere());
+    view.stop(); // these waits have their own words
+    setTimeout(function () { view.el.querySelector('.load-note').textContent = 'This is taking longer than usual. The page goes on by itself.'; }, SLOW_CHECK_MS);
   }
   // After a sign-in that ended by itself: back to the page the person was on, once the account is known to be theirs.
   function firstPage() {

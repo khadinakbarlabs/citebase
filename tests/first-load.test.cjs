@@ -257,7 +257,8 @@ test('boot.js is tiny and needs nothing of the dashboard', () => {
 test('the page itself has the words and the grey placeholders, before any script', () => {
   const html = read('index.html'), main = /<main id="main"[^>]*>([\s\S]*?)<\/main>/.exec(html)[1];
   assert.match(main, /Loading your projects/);
-  assert.match(main, /class="bones"/);
+  assert.match(main, /class="bones of-projects"/);
+  assert.match(main, /class="bones of-project"/); // for an address that opens a project (boot.js marks the page)
   assert.ok(html.indexOf('Loading your projects') < html.indexOf('src="config.js"'));
 });
 

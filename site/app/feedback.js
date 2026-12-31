@@ -74,46 +74,8 @@
     setTimeout(function () { btn.classList.remove('is-done'); if (btn.isConnected) btn.textContent = was; }, 1600);
   };
 
-  /* ---------- page loading: shaped like the page that is coming ---------- */
-  // 'part': one card inside a page. 'page': the inside of a project page, below its menu and tabs.
-  var bones = CB.bones = function (shape) {
-    if (shape === 'part') return h('div', { class: 'bones part', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
-    if (shape === 'page') return h('div', { class: 'bones inner', 'aria-hidden': 'true' },
-      h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i')), h('i', { class: 'bone-panel' }), h('div', { class: 'bone-rows' }, h('i'), h('i')));
-    var stats = h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i'));
-    var rows = h('div', { class: 'bone-rows' }, h('i'), h('i'), h('i'), h('i'));
-    if (shape === 'project') return h('div', { class: 'bones project', 'aria-hidden': 'true' },
-      h('i', { class: 'bone-title' }), h('div', { class: 'bone-split' }, h('i', { class: 'bone-nav' }),
-        h('div', {}, stats, h('i', { class: 'bone-panel' }))));
-    return h('div', { class: 'bones', 'aria-hidden': 'true' }, h('i', { class: 'bone-title' }), stats, rows);
-  };
-  // "Apify is still opening your account. Trying again.": a line a screen can hold. It shows itself while requests wait
-  // for that (CB.accountWait in core.js).
+  // Every "Apify is still opening your account" line on the page (CB.waitNote in loading.js) follows the requests.
   function showWait(el, on) { el.classList.toggle('is-on', on); el.textContent = on ? CB.accountWait.text : ''; }
-  CB.waitNote = function () {
-    var el = h('p', { class: 'wait-note', role: 'status' });
-    showWait(el, CB.accountWait.active());
-    return el;
-  };
-  var SLOW_MS = 6000, VERY_SLOW_MS = 16000, STUCK_MS = 30000;
-  // again: asks once more, for the button that shows when no answer came for a long time. The first one may still come.
-  CB.loadingView = function (host, text, shape, again) {
-    var note = h('span', { class: 'load-note' });
-    var box = h('div', { class: 'loading2', role: 'status', 'aria-live': 'polite' },
-      h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.waitNote(),
-      bones(shape));
-    host.appendChild(box);
-    var t1 = setTimeout(function () {
-      if (box.isConnected) note.textContent = 'Still working. Citebase is starting in your Apify account.';
-    }, SLOW_MS);
-    var t2 = setTimeout(function () {
-      if (box.isConnected) note.textContent = 'This is taking longer than usual. Keep this tab open; it continues on its own.';
-    }, VERY_SLOW_MS);
-    var t3 = again ? setTimeout(function () {
-      if (box.isConnected) box.insertBefore(h('div', { class: 'load-slow' }, CB.retry.button(again)), box.lastChild);
-    }, STUCK_MS) : null;
-    return { el: box, stop: function () { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); } };
-  };
 
   /* ---------- errors: say what happened and what to do ---------- */
   // The service words its refusals for AI assistants ("Save them with save_results"). A person using the dashboard
