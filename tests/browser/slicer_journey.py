@@ -188,6 +188,7 @@ def address_and_back(page, base, name, sample):
     tabs = page.get_by_role("navigation", name="AI answers sections")
     for link, page_name in (("Questions", "questions"), ("Competitors", "competitors")):
         tabs.get_by_role("link", name=link).click()
+        expect(page).to_have_title(re.compile(f"^{link}"))  # the page before has the same filters
         expect(filters(page).get_by_label("To", exact=True)).to_have_value(day)
         settled(page)
         compare(page_name, page.evaluate(READ, sample["brand"]), wanted, f"{name}: the choice goes along to {link}")
