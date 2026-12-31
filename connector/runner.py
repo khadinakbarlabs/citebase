@@ -46,7 +46,7 @@ ALLOWED_ARGS = {
     "measure_recommendation_share": {"panel", "runs", "baseline", "current", "experiments", "brand", "project"},
     "save_results": {"project", "runs", "panel", "experiments", "brand", "audit", "replace", "append", "settings",
                      "todo", "server_log", "traffic", "traffic_csv", "ranks", "check_only", "gsc_csv", "file_style", "fact_checks", "create_only"},
-    "get_history": {"project", "answer_review"},
+    "get_history": {"project", "answer_review", "view"},
     "make_report": {"project", "prospect", "show"},
     "import_ai_results": {"project", "items", "dataset_ids", "snapshot", "save", "append", "replace", "panel", "brand",
                           "context"},
@@ -961,7 +961,7 @@ async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
                               flag(args, "check_only"), args.get("gsc_csv"), args.get("fact_checks"), flag(args, "create_only"),
                               args.get("file_style"))
         if tool == "get_history":
-            return await hist.history(args.get("project"), args.get("answer_review"))
+            return await hist.history(args.get("project"), args.get("answer_review"), args.get("view"))
         if tool == "import_ai_results":
             return await import_results(args.get("project", ""), args.get("items") or [], args.get("snapshot", ""),
                                         flag(args, "save"), flag(args, "append"), flag(args, "replace"),

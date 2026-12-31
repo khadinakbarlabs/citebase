@@ -23,6 +23,7 @@ import urllib.parse
 import big_work
 import engine_report
 import fact_checks
+import history_view
 import insights
 import like_for_like
 import open_todos
@@ -1237,11 +1238,14 @@ def answer_views(data: dict, snaps: list[dict]) -> dict:
             "citation_gap": insights.citation_gap(data["runs"], data["panel"], brand, snaps[-1]["snapshot"] if snaps else None)}
 
 
-async def history(project: str | None = None, answer_review: dict | None = None) -> dict:
+async def history(project: str | None = None, answer_review: dict | None = None, view: dict | None = None) -> dict:
     if not str(project or "").strip():
         if answer_review is not None:
             raise ValueError("Send a project name to review its saved answers.")
+        if view is not None:
+            raise ValueError("Send a project name to filter its AI checks.")
         return await overview()
+    wanted = history_view.clean(view) if view is not None else None
     data = await load_project(project)
     be = await stg.get_backend()
     review = None
@@ -1254,6 +1258,10 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     snaps = await shared_reads.trend(data, snapshot_trend)
     rounds = data["meta"]["snapshots"]
     latest_round = sorted(rounds, key=rounds.get)[-1] if rounds else None
+    seen = None
+    if wanted:
+        seen = await big_work.count(data, history_view.counted, data, wanted, [s["snapshot"] for s in snaps], snapshot_trend, answer_views)
+        latest_round = wanted["last"] or latest_round
     try:
         facts = await fact_checks.summary(be, data, latest_round) if latest_round else None
     except Exception:
@@ -1321,9 +1329,9 @@ async def history(project: str | None = None, answer_review: dict | None = None)
     left_out = saved_records.noted(bad)
     if left_out:
         lines += ["", saved_records.left_out_line(left_out)]
-    counted = await big_work.count(data, answer_views, data, snaps)
+    counted = seen or {"snapshots": snaps, **await big_work.count(data, answer_views, data, snaps)}
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
-            "snapshots": snaps, "audits": audits, "latest_audit": latest_audit,
+            "audits": audits, "latest_audit": latest_audit,
             "site_unread": site_unread(meta), "experiments": data["experiments"],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
             "recount_due": rescore.is_due(meta, meta.get("brand")),
@@ -1331,7 +1339,7 @@ async def history(project: str | None = None, answer_review: dict | None = None)
             "ai_traffic": signals["traffic"][-1] if signals["traffic"] else None,
             "search_demand": signals["search"][-1] if signals["search"] else None,
             "ranks": ranks, "backlinks": backlinks, "rival_snapshot": rival_snapshot,
-            **counted,
+            "view": None, **counted,
             "scheduled_alert": alert,
             "answer_review": review,
             "fact_check_summary": facts,
