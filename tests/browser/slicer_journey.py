@@ -258,6 +258,7 @@ def slim_line(page, section, width):
         return
     expect(button).to_have_text("Filters (3)")
     expect(topic).to_be_hidden()
+    page.mouse.move(0, 0)  # a button under the pointer lifts by a pixel
     tops = row.evaluate("row => ['.slice-field select', '.slice-toggle'].map(s => Math.round(row.querySelector(s).getBoundingClientRect().top))")
     assert tops[0] == tops[1], f"{says}: the dates and the button are not on one line {tops}"
     button.click()
