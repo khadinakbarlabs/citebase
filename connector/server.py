@@ -37,6 +37,7 @@ import work_auth
 import runner  # noqa: E402
 import site_address  # noqa: E402
 import tools  # noqa: E402
+import who  # noqa: E402
 
 VERSION = "0.5.24"
 MAX_BODY = 2 * 1024 * 1024
@@ -58,7 +59,9 @@ INSTRUCTIONS = (
     "(on-page, off-page and technical work with guidelines), (4) offer a paid AI recommend check (a first look, "
     "then the full baseline), (5) import and measure, (6) pick one fix, log it, (7) offer a monthly re-check. "
     "Talk in short, plain words. End each answer with one next step. Never spend money or send email without "
-    "the user's clear yes. " + tools.PRICE_RULE + " Paid data uses the Apify connector: quote_cost first, then "
+    "the user's clear yes. When an answer has dashboard_url, end with that link: it opens the same project in the "
+    "user's dashboard. What you save there is marked for the user to check (review); only they confirm it, in the "
+    "dashboard (review_done is theirs, not yours). " + tools.PRICE_RULE + " Paid data uses the Apify connector: quote_cost first, then "
     "call-actor. " + tools.OWN_ACTORS + " " + tools.CAP_PER_RUN + " " + tools.RUN_ONCE + " When runs finish, pass their dataset "
     "ids to import_ai_results (dataset_ids) instead of copying items. Keep progress with a project name via "
     "save_results, get_history and make_report. For drafts, check_ai_content is local and has no Citebase fee. "
@@ -303,7 +306,8 @@ class PlainServer(MCPServer):
 
     async def call_tool(self, name, arguments, context=None):
         try:
-            return await super().call_tool(name, arguments, context)
+            with who.acting(who.assistant(who.client_name(context))):  # what it saves is an assistant's work
+                return await super().call_tool(name, arguments, context)
         except ToolError as err:
             if not isinstance(err.__cause__, ValidationError):
                 raise
@@ -674,7 +678,8 @@ def build_server() -> MCPServer:
     @mcp.custom_route("/run", methods=["POST"])
     async def run(request):
         """Plain JSON endpoint: POST {"tool": "...", "arguments": {...}}. This is what assistants reach through
-        mcp.apify.com, which turns the web-server description into one generic HTTP tool."""
+        mcp.apify.com, which turns the web-server description into one generic HTTP tool. An assistant adds
+        "client": its own name. Only a call that shows it comes from the dashboard counts as the dashboard (who.py)."""
         too_big = JSONResponse({"ok": False, "error": "Request is too large (limit 2 MB). Send less data."}, 413)
         declared = request.headers.get("content-length") or "0"
         if not declared.isdigit() or int(declared) > MAX_BODY:
@@ -694,7 +699,8 @@ def build_server() -> MCPServer:
         started = time.monotonic()
         try:
             async with work_auth.legacy_scope(tool_name, data.get("arguments")):
-                result = await runner.run_tool(tool_name, data.get("arguments"))
+                with who.acting(who.on_run_route(data, request.headers)):
+                    result = await runner.run_tool(tool_name, data.get("arguments"))
         except work_auth.CallerError as err:
             return JSONResponse({"ok": False, "error": str(err)}, 401, headers={"Cache-Control": "no-store"})
         except ValueError as err:

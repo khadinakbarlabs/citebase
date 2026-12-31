@@ -57,6 +57,13 @@
       "resourceType": "requestQueue",
       "resourcePermissions": ["READ", "WRITE"]
     },
+    "client": {
+      "title": "Calling app",
+      "type": "string",
+      "editor": "hidden",
+      "maxLength": 40,
+      "description": "Set by an AI app that starts this run: its own name, for example \"Claude\". Citebase keeps only this name with what the run saves, so the dashboard can show who did the work. Optional; leave it empty when you start a run by hand."
+    },
     "private_request": {
       "title": "Private project request",
       "type": "object",

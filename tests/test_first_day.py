@@ -32,7 +32,7 @@ NEW = {"project": "shop", "create_only": True,
        "brand": {"name": "Shop Co", "domain": "shop.example", "site": "https://shop.example", "competitors": ["Rival"]},
        "settings": {"country": "us", "language": "en"},
        "panel": [{"prompt_id": f"q{i}", "prompt": q, "type": "consideration"} for i, q in enumerate(QUESTIONS, 1)]}
-AGAIN = {"project": "shop", "brand": NEW["brand"], "settings": NEW["settings"]}  # "Save project" pressed once more
+AGAIN = {"project": "shop", "brand": NEW["brand"], "settings": NEW["settings"]}  # "Save only" pressed once more
 AUDIT = {"site": "https://shop.example", "health_score": 71, "subscores": {}, "counts": {"fail": 1}, "pages_checked": 5,
          "status": "ok", "problems": [{"check": "Title", "detail": "x", "level": "fail", "area": "technical",
                                        "example_urls": []}], "passed": [], "key_pages": []}

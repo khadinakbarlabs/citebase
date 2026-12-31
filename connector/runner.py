@@ -26,8 +26,10 @@ import same_business
 import saved_records
 import scheduled_import
 import search_demand
+import site_address
 import storage as stg
 import tools
+import who
 import work_restore
 import work_schedules
 
@@ -208,6 +210,7 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
     async with AUDIT_SLOTS:
         result = await asyncio.to_thread(tools.run_audit, site, max_pages, ai_reading=ai_reading)
     result["saved"] = None
+    result["dashboard_url"] = site_address.project_home(slug) if known else None
     unreadable = result.get("status") == "unreadable"
     if not slug:
         if not unreadable:
@@ -234,6 +237,7 @@ async def audit(url: str | None = None, max_pages: int = 15, project: str | None
                           "for it, because it was charged once already.")
         return result
     result["saved"] = saved
+    result["dashboard_url"] = site_address.project_home(slug)
     changes = saved.get("changes")
     if changes:
         result["headline"] = (result.get("headline") or "") + (
@@ -321,6 +325,7 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
         return {"project": slug, "snapshots_saved": {}, "panel_prompts": len(data["panel"]),
                 "snapshots_in_project": sorted(data["meta"]["snapshots"]), "brand": data["meta"].get("brand", {}),
                 "fact_checks_saved": count, "stored_in": "your own Apify account",
+                "dashboard_url": site_address.project_home(slug),
                 "next": "Open the project's Answers tab or ask for the saved fact checks and their sources."}
     if not (runs or panel or experiments or brand or audit_result or settings or todo or has_signal):
         raise ValueError("Send runs (AI answers), the question list (panel), an audit (the result of audit_site), "
@@ -422,6 +427,7 @@ async def save(project: str, runs: list[dict] | None, panel: list[dict] | None, 
     out["next"] = (SAVE_NEXT_RUNS if runs else SAVE_NEXT_PANEL if panel else SAVE_NEXT_AUDIT if audit_result
                    else SAVE_NEXT_SIGNAL if has_signal
                    else "Saved. These details are reused by later checks, so the user is not asked again.")
+    out["dashboard_url"] = site_address.project_home(stg.clean_slug(project))
     return out
 
 
@@ -921,7 +927,15 @@ async def guarded_check(args: dict) -> dict:
 
 
 async def run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
-    """Runs one tool by name. Raises ValueError with a plain-language fix for bad input."""
+    """Runs one tool by name. Raises ValueError with a plain-language fix for bad input.
+
+    This is the dashboard's way in. An assistant's run (main.py) and an MCP client (server.py) say who they are before
+    they get here, and then that stays: see who.py."""
+    with who.acting(who.dashboard(), unless_said=True):
+        return await _run_tool(tool, arguments)
+
+
+async def _run_tool(tool: str, arguments: dict | None) -> dict[str, Any]:
     if tool not in TOOL_NAMES:
         raise ValueError(f"Unknown tool '{tool}'. Choose one of: {', '.join(TOOL_NAMES)}. "
                          "Example: tool 'get_playbook' with arguments {}.")

@@ -51,6 +51,11 @@
                   "arguments": {
                     "type": "object",
                     "description": "Inputs for the chosen tool as JSON, for example {\"name\":\"start\"} or {\"url\":\"https://example.com\"}. Defaults to {}. Never put passwords or tokens here."
+                  },
+                  "client": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "The name of the AI app that sends this call, for example Claude. Citebase keeps only this name with what the call saves, so the user's dashboard can show who did the work and ask the user to check it. Without it the work is kept as done by an AI app with no name."
                   }
                 }
               }

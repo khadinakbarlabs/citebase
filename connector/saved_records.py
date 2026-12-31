@@ -10,6 +10,7 @@ import re
 from typing import Any, Callable
 
 PLAIN = (str, int, float, bool, type(None))
+WHO_NOTES = ("by", "snapshot_by", "review")  # who did it (who.py): a note that cannot be read is as good as none
 SHAPE_ERRORS = (KeyError, TypeError, AttributeError, IndexError, ValueError)
 MAX_NAMED = 20
 
@@ -58,7 +59,8 @@ def meta(saved: Any, slug: str) -> tuple[dict, list[str]]:
     for name, label in (("label", "project name"), ("created", "start date"), ("updated", "last change date")):
         fix(name, lambda v: isinstance(v, str), None, label)
     fix("todo", lambda v: isinstance(v, list), [], "to-dos")
-    for name, good in (("_competitors_revision", lambda v: type(v) is int), ("scored", lambda v: isinstance(v, dict))):
+    for name, good in (("_competitors_revision", lambda v: type(v) is int), ("scored", lambda v: isinstance(v, dict)),
+                       *((name, lambda v: isinstance(v, dict)) for name in WHO_NOTES)):
         if name in out and not good(out[name]):  # notes of the engine, which it makes again
             del out[name]
     if any(not isinstance(v, str) for v in (out.get("snapshots") or {}).values()):
@@ -184,7 +186,10 @@ def changes(saved: Any) -> tuple[list[dict], list[str]]:
         return [], []
     if not isinstance(saved, list):
         return [], ["logged changes"]
-    good = [{k: v if isinstance(v, PLAIN) else "" for k, v in e.items()} if any(not isinstance(v, PLAIN) for v in e.values())
+    def plain(name: str, value: Any) -> bool:
+        return isinstance(value, PLAIN) or (name == "by" and isinstance(value, dict))  # who logged it, kept as saved
+
+    good = [{k: v if plain(k, v) else "" for k, v in e.items()} if any(not plain(k, v) for k, v in e.items())
             else e for e in saved if isinstance(e, dict) and words(e.get("action"))]
     left = len(saved) - len(good)
     return good, [f"{left} logged change{'' if left == 1 else 's'}"] if left else []

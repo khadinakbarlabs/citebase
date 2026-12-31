@@ -19,6 +19,7 @@ import fact_checks
 import history
 import storage
 import tools
+import who
 import work_actions
 import work_docs
 import work_indexnow
@@ -225,8 +226,24 @@ def soft(rule, instead):
     return read
 
 
+def by(value):
+    """Who did it, as who.py keeps it. Anything else is no note at all."""
+    need(who.shown(value) is not None)
+    return who.shown(value)
+
+
+def some(rule):
+    """A table of notes: the ones that fit."""
+    def read(value):
+        need(isinstance(value, dict) and len(value) <= MAX_LIST)
+        read_each = {key: soft(rule, None)(item) for key, item in value.items()}
+        return {key: item for key, item in read_each.items() if item is not None}
+    return read
+
+
 META = shape({}, {
     "created": soft(day, None), "updated": soft(day, None),
+    "by": soft(by, None), "snapshot_by": soft(some(by), None), "review": soft(shape({"by": by, "at": day}), None),
     "brand": soft(checked(history.clean_brand), {}), "settings": soft(checked(history.clean_settings), {}),
     "snapshots": soft(table(label, day, storage.MAX_SNAPSHOTS), {}), "panel_hashes": soft(table(label, text(80)), {}),
     "imports": soft(table(label, many(dataset, 1000)), {}),
@@ -298,10 +315,11 @@ def site_check(value, match, into):
     clean = checked(history.clean_audit)(value)
     if "passed" not in value:  # an older check did not keep that list, and the comparison says so
         clean.pop("passed")
-    return {"date": match[1], **clean}
+    done_by = who.shown(value.get("by"))
+    return {"date": match[1], **clean, **({"by": done_by} if done_by else {})}
 
 
-CHANGE = shape({"action": text(500, empty=False), "date": text(500)}, {name: text(500) for name in cl.EXP_COLS})
+CHANGE = shape({"action": text(500, empty=False), "date": text(500)}, {**{name: text(500) for name in cl.EXP_COLS}, "by": soft(by, None)})
 POSITION = shape({"keyword": text(400, empty=False), "engine": text(40), "position": maybe(whole(1, 1000))}, {"country": text(10)}, plain)
 BOT = shape({"bot": text(200), "requests": whole(), "kind": text(40)}, rest=plain)
 SITE = shape({"domain": text(300)}, rest=plain)

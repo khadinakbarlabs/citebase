@@ -639,7 +639,7 @@
     'check_job_get', 'names_preview', 'share_get', 'project_export', 'business_get', 'waiting_counts']);
   // Everything that changes a project: afterwards its saved reads are loaded again. tests/work-operations.test.cjs
   // fails when an operation of the service is in neither list.
-  var workWrites = new Set(['onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',
+  var workWrites = new Set(['review_done', 'onboarding_suggest', 'onboarding_save', 'questions_update', 'research_import', 'citation_prospect_save', 'outreach_claim',
     'brief_save', 'action_save', 'action_recheck', 'schedule_apply', 'schedule_pause',
     'schedule_resume', 'prospect_save', 'draft_save', 'draft_approve', 'digest_save', 'offer_dismiss', 'offer_measure_record', 'speed_import', 'replies_import',
     'indexnow_setup', 'indexnow_verify', 'indexnow_submit',

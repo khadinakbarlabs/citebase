@@ -32,9 +32,11 @@ import same_business
 import saved_records
 import scheduled_import
 import shared_reads
+import site_address
 import storage as stg
 import tools
 import turns
+import who
 import wording
 import brand_scope  # in scripts/, which `tools` above puts on the path
 import site_verdict as sv
@@ -570,7 +572,8 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     groups: dict[str, list[dict]] = {}
     for r in rows:
         groups.setdefault(r["snapshot"], []).append(r)
-    meta = meta or {"project": slug, "created": today(), "brand": {}, "snapshots": {}}
+    by = who.current()
+    meta = meta or {"project": slug, "created": today(), "brand": {}, "snapshots": {}, "by": by}
     known = set(meta["snapshots"]) | {k[len(stg.key(slug, "runs")) + 1:] for k in await be.keys(stg.key(slug, "runs") + ".")}
     if len(known | set(groups)) > stg.MAX_SNAPSHOTS:
         raise ValueError(f"A project can hold {stg.MAX_SNAPSHOTS} rounds and this one is full. Nothing was saved. "
@@ -686,6 +689,8 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
             await private.set(record, text)
         await be.set(stg.key(slug, "runs", label), [*new_rows, *unread[label]])
         meta.setdefault("panel_hashes", {}).setdefault(label, cl.panel_hash(panel_rows))
+        if replace or label not in meta["snapshots"]:  # like its date: who adds to a round later is not who saved it
+            meta["snapshot_by"] = {**(meta.get("snapshot_by") or {}), label: by}
         meta["snapshots"].setdefault(label, today())  # first save date; appending never moves a round in time
         kept = [] if replace else list(imports.get(label) or [])  # a replaced round holds none of its old datasets
         if source_ids or replace:
@@ -702,7 +707,7 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
                 if len(current) >= tools.MAX_EXPERIMENTS:
                     raise ValueError(f"A project can log {tools.MAX_EXPERIMENTS} changes. The rounds were saved; "
                                      "start a new project to log more.")
-                current.append({**e, "exp_id": f"e{len(current) + 1:03d}"})
+                current.append({**e, "exp_id": f"e{len(current) + 1:03d}", "by": by})
         await be.set(stg.key(slug, "experiments"), current)
     if "competitors" in new_brand:
         meta["_competitors_revision"], _ = await setup_competitors(be, slug)
@@ -724,12 +729,17 @@ async def _save_results(slug: str, runs: list[dict], panel: list[dict] | None, e
     if new_brand and wording.names(known_brand).keys() != wording.names(meta.get("brand")).keys() \
             and await be.get(stg.key(slug, "schedule")):
         notes.append(SCHEDULE_NAMES)
+    # Its setup changed, not: a new measurement came, or the same details were sent along once more.
+    setup_changed = (created or (panel and not stored_panel) or (new_brand and known_brand != (meta.get("brand") or {}))
+                     or any(meta.get("settings", {}).get(name) != value for name, value in new_settings.items()))
     if new_brand:
         meta["brand"] = known_brand
     if new_settings:
         meta["settings"] = {**meta.get("settings", {}), **new_settings}
     if new_todo:
         meta["todo"] = merge_todo(meta.get("todo") or [], new_todo)
+    if setup_changed:
+        meta = who.to_check(meta, by, today())
     meta["updated"] = today()
     await be.set(stg.key(slug, "meta"), meta)
     meta = await with_setup_competitors(be, slug, meta)
@@ -791,7 +801,8 @@ async def save_audit(project: str, audit: dict, *, create: bool = True, asked: s
     """`asked`: the address the check was asked for, when it may have led to another one. `trusted`: the address needs no
     comparing, because a person confirmed it for this project."""
     slug = stg.clean_slug(project)
-    record = checked_audit(audit)  # validate before anything is stored
+    by = who.current()
+    record = {**checked_audit(audit), "by": by}  # validate before anything is stored
     async with turn(slug, create) as (be, meta):
         created = meta is None
         others = [p for p in await list_projects() if p != slug] if created else []
@@ -799,7 +810,7 @@ async def save_audit(project: str, audit: dict, *, create: bool = True, asked: s
             raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
         if not created and not trusted:
             same_business.check(slug, project, meta.get("brand"), None, record["site"], asked)
-        meta = meta or {"project": slug, "created": today(), "brand": {}, "snapshots": {}}
+        meta = meta or who.to_check({"project": slug, "created": today(), "brand": {}, "snapshots": {}, "by": by}, by, today())
         if created:
             await drop_leftovers(be, slug)
         keys = await be.keys(stg.key(slug, "audit") + ".")  # dated keys, oldest first
@@ -847,20 +858,21 @@ async def save_signal(project: str, kind: str, summary: dict, *, create: bool = 
         others = [p for p in await list_projects() if p != slug] if created else []
         if created and len(others) >= stg.MAX_PROJECTS:
             raise ValueError(f"You already have {stg.MAX_PROJECTS} saved projects. Reuse one of them.")
-        meta = meta or {"project": slug, "created": today(), "brand": {}, "snapshots": {}}
+        by = who.current()
+        meta = meta or who.to_check({"project": slug, "created": today(), "brand": {}, "snapshots": {}, "by": by}, by, today())
         if created:
             await drop_leftovers(be, slug)
         prefix = stg.key(slug, "signal", kind) + "."
         keys = await be.keys(prefix)
         earlier = [k for k in keys if not k.endswith("." + today())]
         previous = saved_records.dated(await be.get(earlier[-1]), earlier[-1], SIGNAL_NAMES[kind])[0] if earlier else None
-        record = {"date": today(), **summary}
+        record = {"date": today(), **summary, "by": by}
         same_day = saved_records.dated(await be.get(prefix + today()), prefix + today(), SIGNAL_NAMES[kind])[0] if kind == "ranks" else None
         if same_day and same_day.get("rows"):
             # a second save today adds to the first (Google rows, then Bing rows); a repeated keyword is replaced
             merged = {(r["keyword"], r["engine"], r.get("country", "")): r for r in same_day["rows"]}
             merged.update({(r["keyword"], r["engine"], r.get("country", "")): r for r in summary["rows"]})
-            record = {"date": today(), **insights.summarise_ranks(list(merged.values()))}
+            record = {"date": today(), **insights.summarise_ranks(list(merged.values())), "by": by}
         await be.set(prefix + today(), record)
         for old in sorted(set(keys) | {prefix + today()})[:-KEEP_SIGNALS.get(kind, MAX_SIGNALS)]:
             await be.delete(old)
@@ -1090,6 +1102,7 @@ def snapshot_trend(data: dict) -> list[dict]:
     rounds: dict[str, list[dict]] = {}
     for row in runs:
         rounds.setdefault(row["snapshot"], []).append(row)
+    saved_by = data["meta"].get("snapshot_by") or {}
     out, last = [], {}  # last: the newest earlier round of each way of counting
     # oldest first by first-save date; rounds first saved on the same day keep the order they were saved in
     for label, saved_on in sorted(data["meta"].get("snapshots", {}).items(), key=lambda kv: kv[1]):
@@ -1102,7 +1115,7 @@ def snapshot_trend(data: dict) -> list[dict]:
             silent = (data.get("no_answer") or {}).get(label)
             context = cl.compact_context(cl.round_context(rows, label))
             recorded = any(len(entry) > 1 for entry in context.values())
-            out.append({"snapshot": label, "saved_on": saved_on, "prompts": s["prompts"],
+            out.append({"snapshot": label, "saved_on": saved_on, "by": who.shown(saved_by.get(label)), "prompts": s["prompts"],
                         "engines": sorted({*context, *(["google-aio"] if silent else [])}), "context": context if recorded else {},
                         "recommendation_share": s["recommendation_share"], "rs_low": s["rs_low"], "rs_high": s["rs_high"],
                         "mentioned_rate": s["mentioned_rate"], "cited_rate": s["cited_rate"],
@@ -1191,7 +1204,7 @@ async def overview() -> dict:
             projects.append({"project": name, "site": None, "brand": None, "label": None, "rounds": 0, "updated": None,
                              "due": [], "imported_dataset_ids": [], "attributed_runs": {}, "last_round_saved": None,
                              "last_site_check": None, "health_score": None, "pages_checked": None, "open_todos": 0,
-                             "unreadable": str(err)})
+                             "by": None, "review": None, "dashboard_url": None, "unreadable": str(err)})
             continue
         rounds = meta.get("snapshots") or {}
         if not meta.get("last_audit"):  # projects saved before the last check was kept in meta: read it from the keys
@@ -1209,6 +1222,8 @@ async def overview() -> dict:
                          "last_site_check": last_audit.get("date"), "health_score": last_audit.get("health_score"),
                          "pages_checked": last_audit.get("pages_checked"),
                          "open_todos": todos[name],
+                         "by": who.shown(meta.get("by")), "review": who.shown_review(meta.get("review")),
+                         "dashboard_url": site_address.project_home(name),
                          "updated": meta.get("updated") or meta.get("created"), "due": due_lines(meta),
                          "scheduled": stg.key(name, "schedule") in keys})  # its automatic checks are worth a question to Apify
     projects.sort(key=lambda p: p["updated"] or "", reverse=True)
@@ -1225,7 +1240,8 @@ async def overview() -> dict:
         lines += ["", "Nothing saved yet."]
         nxt = ("No projects yet. Start with audit_site and pass a project name (for example the site's name) so the "
                "check is saved.")
-    return {"project": None, "brand": {}, "panel_prompts": 0, "snapshots": [], "audits": [], "experiments": [],
+    return {"project": None, "by": None, "review": None, "dashboard_url": None,
+            "brand": {}, "panel_prompts": 0, "snapshots": [], "audits": [], "experiments": [],
             "ai_bot_visits": None, "ai_traffic": None, "search_demand": None, "ranks": None, "backlinks": None, "rival_snapshot": None, "questions": [], "engine_report": None, "rivals": None,
             "citation_gap": None, "projects": projects, "markdown": "\n".join(lines), "next": nxt}
 
@@ -1268,7 +1284,7 @@ async def history(project: str | None = None, answer_review: dict | None = None,
         # History and alerts remain readable if the optional private store is unavailable.
         facts = None
     audits = [{"date": a["date"], "health_score": a.get("health_score"), "subscores": a.get("subscores", {}),
-               "pages_checked": a.get("pages_checked"), "score_version": a.get("score_version") or 1}
+               "pages_checked": a.get("pages_checked"), "score_version": a.get("score_version") or 1, "by": who.shown(a.get("by"))}
               for a in data["audits"]]
     lines = [f"# History: {data['slug']}"]
     if snaps:
@@ -1302,6 +1318,7 @@ async def history(project: str | None = None, answer_review: dict | None = None,
         latest_audit = clean_audit(stored[-1])
         latest_audit.pop("site", None)
         latest_audit["date"] = stored[-1].get("date")
+        latest_audit["by"] = who.shown(stored[-1].get("by"))
     changes = compare_audits(stored[-2], stored[-1]) if len(stored) > 1 else None
     if changes and (changes["fixed"] or changes["new"]):
         lines += ["", f"Since the site check on {changes['since']}: {len(changes['fixed'])} fixed, {len(changes['new'])} "
@@ -1331,8 +1348,11 @@ async def history(project: str | None = None, answer_review: dict | None = None,
         lines += ["", saved_records.left_out_line(left_out)]
     counted = seen or {"snapshots": snaps, **await big_work.count(data, answer_views, data, snaps)}
     return {"project": data["slug"], "label": meta.get("label"), "brand": meta.get("brand", {}), "panel_prompts": len(data["panel"]),
+            "by": who.shown(meta.get("by")), "review": who.shown_review(meta.get("review")),
+            "dashboard_url": site_address.project_home(data["slug"]),
             "audits": audits, "latest_audit": latest_audit,
-            "site_unread": site_unread(meta), "experiments": data["experiments"],
+            "site_unread": site_unread(meta),
+            "experiments": [{**e, "by": who.shown(e["by"])} if "by" in e else e for e in data["experiments"]],
             "settings": meta.get("settings", {}), "todo": todo, "site_changes": changes, "due": due,
             "recount_due": rescore.is_due(meta, meta.get("brand")),
             "ai_bot_visits": signals["bots"][-1] if signals["bots"] else None,

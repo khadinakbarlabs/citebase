@@ -141,6 +141,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "project_rename": {"name": "Acme Payroll"},
     "names_preview": {"name": "Acme", "aliases": ["Acme Payroll"]},
     "project_delete": {"confirm": PROJECT},
+    "review_done": {},
     "project_export": {"cursor": "", "pieces": True},
     "project_restore": {"step": "begin", "id": HEX, "parts": 1, "name": "Acme", "about": {"brand": {"name": "Acme"}}, "number": 1, "records": {}, "piece": {}},
     "share_get": {"preview": True, "prospect": False},
