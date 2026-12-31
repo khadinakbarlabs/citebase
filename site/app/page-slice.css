@@ -20,5 +20,7 @@
   .slice-field { flex: 1 1 calc(50% - 8px); }
   .slice-field select { max-width: 100%; }
   .slice .chips { flex-basis: 100%; }
-  .slice-field input { padding-left: 8px; padding-right: 8px; } /* the whole year fits at 320 */
+}
+@media (max-width: 360px) {
+  .slice-field { flex-basis: 100%; } /* half a row would cut the year of a date off */
 }
