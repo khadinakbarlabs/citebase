@@ -1,0 +1,22 @@
+/* Latest answers, one row per question (answers-grouped.js): where things stand. The look comes from the classes of
+   the earlier answers list and of parts.css. */
+.ag-row, .ag-answer { min-height: 48px; }
+.ag-row[aria-expanded="true"] .ag-q { display: block; overflow: visible; }
+.ag-marks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ag-mark { display: inline-flex; align-items: center; gap: 8px; }
+/* The answers of one question sit a step in, so they read as its own. */
+.ag-panel { margin-left: 16px; }
+.ag-words, .ag-name { overflow-wrap: anywhere; }
+.ag-status { margin: 8px 0; }
+.ag-more { margin-top: 12px; }
+@media (max-width: 768px), (pointer: coarse) {
+  .ag .seg button, .ag-more, .ag-panel .btn { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .ag-panel { margin-left: 0; }
+  /* On a narrow screen the verdict goes under the words, so the words keep their width. */
+  .ag-answer { flex-wrap: wrap; row-gap: 4px; }
+  .ag-answer .ag-text { flex-basis: calc(100% - 40px); }
+  .ag-answer .c4-pill { margin-left: 32px; }
+  .ag-answer .c4-chev { display: none; }
+}

@@ -152,10 +152,15 @@
 
   /* lead card */
   // view.engines is the page's AI tool filter (shared with the chips and the chart). onPick runs after a bar changes it.
-  function leadCard(d, view, onPick) {
-    var top = M.lead(d.snapshots);
+  // scope: only with a filter on. { dated: a date filter is on, latest: the name of the project's newest check }.
+  function leadCard(d, view, onPick, scope) {
+    var dated = !!(scope && scope.dated), sinceFirst = dated ? (d.view && d.view.since_first) || null : undefined, top = M.lead(d.snapshots, sinceFirst);
     if (!top) return null;
-    var bars = M.toolBars(d.snapshots), yard = CB.homeQueue && CB.homeQueue.yardstick ? CB.homeQueue.yardstick(d) : null;
+    // Any check but the newest one is named on the card, so an older number is never read as today's.
+    var older = !!scope && top.snapshot !== scope.latest, first = sinceFirst && top.change != null ? sinceFirst.previous : '';
+    function called(name) { return name === 'baseline' ? 'starting point' : 'AI check ' + CB.roundCalled(d.snapshots, name); }
+    var check = older ? called(top.snapshot) : top.snapshot === 'baseline' ? 'starting point' : 'latest check';
+    var bars = M.toolBars(d.snapshots, sinceFirst), yard = CB.homeQueue && CB.homeQueue.yardstick ? CB.homeQueue.yardstick(d) : null;
     var group = h('div', { class: 'c4-bars', role: 'group', 'aria-label': 'How often each AI tool recommends you. Choose one to filter this page.' });
     function only(key) { return !!(view.engines && view.engines.length === 1 && view.engines[0] === key); }
     bars.forEach(function (bar) {
@@ -172,9 +177,12 @@
     var card = h('section', { class: 'card c4-hero c4-lead', 'aria-label': 'Recommended by AI' },
       h('div', { class: 'c4-hero-grid' },
         h('div', { class: 'c4-lead-score' },
-          h('p', { class: 'c4-k', title: (top.snapshot === 'baseline' ? 'Starting point' : 'Latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') },
-            'Recommended by AI', h('span', { class: 'sr-only', text: ' · ' + (top.snapshot === 'baseline' ? 'starting point' : 'latest check') + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') })),
-          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }), change(top.change, ' pts', 'since the check before', false, top.clear)),
+          h('p', { class: 'c4-k', title: check.charAt(0).toUpperCase() + check.slice(1) + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') },
+            'Recommended by AI', older ? h('span', { text: ' · ' + check }) : null,
+            h('span', { class: 'sr-only', text: (older ? '' : ' · ' + check) + (top.saved_on ? ', ' + CB.day(CB.days.saved(top.saved_on)) : '') })),
+          h('div', { class: 'c4-score-row' }, h('span', { class: 'c4-big' + (top.pct == null ? ' is-words' : ''), text: top.pct == null ? 'Not judged' : top.pct + '%' }),
+            change(top.change, ' pts', dated ? null : 'since the check before', false, top.clear),
+            first ? h('span', { class: 'p-note', text: 'since ' + (first === 'baseline' ? 'the ' : '') + called(first) }) : null),
           top.low != null && top.high != null ? [h('p', { class: 'c4-range', text: 'Likely ' + CB.pct(top.low) + ' to ' + CB.pct(top.high) }),
             h('p', { class: 'c4-why', text: 'AI tools answer a little differently each time, so one check gives a range.' })] : null,
           // Named counts answers and recommended counts questions: when the two do not fit on one card, only the score is shown.

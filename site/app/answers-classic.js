@@ -1,6 +1,7 @@
 /* AI answers and Questions drawn the way they were in 0.5.22: the lead card with one bar per AI tool, "You vs rivals"
    beside the latest answers, one chart over time, the comparison of two AI checks, the cited sites and the fact checks;
    and for Questions four tiles, the list you keep and the table of every question. ctx comes from app.js (classic()).
+   The filter row on top (slice.js) picks the AI checks, the topic and the AI tools; the parts below it follow.
    What 0.5.23 added is kept: ?question=<prompt_id> opens the page of one question (page-answers.js), ?tool=<key> presets
    the AI tool filter, a question in the table links to its page, and the fact checks are those of fact-checks.js.
    Uses window.CB. */
@@ -8,8 +9,8 @@
   'use strict';
   var CB = window.CB, h = CB.h, pct = CB.pct, num = CB.num, day = CB.day, short = CB.short;
   var METRICS = [['recommendation_share', 'Recommended'], ['mentioned_rate', 'Mentioned'], ['cited_rate', 'Cited']];
-  function initialView() { return { metric: 'recommendation_share', engines: null, qFilter: 'all', qTopic: '', qSearch: '' }; }
-  // The measure, the AI tool filter and the question filters, kept while the person stays in this project.
+  function initialView() { return { metric: 'recommendation_share', engines: null, qFilter: 'all', qSearch: '' }; }
+  // The measure, the AI tools of the filter row and the question filters, kept while the person stays in this project.
   var view = initialView(), viewProject = null;
   function forProject(slug) { if (viewProject !== slug) { viewProject = slug; view = initialView(); } }
 
@@ -105,14 +106,23 @@
           note: 'You see the questions first. Nothing starts until you say so.' })); }
         return;
       }
-      var have = {};
-      snaps.forEach(function (x) { Object.keys(x.by_engine || {}).forEach(function (k) { have[k] = true; }); });
-      var engines = CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return have[k]; });
-      // ?tool=<key> in the address (a link from Home) shows that AI tool alone.
-      if (have[asked('tool')]) view.engines = [asked('tool')];
-      if (view.engines) { view.engines = view.engines.filter(function (k) { return have[k]; }); if (!view.engines.length) view.engines = null; }
-      var holder = h('div', {}), chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'AI tools' });
-      function draw() { CB.clear(holder).appendChild(shareChart(snaps, view.engines, view.metric, false, CB.proof.changes(d, d._doneActions), d)); }
+      var S = CB.slice, engines = S.tools(d), newest = snaps[snaps.length - 1].snapshot;
+      var page = h('div', {}), holder = h('div', {}), now = null; // now: what the page shows, { data, lead, answers, tables, missing }
+      var row = S.row(d, slug, chosen);
+      view.engines = row.state().engines;
+      // The checks with every AI tool, the chart and the latest answers. An AI tool is picked out of these on the page.
+      function allTools(state) { return Object.assign({}, state, { engines: null }); }
+      // Whether the dates leave a check out. The change then runs from the first check in view.
+      function dated() { return !S.isOlder(d) && S.byDates(row.state()) && S.windowOf(snaps, row.state()).count < snaps.length; }
+      // Changes on your site from outside the chosen dates have no check in view to stand between.
+      function log(data) {
+        var list = CB.proof.changes(d, d._doneActions), shown = data.snapshots, day = function (x) { return CB.days.local(x.saved_on).slice(0, 10); };
+        if (data === d || !shown.length) return list;
+        return list.filter(function (c) {
+          return (shown[0].snapshot === snaps[0].snapshot || c.date >= day(shown[0])) && (shown[shown.length - 1].snapshot === newest || c.date < day(shown[shown.length - 1]));
+        });
+      }
+      function draw() { if (now) CB.clear(holder).appendChild(shareChart(now.data.snapshots, view.engines, view.metric, false, log(now.data), now.data)); }
       if (CB.hasProjectWork && !CB.demo && !d._doneActions) {
         var readDone = function () { return CB.work(d.project, 'actions_list').then(function (r) {
           d._doneActions = ((r && r.actions) || []).filter(function (a) { return a.status === 'done'; });
@@ -120,60 +130,71 @@
         }, function () { CB.retry.watch(holder, readDone); }); }; // the chart works without its marks
         readDone();
       }
-      var metricPicker = seg(METRICS, view.metric, function (key) {
-        view.metric = key;
-        Array.from(metricPicker.children).forEach(function (button, i) { button.setAttribute('aria-pressed', String(METRICS[i][0] === key)); });
-        draw();
-      }, 'Measure');
-      function engineSelected(key) { return key ? !!(view.engines && view.engines.includes(key)) : !view.engines; }
-      if (!engines.length) chips.appendChild(h('span', { class: 'note', text: 'These AI checks have no saved rates per AI tool.' }));
-      else {
-        [''].concat(engines).forEach(function (key) {
-          chips.appendChild(h('button', { type: 'button', class: 'chip-btn', 'data-engine': key, 'aria-pressed': String(engineSelected(key)), onclick: function () {
-            if (!key) view.engines = null;
-            else {
-              var list = engineSelected(key) ? view.engines.filter(function (engine) { return engine !== key; }) : (view.engines || []).concat([key]);
-              view.engines = list.length ? list : null;
-            }
-            picked();
-          } }, key ? CB.logoTile(key, 'sm') : null, key ? h('i', { class: 'dot ' + CB.ecls(key) }) : null, key ? CB.engine(key) : 'All AI tools'));
-        });
+      function measure() {
+        var picker = seg(METRICS, view.metric, function (key) {
+          view.metric = key;
+          Array.from(picker.children).forEach(function (button, i) { button.setAttribute('aria-pressed', String(METRICS[i][0] === key)); });
+          draw();
+        }, 'Measure');
+        return h('div', { class: 'controls' }, picker);
       }
-      // One AI tool filter for the whole page: the bars in the lead card, the chips, the chart and the answers list.
-      var lead = CB.answersPage.leadCard(d, view, picked), answers = CB.answersPage.latestClassic(d, slug, view);
-      // The address names the AI tool when one alone is shown, so the page can be shared, kept and opened again.
-      function address() {
-        var one = view.engines && view.engines.length === 1 ? view.engines[0] : '';
-        if (one !== asked('tool')) history.replaceState(history.state, '', location.pathname + location.search + CB.nav.href(slug, 'answers', one ? 'tool=' + encodeURIComponent(one) : ''));
+      // The last check in view did not ask any of the chosen AI tools, or not this topic: it has no number to show.
+      function isMissing(data) {
+        var last = data.snapshots[data.snapshots.length - 1], by = (last && last.by_engine) || {};
+        return S.isUnmatched(data) || !!(view.engines && !view.engines.some(function (k) { return by[k] && by[k].prompts !== 0; }));
       }
-      function picked() {
-        Array.from(chips.children).forEach(function (button) { if (button.dataset.engine != null) button.setAttribute('aria-pressed', String(engineSelected(button.dataset.engine))); });
-        if (lead) lead.sync();
-        address(); answers.sync(); draw();
+      // One AI tool filter for the whole page: the row, the bars in the lead card, the chart and the answers list.
+      function pickedBar() { var picked = view.engines; view.engines = row.state().engines; row.set(Object.assign({}, row.state(), { engines: picked })); }
+      function drawPage(data) {
+        var missing = isMissing(data), shown = data.snapshots, last = shown[shown.length - 1], facts = data.fact_check_summary;
+        now = { data: data, missing: missing };
+        if (missing) {
+          page.appendChild(S.noAnswers(row));
+          if (shown.length) { page.append(measure(), holder); draw(); }
+          return false;
+        }
+        var filtered = data !== d, isNewest = last.snapshot === newest;
+        now.lead = CB.answersPage.leadCard(data, view, pickedBar, filtered ? { dated: dated(), latest: newest } : null);
+        now.answers = CB.answersGrouped ? CB.answersGrouped.latest(data, slug, view) : CB.answersPage.latestClassic(data, slug, view);
+        if (now.lead) page.appendChild(now.lead.node);
+        var pair = h('div', { class: 'c4-pair' }), rivals = h('div', { class: 'slice-part' }), under = h('div', {}), gap = h('div', {});
+        var latestCard = card(isNewest ? 'Latest answers' : 'Answers in this AI check', 'Choose a question to read its answers word for word, and an answer to see the sites it quoted. “Named” means your brand name or website appears in the wording.', now.answers.node, null, 'c4-latest-card');
+        pair.append(rivals, latestCard);
+        page.append(pair, under, measure(), holder); draw();
+        page.append(compareCard(shown, engines, d.project), gap);
+        if (facts) page.appendChild(factChecksCard(d.project, facts, isNewest));
+        // These two are counted by the service for the chosen AI tools, so they load on their own when a tool is picked.
+        now.tables = S.reader(d, slug, rivals, { row: row, side: true, what: 'the rivals in these answers', blank: function () { CB.clear(gap); pair.insertBefore(rivals, latestCard); }, draw: function (part) {
+          var table = rivalsCard(part), few = !(part.rivals && part.rivals.brands && part.rivals.brands.length >= 2);
+          if (few) under.appendChild(rivals); else pair.insertBefore(rivals, latestCard);
+          rivals.appendChild(table);
+          // The full list lives on Competitors. Here it is one line and a link, so the same list is not shown twice.
+          var gapSites = part.citation_gap && part.citation_gap.sites ? part.citation_gap.sites.length : 0;
+          CB.clear(gap).appendChild(CB.hasProjectWork && gapSites ? card('Cited for rivals, not you', gapSites + (gapSites === 1 ? ' site was' : ' sites were') + ' quoted in answers that named a rival and left you out.', h('p', {},
+            h('a', { class: 'btn ghost small', href: projectUrl(slug, 'competitors'), text: 'See the sites on Competitors' }))) : gapCard(part.citation_gap, part));
+        } });
+        now.tables.read(row.state());
       }
-      if (lead) body.appendChild(lead.node);
-      var hasRivals = !!(d.rivals && d.rivals.brands && d.rivals.brands.length >= 2);
-      var latestCard = card('Latest answers', 'Choose one to read it word for word and see the sites it quoted. These are the exact words saved by your AI checks. “Named” means your brand name or website appears in the wording.', answers.node, null, 'c4-latest-card');
-      body.appendChild(h('div', { class: 'c4-pair' }, hasRivals ? rivalsCard(d) : null, latestCard));
-      if (!hasRivals) body.appendChild(rivalsCard(d));
-      body.appendChild(h('div', { class: 'controls' }, metricPicker, chips));
-      body.appendChild(holder); draw();
-      body.appendChild(compareCard(snaps, engines, d.project));
-      // The full list lives on Competitors. Here it is one line and a link, so the same list is not shown twice.
-      var gapSites = d.citation_gap && d.citation_gap.sites ? d.citation_gap.sites.length : 0;
-      if (CB.hasProjectWork && gapSites) body.appendChild(card('Cited for rivals, not you', gapSites + (gapSites === 1 ? ' site was' : ' sites were') + ' quoted in answers that named a rival and left you out.', h('p', {},
-        h('a', { class: 'btn ghost small', href: projectUrl(slug, 'competitors'), text: 'See the sites on Competitors' }))));
-      else body.appendChild(gapCard(d.citation_gap, d));
-      if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
+      var main = S.reader(d, slug, page, { row: row, what: 'your AI answers', shape: 'cards', whole: true, blank: function () { now = null; }, draw: drawPage });
+      function chosen(state, before) {
+        view.engines = state.engines;
+        // Another AI tool only: the page has what it needs, apart from the two tables of the service.
+        var quick = now && !now.missing && JSON.stringify(allTools(state)) === JSON.stringify(allTools(before)) && !isMissing(now.data);
+        if (!quick) { main.read(allTools(state)); return; }
+        if (now.lead) now.lead.sync();
+        now.answers.sync(); draw(); S.tell(d, row); now.tables.read(state);
+      }
+      body.append(row.node, page);
+      main.read(allTools(row.state()));
     }
     // The checks themselves are those of fact-checks.js; a saved check draws the page again. The words are those of 0.5.23.
-    function factChecksCard(project, facts) {
+    function factChecksCard(project, facts, isNewest) {
       var reviewed = facts['true'] + facts['false'] + facts.unverified;
       var message = reviewed ? facts['true'] + ' true · ' + facts['false'] + ' false · ' + facts.unverified + ' not clear'
         : (facts.answers_with_text ? 'No sentence checked yet' : 'No saved answers');
       var open = facts.answers_with_text ? h('button', { class: 'btn ghost small', type: 'button', text: 'Check the answers',
         onclick: function () { CB.flows.factChecks(project, facts.snapshot, ctx.reload); } }) : null;
-      return card('Is what AI says about you true?', facts.answers_with_text ? 'Read what AI said in the latest AI check and mark what is true.' : 'This AI check has no saved answer wording.', h('p', { text: message }), open);
+      return card('Is what AI says about you true?', facts.answers_with_text ? 'Read what AI said in ' + (isNewest === false ? 'this' : 'the latest') + ' AI check and mark what is true.' : 'This AI check has no saved answer wording.', h('p', { text: message }), open);
     }
     // Five dots, 1 to 5 from the left; the big dot sits where your average place falls. Words are for screen readers.
     function positionScale(value) {
@@ -308,8 +329,17 @@
         body.append.apply(body, (d.panel_prompts ? [ready, manage] : [manage, ready]).filter(Boolean));
         return;
       }
-      var engines = CB.ENGINES.map(function (e) { return e[0]; }).filter(function (k) { return qs.some(function (q) { return q.engines && q.engines[k]; }); });
-      var C = CB.compare, judged = C.judgedAnswers;
+      var S = CB.slice, C = CB.compare, judged = C.judgedAnswers, data = d, engines = [], tracked = null, byAiOn = false, table = null, redraw = null;
+      var statsBox = h('div', { class: 'stats' }), results = h('div', {}), newest = d.snapshots && d.snapshots.length ? d.snapshots[d.snapshots.length - 1].snapshot : '';
+      var row = S.row(d, slug, function (state) { reader.read(noTopic(state)); });
+      // The numbers of a question do not depend on the topic, so the topic picks rows on the page and asks for nothing.
+      function noTopic(state) { return Object.assign({}, state, { topic: '' }); }
+      function pick() {
+        var topic = row.state().topic;
+        qs = (data.questions || []).filter(function (q) {
+          return (!topic || String(q.topic || '').trim().toLowerCase() === topic.toLowerCase()) && (!tracked || tracked.some(function (t) { return t.prompt_id === q.prompt_id; }));
+        });
+      }
       function share(cell) { return judged(cell) ? cell.recommended / judged(cell) : 0; }
       var groups = {
         all: ['All', function () { return true; }],
@@ -317,87 +347,100 @@
         never: ['Not yet', function (q) { return q.recommended === 0 && judged(q) > 0; }],
         gained: ['New wins', function (q) { var m = C.question(q); return !!m && m.before === 0 && m.now > 0; }],
         lost: ['Lost', function (q) { var m = C.question(q); return !!m && m.before > 0 && m.now === 0; }] };
-      var topics = qs.map(function (q) { return q.topic; }).filter(function (t, i, all) { return t && all.indexOf(t) === i; }).sort();
-      if (view.qTopic && !topics.includes(view.qTopic)) view.qTopic = '';
-      var statsBox = h('div', { class: 'stats' });
-      function drawStats() {
-        var lostN = qs.filter(groups.lost[1]).length;
-        var wonN = qs.filter(groups.won[1]).length, neverN = qs.filter(groups.never[1]).length, wonStat = stat('Recommended at least once', wonN + ' of ' + (wonN + neverN), 'good');
-        var wonBar = stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: neverN, label: 'never recommended' }], 'q-stack');
+      // known false: a filter is loading or shows nothing, so the counts of the choice before it are gone too.
+      function drawStats(known) {
+        var none = known === false, count = function (n) { return none ? '–' : String(n); };
+        var lostN = none ? 0 : qs.filter(groups.lost[1]).length;
+        var wonN = qs.filter(groups.won[1]).length, neverN = qs.filter(groups.never[1]).length, wonStat = stat('Recommended at least once', none ? '–' : wonN + ' of ' + (wonN + neverN), none ? null : 'good');
+        var wonBar = none ? null : stackedBar([{ key: 'good', count: wonN, label: 'recommended at least once' }, { key: 'none', count: neverN, label: 'never recommended' }], 'q-stack');
         if (wonBar) wonStat.appendChild(wonBar);
         // Named like the number cards on Home, so the count of tracked questions can be found by what it is.
-        var askedStat = stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || qs.length : trackedCount));
+        var all = (d.questions || []).length, askedStat = stat('Questions', String(trackedCount == null ? (!CB.demo && d.panel_prompts) || all : trackedCount));
         askedStat.setAttribute('data-tile', 'questions');
         CB.clear(statsBox);
-        [askedStat, wonStat, stat('New wins', String(qs.filter(groups.gained[1]).length)),
-          stat('Lost', String(lostN), lostN ? 'bad' : null)].forEach(function (tile) { statsBox.appendChild(tile); });
-        shownNote.textContent = CB.questionsEditor.shownText(qs.length, trackedCount == null ? !CB.demo && d.panel_prompts : trackedCount);
+        [askedStat, wonStat, stat('New wins', count(none ? 0 : qs.filter(groups.gained[1]).length)),
+          stat('Lost', count(lostN), lostN ? 'bad' : null)].forEach(function (tile) { statsBox.appendChild(tile); });
+        // With a filter on, fewer rows than questions is what was asked for.
+        shownNote.textContent = none || !S.isDefault(row.state()) ? '' : CB.questionsEditor.shownText(qs.length, trackedCount == null ? !CB.demo && d.panel_prompts : trackedCount);
         shownNote.hidden = !shownNote.textContent;
       }
-      drawStats(); onCount = drawStats;
-      body.appendChild(statsBox);
+      onCount = function () { drawStats(!!table); };
+      body.append(row.node, statsBox);
       if (manage) body.appendChild(manage);
-      var filterBar = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show' });
-      var search = h('input', { class: 'search', type: 'search', placeholder: 'Search questions', 'aria-label': 'Search questions', value: view.qSearch });
-      var topicSel = h('select', { 'aria-label': 'Topic' }, h('option', { value: '', text: 'All topics' }), topics.map(function (t) { return h('option', { value: t, selected: t === view.qTopic, text: t }); }));
-      // A question opens its own page with its answers (page-answers.js).
-      var cols = [{ key: 'question', label: 'Question', sortValue: function (q) { return q.question.toLowerCase(); }, render: function (q) {
-          return h('div', { class: 'qtext' }, q.prompt_id ? h('a', { class: 'q-open', href: CB.nav.href(slug, 'answers', 'question=' + encodeURIComponent(q.prompt_id)), text: q.question }) : h('span', { text: q.question }),
-            q.topic ? h('span', { class: 'tag', text: q.topic }) : null); } },
-        { key: 'rate', label: 'Recommended', num: true, sortValue: share, render: function (q) {
-          if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'Citebase cannot judge the wording of these answers', text: 'Not judged' });
-          var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(share(q) * 100) + '%';
-          return h('div', { class: 'meter', title: q.recommended + ' of ' + judged(q) + ' answers' + (q.unjudged ? ', ' + q.unjudged + ' not judged' : '') }, h('span', { class: 'track' }, bar), h('b', { text: q.recommended + '/' + judged(q) })); } }]
-        .concat(engines.map(function (k) { return { key: k, label: CB.engine(k).replace('Google AI ', 'AI '), num: true,
-          sortValue: function (q) { var e = q.engines && q.engines[k]; return e && judged(e) ? share(e) : -1; }, render: function (q) {
-            var e = q.engines && q.engines[k];
-            if (!e) return h('span', { class: 'cell none', title: 'Not asked', text: '·' });
-            if (!judged(e)) return h('span', { class: 'cell none', title: CB.engine(k) + ': not judged, named in ' + e.named + ' of ' + e.answers }, h('span', { 'aria-hidden': 'true', text: '?' }), h('span', { class: 'sr-only', text: 'Not judged' }));
-            var lvl = !e.recommended ? 0 : share(e) >= .67 ? 3 : share(e) >= .34 ? 2 : 1;
-            var said = e.recommended + ' of ' + judged(e) + ' recommended you';
-            return h('span', { class: 'cell sq l' + lvl, title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + judged(e) + ', named in ' + e.named + ', linked in ' + e.linked },
-              CB.proof.squares(e.recommended, judged(e), 5).map(function (on) { return h('i', { class: 'sq-box' + (on ? ' on' : ''), 'aria-hidden': 'true' }); }),
-              h('span', { class: 'sr-only', text: said })); } }; }))
-        .concat([{ key: 'chg', label: 'Change', num: true, sortValue: function (q) { var m = C.question(q); return m ? m.change : null; }, render: function (q) {
-          var m = C.question(q);
-          if (!m) return h('span', { class: 'flat', text: 'new' });
-          if (groups.gained[1](q)) return h('span', { class: 'delta up', text: '★ new win' });
-          if (groups.lost[1](q)) return h('span', { class: 'delta down', text: '✕ lost' });
-          return arrow(m.change, '', false); } }]);
-      var table = CB.table(cols, [], { sort: 'rate', empty: 'No question matches these filters.' });
-      function rows() {
-        var t = view.qSearch.trim().toLowerCase();
-        return qs.filter(groups[view.qFilter][1]).filter(function (q) { return (!view.qTopic || q.topic === view.qTopic) && (!t || q.question.toLowerCase().indexOf(t) >= 0); });
-      }
-      function drawFilters() {
-        CB.clear(filterBar);
-        Object.keys(groups).forEach(function (k) {
-          filterBar.appendChild(h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(view.qFilter === k), onclick: function () { view.qFilter = k; drawFilters(); table.redraw(rows()); } },
-            groups[k][0], h('span', { class: 'count', text: String(qs.filter(groups[k][1]).length) })));
+      body.appendChild(results);
+      var reader = S.reader(d, slug, results, { row: row, what: 'your questions', shape: 'table', whole: true, blank: function () { table = null; drawStats(false); }, draw: drawResults });
+      function drawResults(loaded) {
+        data = loaded; pick();
+        if (!S.isDefault(row.state()) && (S.isUnmatched(data) || !qs.some(function (q) { return q.answers > 0; }))) {
+          table = null; drawStats(false); results.appendChild(S.noAnswers(row)); return false;
+        }
+        engines = S.tools({ snapshots: [{ by_engine: Object.assign.apply(null, [{}].concat(qs.map(function (q) { return q.engines; }))) }] });
+        var filterBar = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show' });
+        var search = h('input', { class: 'search', type: 'search', placeholder: 'Search questions', 'aria-label': 'Search questions', value: view.qSearch });
+        // A question opens its own page with its answers (page-answers.js).
+        var cols = [{ key: 'question', label: 'Question', sortValue: function (q) { return q.question.toLowerCase(); }, render: function (q) {
+            return h('div', { class: 'qtext' }, q.prompt_id ? h('a', { class: 'q-open', href: CB.nav.href(slug, 'answers', 'question=' + encodeURIComponent(q.prompt_id)), text: q.question }) : h('span', { text: q.question }),
+              q.topic ? h('span', { class: 'tag', text: q.topic }) : null); } },
+          { key: 'rate', label: 'Recommended', num: true, sortValue: share, render: function (q) {
+            if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'Citebase cannot judge the wording of these answers', text: 'Not judged' });
+            var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(share(q) * 100) + '%';
+            return h('div', { class: 'meter', title: q.recommended + ' of ' + judged(q) + ' answers' + (q.unjudged ? ', ' + q.unjudged + ' not judged' : '') }, h('span', { class: 'track' }, bar), h('b', { text: q.recommended + '/' + judged(q) })); } }]
+          .concat(engines.map(function (k) { return { key: k, label: CB.engine(k).replace('Google AI ', 'AI '), num: true,
+            sortValue: function (q) { var e = q.engines && q.engines[k]; return e && judged(e) ? share(e) : -1; }, render: function (q) {
+              var e = q.engines && q.engines[k];
+              if (!e) return h('span', { class: 'cell none', title: 'Not asked', text: '·' });
+              if (!judged(e)) return h('span', { class: 'cell none', title: CB.engine(k) + ': not judged, named in ' + e.named + ' of ' + e.answers }, h('span', { 'aria-hidden': 'true', text: '?' }), h('span', { class: 'sr-only', text: 'Not judged' }));
+              var lvl = !e.recommended ? 0 : share(e) >= .67 ? 3 : share(e) >= .34 ? 2 : 1;
+              var said = e.recommended + ' of ' + judged(e) + ' recommended you';
+              return h('span', { class: 'cell sq l' + lvl, title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + judged(e) + ', named in ' + e.named + ', linked in ' + e.linked },
+                CB.proof.squares(e.recommended, judged(e), 5).map(function (on) { return h('i', { class: 'sq-box' + (on ? ' on' : ''), 'aria-hidden': 'true' }); }),
+                h('span', { class: 'sr-only', text: said })); } }; }))
+          .concat([{ key: 'chg', label: 'Change', num: true, sortValue: function (q) { var m = C.question(q); return m ? m.change : null; }, render: function (q) {
+            var m = C.question(q);
+            if (!m) return h('span', { class: 'flat', text: 'new' });
+            if (groups.gained[1](q)) return h('span', { class: 'delta up', text: '★ new win' });
+            if (groups.lost[1](q)) return h('span', { class: 'delta down', text: '✕ lost' });
+            return arrow(m.change, '', false); } }]);
+        table = CB.table(cols, [], { sort: 'rate', empty: 'No question matches these filters.' });
+        function rows() {
+          var t = view.qSearch.trim().toLowerCase();
+          return qs.filter(groups[view.qFilter][1]).filter(function (q) { return !t || q.question.toLowerCase().indexOf(t) >= 0; });
+        }
+        function drawFilters() {
+          CB.clear(filterBar);
+          Object.keys(groups).forEach(function (k) {
+            filterBar.appendChild(h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(view.qFilter === k), onclick: function () { view.qFilter = k; drawFilters(); table.redraw(rows()); } },
+              groups[k][0], h('span', { class: 'count', text: String(qs.filter(groups[k][1]).length) })));
+          });
+        }
+        search.addEventListener('input', function () { view.qSearch = search.value; table.redraw(rows()); });
+        redraw = function () { drawStats(); drawFilters(); table.redraw(rows()); };
+        redraw();
+        var exportBtn = h('button', { class: 'btn tiny', type: 'button', text: 'Download CSV', onclick: function () {
+          CB.csv(slug + '-questions.csv', ['Question', 'Topic', 'Answers', 'Recommended', 'Recommended before', 'Recommended now, same AI tools'].concat(engines.map(CB.engine)),
+            rows().map(function (q) { var m = C.question(q); return [q.question, q.topic, judged(q), q.recommended, m ? m.before : '', m ? m.now : ''].concat(engines.map(function (k) { var e = q.engines && q.engines[k]; return e ? e.recommended + '/' + judged(e) : ''; })); }));
+        } });
+        // The four AI columns are hidden until "By AI" is on: Recommended and Change are what most people read.
+        var tableBox = h('div', { class: 'q-table' + (byAiOn ? '' : ' q-byai-off') }, table);
+        var byAi = h('button', { type: 'button', class: 'btn tiny q-byai', 'aria-pressed': String(byAiOn), text: 'By AI', title: 'Show one column per AI tool' });
+        byAi.addEventListener('click', function () {
+          byAiOn = !byAiOn;
+          byAi.setAttribute('aria-pressed', String(byAiOn)); tableBox.classList.toggle('q-byai-off', !byAiOn);
         });
+        var last = data.snapshots && data.snapshots.length ? data.snapshots[data.snapshots.length - 1] : null;
+        var from = !last || last.snapshot === newest ? 'Latest AI check' : last.snapshot === 'baseline' ? 'Starting point' : 'AI check ' + CB.roundCalled(d.snapshots, last.snapshot);
+        results.appendChild(card('Every test question', from + '. Choose a question to read its answers, hover a cell for details, click a column to sort. Darker squares: more answers recommended you. Questions you never win are the best ideas for new pages.',
+          h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, search, engines.length ? byAi : null)), shownNote, tableBox), exportBtn));
       }
-      search.addEventListener('input', function () { view.qSearch = search.value; table.redraw(rows()); });
-      topicSel.addEventListener('change', function () { view.qTopic = topicSel.value; table.redraw(rows()); });
-      drawFilters(); table.redraw(rows());
       // A removed or reworded question leaves these results at once: its saved answers are no longer counted.
-      onTracked = function (tracked) {
-        var kept = qs.filter(function (q) { return tracked.some(function (t) { return t.prompt_id === q.prompt_id; }); });
-        if (kept.length === qs.length) return;
-        qs = kept; drawStats(); drawFilters(); table.redraw(rows());
+      onTracked = function (list) {
+        tracked = list;
+        if (!redraw || !table) return;
+        var had = qs.length;
+        pick();
+        if (qs.length !== had) redraw();
       };
-      var exportBtn = h('button', { class: 'btn tiny', type: 'button', text: 'Download CSV', onclick: function () {
-        CB.csv(slug + '-questions.csv', ['Question', 'Topic', 'Answers', 'Recommended', 'Recommended before', 'Recommended now, same AI tools'].concat(engines.map(CB.engine)),
-          rows().map(function (q) { var m = C.question(q); return [q.question, q.topic, judged(q), q.recommended, m ? m.before : '', m ? m.now : ''].concat(engines.map(function (k) { var e = q.engines && q.engines[k]; return e ? e.recommended + '/' + judged(e) : ''; })); }));
-      } });
-      // The four AI columns are hidden until "By AI" is on: Recommended and Change are what most people read.
-      var tableBox = h('div', { class: 'q-table q-byai-off' }, table);
-      var byAi = h('button', { type: 'button', class: 'btn tiny q-byai', 'aria-pressed': 'false', text: 'By AI', title: 'Show one column per AI tool' });
-      byAi.addEventListener('click', function () {
-        var on = byAi.getAttribute('aria-pressed') !== 'true';
-        byAi.setAttribute('aria-pressed', String(on)); tableBox.classList.toggle('q-byai-off', !on);
-      });
-      body.appendChild(card('Every test question', 'Latest AI check. Choose a question to read its answers, hover a cell for details, click a column to sort. Darker squares: more answers recommended you. Questions you never win are the best ideas for new pages.',
-        h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, topics.length > 1 ? topicSel : null, search, engines.length ? byAi : null)), shownNote, tableBox), exportBtn));
+      reader.read(noTopic(row.state()));
     }
 
     return { answers: tabAnswers, questions: tabQuestions, rivalsCard: rivalsCard, gapCard: gapCard };

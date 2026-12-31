@@ -37,26 +37,32 @@
   }
 
   function draw(body, d, slug, tools) {
-    var share = {}, you = null, rv = d.rivals, traffic = {}, state = null, open = null, after = null, busy = false;
-    (rv && rv.brands || []).forEach(function (b) { if (b.you) you = b; else share[String(b.name).toLowerCase()] = b; });
+    var share, you, rv, seen, traffic = {}, state = null, open = null, after = null, busy = false;
+    // The AI numbers of this page: those of the filter row (slice.js), or none while they load. The list itself is the project's.
+    function useNumbers(data) {
+      seen = data; rv = data && data.rivals; share = {}; you = null;
+      (rv && rv.brands || []).forEach(function (b) { if (b.you) you = b; else share[String(b.name).toLowerCase()] = b; });
+    }
+    useNumbers(d);
     var head = h('section', { class: 'cx-hero', 'aria-label': 'Competition at a glance' });
     var listCard = h('section', { class: 'card cx-list', 'aria-labelledby': 'cx-list-title' });
     var status = h('p', { class: 'cx-status qe-note', role: 'status', 'aria-live': 'polite' });
     function tell(text, bad) { status.textContent = text || ''; status.classList.toggle('bad', !!bad); }
     var aiBlock = h('div', { class: 'cx-ai' }), steps = h('ol', { class: 'cx-steps', 'aria-label': 'Competitor setup' });
-    body.append(head, steps, listCard, aiBlock);
+    var row = (d.snapshots || []).length ? CB.slice.row(d, slug, function (choice) { reader.read(choice); }) : null;
+    body.append.apply(body, [row && row.node, head, steps, listCard, aiBlock].filter(Boolean));
 
     function drawHero(rows) {
       var tracked = rows.filter(function (r) { return r.selected; });
       var rivals = (rv && rv.brands || []).filter(function (b) { return !b.you; }).sort(function (a, b) { return b.share - a.share; });
-      var top = rivals[0];
+      var top = rivals[0], everCompared = (d.rivals && d.rivals.brands || []).some(function (b) { return !b.you; }), need = everCompared ? '' : 'Needs an AI check';
       // The count as every page of 0.5.23 writes it ("25+" for a full list).
-      var gap = d.citation_gap && d.citation_gap.sites ? d.citation_gap.sites.length : null, gapText = gap && CB.answersModels ? CB.answersModels.siteCount(d).text : String(gap);
+      var sites = seen && seen.citation_gap && seen.citation_gap.sites, gap = sites ? sites.length : null, gapText = gap && CB.answersModels ? CB.answersModels.siteCount(seen).text : String(gap);
       var withSite = tracked.filter(function (r) { return domainOf(r); }).length;
       var stepList = [
         ['Add competitors', tracked.length ? tracked.length + ' tracked' : 'Who buyers compare you with', tracked.length > 0],
         ['Add their websites', tracked.length ? withSite + ' of ' + tracked.length + ' have a website' : 'Lets Citebase match citations', tracked.length > 0 && withSite === tracked.length],
-        ['Compare in AI', rivals.length ? 'Latest AI check compared you' : 'Run an AI check to compare', rivals.length > 0]];
+        ['Compare in AI', everCompared ? 'Latest AI check compared you' : 'Run an AI check to compare', everCompared]];
       // Three dots joined by a line. Only the step you are on is named on screen; the others keep their words for screen readers and a hover tip.
       var firstOpen = stepList.findIndex(function (x) { return !x[2]; });
       steps.replaceChildren.apply(steps, stepList.map(function (x, i) {
@@ -71,16 +77,16 @@
       if (head.childElementCount) head.classList.add('is-static');
       var trackedStat = stat('Competitors tracked', String(tracked.length), tracked.length ? 'Looked for in every AI check' : 'Add the rivals buyers compare you with', tracked.length ? '' : 'warn', !tracked.length);
       // Before the first comparison, one box says what an AI check fills in instead of three boxes saying "Needs an AI check".
-      if (!you && !top) {
+      if (!you && !top && !everCompared) {
         var waiting = stat('AI comparison', 'Not run yet', 'One AI check fills in how often AI names you, your top rival and the sites that cite rivals but not you.', '', true);
         waiting.classList.add('is-wide');
         head.replaceChildren(trackedStat, waiting);
         return;
       }
       head.replaceChildren(trackedStat,
-        stat('AI names you', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : 'Needs an AI check', '', !you),
-        stat('Rival AI names most', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : 'Needs an AI check', top && you && CB.compare.barWidth(top.share) !== CB.compare.barWidth(you.share) && top.share > you.share ? 'bad' : '', !top),
-        stat('Sites citing rivals, not you', gap == null ? '–' : gapText, gap ? 'Your outreach list' : 'Needs an AI check', '', !gap));
+        stat('AI names you', you ? CB.pct(you.share) : '–', you ? 'Share of buying answers naming you' : need, '', !you),
+        stat('Rival AI names most', top ? top.name : '–', top ? CB.pct(top.share) + ' of buying answers' : need, top && you && CB.compare.barWidth(top.share) !== CB.compare.barWidth(you.share) && top.share > you.share ? 'bad' : '', !top),
+        stat('Sites citing rivals, not you', gap == null ? '–' : gapText, gap ? 'Your outreach list' : need, '', !gap));
     }
 
     function find(name) { return rowsFrom(state, d).filter(function (r) { return same(r.name, name); })[0] || null; }
@@ -159,6 +165,29 @@
           h('span', { 'aria-hidden': 'true', class: 'cx-lead-i', text: ahead ? '▲' : level ? '=' : '✓' }),
           h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : level ? 'Level' : 'You lead' }), h('span', { class: 'sr-only', text: said }))];
     }
+    function compare(name) {
+      var ai = share[String(name).toLowerCase()];
+      return ai && you ? lane(name, ai.share, you.share) : h('span', { class: 'cx-lane-none' }, h('span', { class: ai ? null : 'sr-only', text: ai ? 'In ' + CB.pct(ai.share) : seen ? 'Not compared yet' : '' }));
+    }
+    // The line with your own share above the bars. It shows only when a listed rival has a bar to compare with.
+    function youHead(rows) {
+      return you && rows.some(function (r) { return !!share[String(r.name).toLowerCase()]; })
+        ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-head-k', text: 'Named in AI answers' }), h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null;
+    }
+    // Other numbers on the same list: only the bars change, so a row that is being edited keeps its words and its focus.
+    function redrawNumbers() {
+      var rows = rowsFrom(state, d), grid = listCard.querySelector('.cx-grid');
+      drawHero(rows);
+      if (!grid) return;
+      var oldHead = grid.querySelector('.cx-you-head'), newHead = youHead(rows);
+      if (oldHead) oldHead.remove();
+      if (newHead) grid.insertBefore(newHead, grid.firstChild);
+      if (you) grid.style.setProperty('--you', String(Math.min(1, you.share)));
+      grid.querySelectorAll('.cx-tile:not(.is-open)').forEach(function (li) {
+        li.querySelectorAll(':scope > .cx-lane, :scope > .cx-lead, :scope > .cx-lane-none').forEach(function (old) { old.remove(); });
+        [].concat(compare(li.dataset.rival)).forEach(function (part) { li.insertBefore(part, li.querySelector(':scope > .cx-act')); });
+      });
+    }
     function editKey(name) { return slug + '/rivals/edit/' + name; }
     function editTile(row) {
       var name = h('input', { type: 'text', class: 'cx-edit-name', value: row.name, maxlength: String(MAX_NAME), 'aria-label': 'Name for ' + row.name });
@@ -201,7 +230,7 @@
         return open.node;
       }
       var domain = domainOf(row), key = String(row.name).toLowerCase();
-      var ai = share[key], est = traffic[domain] || traffic[key];
+      var est = traffic[domain] || traffic[key];
       var toggle = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Track ' + row.name + ' in AI checks', disabled: !row.selected && full });
       toggle.checked = !!row.selected;
       toggle.addEventListener('change', function () {
@@ -213,7 +242,7 @@
         est && est.estimated_organic_traffic != null ? CB.num(est.estimated_organic_traffic) + ' est. monthly visits' : null].filter(Boolean).join(' · ');
       return h('li', { class: 'cx-tile' + (row.selected ? '' : ' is-paused'), title: facts, 'data-rival': row.name },
         J().badge(row.name), h('div', { class: 'cx-name' }, h('h4', { text: row.name }), site),
-        ai && you ? lane(row.name, ai.share, you.share) : h('span', { class: 'cx-lane-none' }, h('span', { class: ai ? null : 'sr-only', text: ai ? 'In ' + CB.pct(ai.share) : 'Not compared yet' })),
+        compare(row.name),
         h('div', { class: 'cx-act' },
           h('label', { class: 'cx-switch', title: row.selected ? 'Tracked in AI checks' : full ? 'The list is full' : 'Paused' }, toggle, h('i', { class: 'cx-track', 'aria-hidden': 'true' })),
           iconButton('edit', 'cx-edit-btn', 'Edit competitor: ' + row.name, function () { openRow(row, 'edit'); }),
@@ -262,9 +291,7 @@
       var rows = rowsFrom(state, d), tracked = trackedNames(rows).length, full = tracked >= MAX;
       drawHero(rows);
       var sorted = rows.slice().sort(function (a, b) { return (b.selected ? 1 : 0) - (a.selected ? 1 : 0); });
-      // The "You" marker belongs to the bars: it shows only when a listed rival has a bar to compare with.
-      var compared = !!you && rows.some(function (r) { return !!share[String(r.name).toLowerCase()]; });
-      var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, compared ? h('li', { class: 'cx-you-head', 'aria-hidden': 'true' }, h('span', { class: 'cx-head-k', text: 'Named in AI answers' }), h('span', { class: 'cx-lane' }, h('span', { class: 'cx-bar-track cx-you-track' }, h('span', { class: 'cx-you-lab', text: 'You ' + CB.pct(you.share) })), h('b', { class: 'cx-lane-v' }))) : null,
+      var grid = rows.length ? h('ul', { class: 'cx-grid', 'aria-label': 'Your competitors' }, youHead(rows),
         sorted.map(function (r, i) { return tile(r, (sorted[i + 1] || sorted[i - 1] || {}).name, full); })) :
         h('div', { class: 'cx-empty' }, J().icon('target', 'es-icon'), h('div', {}, h('b', { text: 'No competitors yet' }),
           h('p', { text: (state && state.competitor_help) || 'Add the businesses your buyers compare you with. Citebase then checks how often AI names them, and how often it names you.' })));
@@ -281,10 +308,10 @@
     }
 
     function drawAI() {
-      var checked = (d.snapshots || []).length > 0;
+      var part = seen, checked = (d.snapshots || []).length > 0;
       // The true reason when the last AI check found nobody to compare you with (answers-models.js, from 0.5.23).
-      var why = checked && CB.answersModels ? CB.answersModels.noRivals(d, trackedNames(rowsFrom(null, d)).length) : null;
-      if (rv && rv.brands && rv.brands.length > 1) aiBlock.appendChild(tools.rivalsCard(d));
+      var why = checked && CB.answersModels ? CB.answersModels.noRivals(part, trackedNames(rowsFrom(null, d)).length) : null;
+      if (rv && rv.brands && rv.brands.length > 1) aiBlock.appendChild(tools.rivalsCard(part));
       else if (why) aiBlock.appendChild(J().emptyState({ icon: 'target', title: why.title, text: why.text,
         actions: [{ label: 'Add a competitor', run: function () { form.name.scrollIntoView({ block: 'center' }); form.name.focus({ preventScroll: true }); } }] }));
       else {
@@ -294,12 +321,13 @@
           actions: [{ label: 'Run AI check', icon: 'spark', run: tools.aiCheck }],
           note: 'You see the questions first. Nothing starts until you say so.' }));
       }
-      if (d.citation_gap && d.citation_gap.sites && d.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(d.citation_gap, d));
+      if (part.citation_gap && part.citation_gap.sites && part.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(part.citation_gap, part));
     }
 
     var form = addForm(), extra = h('div', {});
-    drawHero(rowsFrom(null, d));
-    drawAI();
+    var reader = row && CB.slice.reader(d, slug, aiBlock, { row: row, what: 'the comparison in AI answers',
+      blank: function () { useNumbers(null); redrawNumbers(); }, draw: function (data) { useNumbers(data); redrawNumbers(); drawAI(); } });
+    if (reader) reader.read(row.state()); else { drawHero(rowsFrom(null, d)); drawAI(); }
     // The visits of each rival are an extra. When only they are missing, the list works and one line says so.
     function visits(research) {
       CB.clear(extra); CB.retry.forget(extra);

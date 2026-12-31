@@ -267,7 +267,8 @@
   };
   function sampleReview(project, review) {
     var page = 10, offset = review.offset || 0, asked = review.question ? projects[project].questions.filter(function (q) { return q.prompt_id === review.question; })[0] : null;
-    var list = (answers[project] || []).filter(function (a) { return (!review.engine || a[0] === review.engine) && (!review.question || !!asked && a[1] === asked.question); });
+    var checks = projects[project].snapshots.map(function (x) { return x.snapshot; }), at = checks.indexOf(review.snapshot);
+    var list = wordsAt(project, at < 0 ? checks.length - 1 : at).filter(function (a) { return (!review.engine || a[0] === review.engine) && (!review.question || !!asked && a[1] === asked.question); });
     var rows = list.slice(offset, offset + page).map(function (a, i) {
       return { answer_id: 'sample-' + (offset + i), engine: a[0], question: a[1], text: a[2], truncated: false };
     });
@@ -313,11 +314,139 @@
         updated: s ? s.saved_on : null, due: p.due, attributed_runs: p.attributed_runs || {} };
     }) };
   }
+  /* ---------- the sample seen through a filter (get_history with `view`, connector/history_view.py) ---------- */
+  // Every sample check has rows here: question by AI tool, { answers, recommended, named, linked }. The rows of the newest
+  // check are those of the project. Older checks have none, so theirs are made up: as many recommendations, mentions and
+  // links per AI tool as the rates of that check say. Two questions are younger than the oldest checks.
+  var YOUNG = { 'acme-payroll': { q14: 2 }, 'northwind-cafe': { c7: 1 } }, rowsOf = {};
+  function sum(list) { return list.reduce(function (a, b) { return a + b; }, 0); }
+  function isAsked(project, id, at) { return at >= ((YOUNG[project] || {})[id] || 0); }
+  // Moves the counts of one AI tool to `total`, one answer at a time, first where the check after it has the most to spare.
+  function spread(cells, key, total, most, like) {
+    var left = total - sum(cells.map(function (c) { return c[key]; }));
+    while (left) {
+      var step = left > 0 ? 1 : -1, open = cells.map(function (c, i) { return i; }).filter(function (i) { return step > 0 ? cells[i][key] < most(cells[i]) : cells[i][key] > 0; });
+      if (!open.length) return;
+      open.sort(function (a, b) { return step * ((like[b][key] - cells[b][key]) - (like[a][key] - cells[a][key])) || a - b; });
+      cells[open[0]][key] += step; left -= step;
+    }
+  }
+  function rowsAt(project, at) {
+    var p = projects[project], all = rowsOf[project] = rowsOf[project] || [], newest = p.snapshots.length - 1;
+    if (all[at]) return all[at];
+    if (at === newest) return (all[at] = p.questions.map(function (q) { return { q: q, engines: q.engines }; }));
+    var after = rowsAt(project, at + 1), rates = p.snapshots[at].by_engine;
+    var rows = after.filter(function (r) { return isAsked(project, r.q.prompt_id, at); }).map(function (r) { return { q: r.q, engines: {} }; });
+    Object.keys(rates).forEach(function (tool) {
+      var like = after.filter(function (r) { return isAsked(project, r.q.prompt_id, at); }).map(function (r) { return r.engines[tool]; });
+      var cells = like.map(function (c) { return { answers: c.answers, recommended: c.recommended, named: 0, linked: 0 }; }), answers = sum(cells.map(function (c) { return c.answers; }));
+      spread(cells, 'recommended', Math.round(rates[tool].recommendation_share * answers), function (c) { return c.answers; }, like);
+      cells.forEach(function (c) { c.named = c.recommended; });
+      spread(cells, 'named', Math.max(sum(cells.map(function (c) { return c.recommended; })), Math.round(rates[tool].mentioned_rate * answers)), function (c) { return c.answers; }, like);
+      spread(cells, 'linked', Math.round(rates[tool].cited_rate * answers), function (c) { return c.answers; }, like);
+      cells.forEach(function (c, i) { rows[i].engines[tool] = c; });
+    });
+    return (all[at] = rows);
+  }
+  function hasTopic(q, topic) { return !topic || String(q.topic || '').trim().toLowerCase() === topic.trim().toLowerCase(); }
+  function total(rows, tools, key) { return sum(rows.map(function (r) { return sum(tools.map(function (t) { return r.engines[t] ? r.engines[t][key] : 0; })); })); }
+  function rateOf(rows, tools, key) { var n = total(rows, tools, 'answers'); return n ? r2(total(rows, tools, key) / n) : 0; }
+  // One check of the project, counted for one topic.
+  function checkOf(project, at, topic) {
+    var snap = projects[project].snapshots[at], rows = rowsAt(project, at).filter(function (r) { return hasTopic(r.q, topic); });
+    if (!topic) return snap;
+    if (!rows.length) return null;
+    function rates(tools) {
+      var share = rateOf(rows, tools, 'recommended');
+      return { prompts: rows.length, recommendation_share: share, rs_low: r2(Math.max(0, share - .1)), rs_high: r2(Math.min(1, share + .11)), mentioned_rate: rateOf(rows, tools, 'named'), cited_rate: rateOf(rows, tools, 'linked') };
+    }
+    return Object.assign({}, snap, rates(snap.engines), { by_engine: snap.engines.reduce(function (by, t) { by[t] = rates([t]); return by; }, {}) });
+  }
+  function whole(v) { return Math.round(v * 100); }
+  function sinceFirst(checks) {
+    var first = checks[0], last = checks[checks.length - 1], by = {};
+    if (checks.length < 2) return null;
+    last.engines.forEach(function (t) { by[t] = (whole(last.by_engine[t].recommendation_share) - whole(first.by_engine[t].recommendation_share)) / 100; });
+    function pair(key) { return { before: first[key], now: last[key], clear: Math.abs(whole(last[key]) - whole(first[key])) >= 15 }; }
+    return Object.assign({ previous: first.snapshot, engines: last.engines.slice().sort(), engines_gone: [], engines_new: [], questions: Math.min(first.prompts, last.prompts), saved_part_only: false, by_engine: by,
+      mentioned: pair('mentioned_rate'), cited: pair('cited_rate') }, pair('recommendation_share'), { change: r2(last.recommendation_share - first.recommendation_share) });
+  }
+  function questionsAt(project, at, before, topic, tools) {
+    var was = before == null ? null : rowsAt(project, before), newest = at === projects[project].snapshots.length - 1;
+    return rowsAt(project, at).filter(function (r) { return hasTopic(r.q, topic); }).map(function (r) {
+      var old = was && was.filter(function (x) { return x.q.prompt_id === r.q.prompt_id; })[0], all = Object.keys(r.engines).every(function (t) { return tools.indexOf(t) >= 0; });
+      var gap = r.q.without_you, mine = gap ? gap.tools.filter(function (t) { return tools.indexOf(t) >= 0; }) : [], out = {};
+      var missed = newest && all ? gap && gap.answers : sum(mine.map(function (t) { return r.engines[t].answers - r.engines[t].named; }));
+      tools.forEach(function (t) { if (r.engines[t]) out[t] = r.engines[t]; });
+      return Object.assign({}, r.q, { answers: total([r], tools, 'answers'), recommended: total([r], tools, 'recommended'), engines: out,
+        without_you: missed ? { answers: missed, tools: mine, rivals: gap.rivals } : null,
+        before: !old ? null : newest && all ? r.q.before : { answers: total([old], tools, 'answers'), recommended: total([old], tools, 'recommended') } });
+    });
+  }
+  // The share of each brand in one check. With a topic or an AI tool each rival keeps its share, counted on those answers.
+  function brandsAt(project, at, rows, tools, split) {
+    var p = projects[project], rv = p.rivals, trend = rv.trend[at], newest = at === rv.trend.length - 1, answers = split ? total(rows, tools, 'answers') : rv.answers;
+    return { answers: answers, brands: rv.brands.map(function (b) {
+      var share = newest ? b.share : b.you ? trend.you : trend.rivals[b.name] == null ? b.before : trend.rivals[b.name], n = split && b.you ? total(rows, tools, 'named') : Math.round(share * answers);
+      return { name: b.name, answers: n, share: split ? (answers ? r2(n / answers) : 0) : share, you: b.you };
+    }).sort(function (a, b) { return b.share - a.share || (a.you ? -1 : 1); }) };
+  }
+  function rivalsAt(project, seen, topic, tools, split) {
+    var p = projects[project], at = seen[seen.length - 1], before = seen.length > 1 ? seen[seen.length - 2] : null;
+    function board(i) { return brandsAt(project, i, rowsAt(project, i).filter(function (r) { return hasTopic(r.q, topic); }), tools, split); }
+    var now = board(at), was = before == null ? null : board(before), top = now.brands.filter(function (b) { return !b.you; })[0], me = now.brands.filter(function (b) { return b.you; })[0];
+    return Object.assign({}, p.rivals, { round: p.snapshots[at].snapshot, answers: now.answers, previous_round: was ? p.snapshots[before].snapshot : null,
+      note: top.answers > me.answers ? top.name + ' is named in more buying answers than you.' : 'You are named in more buying answers than any rival.',
+      trend: seen.map(function (i) {
+        var each = board(i).brands, line = { round: p.snapshots[i].snapshot, you: 0, rivals: {} };
+        each.forEach(function (b) { if (b.you) line.you = b.share; else if (p.rivals.trend[i].rivals[b.name] != null) line.rivals[b.name] = b.share; });
+        return line;
+      }),
+      brands: now.brands.map(function (b) { return was ? Object.assign({}, b, { before: was.brands.filter(function (x) { return x.name === b.name; })[0].share }) : b; }) });
+  }
+  function gapAt(project, at, topic, tools) {
+    var p = projects[project], gap = p.citation_gap, back = p.snapshots.length - 1 - at;
+    var sites = gap.sites.filter(function (s) {
+      return !topic || s.example_questions.some(function (text) { return p.questions.some(function (q) { return q.question === text && hasTopic(q, topic); }); });
+    }).map(function (s) {
+      var mine = s.engines.filter(function (t) { return tools.indexOf(t) >= 0; }), part = mine.length / s.engines.length;
+      function some(n) { return Math.max(0, Math.round(n * part) - back); }
+      return Object.assign({}, s, { engines: mine, answers_citing_it: some(s.answers_citing_it), answers_for_rivals_without_you: some(s.answers_for_rivals_without_you), answers_that_recommend_you: some(s.answers_that_recommend_you) });
+    }).filter(function (s) { return s.answers_for_rivals_without_you > 0; });
+    return { round: p.snapshots[at].snapshot, answers_with_sources: Math.max(gap.answers_with_sources - 9 * back, 0), sites: sites,
+      note: sites.length ? gap.note : 'No site was cited at least twice for rivals while leaving you out in this check.' };
+  }
+  function wordsAt(project, at) {
+    var p = projects[project], brand = p.brand.name;
+    if (at === p.snapshots.length - 1) return answers[project] || [];
+    // Made-up words of an older check: only those that say what its rows count.
+    return (answers[project] || []).filter(function (a) {
+      var row = rowsAt(project, at).filter(function (r) { return r.q.question === a[1]; })[0], cell = row && row.engines[a[0]];
+      return !!cell && (a[2].indexOf(brand) >= 0 ? cell.named > 0 : cell.named < cell.answers);
+    });
+  }
+  function viewed(project, wanted) {
+    var p = projects[project], names = p.snapshots.map(function (x) { return x.snapshot; }), topic = wanted.topic || null, engines = wanted.engines && wanted.engines.length ? wanted.engines.slice().sort() : null;
+    [wanted.first, wanted.last].forEach(function (name) { if (name && names.indexOf(name) < 0) throw new Error("This project has no AI check called '" + name + "'."); });
+    var from = wanted.first ? names.indexOf(wanted.first) : 0, to = wanted.last ? names.indexOf(wanted.last) : names.length - 1, seen = [];
+    if (from > to) throw new Error("The AI check '" + wanted.first + "' comes after '" + wanted.last + "'. Send the older one as first.");
+    for (var i = from; i <= to; i++) seen.push(i);
+    var tools = p.snapshots[to].engines.filter(function (t) { return !engines || engines.indexOf(t) >= 0; });
+    var has = seen.filter(function (i) { return checkOf(project, i, topic); }), checks = has.map(function (i) { return checkOf(project, i, topic); });
+    var matched = tools.length > 0 && has[has.length - 1] === to;
+    var before = has.length > 1 ? has[has.length - 2] : null, split = !!(topic || engines);
+    return { snapshots: checks, questions: matched ? questionsAt(project, to, before, topic, tools) : [],
+      rivals: matched ? rivalsAt(project, has, topic, tools, split) : null,
+      citation_gap: matched ? !split && to === names.length - 1 ? p.citation_gap : gapAt(project, to, topic, tools) : null,
+      engine_report: null, fact_check_summary: Object.assign({}, p.fact_check_summary, { snapshot: names[to], answers_with_text: wordsAt(project, to).length }),
+      view: { first: names[from], last: names[to], topic: topic, engines: engines, checks: seen.length, matched: matched, since_first: has[has.length - 1] === to ? sinceFirst(checks) : null } };
+  }
   window.CB_DEMO = { shift: shift, call: function (tool, args) {
     if (tool === 'get_history') {
       if (!args.project) return overview();
       if (!projects[args.project]) throw new Error('No saved project called ' + args.project + '.');
       var copy = JSON.parse(JSON.stringify(projects[args.project]));
+      if (args.view) Object.assign(copy, JSON.parse(JSON.stringify(viewed(args.project, args.view))));
       if (args.answer_review) copy.answer_review = sampleReview(args.project, args.answer_review);
       return copy;
     }
