@@ -188,6 +188,8 @@
       await CB.setupDraft.drop();
       var held = guard.release(false);
       changed = false; d.close();
+      // A project that was just made: its page offers to hand it to an AI assistant (assistant.js). Not for one that was there already.
+      if (CB.assistant && !how.existing) CB.assistant.saved(project);
       done(project, Object.assign({ replace: held }, how));
       if (left && left.length) CB.toast('Your project is saved. Citebase cannot keep this for it yet: ' + left.join(', ') + '.', { tone: 'info', ms: 9000 });
     }

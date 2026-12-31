@@ -72,8 +72,8 @@
     var dots = h('span', { class: 'jr-dots', 'aria-hidden': 'true' }, sm.steps.map(function (on) { return h('i', { class: on ? 'on' : '' }); }));
     var label = 'Open ' + name + '. ' + (sm.health === null ? 'Site not checked.' : 'Site health ' + sm.health + ' of 100' + (sm.pages === null ? '' : ', from ' + plural(sm.pages, 'page', 'pages')) + '.') + ' ' +
       plural(sm.rounds, 'AI check', 'AI checks') + '. Next: ' + sm.next + '.';
-    var card = h('li', { class: 'pc' + (sm.due ? ' is-due' : '') },
-      h('a', { class: 'pc-link', href: url(item.project, 'overview'), 'aria-label': label }),
+    var open = h('a', { class: 'pc-link', href: url(item.project, 'overview'), 'aria-label': label });
+    var card = h('li', { class: 'pc' + (sm.due ? ' is-due' : '') }, open,
       h('div', { class: 'pc-top' }, badge(name), h('div', { class: 'pc-name' }, h('h3', { text: name }), h('span', { text: host })),
         sm.due ? h('span', { class: 'pc-flag', text: plural(sm.due, 'check due', 'checks due') }) : null, tools ? tools(item) : null),
       h('div', { class: 'pc-stats' },
@@ -83,7 +83,10 @@
         h('div', { class: 'pc-stat' }, h('b', { class: 'pc-big', text: sm.open === null ? '–' : String(sm.open) }), h('span', { class: 'pc-k', text: 'Open to-dos' }))),
       // Dots show the steps; the count in words is the dots' text alternative. The next move keeps its words and an arrow.
       h('div', { class: 'pc-progress', role: 'img', 'aria-label': stepsDone + ' of 4 steps done', title: stepsDone + ' of 4 steps done' }, dots),
-      h('p', { class: 'pc-next', title: 'Next: ' + sm.next }, icon('arrow-right', 'jr-icon sm'), h('span', { class: 'pc-next-v', text: sm.next })));
+      h('p', { class: 'pc-next', title: 'Next: ' + sm.next }, icon('arrow-right', 'jr-icon sm'), h('span', { class: 'pc-next-v', text: sm.next })),
+      // Set up by an AI assistant and not checked by a person yet: the same line as in the project's header (assistant.js).
+      // When "Looks right" takes the line away, the keyboard stays on this card, on its link.
+      CB.assistant ? CB.assistant.reviewLine(item.project, item.review, { card: true, focus: open }) : null);
     if (watch) watch(item, card, name);
     return card;
   }

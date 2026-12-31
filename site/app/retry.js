@@ -144,10 +144,11 @@
     function quiet() { slow.stop(); }
     function show(node) { CB.clear(host).appendChild(node); }
     // Grey blocks where the part will stand; the sentence is for screen readers. o.quiet: a part that mostly has
-    // nothing to show. It gets one slim line and no word about being slow.
+    // nothing to show. It gets one slim line and no word about being slow. Without loading.js: the plain sentence.
     function placeholder() {
+      var words = 'Loading ' + o.what;
       var box = o.look ? o.look() : h('div', { class: 'loading2 part', role: 'status' },
-        CB.partWait('Loading ' + o.what, o.quiet ? 'line' : o.shape || 'part'));
+        CB.partWait ? CB.partWait(words, o.quiet ? 'line' : o.shape || 'part') : h('span', { text: words }));
       show(box);
       if (!o.quiet) slow = slowly(box, again);
     }

@@ -55,8 +55,10 @@ def citebase(account):
         def answer(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if self.path == "/run":
+                # Apify passes on what the website's relay says about itself, so the engine knows the dashboard's saves.
+                said = {name: self.headers[name] for name in ("X-Citebase-Client",) if self.headers.get(name)}
                 reply = engine.post("/run", content=body, headers={"Authorization": self.headers["X-Citebase-Authorization"],
-                                                                   "Content-Type": "application/json"})
+                                                                   "Content-Type": "application/json", **said})
                 status, data = reply.status_code, reply.content
             else:
                 status, found = account.rest(self.command, self.path.removeprefix("/v2/"), json.loads(body) if body else None)
@@ -283,7 +285,8 @@ def still_there(page, base):
     open_project(page, base, "settings/connections")
     expect(search_console(page)).to_have_attribute("data-tone", "good")
     open_project(page, base, "google")
-    expect(page.get_by_text("shipping labels").first).to_be_visible()
+    # In the list of searches: on a phone the parts above it are closed rows, and the list itself is never folded.
+    expect(page.locator(".sr-queries").get_by_text("shipping labels").first).to_be_visible()
     fits_viewport(page)
 
 

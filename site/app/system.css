@@ -36,10 +36,7 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .load-preview strong { font-size: var(--fs-lg); font-weight: 600; }
 .load-preview p { color: var(--ink-2); font-size: var(--fs-md); }
 .load-other { justify-self: start; }
-.load-bar { height: 8px; border-radius: var(--r-md); background: var(--grid); overflow: hidden; }
-.load-bar i { display: block; height: 100%; background: var(--solid); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s ease; }
 .load-error:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .load-bar i { transition: none; } }
 @media (pointer: coarse) { body :is(.del-backup .btn, .load-window .dlg-foot .btn, .btn.load-other, .btn.load-entry) { min-height: 44px !important; } } /* full.css says 40px with the same word */
 .btn.danger:disabled { opacity: .45; cursor: not-allowed; }
 .project-layout { display: block; }

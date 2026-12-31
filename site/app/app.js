@@ -121,22 +121,19 @@
     document.getElementById('workspace-guide').hidden = true;
     var signIn = h('button', { class: 'btn big apify', type: 'button', onclick: function () { CB.signIn(); } },
       h('span', { class: 'lchip', 'aria-hidden': 'true' }, CB.logo('apify', 14)), 'Sign in with Apify');
-    // Never send a visitor to Apify on their own: explain first, then let them choose. Two doors of the same size.
-    main.appendChild(h('section', { class: 'signin', 'aria-labelledby': 'signin-title' },
+    // Never send a visitor to Apify on their own: say what it is, then let them choose. One main button; the sample and
+    // the way through an AI assistant are quiet. The example comes after the ways in, on every screen.
+    main.appendChild(h('section', { class: 'signin as-signin', 'aria-labelledby': 'signin-title' },
       h('div', { class: 'signin-pitch' },
         h('span', { class: 'eyebrow', text: 'Citebase dashboard' }),
         h('h1', { id: 'signin-title' }, 'Do AI tools ', h('em', { text: 'recommend' }), ' your business?'),
         msg ? h('p', { class: 'signin-notice', role: 'status', text: msg + kept }) : null,
-        h('p', { class: 'lead', text: 'People now ask ChatGPT, Gemini and Google what to buy. Citebase shows what they say about you, and helps you get named more often.' }),
-        h('ul', { class: 'signin-points' }, ['See what AI tools say about you and your rivals', 'A plain to-do list: what to fix and who can do it',
-          'Every email waits for your yes, unless you turn on autopilot'].map(function (text) {
-          return h('li', {}, h('span', { class: 'signin-tick', 'aria-hidden': 'true' }, CB.icon('check')), h('span', { text: text }));
-        })),
-        h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost signin-twin', href: './?demo=1', text: 'Try sample data' })),
+        h('p', { class: 'lead', text: 'Citebase shows what ChatGPT, Gemini and Google say about your business, and helps you get named more often.' }),
+        h('div', { class: 'signin-actions' }, signIn, h('a', { class: 'btn big ghost', href: './?demo=1', text: 'Try sample data' })),
         h('p', { class: 'signin-trust' }, CB.icon('shield'), h('span', { text: 'Apify is the service that runs your checks.' })),
         h('details', { class: 'more' }, h('summary', { text: 'What does signing in allow?' }),
           CB.settingsModels.signInAllows(CB.cfg.oauth && CB.cfg.oauth.session === false).map(function (text) { return h('p', { text: text }); }))),
-      signinExample()));
+      CB.assistant.signInWays(), signinExample()));
     if (leaving) { window.scrollTo(0, 0); signIn.focus({ preventScroll: true }); }
   }
   // A made-up answer, clearly labelled, that shows what Citebase checks. No numbers: real ones come from real checks.
@@ -356,14 +353,6 @@
       if (access === 'in' && (!location.hash || location.hash === '#/')) route();
     }, { resume: resume, begin: begin });
   }
-  function ring(score) {
-    var r = 22, c = 2 * Math.PI * r, v = score == null ? 0 : score;
-    var tone = score == null ? 'none' : v >= 80 ? 'good' : v >= 60 ? 'warn' : 'bad';
-    return h('div', { class: 'ring ' + tone, title: 'Site health ' + (score == null ? 'not checked' : v + ' of 100') },
-      CB.s('svg', { viewBox: '0 0 56 56', 'aria-hidden': 'true' }, CB.s('circle', { class: 'rt', cx: 28, cy: 28, r: r }),
-        CB.s('circle', { class: 'rv', cx: 28, cy: 28, r: r, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 28 28)' })),
-      h('span', { text: score == null ? '–' : String(v) }));
-  }
 
   /* ---------- one project ---------- */
   // Any older tab key (overview, todo, evidence?view=…) or page key gives the new menu address.
@@ -557,6 +546,8 @@
     action('To-do list', function () { location.hash = CB.nav.href(slug, 'todo'); });
     action('Schedule', function () { F.schedule(slug, reload); });
     action('Connect an AI assistant', function () { location.hash = CB.guide.assistantRoute(slug); });
+    // The page that is shown, as text for an assistant. Read from the page itself when it is pressed, so it is what the person sees.
+    action('Copy for AI', function () { if (mountedProject && mountedProject.slug === slug) CB.copyForAI.run(mountedProject); });
     action('Share report', function () { F.report(slug, false, (d.brand && d.brand.name) || slug); });
     if (CB.hasProjectWork && (d.snapshots || []).some(function (round) { return !round.older_metric; })) {
       action('Report for a prospect', function () { F.report(slug, true, (d.brand && d.brand.name) || slug); });
@@ -587,8 +578,10 @@
     // It is drawn once its follow-on steps are known (setWeek), so its count never jumps.
     var weekHost = navigation.node.appendChild(h('div', { class: 'cb-setup-host' }));
     var live = h('div', { class: 'live', role: 'status' }), news = h('div', { class: 'news', role: 'status' });
+    // Above the pages: what an assistant set up and nobody checked yet, and the hand-over right after setup. Mostly empty.
+    var withAssistant = main.appendChild(h('div', { class: 'as-head' }, CB.assistant.reviewLine(slug, d.review), CB.assistant.handoff(slug, d)));
     main.appendChild(h('div', { class: 'project-layout' }, h('div', { class: 'project-content' }, news, live, body)));
-    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live, news: news, weekHost: weekHost };
+    return { slug: slug, name: name, data: d, body: body, navigation: navigation, switcher: switcher, live: live, news: news, weekHost: weekHost, withAssistant: withAssistant };
   }
   // Small tabs inside a page that holds more than one older section (AI answers, Google, Settings, Home › To-do).
   function sectionTabs(slug, page, section) {
@@ -609,6 +602,8 @@
     shell.wait = null; shell.unread = false; CB.retry.forget(shell.body);
     shell.tab = tab; shell.page = page.key; shell.navigation.show(page.key);
     main.dataset.projectTab = tab;
+    // The line about an assistant's work stands on Home and on the page where the facts are checked, nowhere else.
+    shell.withAssistant.hidden = !(tab === 'home' || tab === page.home);
     delete main.dataset.ownRun;   // set by a page that shows its own "Run AI check", so the page has exactly one
     document.title = title + ' · ' + shell.name + ' · Citebase';
     shell.body.setAttribute('aria-label', title + ' for ' + shell.name);
@@ -757,7 +752,7 @@
 
   /* ---------- tab: site ---------- */
   function tabSite(body, d, project) {
-    CB.siteReport.tab(body, d, project, { ring: ring, arrow: arrow, card: card, stackedBar: stackedBar, refresh: route });
+    CB.siteReport.tab(body, d, project, { arrow: arrow, card: card, stackedBar: stackedBar, refresh: route });
   }
 
 

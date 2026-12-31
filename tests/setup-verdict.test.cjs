@@ -163,7 +163,9 @@ test('every row is a real button with its region, closed until it is pressed', a
     assert.equal(r.button.attrs['aria-controls'], r.region.attrs.id);
     assert.equal(find(r.row, '#' + r.region.attrs['aria-labelledby'])[0].textContent, r.title, 'the region is named by the title alone');
     assert.equal(r.region.hidden, true);
+    assert.equal(r.button.attrs['aria-label'], r.title + ': ' + r.count, 'read out as "Competitors: 0 of 2 ticked"');
   }
+  assert.deepEqual(find(rows()[0].button, '.sr-only'), [], 'the name carries the colon, no hidden mark beside it');
   await press(row('Competitors').button);
   assert.deepEqual([row('Competitors').open, row('Competitors').region.hidden, row('What you sell').open], [true, false, false]);
   await press(row('Competitors').button);
@@ -191,6 +193,31 @@ test('a fact corrected inside a row that started closed is saved as the person\'
   assert.equal(parts.find(p => p.source === 'site').business.summary, undefined);
 });
 
+// A note of the site check ("this covers your whole site", "robots.txt could not be read") is not a thing to fix: it
+// says how far the verdict reaches, so it stands with the verdict, in the open.
+test('the notes of the site check stand under the verdict sentence, not inside a closed row', async () => {
+  const {report, row} = mount(await bakery());
+  const said = find(report.el, '.su-verdict .su-said')[0];
+  assert.deepEqual(said.children.map(n => n.attrs.class), ['su-stand', 'sf-notes']);
+  assert.equal(find(said, '.sf-notes')[0].textContent, 'Citebase found 12 pages, so this covers your whole site.');
+  assert.deepEqual(find(row('All fixes').region, '.sf-notes'), []);
+  assert.equal(find(row('All fixes').region, '.su-bars').length, 1, 'the scores by area stay in the row');
+  const none = mount(await bakery(a => { a.notes = []; }));
+  assert.deepEqual(find(none.report.el, '.sf-notes'), []);
+  assert.deepEqual(find(none.report.el, '.su-said')[0].children.map(n => n.attrs.class), ['su-stand']);
+});
+
+test('no part of the report file is longer than fifty lines', () => {
+  const lines = read('setup-report.js').split('\n'), long = [];
+  let name = null, from = 0;
+  lines.forEach((line, n) => {
+    const start = /^  function (\w+)\(/.exec(line);
+    if (start && !/\}\s*$/.test(line)) { name = start[1]; from = n; }
+    if (name && line === '  }') { if (n - from + 1 > 50) long.push(name + ': ' + (n - from + 1)); name = null; }
+  });
+  assert.deepEqual(long, []);
+});
+
 test('a tick inside a closed row changes its count and what is saved', async () => {
   const {state, row} = mount(await bakery());
   await press(row('Competitors').button);
@@ -198,6 +225,7 @@ test('a tick inside a closed row changes its count and what is saved', async () 
   box.checked = true;
   await send(box, 'change');
   assert.equal(row('Competitors').count, '1 of 2 ticked');
+  assert.equal(row('Competitors').button.attrs['aria-label'], 'Competitors: 1 of 2 ticked', 'the name follows the count');
   assert.deepEqual(plain(S.saveArgs(state.draft, 'maple', true).brand.competitors), ['Crumb and Co']);
   const asked = find(row('Buying questions').region, 'input[type="checkbox"]')[0];
   asked.checked = false;
@@ -232,7 +260,7 @@ test('all fixes, with the scores by area, wait in their row', async () => {
   const {row} = mount(await bakery()), fixes = row('All fixes');
   assert.equal(find(fixes.region, '.su-problem').length, 5);
   assert.equal(find(fixes.region, '.su-bar').length, 3);
-  assert.match(fixes.region.textContent, /Citebase found 12 pages, so this covers your whole site\./);
+  assert.doesNotMatch(fixes.region.textContent, /this covers your whole site/, 'that note stands with the verdict');
 });
 
 test('a website that was not read says so, shows no score and opens the rows to fill in', () => {
@@ -247,7 +275,9 @@ test('a website that was not read says so, shows no score and opens the rows to 
 function addressScreen(can, opts = {}) {
   const sent = [], first = load();
   Object.assign(first, {flows: {projectWebsite: text => new URL('https://' + text)}, waitNote: () => h('p', {}), setupDraft: {read: async () => opts.kept || null, drop() {}}});
-  first.aiReading.ready = () => Promise.resolve(can);
+  // The line asks without a time limit. The limit of four seconds belongs to the read alone (setup-flow.js).
+  first.aiReading.offered = () => Promise.resolve(can);
+  first.aiReading.ready = () => { throw new Error('the line must not use the answer with a time limit'); };
   vm.runInContext(read('setup-screens.js'), vm.createContext({window: {CB: first}, URL, Set}), {filename: 'setup-screens.js'});
   const screen = first.setupScreens.address('', {practice: false, withAi: opts.withAi !== false, active: () => true, projects: async () => [], read: (...args) => sent.push(args), resume() {}, openSaved() {}});
   const line = () => find(screen.el, '.su-ai')[0], toggle = () => find(line(), 'button')[0];
@@ -279,15 +309,54 @@ test('"Turn off" says so in words, sends a no with the read, and "Turn on" bring
   assert.equal((await audit('oat.example'))[2], true);
 });
 
-test('the line is there before the service has answered, and goes away when the service cannot let AI read', async () => {
+// The tick box never took a slow answer for a no. Neither does the line: it stands from the first moment, so nobody
+// has AI read their site without having seen the words and the way to turn it off.
+test('the line and "Turn off" are there before the service answers, and a slow answer turns nothing off', async () => {
   let answer;
-  const waiting = addressScreen(new Promise(resolve => { answer = resolve; }));
+  const slow = addressScreen(new Promise(resolve => { answer = resolve; }));
+  assert.deepEqual([slow.line().hidden, slow.line().textContent], [false, 'Citebase uses AI to read what you sell. Turn off'], 'from the first paint');
   await tick();
-  assert.equal(waiting.line().hidden, false);
-  assert.equal((await waiting.audit('oat.example'))[2], true, 'a press does not wait for the answer');
-  answer(false); await tick();
-  assert.equal(waiting.line().hidden, true);
-  assert.equal((await waiting.audit('oat.example'))[2], null, 'nothing was chosen, so nothing is promised');
+  assert.equal(slow.line().hidden, false);
+  const sent = await slow.audit('oat.example');
+  assert.equal(sent[2], true, 'a press does not wait, and asks for AI as the ticked box did');
+  assert.equal(slow.S.wantAi(slow.S.start('https://oat.example/'), sent[2]).ai, true, 'nothing false is kept with the setup');
+  answer(true); await tick();
+  assert.deepEqual([slow.line().hidden, slow.line().textContent], [false, 'Citebase uses AI to read what you sell. Turn off']);
+  assert.equal((await slow.audit('oat.example'))[2], true);
+});
+
+test('turned off before the service answers stays off: it is sent as off, also after a late yes', async () => {
+  let answer;
+  const early = addressScreen(new Promise(resolve => { answer = resolve; }));
+  await press(early.toggle());
+  assert.equal(early.line().textContent, 'AI reading is off for this website. Turn on');
+  const sent = await early.audit('oat.example');
+  assert.equal(sent[2], false);
+  assert.equal(early.S.wantAi(early.S.start('https://oat.example/'), sent[2]).ai, false);
+  answer(true); await tick();
+  assert.deepEqual([early.line().hidden, early.line().textContent], [false, 'AI reading is off for this website. Turn on']);
+  assert.equal((await early.audit('oat.example'))[2], false);
+});
+
+test('a person who turned AI off sends a no, and that no is kept with the setup', async () => {
+  const {toggle, audit, S: model} = addressScreen(true);
+  await tick();
+  await press(toggle());
+  const sent = await audit('oat.example');
+  assert.equal(sent[2], false);
+  assert.equal(model.wantAi(model.start('https://oat.example/'), sent[2]).ai, false);
+});
+
+test('only a real no from the service takes the line away, and then "nothing chosen" is sent, as the hidden tick box did', async () => {
+  for (const can of [() => false, () => Promise.reject(new Error('offline'))]) {
+    const none = addressScreen(can());
+    assert.equal(none.line().hidden, false, 'there until the service says no');
+    await tick();
+    assert.equal(none.line().hidden, true);
+    const sent = await none.audit('oat.example');
+    assert.equal(sent[2], null, 'nothing was chosen, so nothing is promised');
+    assert.equal(none.S.wantAi(none.S.start('https://oat.example/'), sent[2]).ai, null);
+  }
 });
 
 test('AI reading starts off where this person turned it off before', async () => {
@@ -313,6 +382,8 @@ test('only an AI reading that was asked for is sent, and only one that was asked
 test('one main button at the end of the report, and "Save only" beside it as words', () => {
   const flow = read('setup-flow.js'), screens = read('setup-screens.js');
   assert.doesNotMatch(screens + read('first-project.js'), /aiReading\.box/);
+  assert.doesNotMatch(screens + read('first-project.js'), /aiReading\.ready/, 'the line never takes a slow answer for a no');
+  assert.match(screens, /CB\.aiReading\.offered\(\)/);
   assert.match(flow, /V\.main\('Save and set up the AI check'/);
   assert.match(flow, /V\.quiet\('Save only'/);
   assert.doesNotMatch(flow, /Save project'/);

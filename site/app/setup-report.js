@@ -10,10 +10,16 @@
   var LEADS = { rivals: 'Tick the ones buyers compare you with.', questions: 'Citebase asks AI tools the ticked questions and checks whether they recommend you.' };
 
   /* ---------- the verdict: the score, one sentence, the three fixes that matter most ---------- */
-  function standing(found) {
-    if (!found.sentence) return null;
+  // The notes of the site check say how far the verdict reaches ("this covers your whole site"), so they stand right
+  // under its sentence, in the open. Where a forwarded address went is said at the top already.
+  function siteNotes(draft) {
+    return CB.siteReport.notes(CB.siteFindings.notes(draft.audit).filter(function (n) { return n.kind !== 'forwarded' || !moved(draft); }));
+  }
+  function standing(found, draft) {
+    var notes = siteNotes(draft);
+    if (!found.sentence) return notes;
     return h('div', { class: 'su-verdict' }, found.score === null ? null : h('div', { class: 'su-score' }, h('p', { class: 'su-k', text: 'Site health' }),
-      h('p', { class: 'su-big is-' + found.tone }, h('b', { text: String(found.score) }), '/100')), h('p', { class: 'su-stand', text: found.sentence }));
+      h('p', { class: 'su-big is-' + found.tone }, h('b', { text: String(found.score) }), '/100')), h('div', { class: 'su-said' }, h('p', { class: 'su-stand', text: found.sentence }), notes));
   }
   // Read, not operated: the pages of each problem wait in the row "All fixes".
   function topFix(p) {
@@ -33,9 +39,7 @@
   }
   function areas(draft) {
     var scores = S.scores(draft.audit);
-    // Where a forwarded address went is said at the top already.
-    var notes = CB.siteReport.notes(CB.siteFindings.notes(draft.audit).filter(function (n) { return n.kind !== 'forwarded' || !moved(draft); }));
-    return scores.length || notes ? h('div', { class: 'su-areas' }, scores.length ? h('dl', { class: 'su-bars', 'aria-label': 'Scores by area' }, scores.map(scoreBar)) : null, notes) : null;
+    return scores.length ? h('div', { class: 'su-areas' }, h('dl', { class: 'su-bars', 'aria-label': 'Scores by area' }, scores.map(scoreBar))) : null;
   }
   // Said when the typed address leads to another website, so the person sees which one the project is about.
   function moved(draft) {
@@ -62,7 +66,7 @@
       root.replaceChildren.apply(root, [h('div', { class: 'su-id' }, CB.journey.badge(b.name || host, 'lg'), h('div', {}, name,
         h('a', { class: 'su-host', href: site, target: '_blank', rel: 'noopener noreferrer', text: host }))),
         b.summary ? h('p', { class: 'su-summary', text: b.summary }) : null, notice(ctx),
-        aiNote ? h('p', { class: 'su-small' }, CB.aiReading.note(aiNote.text, aiNote.refused)) : null, standing(found), topFixes(found)].filter(Boolean));
+        aiNote ? h('p', { class: 'su-small' }, CB.aiReading.note(aiNote.text, aiNote.refused)) : null, standing(found, draft), topFixes(found)].filter(Boolean));
     }
     draw();
     return { el: root, draw: draw, focus: function () { name.focus({ preventScroll: true }); } };
@@ -209,16 +213,44 @@
   }
 
   /* ---------- the page ---------- */
-  // One closed row: a real button that says what is in it and how much, and the part it opens.
+  // One closed row: a real button that says what is in it and how much, and the part it opens. The button is named
+  // "Competitors: 0 of 2 ticked": the title and the count are two parts side by side, and read out without that name
+  // they run into one word. The region is named by the title alone.
   // found: {id, title, count, open} from rows() in setup-report-model.js.
   function row(found, body) {
-    var id = found.id, title = h('span', { class: 'su-row-title', id: 'su-t-' + id, text: found.title }), count = h('span', { class: 'su-row-count', text: found.count });
-    var button = h('button', { type: 'button', class: 'su-row-btn', 'aria-expanded': 'false', 'aria-controls': 'su-' + id, onclick: function () { set(button.getAttribute('aria-expanded') !== 'true'); } },
-      title, h('span', { class: 'sr-only', text: ': ' }), count);
+    var id = found.id, title = h('span', { class: 'su-row-title', id: 'su-t-' + id, text: found.title }), count = h('span', { class: 'su-row-count' });
+    var button = h('button', { type: 'button', class: 'su-row-btn', 'aria-expanded': 'false', 'aria-controls': 'su-' + id, onclick: function () { set(button.getAttribute('aria-expanded') !== 'true'); } }, title, count);
     var region = h('div', { class: 'su-row-body', id: 'su-' + id, role: 'region', 'aria-labelledby': 'su-t-' + id }, LEADS[id] ? h('p', { class: 'su-lead', text: LEADS[id] }) : null, body);
     function set(open) { button.setAttribute('aria-expanded', String(open)); region.hidden = !open; }
-    set(found.open);
-    return { id: id, el: h('div', { class: 'su-row' }, h('h3', {}, button), region), button: button, region: region, set: set, count: function (text) { count.textContent = text; } };
+    function say(text) { count.textContent = text; button.setAttribute('aria-label', found.title + ': ' + text); }
+    set(found.open); say(found.count);
+    return { id: id, el: h('div', { class: 'su-row' }, h('h3', {}, button), region), button: button, region: region, set: set, count: say };
+  }
+  // A deep link, or a save that misses something: the row opens and is brought into view.
+  function goTo(parts, id) {
+    var part = parts.filter(function (p) { return p.id === id; })[0];
+    if (!part) return;
+    part.set(true);
+    part.el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    part.button.focus({ preventScroll: true });
+  }
+  // A field that cannot go into the report: its row opens, also one that was closed again, with the cursor in it.
+  function showForm(parts, form) {
+    var part = parts.filter(function (p) { return p.region.contains(form); })[0], field = form.querySelector('input, textarea, select');
+    if (part) part.set(true);
+    form.scrollIntoView({ block: 'center' });
+    if (field) field.focus({ preventScroll: true });
+  }
+  // Everything typed in an open field goes into the report, as its own button would do, also in a row that was closed
+  // again. False: one of them cannot, and it is shown. The list is read again each time, as every one that goes in
+  // draws anew.
+  function commitAll(root, parts) {
+    for (var n = 0; n < 20; n++) {
+      var open = Array.from(root.querySelectorAll('form')).filter(function (f) { return f.pending && f.pending(); })[0];
+      if (!open) return true;
+      if (!open.commit()) { showForm(parts, open); return false; }
+    }
+    return true;
   }
   // ctx: {draft(), change(draft), again() or null, said}. Returns {el, start(), commit(), go(section), openFact(fact)}.
   function mount(ctx) {
@@ -241,33 +273,7 @@
       business: plain ? [h('p', { class: 'su-lead', text: 'Citebase checked your site but could not list what you sell. Fill in these three yourself.' }), about.el] : about.el };
     parts = S.rows(draft).map(function (found) { return row(found, bodies[found.id]); });
     var root = h('div', { class: 'su-report' }, h('div', { class: 'su-page' }, top.el, h('div', { class: 'su-rows' }, parts.map(function (p) { return p.el; }))));
-    function rowOf(node) { return parts.filter(function (p) { return p.region.contains(node); })[0] || null; }
-    // A deep link, or a save that misses something: the row opens and is brought into view.
-    function go(id) {
-      var part = parts.filter(function (p) { return p.id === id; })[0];
-      if (!part) return;
-      part.set(true);
-      part.el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      part.button.focus({ preventScroll: true });
-    }
-    // Everything typed in an open field goes into the report, as its own button would do, also in a row that was closed
-    // again. False: one of them cannot, and its row opens with the cursor in it. The list is read again each time, as
-    // every one that goes in draws anew.
-    function commit() {
-      for (var n = 0; n < 20; n++) {
-        var open = Array.from(root.querySelectorAll('form')).filter(function (f) { return f.pending && f.pending(); })[0];
-        if (!open) return true;
-        if (!open.commit()) { showForm(open); return false; }
-      }
-      return true;
-    }
-    function showForm(form) {
-      var part = rowOf(form), field = form.querySelector('input, textarea, select');
-      if (part) part.set(true);
-      form.scrollIntoView({ block: 'center' });
-      if (field) field.focus({ preventScroll: true });
-    }
-    return { el: root, commit: commit, start: top.focus, go: go, openFact: about.open };
+    return { el: root, commit: function () { return commitAll(root, parts); }, start: top.focus, go: function (id) { goTo(parts, id); }, openFact: about.open };
   }
 
   CB.setupReport = { mount: mount };

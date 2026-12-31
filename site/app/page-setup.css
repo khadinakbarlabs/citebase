@@ -6,7 +6,9 @@
 .su-verdict { display: flex; align-items: center; gap: 48px; }
 .su-verdict .su-score { flex: none; }
 .su-verdict .su-big { margin: 4px 0 0; }
-.su-stand { flex: 1; min-width: 0; max-width: 560px; margin: 0; }
+/* The sentence, and under it the notes of the site check, when there are any. */
+.su-said { display: grid; flex: 1; gap: 8px; min-width: 0; max-width: 560px; }
+.su-stand { margin: 0; }
 .su-top h3 { margin: 0 0 8px; }
 .su-top ol { display: grid; margin: 0; }
 .su-top li { display: grid; gap: 4px; }
@@ -45,7 +47,7 @@
   .su-row-btn { min-height: 48px; }
   .su-foot-go { align-items: stretch; gap: 8px; }
   /* Every link, button, tick box and field of the report is at least 44px for a finger. The words stay their size. */
-  .su-report .su-pages > summary { min-width: 44px; min-height: 44px; }
+  .su-report .su-pages > summary { min-width: 44px; }
   .su-report .sf-pages a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .su-report .bz-form-foot .btn.link, .su-foot-go .btn.link { min-width: 44px; }
   .su-report :is(.bz-said .bz-link, .bz-source) { min-width: 44px; min-height: 44px; }

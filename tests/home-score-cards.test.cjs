@@ -12,6 +12,7 @@ Object.defineProperty(El.prototype, 'style', {get() { return this._style = this.
 const NAMES = {chatgpt: 'ChatGPT', 'google-aio': 'Google AI Overviews', perplexity: 'Perplexity', gemini: 'Gemini'};
 const window = {CB: {hasProjectWork: true, h, s: h, clear, icon: () => new El('svg'), logoTile: () => new El('span'), ecls: () => 'e1',
   pct: v => Math.round(v * 100) + '%', short: day => String(day), engine: k => NAMES[k] || k}};
+require('./browser/_charts.cjs').real(window.CB); // the plain bar of charts.js
 const context = vm.createContext({window, Intl});
 for (const file of ['demo.js', 'nav-map.js', 'loading.js', 'days.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'jobs.js', 'journey.js', 'setup-card.js', 'home-data.js', 'home-queue.js', 'home-cards.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});
@@ -82,4 +83,60 @@ test('"Suggested next" carries no count of its own: the To-do page counts the to
   assert.doesNotMatch(card.textContent, /\b15\b|\bof \d+ to-dos/);
   assert.match(card.textContent, /See all to-dos/);
   assert.equal(all(card).filter(n => n.attrs.class === 'home-next-item').length, 3);
+});
+
+test('the AI score says its change in words, with the day of the check it is measured from', () => {
+  const ai = HD.scores(d).find(sc => sc.key === 'ai'), moved = CB.compare.since(d.snapshots);
+  assert.ok(ai.change > 0, 'the sample grew');
+  const chip = sc => cls(C.scoreCard(sc, 'acme-payroll', d), 'home-delta-chip')[0];
+  assert.equal(chip(ai).textContent, 'Up ' + ai.change + ' points since ' + CB.short(CB.days.saved(moved.before.saved_on)));
+  assert.equal(chip(ai).attrs.title, ai.changeText, 'the full sentence of the service stays behind it');
+  assert.equal(chip({...ai, change: -1}).textContent.split(' since ')[0], 'Down 1 point');
+  // No change, a first check and the other scores keep the words the data gives: nothing is made up.
+  assert.equal(chip({...ai, change: 0, changeText: 'No change since last check'}).textContent, 'No change');
+  assert.equal(chip({...ai, change: null, changeText: 'First AI check, nothing to compare yet'}).textContent, 'First check');
+  assert.equal(chip(score({changeText: '▲ 3 since last check'})).textContent, '▲ 3 pts');
+});
+
+test('on a phone the AI score is moved before what waits for a yes, in the page itself, and back on a wide screen', () => {
+  const build = (empty) => {
+    const card = h('section', {class: 'home-score' + (empty ? ' is-empty' : ''), 'data-tile': 'ai'}), site = h('section', {class: 'home-score', 'data-tile': 'site'});
+    // A real page takes a part that is moved out of its old place; the small page of the tests is told to.
+    const moving = box => { const put = box.insertBefore.bind(box); box.insertBefore = (node, next) => { if (node.parentNode) node.parentNode.removeChild(node); return put(node, next); }; return box; };
+    const queue = h('section', {class: 'home-queue'}), first = moving(h('div', {class: 'home-first'}, queue)), scores = moving(h('div', {class: 'home-scores'}, card, site));
+    return {card, first, scores, order: () => [first, scores].map(box => box.children.map(n => n.attrs['data-tile'] || 'queue').join(' '))};
+  };
+  const media = matches => ({matches, heard: [], addEventListener(type, fn) { this.heard.push(fn); }, removeEventListener(type, fn) { this.heard = this.heard.filter(f => f !== fn); }});
+  const page = build(), phone = media(true);
+  C.phoneFirst(page.card, page.first, page.scores, phone);
+  assert.deepEqual(page.order(), ['ai queue', 'site'], 'the Tab key meets the AI score first, as the eye does');
+  phone.matches = false; phone.heard[0]();
+  assert.deepEqual(page.order(), ['queue', 'ai site'], 'a wide screen gets the card back among the scores, in its first place');
+  phone.matches = true; phone.heard[0](); phone.heard[0]();
+  assert.deepEqual(page.order(), ['ai queue', 'site'], 'and it is never there twice');
+  page.card.isConnected = false; phone.heard[0]();
+  assert.equal(phone.heard.length, 0, 'a page that was left keeps no listener');
+
+  const wide = build(), desk = media(false);
+  C.phoneFirst(wide.card, wide.first, wide.scores, desk);
+  assert.deepEqual(wide.order(), ['queue', 'ai site']);
+  const none = build(true), small = media(true);
+  C.phoneFirst(none.card, none.first, none.scores, small);
+  assert.deepEqual([none.order(), small.heard.length], [['queue', 'ai site'], 0], 'no AI score yet: the setup steps stay first');
+  assert.doesNotThrow(() => C.phoneFirst(undefined, wide.first, wide.scores, small));
+  const css = fs.readFileSync(path.join(__dirname, '../site/app/page-rows.css'), 'utf8');
+  assert.doesNotMatch(css, /\.home-(layout|scores|side|first|rest)[^{]*\{[^}]*(\border:|display:\s*contents)/, 'Home is not reordered by the sheet: sight and keyboard would part');
+});
+
+test('however often Home is drawn, one width listener is kept, and it is the one of the Home on screen', () => {
+  const card = () => h('section', {class: 'home-score', 'data-tile': 'ai'});
+  const box = (...kids) => { const el = h('div', {}, ...kids), put = el.insertBefore.bind(el); el.insertBefore = (node, next) => { if (node.parentNode) node.parentNode.removeChild(node); return put(node, next); }; return el; };
+  const phone = {matches: false, heard: [], addEventListener(type, fn) { this.heard.push(fn); }, removeEventListener(type, fn) { this.heard = this.heard.filter(f => f !== fn); }};
+  const homes = [1, 2, 3].map(() => { const ai = card(), first = box(), scores = box(ai); C.phoneFirst(ai, first, scores, phone); return {ai, first, scores}; });
+  assert.equal(phone.heard.length, 1, 'three draws leave one listener');
+  phone.matches = true; phone.heard[0]();
+  assert.deepEqual(homes.map(home => home.ai.parentNode === home.first), [false, false, true], 'only the Home on screen is moved; the older ones are let go');
+  const empty = h('section', {class: 'home-score is-empty', 'data-tile': 'ai'});
+  C.phoneFirst(empty, box(), box(empty), phone);
+  assert.equal(phone.heard.length, 0, 'a Home with no AI score to move keeps none');
 });

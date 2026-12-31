@@ -11,7 +11,7 @@ function node(tag,attrs={},...kids){
 const texts=el=>typeof el==='string'?[el]:[el.textContent,...el.kids.flatMap(texts)].filter(Boolean);  // a kid may be plain words
 test('a forwarded address that was saved on another computer is asked about before it is read again',async()=>{
  const window={CB:{h:node,clear:el=>{el.kids=[];return el;},icon:()=>null,waitNote:()=>node('p'),journey:{badge:()=>node('span')},day:String,
-  flows:{projectWebsite:text=>new URL(/^https?:/.test(text)?text:'https://'+text)},aiReading:{ready:async()=>false}}};
+  flows:{projectWebsite:text=>new URL(/^https?:/.test(text)?text:'https://'+text)},aiReading:{offered:async()=>false}}};
  const box=vm.createContext({window,URL,Set,Object,Array,String,JSON,Math,Date,navigator:{onLine:true},console});
  for(const f of ['business-model.js','question-drafts.js','audit-words.js','site-findings.js','host-name.js','setup-report-model.js','setup-screens.js'])vm.runInContext(fs.readFileSync(path.join(root,'site/app',f),'utf8'),box);
  const S=window.CB.setupModel,audit={site:'https://oat.agency',status:'ok',pages_checked:3,key_pages:['https://oat.agency/'],business:{name:'Oat'}};

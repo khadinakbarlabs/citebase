@@ -9,11 +9,11 @@ const {El, all, h, clear, settle} = require('./browser/_dom.cjs');
 
 const APP = path.join(__dirname, '../site/app'), read = name => fs.readFileSync(path.join(APP, name), 'utf8');
 const cls = (root, name) => all(root).filter(n => String(n.attrs.class || '').split(' ').includes(name));
-// can: whether the service lets AI read along.
+// can: whether the service lets AI read along, or a promise of that answer.
 function page(loads, can = true) {
   const CB = {h, clear, flows: {projectWebsite(v) { if (!/\./.test(v)) throw new Error('Enter a website such as yourbrand.com.'); return new URL('https://' + v); }},
     late: {load: () => loads === false ? Promise.reject(Error('offline')) : Promise.resolve()}};
-  CB.aiReading = {ready: () => Promise.resolve(can)};
+  CB.aiReading = {offered: () => Promise.resolve(can), ready() { throw new Error('the line must not use the answer with a time limit'); }};
   const context = vm.createContext({window: {CB}, Promise});
   // setup-screens.js comes with the setup; here it is there from the start, and late.load says when it may be used.
   for (const file of ['parts.js', 'setup-screens.js', 'first-project.js']) vm.runInContext(read(file), context, {filename: file});
@@ -57,6 +57,23 @@ test('where AI cannot read along, the line goes and one press still starts the r
   inputs()[0].value = 'acme.example';
   await form.fire('submit');
   assert.deepEqual(started, [['acme.example', false]]);
+});
+
+// The tick box never took a slow answer for a no: AI stayed on. The line does the same, and it stands from the start,
+// so nobody has AI read their site without having seen the words and the way to turn it off.
+test('the line and "Turn off" are there before the service answers, and a slow answer turns nothing off', async () => {
+  let answer;
+  const {inputs, form, started, buttons} = page(true, new Promise(resolve => { answer = resolve; }));
+  await settle();
+  assert.equal(cls(form, 'su-ai')[0].hidden, false);
+  assert.deepEqual(buttons().map(n => n.textContent), ['Audit my website', 'Turn off']);
+  inputs()[0].value = 'acme.example';
+  await form.fire('submit');
+  await buttons()[1].fire('click');
+  await form.fire('submit');
+  assert.deepEqual(started, [['acme.example', true], ['acme.example', false]], 'on unless turned off, and off is sent as off');
+  answer(true); await settle();
+  assert.equal(cls(form, 'su-ai')[0].textContent, 'AI reading is off for this website. Turn on');
 });
 
 test('without the choice on the page the setup asks it, with the address filled in', async () => {

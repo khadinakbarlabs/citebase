@@ -50,7 +50,7 @@ def check_closed_report(page, dialog):
 
 
 def check_signin(page, base):
-    """Signed-out gate: the promise, two doors of the same size, and a labelled example. No request leaves the page."""
+    """Signed-out gate: the promise, one main button and a quiet one, the AI assistants, then a labelled example."""
     for width in (1280, 375):
         page.set_viewport_size({"width": width, "height": 860})
         page.goto(base + "/app/")
@@ -59,12 +59,17 @@ def check_signin(page, base):
         sample = page.get_by_role("link", name="Try sample data")
         expect(sample).to_have_attribute("href", "./?demo=1")
         a, b = sign_in.bounding_box(), sample.bounding_box()
-        assert abs(a["height"] - b["height"]) < 2 and abs(a["width"] - b["width"]) < 2, (a, b)
+        assert abs(a["height"] - b["height"]) < 2, (a, b)  # two buttons of one height, the main one first
+        assert (a["y"], a["x"]) < (b["y"], b["x"]), (a, b)
         expect(page.get_by_text("Apify is the service that runs your checks.", exact=True)).to_be_visible()
+        expect(page.locator(".signin-points")).to_have_count(0)  # the three ticked lines are gone
+        ways = page.get_by_role("region", name="Or use it in your AI assistant")
+        expect(ways.get_by_role("button")).to_have_count(4)
         example = page.get_by_role("complementary", name="Example of what Citebase checks")
         expect(example.get_by_text("Example", exact=True)).to_be_visible()
         expect(example).to_contain_text("A made-up answer about a made-up brand")
         expect(example).to_contain_text("Logos belong to their owners")
+        assert example.bounding_box()["y"] > ways.bounding_box()["y"], "the example stands below the two ways in"
         fits_viewport(page)
 
 
@@ -176,9 +181,12 @@ def check_demo_setup(page, base):
         # The rivals step is ticked because rivals exist, and it would open Competitors.
         expect(card.get_by_role("listitem").filter(has_text="Add your rivals (done)")).to_have_count(1)
         if width == 375:
-            # On phones: the date of the checks, what needs a yes, the card, then the numbers. The card never pushes the list down.
-            tops = [page.locator(part).bounding_box()["y"] for part in (".home-head", ".home-queue")] + [card.bounding_box()["y"]]
-            assert tops == sorted(tops) and tops[-1] < page.locator(".home-scores").bounding_box()["y"], tops
+            # On phones: the date of the checks, the AI score, what needs a yes, the card, then the other numbers.
+            # The card never pushes the list down, and the AI score starts on the first half of the screen.
+            scores = page.locator(".home-score")
+            tops = [page.locator(part).bounding_box()["y"] for part in (".home-head", '.home-score[data-tile="ai"]', ".home-queue")]
+            tops += [card.bounding_box()["y"], scores.nth(1).bounding_box()["y"]]
+            assert tops == sorted(tops) and tops[1] < 400, tops
         fits_viewport(page)
         card.get_by_role("button", name="Hide the first week card for this project").click()
         expect(page.get_by_role("region", name="Your first week")).to_have_count(0)
@@ -325,7 +333,9 @@ def check_demo_queue(page, base):
     bar = page.locator(".bottombar")
     title = queue.get_by_role("heading", level=2).bounding_box()
     assert page.locator(".home-head").bounding_box()["y"] < title["y"] < bar.bounding_box()["y"] - title["height"], title
-    assert queue.bounding_box()["y"] < page.locator(".home-scores").bounding_box()["y"], "The list should stand above the numbers on phones"
+    scores = page.locator(".home-score")  # the AI score first, then the list, then the other numbers
+    assert scores.first.bounding_box()["y"] < 400, "The AI score should start on the first half of a phone screen"
+    assert scores.first.bounding_box()["y"] < queue.bounding_box()["y"] < scores.nth(1).bounding_box()["y"], "The list should stand between the AI score and the other numbers on phones"
     expect(bar.get_by_role("link", name="Outreach").locator(".nav-cnt")).to_have_text("2")
     expect(bar.get_by_role("link", name="Site fixes").locator(".nav-cnt")).to_have_text("2")
     expect(bar.locator("summary .nav-cnt")).to_have_text("1")

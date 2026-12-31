@@ -63,11 +63,18 @@
   }
   // Green and red are kept for a move bigger than chance.
   // "▲ 8 pts since last check" -> a short chip: the arrow shape plus the number. The full sentence stays in a title and for screen readers.
-  function deltaChip(sc) {
+  // "Up 8 points since Dec 19": the change of the AI score in words, with the day of the check it is measured from.
+  // Only what the data holds: the same points as the service counted, and no word about good or bad.
+  function changeWords(sc, d) {
+    if (sc.key !== 'ai' || !sc.change || !d) return '';
+    var moved = CB.compare.since(d.snapshots), day = moved && moved.before && moved.before.saved_on, n = Math.abs(sc.change);
+    return (sc.change > 0 ? 'Up ' : 'Down ') + n + (n === 1 ? ' point' : ' points') + (day ? ' since ' + CB.short(CB.days.saved(day)) : '');
+  }
+  function deltaChip(sc, d) {
     var full = sc.changeText || '', parts = full.split(' · ').map(function (t) { return t.replace(/ since last check$/, ''); })
       .filter(function (t) { return t && !/^of /.test(t) && !/ left$/.test(t); });
     var first = parts[0] || '', tone = sc.clear === false ? 'flat' : first.indexOf('▲') === 0 ? 'up' : first.indexOf('▼') === 0 ? 'down' : 'flat';
-    var text = parts.map(function (t) { return /^[▲▼] \d+$/.test(t) ? t + ' pts' : /^First/.test(t) ? 'First check' : t; }).join(' · ') || 'No change';
+    var text = changeWords(sc, d) || parts.map(function (t) { return /^[▲▼] \d+$/.test(t) ? t + ' pts' : /^First/.test(t) ? 'First check' : t; }).join(' · ') || 'No change';
     var chip = h('span', { class: 'home-delta-chip tone-' + tone, title: full, 'aria-hidden': 'true', text: text });
     return h('span', { class: 'home-delta-wrap' }, chip, h('span', { class: 'sr-only', text: (sc.word ? sc.word + '. ' : '') + full }));
   }
@@ -103,7 +110,7 @@
     var value = sc.key === 'ai' ? sc.value + '%' : String(sc.value);
     var spark = trendChart(sc);
     card.append(
-      h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : sc.key === 'google' && sc.total ? h('small', { text: ' of ' + sc.total }) : null), deltaChip(sc)));
+      h('div', { class: 'home-big-row' }, h('p', { class: 'home-big' }, value, sc.unit === '/100' ? h('small', { text: '/100' }) : sc.key === 'google' && sc.total ? h('small', { text: ' of ' + sc.total }) : null), deltaChip(sc, d)));
     if (sc.note) card.append(h('p', { class: 'home-score-note', text: sc.note }));
     var eng = sc.key === 'ai' ? engineBars(d, slug) : null;
     if (eng) { card.classList.add('has-engines'); card.append(eng); card.hasEngines = true; }
@@ -311,12 +318,10 @@
     }
     var bars = h('ul', { class: 'home-bars' });
     rv.rows.forEach(function (r) {
-      var fill = h('span', { class: 'home-bar-fill' });
-      fill.style.width = CB.compare.barWidth(r.share);
       bars.appendChild(h('li', { class: 'home-bar' + (r.you ? ' me' : '') },
         // Two lines, then cut: the full name stays on hover. The spoken "(you)" is kept inside the cell, so a long name never widens the page.
         h('span', { class: 'home-bar-name', title: r.name }, r.name, r.you ? h('span', { class: 'sr-only', text: ' (you)' }) : null),
-        h('span', { class: 'home-bar-track', 'aria-hidden': 'true' }, fill),
+        CB.bar({ cls: 'home-bar-track', fillCls: 'home-bar-fill', width: CB.compare.barWidth(r.share) }), // the plain bar of the chart set (charts.js)
         h('span', { class: 'home-bar-val', text: CB.pct(r.share) })));
     });
     card.append(bars);
@@ -402,6 +407,33 @@
       })));
   }
 
+  /* On a phone the AI score stands first, then what waits for a yes. The card is moved in the page itself and not only
+     drawn elsewhere, so the Tab key and a screen reader meet the parts in the order they are seen. It goes back among
+     the scores when the screen gets wide. Only a score with a number moves: a project with no AI check yet starts with
+     its setup steps. phone: the answer of matchMedia for the width of a phone.
+     One Home listens for a change of width, the one drawn last: the listener of the Home before it is taken away
+     first, so a Home that was drawn again or left is not kept in memory by it. */
+  var listening = null;
+  function phoneFirst(card, first, scores, phone) {
+    if (listening) { listening.phone.removeEventListener('change', listening.turned); listening = null; }
+    if (!card || !phone || card.classList.contains('is-empty')) return;
+    function place() {
+      var home = phone.matches ? first : scores;
+      if (card.parentNode === home) return;
+      var held = card.contains && card.contains(document.activeElement) ? document.activeElement : null; // a part that is moved loses the keyboard
+      home.insertBefore(card, home.firstChild);
+      if (held) held.focus();
+    }
+    function turned() {
+      if (card.isConnected !== false) { place(); return; }
+      phone.removeEventListener('change', turned); // Home was left: nothing is kept
+      if (listening && listening.turned === turned) listening = null;
+    }
+    place();
+    phone.addEventListener('change', turned);
+    listening = { phone: phone, turned: turned };
+  }
+
   CB.homeCards = { engineBoard: engineBoard, scoreCard: scoreCard, rivalsCard: rivalsCard, queueCard: queueCard, fillQueue: fillQueue, fallsCard: fallsCard, checksCard: checksCard,
-    nextCard: nextCard, workedStrip: workedStrip, weekCard: weekCard, dress: dress, suggested: suggested };
+    nextCard: nextCard, workedStrip: workedStrip, weekCard: weekCard, dress: dress, suggested: suggested, phoneFirst: phoneFirst };
 })();

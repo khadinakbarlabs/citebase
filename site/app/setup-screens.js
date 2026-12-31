@@ -16,11 +16,13 @@
   }
 
   /* ---------- the one choice before a read: AI reads along, unless it is turned off here ---------- */
-  // One line of words with a text button, in place of a tick box. on: how it starts. can: a promise, true when this
-  // service offers the AI reading. Until it says no the line stands, as a press must not wait for that answer.
-  // choice(): true or false, or null when the line is not there: then nothing was chosen and nothing is promised.
+  // One line of words with a text button, in place of a tick box. on: how it starts. can: a promise without a time
+  // limit, true when this service offers the AI reading. The line stands from the first moment: whoever presses
+  // before that answer has seen that AI reads along and how to turn it off. Only a real no takes the line away. A
+  // slow answer is never a no: until then a press sends what the person chose, or how the line started.
+  // choice(): true or false, or null when the service cannot: then nothing was chosen and nothing is promised.
   function aiChoice(on, can) {
-    var is = !!on, words = h('span', { role: 'status' }), button = h('button', { type: 'button', class: 'bz-link' });
+    var is = !!on, cannot = !!CB.demo, words = h('span', { role: 'status' }), button = h('button', { type: 'button', class: 'bz-link' });
     var root = h('p', { class: 'su-ai' }, words, ' ', button);
     // The words on the button change, so its name says the whole state: no second mark for the same thing.
     function draw() {
@@ -28,10 +30,11 @@
       button.textContent = is ? 'Turn off' : 'Turn on';
       button.setAttribute('aria-label', is ? 'Turn off AI reading' : 'Turn on AI reading');
     }
+    function answered(yes) { cannot = !yes; root.hidden = cannot; }
     button.addEventListener('click', function () { is = !is; draw(); });
-    root.hidden = !!CB.demo; draw();
-    can.then(function (yes) { root.hidden = !yes; }, function () { root.hidden = true; });
-    return { el: root, choice: function () { return root.hidden ? null : is; }, set: function (next) { is = !!next; draw(); },
+    root.hidden = cannot; draw();
+    can.then(answered, function () { answered(false); });
+    return { el: root, choice: function () { return cannot ? null : is; }, set: function (next) { is = !!next; draw(); },
       lock: function (locked) { button.disabled = locked; } };
   }
 
@@ -69,7 +72,7 @@
     var err = h('p', { class: 'bz-err', id: 'su-address-err', role: 'alert' }), ask = h('div', { class: 'su-ask', 'aria-live': 'polite' }), earlier = h('div', {}), wait = ctx.practice ? null : CB.waitNote();
     var go = h('button', { type: 'submit', class: 'btn big', text: 'Audit my website' });
     // The line about AI stands under the button, also on a phone. Practice reads nothing, so it has none.
-    var ai = aiChoice(ctx.withAi, ctx.practice ? Promise.resolve(false) : CB.aiReading.ready(true));
+    var ai = aiChoice(ctx.withAi, ctx.practice ? Promise.resolve(false) : CB.aiReading.offered());
     var note = h('p', { class: 'su-small', id: 'su-address-note', text: ctx.practice ? 'Practice with a made-up bakery. Nothing is read or saved.' : 'Reads up to ' + S.FULL_PAGES + ' public pages.' });
     var form = h('form', { class: 'su-start', novalidate: true }, h('h2', { text: 'Add your website' }), earlier,
       h('label', { class: 'su-k', for: 'su-address', text: 'Website address' }), h('div', { class: 'su-address' }, input, err, go, ai.el), wait, ask, note,

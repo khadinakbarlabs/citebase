@@ -330,7 +330,8 @@ def check_ai_offer(page, base, replies):
     assert wanted_ai() is None
     expect(dialog.get_by_text(AI_FAILED)).to_have_count(0)
 
-    # The service has not said yet whether it can: the line is there, the press goes on at once, and AI still reads along.
+    # The service has not said yet whether it can: the line and "Turn off" are there from the start, the press goes on
+    # at once, and AI still reads along. A slow answer is never a no.
     replies.rules["quote_cost"] = lambda route, _: replies.held.append(route)
     dialog, go = address_screen(page, base)
     expect(line).to_have_text("Citebase uses AI to read what you sell. Turn off")
@@ -353,17 +354,20 @@ def check_ai_offer(page, base, replies):
     expect(turn_off).to_be_visible()
     can_ai(replies.held.pop(), None)
     page.wait_for_timeout(300)
+    expect(turn_off).to_be_visible()
     assert [args["max_pages"] for args in asked] == [1], asked
     asked.clear()
 
-    # No answer at all: after four seconds the audit goes on without AI, and the report says so in one line.
+    # No answer at all: after four seconds the audit goes on without AI, and the report says so in one line. That line
+    # stands only where AI was asked for: the slow answer did not turn AI off for this website.
     dialog, go = address_screen(page, base)
     audit_website(page, "dormer-den.example")
     assert wanted_ai() is None
     expect(dialog.get_by_text(AI_FAILED)).to_have_count(1)
     replies.held.pop().abort()
 
-    # Turned off is off: the line says so, nothing is waited for, and it is still off after going back to the address.
+    # Turned off before the service answers is off: the line says so, nothing is waited for, AI is not asked for, and it
+    # is still off after going back to the address and after a late yes.
     replies.rules["audit_site"] = lambda route, args: (asked.append(args), replies.held.append(route))
     dialog, go = address_screen(page, base)
     turn_off.click()
@@ -377,7 +381,10 @@ def check_ai_offer(page, base, replies):
     dialog.get_by_role("button", name="Cancel").click()
     expect(turn_on).to_be_visible()
     assert wanted_ai() is None
-    for route in [unanswered, *replies.held]:
+    can_ai(unanswered, None)
+    page.wait_for_timeout(300)
+    expect(line).to_have_text("AI reading is off for this website. Turn on")
+    for route in replies.held:
         route.abort()
     replies.held.clear()
 

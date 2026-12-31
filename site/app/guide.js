@@ -170,11 +170,14 @@
     Other:{steps:['Choose an app that supports remote MCP over HTTP with OAuth.','Add Citebase as a server using the connector address.',
       'Sign in with the same Apify account, then ask the assistant to read your saved results.'],docs:apifyDocs}
   };
+  // The first thing to ask a connected assistant. One wording here and after setup (assistant.js), so both name the project the same way.
+  function firstQuestion(slug) {
+    return slug ? 'Open Citebase project '+slug+' in my Apify account. From its latest saved website audit, give me the date, site health score and highest-priority finding. Use saved results only.' :
+      'List my saved Citebase projects in this Apify account. Ask which one to open, then summarize its latest saved website audit. Use saved results only.';
+  }
   function assistantPage(container, slug) {
     const select=h('select',{'aria-label':'Your assistant'},Object.keys(guides).map(name=>h('option',{value:name,text:name})));
     const instructions=h('section',{class:'connection-card','aria-label':'Connection instructions'});
-    const prompt=slug ? 'Open Citebase project '+slug+' in my Apify account. From its latest saved website audit, give me the date, site health score and highest-priority finding. Use saved results only.' :
-      'List my saved Citebase projects in this Apify account. Ask which one to open, then summarize its latest saved website audit. Use saved results only.';
     function show() {
       const name=select.value, client=guides[name];
       CB.clear(instructions).append(h('h2',{text:'Set up '+name}),h('ol',{class:'connection-steps'},client.steps.map(s=>h('li',{text:s}))),
@@ -189,8 +192,8 @@
       h('div',{class:'connection-layout'},h('div',{},h('label',{class:'assistant-picker'},h('span',{text:'Your assistant'}),select),instructions),
         h('section',{class:'connection-card prompt-card'},h('span',{class:'guide-label',text:'Check the connection'}),
           h('h2',{text:'Ask about a saved result'}),h('p',{text:'Paste this into a new chat with the connector enabled. Compare the answer with your Site fixes page.'}),
-          F.copyBox(prompt,'Copy first question'),slug?h('a',{class:'ext',href:'#/p/'+encodeURIComponent(slug)+'/site',text:'Open this project’s audit →'}):null)));
+          F.copyBox(firstQuestion(slug),'Copy first question'),slug?h('a',{class:'ext',href:'#/p/'+encodeURIComponent(slug)+'/site',text:'Open this project’s audit →'}):null)));
     if (slug && CB.hasProjectWork && CB.workUI) container.append(CB.workUI.weeklyTask(slug));
   }
-  CB.guide={tourUrl,renderTour,assistantRoute,workspaceGuide,assistantPage,clients:guides,address};
+  CB.guide={tourUrl,renderTour,assistantRoute,workspaceGuide,assistantPage,firstQuestion,clients:guides,address};
 })();

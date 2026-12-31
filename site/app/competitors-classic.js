@@ -156,11 +156,11 @@
     // chip says who leads. Two shares that read the same on screen are level.
     function lane(name, theirs, yours) {
       var ahead = CB.pct(theirs) !== CB.pct(yours) && theirs > yours, level = CB.pct(theirs) === CB.pct(yours);
-      var fill = h('i', { class: 'cx-bar-fill ' + (ahead ? 'is-ahead' : 'is-them') });
-      fill.style.setProperty('--cx-w', String(Math.min(1, theirs)));
+      // The plain bar of the chart set (charts.js); the words for it stand on the lane around it.
+      var track = CB.bar({ cls: 'cx-bar-track', fillTag: 'i', fillCls: 'cx-bar-fill ' + (ahead ? 'is-ahead' : 'is-them'), share: theirs, as: '--cx-w', hidden: false });
       var said = ahead ? 'AI names them more often' : level ? 'AI names you just as often' : 'AI names you more often';
       return [h('span', { class: 'cx-lane', role: 'img', 'aria-label': 'AI names ' + name + ' in ' + CB.pct(theirs) + ' of buying answers and you in ' + CB.pct(yours) },
-          h('span', { class: 'cx-bar-track' }, fill), h('b', { class: 'cx-lane-v', text: CB.pct(theirs) })),
+          track, h('b', { class: 'cx-lane-v', text: CB.pct(theirs) })),
         h('span', { class: 'cx-lead ' + (ahead ? 'is-bad' : level ? 'is-level' : 'is-good'), title: said },
           h('span', { 'aria-hidden': 'true', class: 'cx-lead-i', text: ahead ? '▲' : level ? '=' : '✓' }),
           h('span', { 'aria-hidden': 'true', text: ahead ? 'They lead' : level ? 'Level' : 'You lead' }), h('span', { class: 'sr-only', text: said }))];
@@ -316,10 +316,11 @@
         actions: [{ label: 'Add a competitor', run: function () { form.name.scrollIntoView({ block: 'center' }); form.name.focus({ preventScroll: true }); } }] }));
       else {
         if (!checked) tools.ownRun();
-        aiBlock.appendChild(J().emptyState({ icon: 'spark', title: 'See which rivals AI names',
+        var none = aiBlock.appendChild(J().emptyState({ icon: 'spark', title: 'See which rivals AI names',
           text: 'After an AI check, this shows how often each competitor is named next to you, and where AI cites them but not you.',
           actions: [{ label: 'Run AI check', icon: 'spark', run: tools.aiCheck }],
           note: 'You see the questions first. Nothing starts until you say so.' }));
+        if (CB.shapeUnder) CB.shapeUnder(none, 'bars'); // the faded shape of the bars to come (charts.js)
       }
       if (part.citation_gap && part.citation_gap.sites && part.citation_gap.sites.length) aiBlock.appendChild(tools.gapCard(part.citation_gap, part));
     }

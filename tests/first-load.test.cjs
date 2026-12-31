@@ -257,9 +257,9 @@ test('boot.js is tiny and needs nothing of the dashboard', () => {
 
 test('the page itself has the words and the grey placeholders, before any script', () => {
   const html = read('index.html'), main = /<main id="main"[^>]*>([\s\S]*?)<\/main>/.exec(html)[1];
-  assert.match(main, /Loading your projects/);
+  assert.match(main, /Loading Citebase/);
   assert.match(main, /class="bones is-projects" aria-hidden="true"/);   // in the shape of the Projects page; boot.js picks another for another address
-  assert.ok(html.indexOf('Loading your projects') < html.indexOf('src="config.js"'));
+  assert.ok(html.indexOf('Loading Citebase') < html.indexOf('src="config.js"'));
 });
 
 /* ---------- a new version ---------- */

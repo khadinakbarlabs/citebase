@@ -61,7 +61,7 @@ test('the list of changes gives no number across two ways of counting', () => {
 });
 
 test('the line of the chart starts anew where the counting changed', () => {
-  const core = fs.readFileSync(path.join(APP, 'core.js'), 'utf8'), [trend, compare] = ['answers-trend.js', 'answers-compare.js'].map(f => fs.readFileSync(path.join(APP, f), 'utf8'));
+  const core = fs.readFileSync(path.join(APP, 'charts.js'), 'utf8'), [trend, compare] = ['answers-trend.js', 'answers-compare.js'].map(f => fs.readFileSync(path.join(APP, f), 'utf8'));
   const draw = (vals, breaks) => { // the pen of paintLineChart
     let d = '', pen = 'M';
     const o = {breaks}, x = i => i, y = v => v;

@@ -14,12 +14,12 @@
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       try { CB.flows.projectWebsite(input.value); } catch (error) { err.textContent = error.message; input.focus(); return; }
-      start(input.value.trim(), ai ? ai.choice() === true : null); // no line: this service cannot let AI read along
+      start(input.value.trim(), ai ? ai.choice() === true : null); // null from the line: this service cannot let AI read along
     });
     // One main button on this page: the backup button keeps its name and its press, and looks like a link.
     if (other) [['btn', false], ['ghost', false], ['p-btn', true], ['is-text', true]].forEach(function (c) { other.classList.toggle(c[0], c[1]); });
     // The line about AI comes with the setup. Without it the setup shows its own first screen.
-    CB.late.load(['setup']).then(function () { ai = CB.setupScreens.aiChoice(true, CB.aiReading.ready(true)); choice.appendChild(ai.el); }, function () { /* the setup asks */ });
+    CB.late.load(['setup']).then(function () { ai = CB.setupScreens.aiChoice(true, CB.aiReading.offered()); choice.appendChild(ai.el); }, function () { /* the setup asks */ });
     return h('div', { class: 'p-page' }, P.card({ title: 'Add your first website', sub: 'Citebase reads your site and shows what you sell, what to fix and which questions to track.' }, form,
       other ? h('p', { class: 'first-project-more' }, other) : null));
   };

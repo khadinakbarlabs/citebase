@@ -118,12 +118,23 @@ test('the first screen has the shape of the page in the address, before the dash
 test('the blocks in the page itself are the ones the dashboard draws, so nothing moves when it takes over', () => {
   const {CB} = lab(), main = /<main id="main"[^>]*>([\s\S]*?)<\/main>/.exec(read('index.html'))[1];
   assert.ok(main.includes(html(CB.bones('projects'))), html(CB.bones('projects')));
-  assert.match(main, /<div class="loading2" role="status"><p class="load-line"><span class="sr-only">Loading your projects<\/span><span class="load-note"><\/span><\/p>/);
+  assert.match(main, /<div class="loading2" role="status"><p class="load-line"><span class="sr-only">Loading Citebase<\/span><span class="load-note"><\/span><\/p>/);
   assert.doesNotMatch(main, /class="spin"/);
 });
 
 test('the old blocks that nobody used are gone', () => {
   assert.doesNotMatch(read('app.css'), /\.skeleton|shimmer/);
+  const sheets = fs.readdirSync(APP).filter(name => name.endsWith('.css')).map(read).join('\n');
+  for (const dead of ['.progress-steps', '.bone-stats', '.bone-rows', '.bones.inner', '.bones.part', '.livebox .track', '.livebox .fill', '.load-bar']) {
+    assert.ok(!sheets.includes(dead), dead + ' styles nothing any more');
+  }
+});
+
+test('a big block is one step lighter than a line of text, in light and in dark', () => {
+  const look = bare(read('parts.css')), theme = read('theme.css');
+  assert.match(look, /\.bones b \{[^}]*background: var\(--line-2\)/, 'a line of text keeps its tone');
+  assert.match(look, /\.bones > \.b-card > b:nth-child\(3\) \{ background: var\(--fill-2\); \}/, 'the big block of a card');
+  assert.equal((theme.match(/--fill-2:/g) || []).length, 2, 'the lighter tone has a light and a dark value');
 });
 
 /* ---------- a wait inside a page ---------- */
@@ -287,5 +298,264 @@ test('no card without a check, in the sample, or for a check that ended somewher
     const page = lab({hash: '#/', ...options});
     await page.CB.checkFollow.look(); await settle();
     assert.equal(cls(page.dock, 'job-card').length, 0, JSON.stringify(options));
+  }
+});
+
+test('a save that did not work yet is tried again in a minute, and the card does not say it is over', async () => {
+  let asked = 0;
+  const lost = {job: JOB, runs: [{}, {}, {}], done: 3, total: 3, retry: true, error: 'Could not confirm that the results were saved.'};
+  const page = lab({hash: '#/', jobs: [JOB], names: {acme: 'Acme Payroll'}, watch: async () => { asked++; return lost; }});
+  await page.CB.checkFollow.look(); await settle();
+  const card = cls(page.dock, 'job-card')[0];
+  assert.match(text(card), /AI check for Acme Payroll/);
+  assert.match(text(card), /tries again in a minute/);
+  assert.doesNotMatch(text(card), /needs a look/);
+  assert.deepEqual(page.timers.map(t => t.ms), [60000], 'the same wait as inside the project');
+  page.timers[0].run(); await settle();
+  assert.equal(asked, 2, 'it did ask again');
+});
+
+test('one card stays in the corner: a look changes its words only when they differ, so focus stays where it is', async () => {
+  let done = 0;
+  const page = lab({hash: '#/', jobs: [JOB], names: {acme: 'Acme Payroll'}, watch: async () => ({job: JOB, runs: [{}, {}, {}], done: ++done, total: 3})});
+  await page.CB.checkFollow.look(); await settle();
+  const card = cls(page.dock, 'job-card')[0], parts = all(card).filter(n => ['a', 'button', 'b', 'span'].includes(n.tag));
+  let written = 0;
+  const title = parts.find(n => n.tag === 'b'), own = Object.getOwnPropertyDescriptor(dom.El.prototype, 'textContent');
+  Object.defineProperty(title, 'textContent', {get() { return own.get.call(this); }, set(v) { written++; own.set.call(this, v); }});
+  page.timers[0].run(); await settle();
+  assert.equal(cls(page.dock, 'job-card').length, 1);
+  assert.equal(cls(page.dock, 'job-card')[0], card, 'the same card');
+  assert.deepEqual(all(card).filter(n => ['a', 'button', 'b', 'span'].includes(n.tag)), parts, 'the same link and the same button');
+  assert.match(text(card), /Asking AI tools: 2 of 3/);
+  assert.equal(written, 0, 'words that did not change are not written again');
+  assert.equal(card.attrs.role, 'status');
+});
+
+test('a check that needs a look does not hide the one that still runs in another project', async () => {
+  const other = {project: 'beta', round: '2026-12-31', runs: ['r9'], at: '2026-12-31T11:00:00.000Z'}, asked = [];
+  let ended = false;
+  const watch = async project => { asked.push(project);
+    if (project === 'acme') return {job: JOB, error: 'This check was started twice.'};
+    return ended ? {job: other, imported: {}} : {job: other, runs: [{}], done: 0, total: 1}; };
+  const page = lab({hash: '#/', jobs: [JOB, other], names: {acme: 'Acme Payroll', beta: 'Beta Books'}, watch});
+  await page.CB.checkFollow.look(); await settle();
+  let card = cls(page.dock, 'job-card')[0];
+  assert.deepEqual(asked, ['acme', 'beta']);
+  assert.match(text(card), /AI check for Beta Books.*Asking AI tools: 0 of 1/);
+  assert.equal(all(card).find(n => n.tag === 'a').attrs.href, '#/p/beta/home');
+  assert.deepEqual(page.timers.map(t => t.ms), [15000]);
+  page.timers[0].run(); await settle();
+  assert.deepEqual(asked, ['acme', 'beta', 'beta'], 'the one that ended is not asked at every look');
+  ended = true;
+  page.timers[0].run(); await settle();
+  card = cls(page.dock, 'job-card')[0];
+  assert.match(text(card), /AI check finished: Beta Books/);
+  assert.equal(page.timers.length, 0);
+  await all(card).find(n => n.tag === 'button').fire('click'); await settle();
+  card = cls(page.dock, 'job-card')[0];
+  assert.match(text(card), /AI check needs a look: Acme Payroll/, 'the other one is still there to see');
+  assert.equal(all(card).find(n => n.tag === 'a').attrs.href, '#/p/acme/home');
+});
+
+test('when no answer comes the card waits longer each time, then stops and says so with a way back', async () => {
+  let works = true;
+  const watch = async () => { if (!works) throw new Error('Failed to fetch'); return {job: JOB, runs: [{}, {}, {}], done: 1, total: 3}; };
+  const page = lab({hash: '#/', jobs: [JOB], names: {acme: 'Acme Payroll'}, watch});
+  await page.CB.checkFollow.look(); await settle();
+  works = false;
+  for (const wait of [15000, 30000, 60000, 120000]) {
+    page.timers[0].run(); await settle();
+    assert.deepEqual(page.timers.map(t => t.ms), [wait]);
+    assert.match(text(cls(page.dock, 'job-card')[0]), /Asking AI tools: 1 of 3/, 'what it said last stays');
+  }
+  page.timers[0].run(); await settle();
+  const card = cls(page.dock, 'job-card')[0];
+  assert.equal(page.timers.length, 0, 'it does not ask for ever');
+  assert.match(text(card), /AI check for Acme Payroll/);
+  assert.match(text(card), /Citebase could not check how it is going/);
+  assert.equal(all(card).find(n => n.tag === 'a').attrs.href, '#/p/acme/home');
+  // An answer starts the count again; so does a page change.
+  works = true;
+  await page.go('#/activity'); await settle();
+  assert.match(text(cls(page.dock, 'job-card')[0]), /Asking AI tools: 1 of 3/);
+  works = false;
+  page.timers[0].run(); await settle();
+  assert.deepEqual(page.timers.map(t => t.ms), [15000]);
+});
+
+test('a first look without an answer shows no card yet, and still asks again', async () => {
+  const page = lab({hash: '#/', jobs: [JOB], watch: async () => { throw new Error('Failed to fetch'); }});
+  await page.CB.checkFollow.look(); await settle();
+  assert.equal(cls(page.dock, 'job-card').length, 0);
+  assert.deepEqual(page.timers.map(t => t.ms), [15000]);
+});
+
+/* ---------- when loading.js is late or missing ---------- */
+test('without loading.js a part that is being read says its sentence, and nothing breaks', () => {
+  const CB = require('./browser/_retry.cjs').real({h, clear: dom.clear}), host = h('div');
+  assert.equal(CB.partWait, undefined, 'this page has no loading.js');
+  CB.retry.load(host, {what: 'your to-dos', ask: () => new Promise(() => {}), draw() {}});
+  const box = cls(host, 'loading2')[0];
+  assert.equal(box.attrs.role, 'status');
+  assert.equal(box.textContent, 'Loading your to-dos');
+  assert.equal(cls(box, 'sr-only').length, 0, 'the sentence can be seen');
+});
+
+// The part of feedback.js from its stand-ins to the loading page, run on a small page.
+function standIns(CB) {
+  const source = read('feedback.js'), start = source.indexOf('  /* ---------- when loading.js is not here'), end = source.indexOf('  /* ---------- errors:');
+  assert.ok(start > 0 && end > start, 'the stand-ins are where this test expects them');
+  Object.assign(CB, {h, accountWait: {active: () => false, text: ''}});
+  new Function('CB', 'h', 'setTimeout', 'clearTimeout', source.slice(start, end))(CB, h, () => 0, () => {});
+  return CB;
+}
+
+test('feedback.js stands in for each loading part that is missing: plain sentences that a screen reader hears', () => {
+  const CB = standIns({});
+  const wait = CB.partWait('Reading saved answers…', 'list');
+  assert.equal(wait.attrs.role, 'status'); assert.equal(wait.textContent, 'Reading saved answers…');
+  const line = h('p', {role: 'status'});
+  CB.waitLine(line, 'Reading saved answers…', true);
+  assert.equal(line.textContent, 'Reading saved answers…');
+  assert.equal(CB.bones('home', true), null);
+  assert.equal(CB.bones.at('#/p/acme/home').shape, 'page'); assert.equal(CB.bones.section('answers'), 'page');
+  const host = h('div');
+  CB.loadingView(host, 'Loading your projects…', CB.bones.at('#/'));
+  const box = cls(host, 'loading2')[0];
+  assert.equal(box.attrs.role, 'status'); assert.match(box.textContent, /Loading your projects…/);
+  assert.equal(cls(box, 'sr-only').length, 0, 'without blocks the sentence can be seen');
+  let stopped = 0;
+  const job = CB.jobSteps({title: 'Reading acme.com', steps: [{label: 'Open the website', state: 'done'}, {label: 'Read the pages', state: 'now'}], onCancel: () => { stopped++; }, cancel: 'Stop reading'});
+  assert.equal(job.title.attrs.role, 'status'); assert.equal(job.title.textContent, 'Reading acme.com: Read the pages');
+  job.set({steps: [{label: 'Write the report', state: 'now'}], elapsed: 4000});
+  assert.equal(job.title.textContent, 'Reading acme.com: Write the report');
+  all(job.el).find(n => n.tag === 'button' && n.textContent === 'Stop reading').listeners.click[0]();
+  assert.equal(stopped, 1);
+  assert.equal(typeof CB.jobSteps.clock(61000), 'string');
+  assert.ok(CB.checkFollow.look() instanceof Promise); CB.checkFollow.stop();
+});
+
+test('the stand-ins step aside for loading.js: its parts are kept, and the loading page shows blocks again', () => {
+  const {CB} = lab(), parts = {bones: CB.bones, partWait: CB.partWait, waitLine: CB.waitLine, jobSteps: CB.jobSteps, checkFollow: CB.checkFollow};
+  standIns(CB);
+  for (const [name, part] of Object.entries(parts)) assert.equal(CB[name], part, name);
+  const host = h('div');
+  CB.loadingView(host, 'Loading your projects…', 'projects');
+  assert.equal(cls(host, 'sr-only')[0].textContent, 'Loading your projects…');
+  assert.equal(cls(host, 'bones')[0].attrs.class, 'bones is-projects');
+});
+
+test('every check in another project is asked at each look, and the card shows the one that still runs', async () => {
+  const other = {project: 'beta', round: '2026-12-31', runs: ['r9'], at: '2026-12-31T11:00:00.000Z'}, asked = [];
+  const watch = async project => { asked.push(project);
+    return project === 'acme' ? {job: JOB, runs: [{}], done: 1, total: 1, retry: true, error: 'Could not confirm that the results were saved.'} : {job: other, runs: [{}], done: 0, total: 1}; };
+  const page = lab({hash: '#/', jobs: [JOB, other], names: {acme: 'Acme Payroll', beta: 'Beta Books'}, watch});
+  await page.CB.checkFollow.look(); await settle();
+  assert.match(text(cls(page.dock, 'job-card')[0]), /AI check for Beta Books.*Asking AI tools: 0 of 1/);
+  assert.deepEqual(page.timers.map(t => t.ms), [15000]);
+  page.timers[0].run(); await settle();
+  assert.deepEqual(asked, ['acme', 'beta', 'acme', 'beta'], 'so the answers of each one are saved when it finishes');
+});
+
+/* ---------- every shape has enough blocks: read from the sheet, without a browser ---------- */
+// A small reader of page-loading.css: its rules with their screen widths, and which one decides `display` for a block.
+function sheetRules(text, media = '', out = []) {
+  for (let at = 0; ;) {
+    const open = text.indexOf('{', at);
+    if (open < 0) return out;
+    let depth = 1, close = open + 1;
+    for (; depth; close++) { if (text[close] === '{') depth++; else if (text[close] === '}') depth--; }
+    const head = text.slice(at, open).trim(), body = text.slice(open + 1, close - 1);
+    if (head.startsWith('@media')) sheetRules(body, head, out);
+    else if (!head.startsWith('@')) out.push({media, selectors: head.split(/,(?![^(]*\))/).map(s => s.trim()), display: (/(?:^|;)\s*display:\s*([\w-]+)/.exec(body) || [])[1]});
+    at = close;
+  }
+}
+const onScreen = (media, width) => [...media.matchAll(/\((min|max)-width:\s*(\d+)px\)/g)].every(([, kind, px]) => kind === 'min' ? width >= +px : width <= +px);
+// One part of a selector: a tag, classes and :is() lists. null: something this reader does not know, so the rule is left out.
+function compound(text) {
+  const lists = [];
+  const rest = text.replace(/:is\(([^()]*)\)/g, (_, list) => { lists.push(list.split(',').map(one => compound(one.trim()))); return ''; });
+  if (/[^\w.-]/.test(rest) || lists.some(list => list.includes(null))) return null;
+  return {tag: (/^[a-z]+/.exec(rest) || [''])[0], classes: [...rest.matchAll(/\.([\w-]+)/g)].map(m => m[1]), lists};
+}
+const fits = (part, el) => (!part.tag || part.tag === el.tag) && part.classes.every(name => el.classes.includes(name)) && part.lists.every(list => list.some(one => fits(one, el)));
+const weight = part => part.classes.length * 10 + (part.tag ? 1 : 0) + part.lists.reduce((sum, list) => sum + Math.max(...list.map(weight)), 0);
+// The `display` the sheet gives a block that stands directly in its parent, on a screen this wide.
+function displayOf(rules, kid, parent, width) {
+  let best = {weight: -1, display: 'inline'};
+  for (const rule of rules) {
+    if (!rule.display || !onScreen(rule.media, width)) continue;
+    for (const selector of rule.selectors) {
+      const parts = selector.split('>').map(part => compound(part.trim()));
+      if (parts.length !== 2 || parts.includes(null) || !fits(parts[0], parent) || !fits(parts[1], kid)) continue;
+      const heavy = weight(parts[0]) + weight(parts[1]);
+      if (heavy >= best.weight) best = {weight: heavy, display: rule.display};
+    }
+  }
+  return best.display;
+}
+const WIDTHS = [320, 390, 768, 1024, 1440];
+function blocksSeen(CB, rules, shape, framed, width) {
+  const el = node => ({tag: node.tag, classes: (node.attrs.class || '').split(' ')}), blocks = CB.bones(shape, framed);
+  return blocks.children.filter(kid => displayOf(rules, el(kid), el(blocks), width) !== 'none').map(kid => kid.attrs.class.split(' ').pop());
+}
+
+test('the reader of the sheet knows which blocks a page shows', () => {
+  const {CB} = lab(), rules = sheetRules(bare(read('page-loading.css')));
+  assert.deepEqual(blocksSeen(CB, rules, 'home', true, 1440), ['b-head', 'b-tabs', 'b-sub', 'c1', 'c2', 'c3', 'c4', 'c5']);
+  assert.deepEqual(blocksSeen(CB, rules, 'site', true, 390), ['b-head', 'b-title', 'b-sub', 'c1', 'c2', 'c3'], 'a page with one section has no tabs');
+  assert.deepEqual(blocksSeen(CB, rules, 'activity-body', false, 1440), ['t1', 't2', 't3', 't4', 'c1', 'c2'], 'a page whose title stands already');
+  assert.deepEqual(blocksSeen(CB, rules, 'schedules', false, 1440), ['b-title', 'b-sub', 'c1'], 'Automatic checks: its heading, one line, the list of checks');
+});
+
+test('each of the 16 page shapes shows at least three blocks when it is first seen, on a phone and on a wide screen', () => {
+  const {CB} = lab(), rules = sheetRules(bare(read('page-loading.css')));
+  assert.equal(ROUTES.length, 16);
+  for (const shape of [...ROUTES, 'page']) for (const width of WIDTHS) {
+    const framed = CB.bones.at('#/p/acme/x').framed && ROUTES.indexOf(shape) < 12;   // a project page comes with the name and tabs of its project
+    const seen = blocksSeen(CB, rules, shape, framed, width);
+    assert.ok(seen.length >= 3, shape + ' at ' + width + ' shows only ' + seen.join(', '));
+    // Inside a project whose name and tabs stand already, the section alone still shows its cards.
+    assert.ok(blocksSeen(CB, rules, shape, false, width).length >= 2, shape + ' alone at ' + width);
+  }
+});
+
+/* ---------- one shape from the first paint to the page ---------- */
+test('boot.js gives the blocks the shape of the address in the turn in which they are first there, before a frame is painted', () => {
+  // The page itself carries the blocks of the project list. boot.js stands in the head, so its observer is set up before
+  // the blocks are read, and it changes them in the same turn of the browser in which they arrive: no frame shows the list.
+  const bones = {className: 'bones is-projects'}, made = [];
+  let there = false;
+  const root = {classList: {add() {}}};
+  const document = {readyState: 'loading', documentElement: root, addEventListener() {}, querySelector: selector => there && /\.bones/.test(selector) ? bones : null};
+  class MutationObserver { constructor(run) { this.run = run; made.push(this); } observe(node, how) { this.node = node; this.how = how; } disconnect() { this.off = true; } }
+  vm.runInNewContext(read('boot.js'), {window: {addEventListener() {}, MutationObserver}, MutationObserver, document, location: {hash: '#/p/acme/answers/questions'}, setTimeout() {}});
+  assert.equal(made.length, 1, 'set up while boot.js runs, not later');
+  assert.equal(made[0].node, root); assert.equal(made[0].how.childList, true); assert.equal(made[0].how.subtree, true);
+  made[0].run();
+  assert.equal(bones.className, 'bones is-projects'); assert.ok(!made[0].off, 'the blocks are not read yet: it keeps looking');
+  there = true; made[0].run();
+  assert.equal(bones.className, 'bones is-questions in-project'); assert.equal(made[0].off, true);
+  const page = read('index.html');
+  assert.ok(page.indexOf('<script src="boot.js">') < page.indexOf('<main id="main"'), 'boot.js runs before the blocks are read');
+});
+
+test('on the way to a page every loading view asks for the shape of the address that is opened', () => {
+  const app = read('app.js'), body = name => { const start = app.indexOf('\n  function ' + name + '('); assert.ok(start > 0, name); return app.slice(start, app.indexOf('\n  }\n', start)); };
+  // While the sign-in is checked, and while a part that is fetched later comes.
+  assert.match(body('waitingFor'), /look = CB\.bones\.at\(location\.hash\)[\s\S]*CB\.bones\(look\.shape, look\.framed\)/);
+  assert.match(read('late.js'), /CB\.loadingView\(host, [^\n]*, CB\.bones\.at\(location\.hash\)\.shape\)/);
+  // A project address goes straight to its project: first with the name and tabs of the project, then inside them.
+  assert.match(body('route'), /return project\(slug, CB\.nav\.resolve\(m\[2\], m\[3\]\)\)/);
+  assert.match(body('project'), /loading\([^\n]*\{ shape: CB\.bones\.section\(where\.section\), framed: true \}/);
+  assert.match(app, /CB\.loadingView\(host, [^\n]*, CB\.bones\.section\(where\.section\), again\)/);
+  // The shape of the project list is asked for where the list is opened, and nowhere else.
+  for (const name of ['overview', 'inbox']) assert.match(body(name), /loading\([^\n]*, 'projects', read\.again\)/, name);
+  assert.equal((app.match(/loading\([^\n]*'projects'/g) || []).length, 2);
+  for (const file of fs.readdirSync(APP).filter(name => name.endsWith('.js') && name !== 'loading.js')) {
+    assert.doesNotMatch(read(file), /(?:loadingView|bones)\([^\n]*'projects'/, file);
+    if (file !== 'app.js') assert.doesNotMatch(read(file), /\bloading\([^\n]*'projects'/, file);
   }
 });

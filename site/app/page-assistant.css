@@ -1,0 +1,65 @@
+/* With an AI assistant: where the parts of assistant.js and copy-for-ai.js stand. Their look is in parts.css. */
+
+/* Sign-in: one column on every screen. The words and the two ways in come first, the example after them. */
+.signin.as-signin { grid-template-columns: minmax(0, 1fr); gap: 32px; align-items: start; align-content: start; max-width: 640px; min-height: 0; }
+.as-signin .signin-actions { display: flex; flex-wrap: wrap; align-items: center; max-width: none; }
+.as-signin .signin-actions .btn { width: auto; }
+.as-signin .signin-trust, .as-signin details.more { max-width: none; }
+.as-ways h2 { margin: 0; }
+.as-rows { display: grid; margin: 12px 0 0; }
+.as-row { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.as-row-name { flex: 1; min-width: 0; }
+@media (max-width: 480px) { .as-signin .signin-actions .btn { width: 100%; } }
+
+/* The window with the steps of one assistant. */
+.as-connect { display: grid; gap: 16px; min-width: 0; }
+.as-connect > p { margin: 0; }
+.as-steps { min-width: 0; }
+.as-steps .copybox { flex-wrap: wrap; align-items: flex-start; }
+.as-steps .copybox code { flex: 1 1 224px; min-width: 0; }
+.as-connect a.ext { display: inline-flex; align-items: center; }
+.as-copy { display: grid; gap: 12px; min-width: 0; }
+.as-copy > p { margin: 0; }
+.as-copy-box { width: 100%; min-height: 240px; }
+
+/* A project's header: what an assistant set up, and the hand-over after setup. Takes no room when there is neither. */
+.as-head { display: grid; gap: 0; min-width: 0; }
+.as-head:empty { display: none; }
+.as-head[hidden] { display: none; }
+.as-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-width: 0; }
+.as-note-text { flex: 1 1 240px; min-width: 0; margin: 0; }
+.as-note-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.as-note-err { flex: 1 1 100%; margin: 0 0 8px; }
+/* On a project card the whole card is a link; the line stands over it so its own two buttons can be pressed. */
+.as-note.is-card { position: relative; z-index: 2; }
+.as-hand { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: start; min-width: 0; }
+.as-hand-words { display: grid; gap: 4px; min-width: 0; }
+.as-hand-words :is(h2, p) { margin: 0; }
+.as-hand-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.as-hand-x { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -12px 0 0; }
+@media (max-width: 700px) {
+  .as-hand { grid-template-columns: minmax(0, 1fr) auto; }
+  .as-hand-acts { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* A phone: the line in a project's header is one short row; a long name puts the two ways on in a second row. The
+   buttons keep a finger's height to press and take the room of the words only (the room around the line is theirs). */
+@media (max-width: 700px) {
+  .as-note:not(.is-card) .as-note-text { flex: 0 1 auto; }
+  .as-note:not(.is-card) .p-btn { min-height: 44px; margin: -12px 0; }
+}
+
+/* Activity: the line about projects that wait, the chips over the list, and who started a check under its name. */
+.as-wait { margin: 0 0 16px; }
+.as-activity { display: grid; gap: 12px; min-width: 0; }
+.as-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.as-by { display: block; }
+.as-activity > * { min-width: 0; }
+
+/* Touch screens: every control of these parts is 44px tall. The older buttons, chips and links have a lowest height of
+   40px that cannot be raised from here (full.css), so they get the height itself. */
+@media (pointer: coarse), (max-width: 768px) {
+  :is(.as-row, .as-note, .as-hand) .p-btn { min-height: 44px; }
+  .as-signin .signin-actions .btn, .as-connect :is(.btn, a.ext), .as-chips .chip-btn { height: 44px; }
+  .as-signin details.more > summary { display: flex; align-items: center; height: 44px; }
+}

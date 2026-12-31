@@ -40,6 +40,7 @@
   var bones = CB.bones = function (shape, framed, tag) {
     if (shape === 'lines') return box(tag || 'div', 'lines', false, times(LINES, function () { return h('i', { class: 'b-line' }); }));
     if (ONE.hasOwnProperty(shape)) return box(tag || 'div', shape, false, [h('i', { class: ONE[shape] })]);
+    if (shape === 'action') return box(tag || 'div', 'action', false, [h('i', { class: 'b-line' }), h('i', { class: 'b-btn' })]);   // a line of words, then a button
     if (PARTS.hasOwnProperty(shape)) return box(tag || 'div', 'rows', false, [h('i', { class: 'b-title' })].concat(times(PARTS[shape], function () { return h('i', { class: 'b-row' }, bars(2)); })));
     var inner = BODY.test(shape), page = inner ? shape.replace(BODY, '') : shape;
     return box(tag || 'div', (PAGES.indexOf(page) >= 0 ? page : 'page') + (inner ? ' is-body' : ''), framed, pageBlocks());
@@ -120,16 +121,21 @@
   // other page this card does: it names the check and its step, and leads back. It asks the same question as that
   // notice (check-job.js), so the answers are saved when the check finishes, wherever the person is. Only the checks
   // this tab knows of are followed; the sample has none that run. app.js calls look() on every page change.
-  var FOLLOW_MS = 15000;
+  var FOLLOW_MS = 15000, RETRY_MS = 60000;   // the same waits as inside the project (app.js, watchRuns)
+  var FAIL_MS = [15000, 30000, 60000, 120000];   // no answer: it waits longer each time, then stops asking
+  var LOST = { title: 'AI check', step: 'Citebase could not check how it is going. Open the project to see.' };
   CB.checkFollow = (function () {
-    var card = null, timer = null, turn = 0, ended = null, put = {};   // put: checks whose card the person put away
+    var card = null, parts = null, shown = null, timer = null, turn = 0;
+    var fails = {}, names = {};   // fails: looks without an answer in a row, for each check
+    var over = [], put = {};   // over: checks that ended, with the words of their end. put: cards the person put away
     function here() { var m = /^#\/p\/([^/?]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : ''; }
     function key(job) { return job.project + ' ' + job.at; }
     function away() {
-      if (CB.demo || !CB.checkJob || !CB.flows || !CB.flows.watch) return null;
-      return CB.checkJob.pending().filter(function (job) { return job.project !== here() && !put[key(job)]; })[0] || null;
+      if (CB.demo || !CB.checkJob || !CB.flows || !CB.flows.watch) return [];
+      return CB.checkJob.pending().filter(function (job) { return job.project !== here() && !put[key(job)]; });
     }
-    function remove() { if (card) card.remove(); card = null; }
+    function isOver(job) { return over.some(function (o) { return key(o.job) === key(job); }); }
+    function remove() { if (card) card.remove(); card = parts = shown = null; }
     function nameOf(project) {
       return CB.history().then(function (r) {
         var found = (r.projects || []).filter(function (p) { return p.project === project; })[0];
@@ -137,41 +143,88 @@
       }, function () { return ''; });
     }
     function words(st) {
+      if (st.error && st.retry) return { title: 'AI check', step: 'Saving the answers did not work yet. Citebase tries again in a minute.', wait: RETRY_MS };
       if (st.error) return { title: 'AI check needs a look', step: 'Open the project to see what happened.', over: true };
       if (st.stopped || st.nothing) return { title: 'AI check stopped', step: st.nothing ? 'Nothing was saved.' : 'See the results', over: true };
       if (st.imported) return { title: 'AI check finished', step: 'See the results', over: true };
-      if (st.stopping) return { title: 'AI check', step: 'Stopping: ' + st.done + ' of ' + st.total };
-      return { title: 'AI check', step: st.done >= st.total ? 'Saving the answers' : 'Asking AI tools: ' + st.done + ' of ' + st.total };
+      if (st.stopping) return { title: 'AI check', step: 'Stopping: ' + st.done + ' of ' + st.total, wait: FOLLOW_MS };
+      return { title: 'AI check', step: st.done >= st.total ? 'Saving the answers' : 'Asking AI tools: ' + st.done + ' of ' + st.total, wait: FOLLOW_MS };
     }
-    function draw(job, st, name) {
-      var w = words(st), dock = document.querySelector('.toast-dock');
-      var title = w.over ? w.title + (name ? ': ' + name : '') : w.title + (name ? ' for ' + name : '');
-      var next = h('div', { class: 'job-card' + (w.over ? ' is-over' : ''), role: 'status' },
-        h('a', { class: 'job-card-go', href: '#/p/' + encodeURIComponent(job.project) + '/home' }, h('b', { text: title }), h('span', { text: w.step })),
-        h('button', { type: 'button', class: 'job-card-x', 'aria-label': 'Hide this note', onclick: function () { put[key(job)] = true; ended = null; remove(); look(); } }, CB.icon('x', 'ic')));
-      remove();
-      if (dock) card = dock.appendChild(next);
-      return w.over;
+    function hide() { if (shown) put[key(shown)] = true; remove(); look(); }
+    function build() {
+      parts = { title: h('b'), step: h('span') };
+      parts.go = h('a', { class: 'job-card-go' }, parts.title, parts.step);
+      card = h('div', { class: 'job-card', role: 'status' }, parts.go,
+        h('button', { type: 'button', class: 'job-card-x', 'aria-label': 'Hide this note', onclick: hide }, CB.icon('x', 'ic')));
     }
-    function look() {
-      var mine = ++turn;
-      clearTimeout(timer);
-      if (ended && (ended.project === here() || put[key(ended)])) ended = null;
-      var job = away();
-      if (!job) { if (!ended) remove(); return Promise.resolve(); }
-      return Promise.all([CB.flows.watch(job.project), nameOf(job.project)]).then(function (got) {
-        if (mine !== turn) return;
-        var st = got[0];
-        if (!st || st.gone) { remove(); return; }   // it ended somewhere else: the project shows its results
-        if (draw(job, st, got[1])) ended = job; else timer = setTimeout(look, FOLLOW_MS);
-      }, function (error) {
-        if (mine !== turn) return;
-        if (error && error.message === 'signed out') { remove(); return; }
-        timer = setTimeout(look, FOLLOW_MS);   // no answer this time: what the card says stays, and it asks again
+    function say(node, text) { if (node.textContent !== text) node.textContent = text; }
+    // One card for as long as there is something to say. A look changes only the words that differ, so the keyboard
+    // stays on its link or its button and a screen reader hears each thing once.
+    function draw(job, w, name) {
+      var dock = document.querySelector('.toast-dock'), href = '#/p/' + encodeURIComponent(job.project) + '/home';
+      if (!card) build();
+      shown = job;
+      say(parts.title, w.title + (name ? (w.over ? ': ' : ' for ') + name : ''));
+      say(parts.step, w.step);
+      if (parts.go.getAttribute('href') !== href) parts.go.setAttribute('href', href);
+      card.classList.toggle('is-over', !!w.over);
+      if (dock && card.parentNode !== dock) dock.appendChild(card);
+    }
+    // Nothing runs: the check that ended last keeps its card until the person opens that project or puts it away.
+    function rest() {
+      var last = over.filter(function (o) { return o.w; }).pop();
+      if (last) draw(last.job, last.w, last.name); else remove();
+    }
+    function isLost(job) { return fails[key(job)] > FAIL_MS.length; }
+    // A check that still runs comes first, then one whose save is tried again. While a look got no answer the card
+    // keeps what it said; after too many of those it says so; else the check that ended last.
+    function show(running, unanswered) {
+      var first = running.filter(function (r) { return r.w.wait === FOLLOW_MS; })[0] || running[0], lost = away().filter(isLost)[0];
+      if (first) draw(first.job, first.w, first.name);
+      else if (unanswered && card) return;
+      else if (lost && !unanswered) draw(lost, LOST, names[lost.project] || '');
+      else rest();
+    }
+    // Every check in another project is asked, so each one's answers are saved when it finishes. One that ended does
+    // not stand in the way of one that still runs.
+    function heard(got) {
+      if (got.some(function (g) { return g.error && g.error.message === 'signed out'; })) { remove(); return; }
+      var waits = [], running = [];
+      got.forEach(function (g) {
+        var id = key(g.job), w = g.st && !g.st.gone ? words(g.st) : null;   // null: it ended somewhere else, the project shows its results
+        if (g.error) { fails[id] = (fails[id] || 0) + 1; if (!isLost(g.job)) waits.push(FAIL_MS[fails[id] - 1]); return; }
+        fails[id] = 0;
+        if (w && !w.over) { running.push({ job: g.job, w: w, name: g.name }); waits.push(w.wait); return; }
+        over = over.filter(function (o) { return o.job.project !== g.job.project; }).concat([{ job: g.job, w: w, name: g.name }]);
+      });
+      show(running, waits.length > running.length);
+      if (waits.length) timer = setTimeout(ask, Math.min.apply(null, waits));
+    }
+    function one(job) {
+      var state = CB.flows.watch(job.project).then(function (st) { return { st: st }; }, function (error) { return { error: error }; });
+      return Promise.all([state, nameOf(job.project)]).then(function (got) {
+        names[job.project] = got[1];
+        return { job: job, st: got[0].st, error: got[0].error, name: got[1] };
       });
     }
+    function ask() {
+      var mine = ++turn;
+      clearTimeout(timer);
+      over = over.filter(function (o) { return o.job.project !== here() && !put[key(o.job)]; });
+      var jobs = away().filter(function (job) { return !isOver(job) && !isLost(job); });
+      if (!jobs.length) { show([], false); return Promise.resolve(); }
+      return Promise.all(jobs.map(one)).then(function (got) { if (mine === turn) heard(got); });
+    }
+    // app.js calls this on every page change. A check whose receipt is still here is asked again, and the count of
+    // looks without an answer starts again.
+    function look() {
+      var waiting = away().map(key);
+      fails = {};
+      over = over.filter(function (o) { return o.w && waiting.indexOf(key(o.job)) < 0; });
+      return ask();
+    }
     // After a sign-out nothing of the account stays on the page.
-    function stop() { turn++; clearTimeout(timer); ended = null; remove(); }
+    function stop() { turn++; clearTimeout(timer); over = []; fails = {}; remove(); }
     return { look: look, stop: stop };
   })();
 })();

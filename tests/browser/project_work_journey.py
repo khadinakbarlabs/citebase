@@ -591,10 +591,12 @@ def main():
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path == "/run":  # a page that closes lets go of a sign-in check the browser was holding back
                 ops.append(req)
-            response = api.post(self.path, json=req, headers={
+            # Like the website's own relay (site/api/actor.js), this one says that the call is the dashboard's. Without
+            # it every save of the page would count as an AI assistant's work and ask the person to check it.
+            response = api.post(self.path, json=req, headers={"X-Citebase-Client": "dashboard", **{
                 k: v for k, v in self.headers.items()
                 if k.lower() in {"authorization", "x-apify-authorization", "x-citebase-authorization"}
-            })
+            }})
             self.send_response(response.status_code)
             self.send_header("Content-type", "application/json")
             self.end_headers()
@@ -605,8 +607,10 @@ def main():
         engine = api
 
         def call(tool, args):
+            # What a walk saves beforehand stands for the person's own work in the dashboard. A walk about an AI
+            # assistant posts to `engine` itself and gives the assistant's name as "client".
             response = api.post("/run", json={"tool": tool, "arguments": args},
-                                headers={"Authorization": "Bearer fixture"})
+                                headers={"Authorization": "Bearer fixture", "X-Citebase-Client": "dashboard"})
             assert response.is_success, response.text
             return response.json()["result"]
 

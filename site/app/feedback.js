@@ -74,6 +74,33 @@
     setTimeout(function () { btn.classList.remove('is-done'); if (btn.isConnected) btn.textContent = was; }, 1600);
   };
 
+  /* ---------- when loading.js is not here ---------- */
+  // loading.js draws every wait. Should it be late or missing, a wait is its plain sentence and nothing breaks.
+  // Each part stands in only where the real one is missing, and loading.js takes its place when it comes.
+  function plainSteps(o) {
+    var line = h('p', { class: 'job-title', role: 'status', tabindex: '-1' });
+    var stop = o.onCancel ? h('button', { type: 'button', class: 'btn ghost', text: o.cancel || 'Cancel', onclick: o.onCancel }) : null;
+    function set(next) {
+      var step = (next.steps || []).filter(function (one) { return one.state === 'now' || one.state === 'fail'; })[0];
+      if (next.title != null) o = Object.assign({}, o, { title: next.title });
+      if (next.title != null || step) line.textContent = [o.title, step && step.label].filter(Boolean).join(': ');
+    }
+    set(o);
+    return { el: h('div', { class: 'job' }, line, o.more || null, stop), title: line, set: set };
+  }
+  plainSteps.clock = function (ms) { return Math.floor(ms / 1000) + ' s'; };
+  function noBlocks() { return null; }
+  noBlocks.at = function () { return { shape: 'page', framed: false }; };
+  noBlocks.section = function () { return 'page'; };
+  var STAND_INS = {
+    bones: noBlocks,
+    partWait: function (text) { return h('span', { class: 'part-wait', role: 'status', text: text }); },
+    waitLine: function (el, text) { el.textContent = text; },
+    jobSteps: plainSteps,
+    checkFollow: { look: function () { return Promise.resolve(); }, stop: function () {} }
+  };
+  Object.keys(STAND_INS).forEach(function (name) { if (!CB[name]) CB[name] = STAND_INS[name]; });
+
   /* ---------- page loading: grey blocks in the shape of the page that is coming (CB.bones, loading.js) ---------- */
   // "Apify is still opening your account. Trying again.": a line a screen can hold. It shows itself while requests wait
   // for that (CB.accountWait in core.js).
@@ -89,10 +116,9 @@
   // { shape, framed } for a project page that loads together with the name and tabs of its project.
   CB.loadingView = function (host, text, shape, again) {
     var look = shape && shape.shape ? shape : { shape: shape };
-    var note = h('span', { class: 'load-note' });
+    var note = h('span', { class: 'load-note' }), blocks = CB.bones(look.shape, look.framed);   // no blocks: the sentence shows
     var box = h('div', { class: 'loading2', role: 'status', 'aria-live': 'polite' },
-      h('p', { class: 'load-line' }, h('span', { class: 'sr-only', text: text }), note), CB.waitNote(),
-      CB.bones(look.shape, look.framed));
+      h('p', { class: 'load-line' }, h('span', { class: blocks ? 'sr-only' : null, text: text }), note), CB.waitNote(), blocks);
     host.appendChild(box);
     var t1 = setTimeout(function () {
       if (box.isConnected) note.textContent = 'Still working. Citebase is starting in your Apify account.';

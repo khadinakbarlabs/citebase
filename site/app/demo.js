@@ -244,6 +244,19 @@
   });
   // Runs of the sample account that belong to Acme (Home "This week"). Keys match the sample run list below.
   acme.attributed_runs = { s4: 'sample', s5: 'sample' };
+  // Who did what in the sample, as the service says it (`by`). An AI assistant set up Acme, ran one of its checks and
+  // nobody has looked at the setup yet, so the line that asks for a check shows there. The café was set up in the
+  // dashboard. After the first one, the checks of both are automatic.
+  var CLAUDE = { kind: 'assistant', name: 'Claude' }, PERSON = { kind: 'dashboard' }, AUTOMATIC = { kind: 'schedule' };
+  function doneBy(p, first) {
+    p.by = first;
+    [p.snapshots, p.audits].forEach(function (list) { list.forEach(function (record, i) { record.by = i ? AUTOMATIC : first; }); });
+    p.latest_audit.by = AUTOMATIC;
+    p.experiments.forEach(function (change) { change.by = PERSON; });
+    p.review = first === CLAUDE ? { by: CLAUDE, at: p.audits[0].date } : null;
+    p.dashboard_url = 'https://citebase.dev/app/?demo=1#/p/' + p.project + '/home';
+  }
+  doneBy(acme, CLAUDE); doneBy(cafe, PERSON);
   var projects = { 'acme-payroll': acme, 'northwind-cafe': cafe };
   // Sample answer wording (fictional) for the Latest answers feed and the fact-check window.
   var answers = {
@@ -311,7 +324,8 @@
         pages_checked: a ? a.pages_checked : null,
         last_site_check: a ? a.date : null,
         last_round_saved: s ? s.saved_on : null, open_todos: p.todo.filter(function (t) { return t.status === 'open' || t.status === 'in_progress' || t.status === 'approved'; }).length,
-        updated: s ? s.saved_on : null, due: p.due, attributed_runs: p.attributed_runs || {} };
+        updated: s ? s.saved_on : null, due: p.due, attributed_runs: p.attributed_runs || {},
+        by: p.by, review: p.review, dashboard_url: p.dashboard_url };
     }) };
   }
   /* ---------- the sample seen through a filter (get_history with `view`, connector/history_view.py) ---------- */
@@ -442,7 +456,9 @@
       engine_report: null, fact_check_summary: Object.assign({}, p.fact_check_summary, { snapshot: names[to], answers_with_text: wordsAt(project, to).length }),
       view: { first: names[from], last: names[to], topic: topic, engines: engines, checks: seen.length, matched: matched, since_first: has[has.length - 1] === to ? sinceFirst(checks) : null } };
   }
-  window.CB_DEMO = { shift: shift, call: function (tool, args) {
+  // "Looks right" on the line of a project an assistant set up. The sample keeps it until the page is loaded again.
+  function reviewDone(project) { if (projects[project]) projects[project].review = null; return { project: project, review: null }; }
+  window.CB_DEMO = { shift: shift, reviewDone: reviewDone, call: function (tool, args) {
     if (tool === 'get_history') {
       if (!args.project) return overview();
       if (!projects[args.project]) throw new Error('No saved project called ' + args.project + '.');
@@ -469,9 +485,9 @@
     if (method !== 'GET') throw new Error('Not available in the sample. Sign in with Apify to do this for real.');
     var day = function (n) { return new Date(Date.now() - n * 864e5).toISOString(); };
     if (/^actor-runs/.test(path)) return { items: [
-      { id: 's1', actId: 'bm', status: 'RUNNING', startedAt: day(0.01) },
-      { id: 's2', actId: 'aio', status: 'SUCCEEDED', startedAt: day(1), finishedAt: day(0.99), defaultDatasetId: 'd2' },
-      { id: 's3', actId: 'bm', status: 'SUCCEEDED', startedAt: day(1), finishedAt: day(0.98), defaultDatasetId: 'd3' },
+      { id: 's1', actId: 'bm', status: 'RUNNING', startedAt: day(0.01), meta: { origin: 'API' } },
+      { id: 's2', actId: 'aio', status: 'SUCCEEDED', startedAt: day(1), finishedAt: day(0.99), defaultDatasetId: 'd2', meta: { origin: 'MCP' } },
+      { id: 's3', actId: 'bm', status: 'SUCCEEDED', startedAt: day(1), finishedAt: day(0.98), defaultDatasetId: 'd3', meta: { origin: 'API' } },
       { id: 's4', actId: 'cb', status: 'SUCCEEDED', startedAt: day(3), finishedAt: day(2.99), meta: { origin: 'SCHEDULER' } },
       { id: 's5', actId: 'cb', status: 'FAILED', startedAt: day(6), finishedAt: day(5.99) },
       { id: 's6', actId: 'cb', status: 'SUCCEEDED', startedAt: day(9), finishedAt: day(8.99) }] };

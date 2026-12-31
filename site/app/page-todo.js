@@ -197,9 +197,11 @@
       }
 
       const tile = (label, key, value) => ({label, key, value: String(value), href: address('todo', 'show=' + key)});
+      // A table folded at the end of the page becomes rows on a phone (charts.js): each search with its place in Google beside it.
+      const asRows = card => { if (card && card.querySelectorAll) card.querySelectorAll('table').forEach(t => CB.phoneRows(t, {main: 2})); return card; };
       page.append(...[P.verdict(m.says, m.seen ? 'Ideas from checks up to ' + CB.day(m.seen) + '.' : ''),
         saved ? P.strip([tile('Open to-dos', 'open', m.counts.open), m.counts.late ? tile('Late', 'late', m.counts.late) : null, tile('Ideas', 'ideas', m.counts.ideas), tile('Done', 'done', m.counts.done)], 'Your work in numbers') : null,
-        step(), m.next && data.focus.error ? h('p', {class: 'p-note', role: 'status', text: 'The proof behind your next step could not be loaded just now.'}) : null, list(saved).length || m.ideas.length ? finder : null, say, lists, CB.googleDocs && !CB.demo ? CB.googleDocs.contentCard(project) : null, CB.todoExtras.card(plan, d)].filter(Boolean));
+        step(), m.next && data.focus.error ? h('p', {class: 'p-note', role: 'status', text: 'The proof behind your next step could not be loaded just now.'}) : null, list(saved).length || m.ideas.length ? finder : null, say, lists, CB.googleDocs && !CB.demo ? CB.googleDocs.contentCard(project) : null, asRows(CB.todoExtras.card(plan, d))].filter(Boolean));
       drawTools(); drawLists();
       if (data.saved.error || data.found.error || data.plan.error || data.focus.error) CB.retry.watch(page, refresh);
     }

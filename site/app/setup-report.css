@@ -39,16 +39,6 @@ body .su-notice-go .btn.big { min-height: 40px; padding: 8px 16px; }
 /* ---------- 2. reading ---------- */
 .su-wait { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 360px); gap: 48px 96px; justify-content: center; padding: clamp(32px, 10vh, 112px) 24px 48px; }
 .su-wait-main { display: grid; gap: 16px; align-content: start; justify-items: start; }
-.su-steps { width: 100%; margin: 16px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.su-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-body); line-height: 1.5; }
-.su-steps li.is-doing, .su-steps li.is-done { color: var(--ink); }
-.su-steps li.is-doing { font-weight: 500; }
-.su-step { overflow-wrap: anywhere; }
-.su-found { color: var(--ink-2); font-size: var(--fs-md); font-variant-numeric: tabular-nums; text-align: right; }
-.su-mark { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--line-2); border-radius: 50%; }
-.su-mark svg { width: 12px; height: 12px; stroke-width: 3; }
-.is-done > .su-mark { border-color: var(--good-dot); background: var(--good-dot); color: var(--card); }
-.is-doing > .su-mark { border-color: var(--brand-soft-2); border-top-color: var(--solid); animation: sp .8s linear infinite; }
 .su-time, .su-slow p { min-height: 24px; margin: 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; font-variant-numeric: tabular-nums; }
 .su-slow:empty { display: none; }
 .su-slow { display: grid; gap: 8px; justify-items: start; }

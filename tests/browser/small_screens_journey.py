@@ -80,6 +80,8 @@ def check_fields(page, base):
             page.locator("main details").evaluate_all("(all) => all.forEach(d => { d.open = true })")
             assert not page.evaluate(FIELDS, least), (width, where, page.evaluate(FIELDS, least))
             assert not page.evaluate(LOW, low), (width, where, page.evaluate(LOW, low))
+            if width == 375:
+                assert not page.evaluate(WIDE), (where, page.evaluate(WIDE))
             page.locator("main details").evaluate_all("(all) => all.forEach(d => { d.open = false })")
             fits_viewport(page)
 
@@ -155,6 +157,71 @@ def check_tour(browser, base):
     context.close()
 
 
+TABS = ("home", "home/todo", "answers", "answers/questions", "answers/competitors", "answers/evidence", "google", "google/traffic", "google/keywords",
+        "site", "outreach", "reports", "settings/all", "settings/setup", "settings/connections", "settings/schedules", "settings/assistants")
+WIDE = """() => [...document.querySelectorAll('main table, main .scroll')].filter(e => e.checkVisibility())
+  .filter(e => e.matches('table') ? e.scrollWidth > e.parentElement.clientWidth + 2 || e.getBoundingClientRect().right > innerWidth + 2 : e.scrollWidth > e.clientWidth + 2)
+  .map(e => e.tagName + ' ' + e.scrollWidth + '/' + (e.matches('table') ? e.parentElement.clientWidth : e.clientWidth) + ' ' + (e.closest('section, .card') || e).textContent.slice(0, 40))"""
+OPEN = """() => { document.querySelectorAll('main details').forEach(d => { d.open = true });
+  document.querySelectorAll('main .p-pfold-btn[aria-expanded="false"]').forEach(b => b.click()); }"""
+# Home on a phone: the AI score comes before what waits for a yes for the eye AND in the page itself (the Tab key, a screen reader).
+HOME_ORDER = """() => { const ai = document.querySelector('.home-score[data-tile="ai"]'), queue = document.querySelector('.home-queue');
+  return {before: !!(ai.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING), above: ai.getBoundingClientRect().top < queue.getBoundingClientRect().top,
+    scores: document.querySelector('.home-scores').getBoundingClientRect().height > 0}; }"""
+# Activity keeps its own two lines for every check: the name with who started it, then status, start and how long it took.
+# The shared rows step aside: no name of a column before a cell, no "Sort by", no "Show all", every check in sight.
+ACTIVITY = """() => { const box = document.querySelector('.act-table'), rows = [...box.querySelectorAll('tbody tr')], top = e => e.getBoundingClientRect().top;
+  const seen = e => e.checkVisibility(), row = rows[0].children;
+  return {rows: rows.length > 0 && rows.every(seen), name: top(row[1]) < top(row[2]) && Math.abs(top(row[2]) - top(row[4])) < 12,
+    plain: [...row].every(cell => getComputedStyle(cell, '::before').content === 'none'), who: [...box.querySelectorAll('.as-by')].every(seen),
+    own: ![...box.querySelectorAll('.t-sort, .t-more')].some(seen), fits: box.scrollWidth <= box.clientWidth + 2}; }"""
+# An opened row keeps its own title above its part, and the part does not say that title a second time.
+FOLDS = """() => [...document.querySelectorAll('main .p-pfold')].map(f => { const name = f.querySelector('.p-pfold-btn').textContent.trim(),
+    head = f.querySelector('.p-pfold-head'), body = f.querySelector('.p-pfold-body');
+  const again = [...body.querySelectorAll('h1,h2,h3,h4,[aria-label]')].filter(e => e.checkVisibility() && (e.matches('[aria-label]') ? e.getAttribute('aria-label') : e.textContent).trim() === name);
+  return !name || !head.checkVisibility() || head.getBoundingClientRect().bottom > body.getBoundingClientRect().top + 1 || again.length ? name || '(no name)' : null; }).filter(Boolean)"""
+
+
+def check_rows(browser, base):
+    """On a phone no table runs off the edge, on any tab of the sample project: a table is drawn as rows there. Home starts
+    with the AI score, and Google Search is short, with its four numbers and its chart starting on the first screen."""
+    context = browser.new_context(viewport={"width": 375, "height": 812}, service_workers="block")
+    page = context.new_page()
+    for width, height in ((375, 812), (320, 568)):
+        page.set_viewport_size({"width": width, "height": height})
+        for tab in TABS:
+            page.goto("about:blank")
+            page.goto(f"{base}/app/?demo=1#/p/acme-payroll/{tab}")
+            expect(page.locator("#main[data-project-tab]")).to_be_visible()
+            page.wait_for_timeout(1500)  # the saved results of the sample are drawn
+            if (width, tab) == (375, "home"):
+                top = page.locator('.home-score[data-tile="ai"]').bounding_box()["y"]
+                assert top < 400, f"the AI score starts {top}px down on Home"
+            if tab == "home":
+                order = page.evaluate(HOME_ORDER)
+                assert order == {"before": True, "above": True, "scores": True}, (width, order)
+            if (width, tab) == (375, "google"):
+                tall = page.evaluate("() => document.documentElement.scrollHeight")
+                assert tall < 4 * 812, f"Google Search is {tall}px tall on a phone"
+                # The numbers and the chart of the first card: the folded parts below hold numbers of their own.
+                for part in (page.locator(".sr-overview .sr-kpi").last, page.locator(".sr-overview .sr-trend svg.chart")):
+                    assert part.bounding_box()["y"] < 812, (tab, part.bounding_box())
+                expect(page.locator(".sr-queries .sr-table")).to_be_visible()  # the list of searches is never folded
+            page.evaluate(OPEN)  # what is folded is measured too
+            page.wait_for_timeout(300)
+            if tab == "google":
+                assert page.locator("main .p-pfold").count() >= 5 and not page.evaluate(FOLDS), (width, page.evaluate(FOLDS))
+            assert not page.evaluate(WIDE), (width, tab, page.evaluate(WIDE))
+            fits_viewport(page)
+        page.goto("about:blank")
+        page.goto(f"{base}/app/?demo=1#/activity")
+        expect(page.locator(".act-table tbody tr").first).to_be_visible()
+        activity = page.evaluate(ACTIVITY)
+        assert all(activity.values()), (width, activity)
+        fits_viewport(page)
+    context.close()
+
+
 def check_rail(page, base):
     """Between a phone and a computer the menu is narrow: every word in it is whole."""
     for width in (768, 1000):
@@ -172,6 +239,7 @@ def walk(page, base, call, ops):
     dashboard.saved_project(call, "zero", "Zero Percent", ["Which shared inbox is best?"])
     check_rail(page, base)
     check_tour(page.context.browser, base)
+    check_rows(page.context.browser, base)
     check_windows(page, base)
     check_fields(page, base)
     check_activity(page, base)
@@ -191,4 +259,4 @@ if __name__ == "__main__":
     try:
         dashboard.main()
     except JourneyComplete:
-        print("PASS small screens: fields, windows, drop-downs, the connection strip and the first result")
+        print("PASS small screens: fields, windows, drop-downs, tables as rows, the connection strip and the first result")

@@ -8,6 +8,8 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, pct = CB.pct, num = CB.num, day = CB.day, short = CB.short;
+  // An empty page shows the faded shape of the chart that will stand there (charts.js).
+  function shaped(empty, kind) { return CB.shapeUnder ? CB.shapeUnder(empty, kind) : empty; }
   var METRICS = [['recommendation_share', 'Recommended'], ['mentioned_rate', 'Mentioned'], ['cited_rate', 'Cited']];
   function initialView() { return { metric: 'recommendation_share', engines: null, qFilter: 'all', qSearch: '' }; }
   // The measure, the AI tools of the filter row and the question filters, kept while the person stays in this project.
@@ -99,11 +101,11 @@
       d.project = d.project || slug;
       if (!snaps.length) {
         if (d.fact_check_summary) body.appendChild(factChecksCard(d.project, d.fact_check_summary));
-        else { ctx.ownRun(); body.appendChild(CB.journey.emptyState({ icon: 'spark', title: 'No AI check yet',
+        else { ctx.ownRun(); body.appendChild(shaped(CB.journey.emptyState({ icon: 'spark', title: 'No AI check yet',
           text: 'An AI check asks AI assistants your buying questions and records who they recommend, mention and link to.',
           actions: [{ label: 'Run AI check', icon: 'spark', run: function () { ctx.actions.aiCheck(); } },
             { label: 'Add questions first', run: function () { location.hash = projectUrl(slug, 'questions'); } }],
-          note: 'You see the questions first. Nothing starts until you say so.' })); }
+          note: 'You see the questions first. Nothing starts until you say so.' }), 'line')); }
         return;
       }
       var S = CB.slice, engines = S.tools(d), newest = snaps[snaps.length - 1].snapshot;
@@ -384,18 +386,16 @@
               q.topic ? h('span', { class: 'tag', text: q.topic }) : null); } },
           { key: 'rate', label: 'Recommended', num: true, sortValue: share, render: function (q) {
             if (q.answers && !judged(q)) return h('span', { class: 'flat', title: 'Citebase cannot judge the wording of these answers', text: 'Not judged' });
-            var bar = h('span', { class: 'fill' }); bar.style.width = Math.round(share(q) * 100) + '%';
-            return h('div', { class: 'meter', title: q.recommended + ' of ' + judged(q) + ' answers' + (q.unjudged ? ', ' + q.unjudged + ' not judged' : '') }, h('span', { class: 'track' }, bar), h('b', { text: q.recommended + '/' + judged(q) })); } }]
+            var bar = CB.bar({ cls: 'track', fillCls: 'fill', percent: Math.round(share(q) * 100), hidden: false }); // the plain bar of the chart set
+            return h('div', { class: 'meter', title: q.recommended + ' of ' + judged(q) + ' answers' + (q.unjudged ? ', ' + q.unjudged + ' not judged' : '') }, bar, h('b', { text: q.recommended + '/' + judged(q) })); } }]
           .concat(engines.map(function (k) { return { key: k, label: CB.engine(k).replace('Google AI ', 'AI '), num: true,
             sortValue: function (q) { var e = q.engines && q.engines[k]; return e && judged(e) ? share(e) : -1; }, render: function (q) {
               var e = q.engines && q.engines[k];
-              if (!e) return h('span', { class: 'cell none', title: 'Not asked', text: '·' });
-              if (!judged(e)) return h('span', { class: 'cell none', title: CB.engine(k) + ': not judged, named in ' + e.named + ' of ' + e.answers }, h('span', { 'aria-hidden': 'true', text: '?' }), h('span', { class: 'sr-only', text: 'Not judged' }));
-              var lvl = !e.recommended ? 0 : share(e) >= .67 ? 3 : share(e) >= .34 ? 2 : 1;
-              var said = e.recommended + ' of ' + judged(e) + ' recommended you';
-              return h('span', { class: 'cell sq l' + lvl, title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + judged(e) + ', named in ' + e.named + ', linked in ' + e.linked },
-                CB.proof.squares(e.recommended, judged(e), 5).map(function (on) { return h('i', { class: 'sq-box' + (on ? ' on' : ''), 'aria-hidden': 'true' }); }),
-                h('span', { class: 'sr-only', text: said })); } }; }))
+              // One grid for every project (charts.js, heatCell): the number in every cell, and one colour that is stronger the more answers recommended you.
+              if (!e) return CB.heatCell({ share: null, text: '·', title: 'Not asked' });
+              if (!judged(e)) return CB.heatCell({ share: null, text: '?', said: 'Not judged', title: CB.engine(k) + ': not judged, named in ' + e.named + ' of ' + e.answers });
+              return CB.heatCell({ share: share(e), text: e.recommended + '/' + judged(e), said: e.recommended + ' of ' + judged(e) + ' recommended you',
+                title: CB.engine(k) + ': recommended in ' + e.recommended + ' of ' + judged(e) + ', named in ' + e.named + ', linked in ' + e.linked }); } }; }))
           .concat([{ key: 'chg', label: 'Change', num: true, sortValue: function (q) { var m = C.question(q); return m ? m.change : null; }, render: function (q) {
             var m = C.question(q);
             if (!m) return h('span', { class: 'flat', text: 'new' });
@@ -430,7 +430,7 @@
         });
         var last = data.snapshots && data.snapshots.length ? data.snapshots[data.snapshots.length - 1] : null;
         var from = !last || last.snapshot === newest ? 'Latest AI check' : last.snapshot === 'baseline' ? 'Starting point' : 'AI check ' + CB.roundCalled(d.snapshots, last.snapshot);
-        results.appendChild(card('Every test question', from + '. Choose a question to read its answers, hover a cell for details, click a column to sort. Darker squares: more answers recommended you. Questions you never win are the best ideas for new pages.',
+        results.appendChild(card('Every test question', from + '. Choose a question to read its answers, hover a cell for details, click a column to sort. By AI: a stronger colour means more answers recommended you. Questions you never win are the best ideas for new pages.',
           h('div', {}, h('div', { class: 'controls' }, filterBar, h('div', { class: 'row' }, search, engines.length ? byAi : null)), shownNote, tableBox), exportBtn));
       }
       // A removed or reworded question leaves these results at once: its saved answers are no longer counted.
