@@ -11,7 +11,7 @@ const {El, all, byText, settle, h} = require('./browser/_dom.cjs');
 El.prototype.querySelector = function (what) { return all(this).find(n => what === '.' + n.attrs.class) || null; };
 El.prototype.replaceWith = function (node) { this.parentNode.insertBefore(node, this); this.remove(); };
 const APP = path.join(__dirname, '../site/app');
-const FILES = ['nav-map.js', 'loading.js', 'days.js', 'compare.js', 'home-data.js', 'home-queue.js', 'retry.js', 'full-data.js', 'full-ui.js'];
+const FILES = ['nav-map.js', 'loading.js', 'days.js', 'compare.js', 'home-data.js', 'home-queue.js', 'retry.js', 'full-data.js', 'projects-page.js', 'full-ui.js'];
 const slug = n => 'client-' + String(n).padStart(2, '0');
 const row = (n, more) => ({project: slug(n), to_approve: [], to_send: [], actions: [], google_report: true, ...more});
 const email = id => ({prospectId: id, email: id + '@paper.example', sourceUrl: 'https://paper.example/best', subject: 'Hello', updated: '2026-12-01T08:00:00Z'});
@@ -94,14 +94,14 @@ test('the table reads all sixty, asks only what failed again and says at least u
   for (let n = 0; n < 20; n++) await settle();
   assert.equal(p.asked.filter(a => a === 'history').length, 60);
   assert.equal(p.asked.filter(a => a === 'waiting_counts').length, 1);
-  assert.match(p.main.textContent, /59 of 60 read/);
-  assert.match(p.main.textContent, /At least 0/);
-  assert.match(p.main.textContent, /Waiting for your yes1in 1 project/, 'what waits was read for everybody');
+  // The three number tiles became one line of words: it names only counts above zero (tests/projects-page.test.cjs has "At least").
+  assert.match(p.main.textContent, /1 waiting for your yes in 1 project/, 'what waits was read for everybody');
+  assert.doesNotMatch(p.main.textContent, /dropping since/, 'a count of zero is not named');
   assert.match(p.main.textContent, /1 project could not be read\. Their cells show a dash\./);
   down = false;
   await byText(p.main, 'Try again').fire('click');
   await settle();
   assert.equal(p.asked.filter(a => a === 'history').length, 61);
-  assert.match(p.main.textContent, /All read/);
+  assert.match(p.main.textContent, /1 waiting for your yes in 1 project/);
   assert.doesNotMatch(p.main.textContent, /At least|could not be read/);
 });

@@ -303,33 +303,6 @@
     front.appendChild(opening);
     opening.hidden = !on || !!front.querySelector('.wait-note');
   });
-  /* ---------- overview numbers count up once when they first appear ---------- */
-  var COUNT_MS = 700;
-  var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function countUp(el) {
-    el.dataset.counted = '1';
-    var node = el.firstChild;
-    if (still || !node || node.nodeType !== 3) return;
-    var m = /^(\d{1,4})(%?)$/.exec(node.nodeValue.trim());
-    if (!m) return;
-    var end = Number(m[1]), suffix = m[2], t0 = performance.now();
-    if (end < 2) return;
-    (function tick(now) {
-      var p = Math.min(1, (now - t0) / COUNT_MS), eased = 1 - Math.pow(1 - p, 3);
-      node.nodeValue = Math.round(end * eased) + suffix;
-      if (p < 1 && node.isConnected) requestAnimationFrame(tick); else node.nodeValue = end + suffix;
-    })(t0);
-  }
-  // Only on arrival at a project, not when a metric is re-selected on the same page.
-  var mainEl = document.getElementById('main'), countedFor = '';
-  if (mainEl) new MutationObserver(function () {
-    var fresh = mainEl.querySelectorAll('.metric-value:not([data-counted])');
-    if (!fresh.length) return;
-    var key = location.hash.split('/').slice(0, 3).join('/');
-    var animate = key !== countedFor; countedFor = key;
-    fresh.forEach(function (el) { if (animate) countUp(el); else el.dataset.counted = '1'; });
-  }).observe(mainEl, { childList: true, subtree: true });
-
   /* ---------- summary bar: counts as one coloured strip with one-tap filter chips ----------
      parts: [{ key, label, count, tone }]; tone is a CSS colour variable name such as 'good'. */
   CB.summaryBar = function (parts, active, onPick, label) {

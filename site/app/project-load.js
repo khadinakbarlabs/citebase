@@ -167,6 +167,8 @@
     }
     function say(message) { CB.clear(error); if (message) error.appendChild(h('p', { class: 'form-err', text: message })); }
     function draw(parts, label) { CB.clear(body); parts.forEach(function (el) { if (el) body.appendChild(el); }); main.textContent = label; main.disabled = false; main.hidden = false; }
+    // Still open: on the page and not closed. A closed window stays on the page for a moment while it fades.
+    function shown() { return d.el.isConnected && d.el.open !== false; }
     function choose() {
       state = 'choose';
       draw([h('p', { text: 'Choose the file that Export or the delete window gave you. It is added as a new project. Your other projects stay as they are.' })], 'Choose a file');
@@ -180,14 +182,14 @@
         if (!given.size) throw new Error('This file is empty. Choose another one.');
         if (given.size > MAX_FILE) throw new Error('This file is too large to load here.');
         var words = await given.text();
-        if (mine !== turn || !d.el.isConnected) return;
+        if (mine !== turn || !shown()) return;
         file = read(words); text = words; planned = plan(file.records);
         if (planned.parts.length > MAX_PARTS) throw new Error('This file is too large to load here.');
         await sayEnd(false);
-        if (mine !== turn || !d.el.isConnected) return;
+        if (mine !== turn || !shown()) return;
         preview();
       } catch (e) {
-        if (mine !== turn || !d.el.isConnected) return;
+        if (mine !== turn || !shown()) return;
         if (!(e instanceof Error) || e.name === 'NotReadableError') e = new Error('Your browser could not read this file. Choose it again.');
         file = null; choose(); say(e.message);
       }

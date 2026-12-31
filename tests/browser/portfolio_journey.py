@@ -74,7 +74,7 @@ def check_portfolio(page, base, call, ops):
     ]
     dialog.get_by_role("button", name="View site audit").click()
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     form = page.get_by_role("dialog", name="New project")
     offset = len(ops)
     form.get_by_label("Website address").fill("harbor.example")

@@ -118,7 +118,7 @@ def check_late_parts(browser, base, late):
     with visitor(browser, base) as page:
         page.route("**/" + late["setup"], lambda route: route.abort())
         page.goto(base + "/app/#/")
-        page.get_by_role("button", name="+ New project", exact=True).click()
+        page.get_by_role("button", name="Add a project", exact=True).click()
         expect(page.get_by_text("This window did not load. Check your connection.")).to_be_visible()
         page.unroute("**/" + late["setup"])
         page.locator(".toast2").get_by_role("button", name="Try again", exact=True).click()

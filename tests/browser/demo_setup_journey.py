@@ -58,6 +58,7 @@ def check_signin(page, base):
         sign_in = page.get_by_role("button", name="Sign in with Apify")
         sample = page.get_by_role("link", name="Try sample data")
         expect(sample).to_have_attribute("href", "./?demo=1")
+        page.wait_for_function("() => !document.querySelector('#main').getAnimations().some(a => a.playState === 'running')")  # the page has come to rest
         a, b = sign_in.bounding_box(), sample.bounding_box()
         assert abs(a["height"] - b["height"]) < 2, (a, b)  # two buttons of one height, the main one first
         assert (a["y"], a["x"]) < (b["y"], b["x"]), (a, b)
@@ -77,7 +78,11 @@ def check_demo_setup(page, base):
     for width in (1280, 375):
         page.set_viewport_size({"width": width, "height": 860})
         page.goto(base + "/app/?demo=1#/")
-        page.get_by_role("button", name="Try the setup").click()
+        # One main button in the head: the practice and the tour wait in one quiet menu.
+        page.locator(".portfolio-more > summary").click()
+        expect(page.locator(".portfolio-more .project-tool-list button")).to_have_text(["Try practice setup", "Take the tour"])  # WATCH: new menu
+        expect(page.locator(".portfolio-head .btn")).to_have_text(["Add your own project"])  # the one main button of the head
+        page.get_by_role("button", name="Try practice setup", exact=True).click()
         dialog = page.get_by_role("dialog", name="New project: practice")
         expect(dialog).to_contain_text("Practice with a made-up bakery. Nothing is read or saved.")
         box = dialog.bounding_box()

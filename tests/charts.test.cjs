@@ -190,6 +190,7 @@ test('the ring shows the score the page gave, with the page\'s words, and an emp
   assert.deepEqual([ring.attrs.class, ring.attrs.title, ring.textContent], ['ring warn', 'Site health 72 of 100', '72']);
   assert.equal(tags(ring, 'svg')[0].attrs['aria-hidden'], 'true');
   assert.equal(arcs[1].attrs['stroke-dasharray'], (around * 72 / 100) + ' ' + around);
+  assert.equal(arcs[1].style['--ring-len'], String(around * 72 / 100)); // the length the ring draws in from, once (motion.css)
   assert.deepEqual([80, 79, 60, 59, 0].map(score => CB.ring(score).attrs.class), ['ring good', 'ring warn', 'ring warn', 'ring bad', 'ring bad']);
   const none = CB.ring(null, 'Site health not checked');
   assert.deepEqual([none.attrs.class, none.textContent, tags(none, 'circle')[1].attrs['stroke-dasharray']], ['ring none', '–', '0 ' + around]);
@@ -270,6 +271,58 @@ test('on a phone the list of searches is not folded away: it is what a person ca
   const folded = /var more = \[([\s\S]*?)\]\.map\(folded\)/.exec(draw)[1];
   assert.doesNotMatch(folded, /queriesCard/, 'the list of searches is not among the folded parts');
   assert.match(draw, /h\('div', \{ class: 'p-pfolds' \}, more\) : null, searches, connection\(slug\)\]/, 'it keeps its place: after the other parts, before the connection');
+});
+
+/* ---------- a chart draws in the first time it is seen, once ---------- */
+// The browser tells a chart's first size when the page is laid out, before it is painted: layout() is that moment.
+function drawLab(calm, withWatcher = true, withSizes = true) {
+  const watched = [], sized = [], lab = {watched, sized, report: null, place: null};
+  class Watcher { constructor(tell) { lab.report = tell; } observe(el) { watched.push(el); } unobserve(el) { watched.splice(watched.indexOf(el), 1); } }
+  class Sizes { constructor(tell) { lab.place = tell; } observe(el) { sized.push(el); } unobserve(el) { sized.splice(sized.indexOf(el), 1); } }
+  const set = {h, s: h, clear, pct, num: String, tip() {}, untip() {}};
+  new Function('window', 'document', source)({CB: set, innerWidth: 1280, innerHeight: 800, addEventListener() {}, location: {hash: '#/p/shop/home'},
+    matchMedia: () => ({matches: calm}), IntersectionObserver: withWatcher ? Watcher : undefined, ResizeObserver: withSizes ? Sizes : undefined}, page);
+  // A chart, put on the page at this height from the top of the screen (null: made, but not on the page yet).
+  const put = (svg, top) => { if (top !== null) { svg.onPage = true; svg.reads = 0; svg.getBoundingClientRect = () => { svg.reads += 1; return {top, bottom: top + 230}; }; } return svg; };
+  lab.chart = (top, name = 'Visits by month') => put(set.lineChart({labels: ['a', 'b'], max: 10, aria: name, series: [{name: 'Visits', cls: 'cb', vals: [1, 2]}]}), top);
+  lab.bars = top => put(set.barChart({aria: 'Visits by assistant', items: [{label: 'x', value: 1}]}), top);
+  lab.layout = () => { const now = sized.filter(svg => svg.onPage); if (now.length) lab.place(now.map(target => ({target}))); return now.length; };
+  return lab;
+}
+const drawing = el => String(el.attrs.class).split(' ').includes('is-drawing');
+
+test('a chart far down the page draws in when it comes into sight, and never again when the page is drawn again', () => {
+  const lab = drawLab(false), first = lab.chart(2000);
+  assert.deepEqual([lab.layout(), lab.watched.length, lab.sized.length, drawing(first)], [1, 1, 0, false], 'it waits until it is seen, and is whole while it waits');
+  lab.report([{target: first, isIntersecting: false}]);
+  assert.equal(drawing(first), false);
+  lab.report([{target: first, isIntersecting: true}]);
+  assert.deepEqual([drawing(first), lab.watched.length], [true, 0]);
+  const again = lab.chart(2000);
+  assert.deepEqual([lab.layout(), lab.watched.length, drawing(again)], [0, 0, false], 'the same chart of the same page, drawn again, stands still');
+  const other = lab.bars(null);
+  assert.deepEqual([lab.layout(), lab.sized[0] === other, lab.watched.length, drawing(other)], [0, true, 0, false], 'a chart made but not on the page yet is asked about when it is');
+  // With less motion, or in a browser that cannot watch, a chart is simply there.
+  for (const quiet of [drawLab(true), drawLab(false, false)]) { const svg = quiet.chart(100); assert.deepEqual([quiet.layout(), drawing(svg), quiet.watched.length], [0, false, 0]); }
+  const old = drawLab(false, true, false), late = old.chart(100);
+  assert.deepEqual([drawing(late), old.watched.length], [false, 1], 'a browser that tells no sizes leaves it to the watcher');
+  const motion = read('motion.css');
+  assert.match(motion, /svg\.chart\.is-drawing \{ animation: wipe var\(--t-page\) var\(--ease\) backwards; \}/);
+  assert.doesNotMatch(motion, /main\.enter svg\.chart/, 'not on every draw of the page');
+});
+
+test('a chart that is in sight when it is drawn starts drawing in before it is first painted, so it never shows whole first', () => {
+  const lab = drawLab(false), top = lab.chart(120, 'Visits by month'), low = lab.bars(1900), edge = lab.chart(790, 'Share of answers'), later = lab.chart(null, 'Site health by audit');
+  assert.deepEqual([top, low, edge, later].map(drawing), [false, false, false, false]);
+  assert.equal(lab.layout(), 3, 'one look for all charts of the page, when it is laid out and before it is painted');
+  assert.deepEqual([top, low, edge].map(drawing), [true, false, true]);
+  assert.deepEqual([top.reads, low.reads, edge.reads], [1, 1, 1], 'each chart is measured once');
+  assert.deepEqual([lab.watched.length, lab.watched[0] === low], [1, true], 'only the one below the screen waits for the watcher');
+  // Built first and put on the page a moment later, as a page does that waits for its numbers.
+  later.onPage = true; later.getBoundingClientRect = () => ({top: 300, bottom: 530});
+  assert.deepEqual([lab.layout(), drawing(later), lab.sized.length], [1, true, 0]);
+  assert.equal(drawing(lab.chart(120, 'Visits by month')), false);
+  assert.equal(lab.layout(), 0, 'seen once: drawn again, it stands still');
 });
 
 module.exports = {CB, cls, tags, words, key, tips};

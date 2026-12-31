@@ -699,7 +699,7 @@ def main():
                 expect(page.get_by_text("Next check", exact=True).first).to_be_visible()
 
             page.goto(base + "/app/#/")
-            btn("+ New project").click()
+            btn("Add a project").click()
             new_project_op = len(ops)
             new_project = setup_window(page)
             new_project.get_by_label("Website address").fill("https://name:password@weblog.example")

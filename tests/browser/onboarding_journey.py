@@ -114,7 +114,7 @@ class JourneyComplete(Exception):
 def full_dashboard(page, base, call, ops):
     page.set_viewport_size({"width":390, "height":844})
     page.goto(base + "/app/#/")
-    page.get_by_role("button",name="+ New project",exact=True).click()
+    page.get_by_role("button",name="Add a project",exact=True).click()
     dialog = audit_website(page, "copper.example")
     # Saved without questions: they are picked later, in Project setup.
     for box in section(dialog, "Buying questions").get_by_role("checkbox").all():

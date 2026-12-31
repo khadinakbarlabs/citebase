@@ -64,7 +64,7 @@
       guard.release(F.pagePath() === d.el.dataset.page);
       if (changed && account === CB.sessionId() && onDirectoryChange) onDirectoryChange();
     });
-    function active() { return account === CB.sessionId() && d.el.isConnected; }
+    function active() { return account === CB.sessionId() && d.el.isConnected && d.el.open !== false; } // a closed window fades for a moment
     function show(name, node, below) {
       stage = name; if (wait && name !== 'wait') { wait.stop(); wait = null; }
       CB.clear(scroll).appendChild(node); scroll.scrollTop = 0;

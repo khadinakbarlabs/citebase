@@ -260,7 +260,7 @@
   function leaveNothing() {
     place = null; markBefore = '';
     if (CB.typed) CB.typed.forget(); else if (broker && broker.forgetTyped) broker.forgetTyped();
-    ['cb.after', 'cb.whose'].forEach(function (k) { store(k, null); });
+    ['cb.after', 'cb.whose', 'citebase:numbers-seen'].forEach(function (k) { store(k, null); }); // the last: numbers this tab showed (motion.js)
   }
   // The service says `ended` for a sign-in that was lost. Without it, somebody pressed Sign out, or the 90 days are over.
   function signedOutOnPurpose(result) {

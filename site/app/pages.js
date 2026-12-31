@@ -77,7 +77,7 @@
       var unassigned = states.filter(function (s) { return s.status === 'unassigned'; }).length;
       if (ready || unassigned) box.appendChild(h('div', { class: 'livebox' }, h('div', {}, h('b', { text: 'Recent AI checks to review' }),
         h('span', { text: ready + ' linked to a project and awaiting import · ' + unassigned + ' without a recorded project match' })),
-        h('a', { class: 'btn small', href: '#/activity', text: 'Review in Activity' })));
+        h('a', { class: 'btn small ghost', href: '#/activity', text: 'Review in Activity' })));
     } });
     return box;
   };

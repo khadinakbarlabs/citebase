@@ -23,7 +23,7 @@ span.bones { width: 100%; }
 .is-home > :is(.b-sub, .c1, .c2, .c3, .c4, .c5), .is-todo > :is(.b-title, .b-sub, .t1, .t2, .t3, .c1, .c2), .is-answers > :is(.b-sub, .c1, .c2, .c3),
 .is-questions > :is(.b-tile, .c1), .is-competitors > :is(.c1, .c2), .is-search > :is(.b-title, .b-sub, .c1, .c2), .is-traffic > :is(.b-title, .b-sub, .b-tile, .c1),
 .is-keywords > :is(.b-title, .c1, .c2), .is-site > :is(.b-title, .b-sub, .c1, .c2, .c3), .is-outreach > :is(.b-tile, .c1, .c2), .is-reports > :is(.b-title, .b-card),
-.is-settings > :is(.b-title, .c1, .c2, .c3), .is-projects > :is(.b-title, .b-sub, .b-tile, .c1, .c2, .c3), .is-activity > :is(.b-title, .b-tile, .c1, .c2),
+.is-settings > :is(.b-title, .c1, .c2, .c3), .is-projects > :is(.b-title, .b-sub, .c1, .c2, .c3), .is-activity > :is(.b-title, .b-tile, .c1, .c2),
 .is-schedules > :is(.b-title, .b-sub, .c1), .is-account > :is(.b-title, .c1, .c2), .is-page > :is(.b-tile, .c1, .c2) { display: grid; }
 
 .is-home > .b-sub { width: 160px; }
@@ -53,7 +53,6 @@ span.bones { width: 100%; }
 .is-reports > .c1 { height: 184px; }
 .is-reports > :is(.c2, .c3), .is-page > .c2 { height: 160px; }
 .is-settings > .c1 { height: 96px; }
-.is-projects > .b-tile { height: 104px; }
 .is-projects > .b-card { height: 272px; }
 .is-activity > .b-tile { height: 80px; }
 .is-activity > .c1 { height: 168px; }

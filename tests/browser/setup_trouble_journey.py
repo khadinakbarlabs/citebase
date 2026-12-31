@@ -4,6 +4,7 @@ the AI reading when the service cannot do it, answers late or says no.
 Saving goes to the real service code with an in-memory account. What a website says is answered here, so this journey
 does not depend on how the site reader words things. All brands are made up. Run by project_work_journey.py, or alone."""
 
+import os
 import re
 
 from playwright.sync_api import expect
@@ -65,7 +66,7 @@ def lose(route, _):
 
 def new_project(page, base, address):
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     return audit_website(page, address)
 
 
@@ -142,7 +143,7 @@ def check_open_after_cancel(page, base, replies):
     """Cancel goes back to the address. A saved website then opens, and stays open."""
     replies.rules["audit_site"] = lambda route, _: replies.held.append(route)
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     dialog = setup_window(page)
     # Every read can be asked whether it is still wanted, so a cancelled one is not sent again after a refusal.
     page.evaluate("""() => { window.stillWanted = []; const tool = CB.tool;
@@ -260,7 +261,7 @@ def check_older_service(page, base, call, replies):
     for name in ("business_get", "business_save"):
         replies.rules[name] = refuse
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     dialog = setup_window(page)
     dialog.get_by_label("Website address").fill("gable-goods.example")
     dialog.get_by_role("button", name="Audit my website").click()
@@ -299,7 +300,7 @@ def address_screen(page, base):
     page.goto(base + "/privacy.html")  # Leaving altogether: a setup window that closes still steps back in the history for a moment.
     page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('cb.setup.')).forEach(k => localStorage.removeItem(k))")
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     return setup_window(page), setup_window(page).get_by_role("button", name="Audit my website")
 
 
@@ -370,7 +371,8 @@ def check_ai_offer(page, base, replies):
     # is still off after going back to the address and after a late yes.
     replies.rules["audit_site"] = lambda route, args: (asked.append(args), replies.held.append(route))
     dialog, go = address_screen(page, base)
-    turn_off.click()
+    # Safari does not move focus to a button that is clicked with the mouse, so there the press is by keyboard.
+    turn_off.press("Enter") if os.environ.get("CITEBASE_BROWSER_CHANNEL") == "webkit" else turn_off.click()
     expect(line).to_have_text("AI reading is off for this website. Turn on")
     expect(turn_on).to_be_focused()
     unanswered = replies.held.pop()

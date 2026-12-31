@@ -1,12 +1,9 @@
 /* Citebase dashboard screens and project navigation. Uses window.CB from core.js. */
 (function () {
   'use strict';
-  var CB = window.CB, h = CB.h, pct = CB.pct, day = CB.day, short = CB.short;
+  var CB = window.CB, h = CB.h;
   var main = document.getElementById('main'), who = document.getElementById('who');
   // The project menu (7 pages, each with one or more sections) lives in nav-map.js.
-  function interfaceIcon(name) {
-    return CB.icon(name, 'interface-icon');
-  }
   var mountedProject = null, navigation = 0, access = 'checking';
   var skipLink = document.getElementById('skip-content');
   if (skipLink) skipLink.addEventListener('click', function (event) {
@@ -185,104 +182,6 @@
   }
 
   /* ---------- project list ---------- */
-  var portfolioView;
-  function projectHealth(project) {
-    var score = project.health_score;
-    return Number.isFinite(score) && score >= 0 && score <= 100 ? score : null;
-  }
-  function hasSiteAudit(project) { return !!project.last_site_check || projectHealth(project) !== null; }
-  function projectNameOrder(a, b) { return String(a.label || a.brand || a.project).localeCompare(String(b.label || b.brand || b.project)); }
-  var portfolioFilters = [
-    ['all', 'All projects', function () { return true; }],
-    ['due', 'Due for a check', function (p) { return !!(p.due || []).length; }],
-    ['unaudited', 'No site audit', function (p) { return !hasSiteAudit(p); }],
-    ['unmeasured', 'No AI checks', function (p) { return !p.rounds; }]
-  ];
-  var portfolioOrders = {
-    priority: function (a, b) { return (b.due || []).length - (a.due || []).length || String(b.updated || '').localeCompare(String(a.updated || '')); },
-    audited: function (a, b) { return String(b.last_site_check || '').localeCompare(String(a.last_site_check || '')); },
-    health: function (a, b) { return (projectHealth(a) ?? 101) - (projectHealth(b) ?? 101); },
-    name: projectNameOrder
-  };
-  function projectRow(p, watch) {
-    var name = p.label || p.brand || p.project, due = p.due || [], score = projectHealth(p);
-    function section(tab, label) { return h('a', { href: projectUrl(p.project, tab), text: label }); }
-    function cell(label, content) {
-      return h('td', {}, h('span', { class: 'portfolio-cell-label', 'aria-hidden': 'true', text: label }), content);
-    }
-    var head = h('th', { scope: 'row' }, section('overview', name),
-        h('span', { class: 'portfolio-domain', text: p.site ? CB.host(p.site) : p.project }),
-        due.length ? h('span', { class: 'portfolio-due', title: due.join(' '), text: due.length + (due.length === 1 ? ' check due' : ' checks due') }) : null);
-    if (watch) watch(p, head, name);
-    return h('tr', {}, head,
-      cell('Site health', score === null ? h('span', { class: 'portfolio-missing', text: hasSiteAudit(p) ? 'Unavailable' : 'Not audited' }) :
-        h('span', { class: 'portfolio-score' }, h('b', { text: String(score) }), h('span', { text: '/100' }),
-          Number.isInteger(p.pages_checked) ? h('small', { class: 'portfolio-pages', text: CB.pagesRead(p.pages_checked) }) : null,
-          h('meter', { min: '0', max: '100', low: '60', high: '80', optimum: '100', value: String(score), 'aria-hidden': 'true' }))),
-      cell('Last site audit', p.last_site_check ? h('time', { datetime: p.last_site_check, text: day(CB.days.saved(p.last_site_check)) }) :
-        h('span', { class: 'portfolio-missing', text: score === null ? 'None saved' : 'Date unavailable' })),
-      cell('AI checks', h('span', { class: 'portfolio-rounds' }, h('b', { text: String(p.rounds || 0) }),
-        p.last_round_saved ? h('small', { text: short(CB.days.saved(p.last_round_saved)), title: day(CB.days.saved(p.last_round_saved)) }) : null)),
-      h('td', { class: 'portfolio-links' }, h('div', { role: 'group', 'aria-label': 'Open sections for ' + name },
-        section('site', 'Site audit'), section('answers', 'AI answers'), section('todo', 'To-do'))));
-  }
-  function projectDirectory(list) {
-    if (!portfolioView || portfolioView.session !== CB.sessionId()) {
-      portfolioView = { session: CB.sessionId(), filter: 'all', sort: 'priority', search: '' };
-    }
-    var state = portfolioView, body = h('tbody', {}), count = h('span', { class: 'portfolio-count', role: 'status' });
-    var search = h('input', { type: 'search', placeholder: 'Find a project', 'aria-label': 'Find a project', value: state.search });
-    var order = h('select', { 'aria-label': 'Sort projects' }, [
-      ['priority', 'Checks due first'], ['audited', 'Latest site audit'], ['health', 'Lowest site health'], ['name', 'Project name A–Z']
-    ].map(function (item) { return h('option', { value: item[0], selected: state.sort === item[0], text: item[1] }); }));
-    var reset = h('button', { type: 'button', class: 'btn small ghost', text: 'Clear filters', onclick: function () {
-      state.search = ''; search.value = ''; state.filter = 'all'; draw(); search.focus();
-    } });
-    var none = h('div', { class: 'portfolio-no-results', hidden: true }, h('strong', { text: 'No matching projects' }), reset);
-    var filterIcons = { all:'portfolio', due:'calendar', unaudited:'site', unmeasured:'answers' };
-    var filters = portfolioFilters.map(function (item) {
-      return h('button', { type: 'button', onclick: function () { state.filter = item[0]; draw(); } },
-        interfaceIcon(filterIcons[item[0]]), h('span', {class:'filter-name', text:item[1]}),
-        h('strong', {class:'filter-count', text:String(list.filter(item[2]).length)}));
-    });
-    var store = window.CitebasePrefs, layout = store ? store.get().projects : 'cards', grid = h('div', { class: 'portfolio-cards' });
-    var layoutButtons = [['cards', 'Cards', 'grid'], ['table', 'Table', 'list']].map(function (item) {
-      return h('button', { type: 'button', 'aria-pressed': String(layout === item[0]), onclick: function () {
-        layout = item[0]; if (store) store.set(Object.assign(store.get(), { projects: layout })); draw();
-      } }, CB.journey.icon(item[2]), h('span', { text: item[1] }));
-    });
-    var table = h('table', { class: 'portfolio-table', role: 'table', 'aria-label': 'Saved projects' },
-      h('thead', {}, h('tr', {}, ['Project', 'Site health', 'Last site audit', 'AI checks', 'Open section'].map(function (label) {
-        return h('th', { scope: 'col', text: label });
-      }))), body);
-    var watch = CB.hasProjectWork && !CB.demo ? CB.scheduleHealth.directory() : null; // one reader for this page, kept while it is sorted and searched
-    function draw() {
-      var term = state.search.trim().toLowerCase(), match = portfolioFilters.find(function (item) { return item[0] === state.filter; })[2];
-      var rows = list.filter(function (p) {
-        return match(p) && [p.project, p.label, p.brand, p.site].join(' ').toLowerCase().includes(term);
-      }).sort(function (a, b) { return portfolioOrders[state.sort](a, b) || projectNameOrder(a, b); });
-      CB.clear(body); rows.forEach(function (p) { body.appendChild(projectRow(p, watch)); });
-      CB.clear(grid); if (rows.length) grid.appendChild(CB.journey.cards(rows, projectUrl, CB.demo ? null : function () { openNew(); }, CB.demo || !CB.hasProjectWork ? null : cardTools, watch));
-      table.hidden = !rows.length || layout !== 'table'; grid.hidden = !rows.length || layout !== 'cards'; none.hidden = !!rows.length;
-      layoutButtons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(['cards', 'table'][i] === layout)); });
-      count.textContent = rows.length === list.length ? rows.length + (rows.length === 1 ? ' project' : ' projects') : rows.length + ' of ' + list.length + ' projects';
-      filters.forEach(function (button, i) {
-        button.setAttribute('aria-pressed', String(portfolioFilters[i][0] === state.filter));
-        // A tile that counts zero would only open an empty list: it stays as quiet text, not a button.
-        var empty = i > 0 && portfolioFilters[i][0] !== state.filter && !list.filter(portfolioFilters[i][2]).length;
-        button.disabled = empty; button.classList.toggle('is-zero', empty);
-      });
-    }
-    search.addEventListener('input', function () { state.search = search.value; draw(); });
-    order.addEventListener('change', function () { state.sort = order.value; draw(); });
-    draw();
-    return h('section', { class: 'portfolio-directory', 'aria-label': 'Project directory' },
-      h('div', { class: 'portfolio-filter-bar', role: 'group', 'aria-label': 'Filter projects' }, filters),
-      h('div', { class: 'portfolio-toolbar' }, h('label', { class: 'portfolio-search' },
-        CB.s('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, CB.s('circle', { cx: 10, cy: 10, r: 6 }), CB.s('path', { d: 'm15 15 5 5' })), search),
-        h('label', { class: 'portfolio-sort' }, h('span', { text: 'Sort by' }), order), count,
-        h('div', { class: 'portfolio-view', role: 'group', 'aria-label': 'Show projects as' }, layoutButtons)), grid, table, none);
-  }
   function overview() {
     var current = currentRequest();
     topbar('projects'); document.title = 'Projects · Citebase';
@@ -293,25 +192,27 @@
       page();
       var saved = r.projects || [], list = saved.filter(function (p) { return !p.unreadable; });
       CB.accountSettings.keepOnly(saved.map(function (p) { return p.project; }));
-      var newBtn = CB.demo && CB.api ? h('a', { class: 'btn', href: './?signin=1#/new', text: 'Add your own project' }) :
-        h('button', { type: 'button', class: 'btn', text: '+ New project', onclick: function () { openNew(); } });
-      // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
-      var tryBtn = CB.demo ? h('button', { type: 'button', class: 'btn ghost', text: 'Try the setup', onclick: function () { openNew(); } }) : null;
+      // One main button. What is used less often waits in one quiet menu; a single such thing stands beside the button.
+      var addBtn = CB.demo && CB.api ? h('a', { class: 'btn', href: './?signin=1#/new', text: 'Add your own project' }) :
+        h('button', { type: 'button', class: 'btn', text: 'Add a project', onclick: function () { openNew(); } });
       var loadBtn = CB.projectLoad.entry(list, current, function () { if (!location.hash || location.hash === '#/') route(); }); // a project back from its backup file
+      var more = toolMenu(h('summary', { class: 'project-tool-trigger', text: 'More' }), 'portfolio-more');
+      // Sample dashboard: the same setup on a made-up bakery. Nothing is saved or charged.
+      if (CB.demo) more.action('Try practice setup', function () { openNew(); });
+      if (CB.demo && !new URLSearchParams(location.search).has('tour')) more.action('Take the tour', function () { location.href = CB.guide.tourUrl; });
       main.appendChild(h('header', { class: 'portfolio-head' }, h('h1', { text: CB.demo ? 'Sample projects' : 'Your projects' }),
-        list.length ? h('div', { class: 'portfolio-head-actions' }, CB.fullUI.viewSwitch(), tryBtn, loadBtn, newBtn) : null));
+        list.length ? h('div', { class: 'portfolio-head-actions' }, CB.demo ? more.menu : loadBtn, addBtn) : null));
       var earlier = main.appendChild(h('div', {}));
       CB.setupFlow.offer(earlier, openNew);
       var suggest = CB.fullUI.suggestion(list.length);
       if (suggest) main.appendChild(suggest);
       var guide = CB.demo ? null : CB.guide.workspaceGuide(list);
       if (guide) main.appendChild(guide);
-      if (CB.demo && !new URLSearchParams(location.search).has('tour')) main.appendChild(h('p',{class:'sample-tour-link'},h('a',{class:'ext',href:CB.guide.tourUrl,text:'Take the dashboard tour →'})));
       main.appendChild(CB.pages.waiting(list));
       saved.filter(function (p) { return p.unreadable; }).forEach(function (p) { main.appendChild(brokenProject(p.project)); });
       if (!list.length) main.appendChild(CB.firstProject(function (address, ai) { openNew(null, { address: address, ai: ai }); }, loadBtn));
       else if (CB.fullUI.isFull()) main.appendChild(CB.fullUI.directory(list, { projectUrl: projectUrl }));
-      else main.appendChild(projectDirectory(list));
+      else main.appendChild(CB.projectsPage.directory(list, { url: projectUrl, onNew: CB.demo ? null : function () { openNew(); }, tools: CB.demo || !CB.hasProjectWork ? null : cardTools }));
       // Setup for each project lives in one place: the setup card inside the project (setup-card.js).
       if (location.hash === '#/new') {
         history.replaceState(null, '', location.pathname + location.search + '#/');
@@ -510,22 +411,8 @@
     shell.switcher.appendChild(select);
   }
 
-  // A small menu that closes on a choice, Escape, or a move elsewhere. Used by the project page and the project cards.
-  function toolMenu(summary, cls) {
-    // Safari does not focus a pressed button but what is around it. The list takes that focus, so the menu stays open for the press.
-    var list = h('div', { class: 'project-tool-list', tabindex: '-1' }), menu = h('details', { class: 'project-tools' + (cls ? ' ' + cls : '') }, summary, list);
-    menu.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && menu.open) { menu.open = false; summary.focus(); event.preventDefault(); }
-    });
-    menu.addEventListener('focusout', function (event) {
-      if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
-    });
-    return { menu: menu, action: function (label, run) {
-      return list.appendChild(h('button', { type: 'button', text: label, onclick: function () {
-        menu.open = false; summary.focus(); run();
-      } }));
-    } };
-  }
+  // The small menu of the page head, the project page and the project cards (projects-page.js).
+  function toolMenu(summary, cls) { return CB.projectsPage.menu(summary, cls); }
   // Rename and delete, the same two windows wherever a project is listed.
   function manageActions(action, slug, name, renamed, deleted) {
     action('Rename', function () { CB.flows.renameProject(slug, name, renamed); });

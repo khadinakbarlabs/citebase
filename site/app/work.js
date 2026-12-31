@@ -5,7 +5,7 @@
   const UI = CB.workUI = {};
   const lines = value => String(value || '').split('\n').map(item => item.trim()).filter(Boolean);
   const words = value => String(value == null ? '' : value).replace(/_/g, ' ');
-  const button = (label, run, primary) => h('button', {type: 'button', class: 'btn ' + (primary ? 'small' : 'tiny'), text: label, onclick: run});
+  const button = (label, run, primary) => h('button', {type: 'button', class: 'btn ' + (primary === 'quiet' ? 'small ghost' : primary ? 'small' : 'tiny'), text: label, onclick: run});
   const note = message => h('p', {class: 'muted', text: message});
   // A sentence the service wrote, without the parts meant for AI assistants or about cost. Nothing when nothing is left.
   const serviceNote = message => CB.plainText(message) ? note(CB.plainText(message)) : null;
@@ -342,7 +342,7 @@
   share({actionEditor, words, source});
   UI.pageReview = function (project, website) {
     return card('Page check',actions(button('Review a page',()=>actionEditor(project,{page_url:website || ''},
-      ()=>{location.hash=recordRoute(project,'todo');},'Review a page'),true),sectionLink(project,'evidence','See saved findings')));
+      ()=>{location.hash=recordRoute(project,'todo');},'Review a page'),'quiet'),sectionLink(project,'evidence','See saved findings')));
   };
   function timestamp(value, zone) {
     if (!value) return '';

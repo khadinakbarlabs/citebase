@@ -59,11 +59,10 @@ dialog.dlg.full .dlg-head { flex: none; align-items: center; min-height: 52px; p
 dialog.dlg.full .dlg-head h2 { font-size: var(--fs-md); font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
 dialog.dlg.full .dlg-head .x { width: 36px; height: 36px; }
 dialog.dlg.full .dlg-body { flex: 1; min-height: 0; padding: 0; }
-@keyframes rise-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ---------- first result: one time, at the top of Home ---------- */
 .fr { position: relative; overflow: hidden; margin: 0 0 20px; padding: 32px 20px 28px; border: 1px solid var(--brand-soft-2); border-radius: var(--r); background: var(--card);
-  text-align: center; animation: rise-in .4s var(--ease) both; }
+  text-align: center; animation: rise var(--t-page) var(--ease) both; }
 .fr-in { position: relative; display: grid; justify-items: center; gap: 10px; max-width: 560px; margin: 0 auto; }
 .fr-eyebrow { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .fr-practice { padding: 1px 8px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn); }
@@ -71,7 +70,7 @@ dialog.dlg.full .dlg-body { flex: 1; min-height: 0; padding: 0; }
 .fr-ring svg { width: 100%; height: 100%; }
 .fr-ring circle { fill: none; stroke-width: 9; }
 .fr-ring-track { stroke: var(--fill-2); }
-.fr-ring-value { stroke: var(--solid); stroke-linecap: round; }
+.fr-ring-value { stroke: var(--solid); stroke-linecap: round; animation: ring-draw var(--t-page) var(--ease) backwards; }
 .fr-ring-text { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 2px; }
 .fr-ring-text strong { font-size: 36px; font-weight: 600; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
 .fr-ring-text small { font-size: var(--fs-xs); color: var(--muted); }
@@ -97,12 +96,6 @@ dialog.dlg.full .dlg-body { flex: 1; min-height: 0; padding: 0; }
 .fr-x { position: absolute; top: 10px; right: 10px; z-index: 2; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
 .fr-x:hover, .fr-x:focus-visible { background: var(--card-2); color: var(--ink); }
 .fr-x svg { width: 18px; height: 18px; }
-.fr-confetti { position: absolute; inset: 0; pointer-events: none; }
-.fr-confetti i { position: absolute; top: -16px; left: var(--fr-x, 50%); width: 8px; height: 14px; border-radius: 2px; opacity: 0;
-  animation: fr-fall 2.8s cubic-bezier(.2, .7, .4, 1) var(--fr-delay, 0ms) forwards; }
-.fr-c0 { background: #6d4aff; } .fr-c1 { background: #16a34a; } .fr-c2 { background: #f2b33d; } .fr-c3 { background: #a68bff; } .fr-c4 { background: #ff8a65; }
-@keyframes fr-fall { 0% { transform: translateY(0) rotate(var(--fr-turn, 0deg)); opacity: 1; } 85% { opacity: 1; }
-  100% { transform: translateY(520px) rotate(calc(var(--fr-turn, 0deg) + 560deg)); opacity: 0; } }
 @media (max-width: 600px) {
   .fr { padding: 28px 14px 20px; }
   .fr-title { font-size: var(--fs-3xl); }
@@ -132,7 +125,6 @@ dialog.dlg.full .dlg-body { flex: 1; min-height: 0; padding: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fr-confetti { display: none; }
   .fr { animation: none; }
 }
 .side .cb-setup-mark { display: none; }

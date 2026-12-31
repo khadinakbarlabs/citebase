@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const {h} = require('./browser/_dom.cjs');
+const {h, El} = require('./browser/_dom.cjs');
+// A real element always has a style; the ring hands it the length it draws in from (as in tests/charts.test.cjs).
+Object.defineProperty(El.prototype, 'style', {get() { return this._style = this._style || {setProperty(name, value) { this[name] = value; }}; }, configurable: true});
 
 const APP = path.join(__dirname, '../site/app');
 const CB = {h, icon: () => h('i', {}), safeUrl: x => x, day: String, short: String, num: String, table: () => h('table', {}), lineChart: () => h('div', {}), hasProjectWork: false, flows: {}, nav: {href: () => '#'}};

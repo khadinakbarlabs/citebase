@@ -9,6 +9,13 @@
 
   /* ---------- dialog and small helpers ---------- */
   var SLOW_MS = 6000, HOLD_MS = 60000; // when a save is called slow, and how long a window waits for it
+  // The one way a window, the side panel and the Customize panel go: with the motion layer it fades as it goes
+  // (CB.leave in motion.js); without it, it is gone at once.
+  function leaveWindow(dlg) { if (CB.leave) CB.leave(dlg); else { if (dlg.open) dlg.close(); dlg.remove(); } }
+  F.leaveWindow = leaveWindow;
+  // Still open: on the page and not closed. A closed window stays on the page for a moment while it fades.
+  function isOpen(el) { return !!el.isConnected && el.open !== false; }
+  F.isOpen = isOpen;
   F.dialog = function (title, body, buttons, opts) {
     opts = opts || {};
     var account = CB.sessionId();
@@ -18,7 +25,7 @@
     var foot = h('div', { class: 'dlg-foot' });
     var api = { close: close, el: dlg, foot: foot, typed: null, busy: busy, hold: hold, leave: leave, watch: watch };
     var asking = null, was = null, shut = false, saving = false, given = false, still = '', timers = [], waiting = h('p', { class: 'dlg-wait', role: 'alert' });
-    function close() { shut = true; busy(); document.removeEventListener('keydown', escape); if (api.typed) api.typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
+    function close() { shut = true; busy(); document.removeEventListener('keydown', escape); if (api.typed) api.typed.stop(); leaveWindow(dlg); }
     // opts.leave(close): a window with its own question for unsaved work. opts.typed: the name under which typed.js keeps
     // what is typed here; such a window asks before X, Esc or Cancel, and fills the words in again when it is opened later.
     // then: what to do instead of closing the window, for a form inside it that is left.
@@ -90,11 +97,11 @@
       btn.disabled = true; btn.textContent = word; busy(word);
       try { return await answer; }
       catch (e) {
-        if (!dlg.isConnected && account === CB.sessionId()) CB.toast('“' + title + '”: ' + e.message + (api.typed ? ' Your text is kept.' : ''), true);
+        if (!isOpen(dlg) && account === CB.sessionId()) CB.toast('“' + title + '”: ' + e.message + (api.typed ? ' Your text is kept.' : ''), true);
         throw e;
       } finally {
         busy(); btn.disabled = false; btn.textContent = was;
-        if (dlg.isConnected && at && dlg.contains(at)) at.focus({ preventScroll: true });
+        if (isOpen(dlg) && at && dlg.contains(at)) at.focus({ preventScroll: true });
       }
     }
     dlg.addEventListener('click', function (event) {
@@ -284,7 +291,7 @@
         var result = await runSiteAudit(project, url, cap);
         if (account !== CB.sessionId()) return;
         if (dialog.typed) dialog.typed.saved();
-        if (dialog.el.isConnected) CB.clear(status).appendChild(auditReceipt(result));
+        if (isOpen(dialog.el)) CB.clear(status).appendChild(auditReceipt(result));
       } catch (error) {
         if (account !== CB.sessionId()) return;
         job.set({ steps: auditSteps('fail', 'Audit result unavailable') }); errorIn(err, error);
@@ -430,7 +437,7 @@
       toolNote.textContent = '';
       if (!keys.length) { withdraw('Pick at least one AI tool.', true); return; }
       withdraw('Updating the check…');
-      pause = setTimeout(function () { if (dlg.el.isConnected) ask(keys); }, QUOTE_PAUSE_MS);
+      pause = setTimeout(function () { if (isOpen(dlg.el)) ask(keys); }, QUOTE_PAUSE_MS);
     }
     function choices(on) { tools.disabled = often.disabled = !on; }
     function show(q, turn, chosen) {

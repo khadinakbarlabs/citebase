@@ -157,7 +157,7 @@ def new_project(page, base):
     expect(main.get_by_role("textbox")).to_have_count(1)  # one card, one field, one button
     expect(main.get_by_role("checkbox")).to_have_count(0)
     expect(main.locator(".su-ai")).to_have_count(1)  # the line about AI, shown or taken away by a service that cannot
-    expect(main.get_by_role("button", name="+ New project")).to_have_count(0)
+    expect(main.get_by_role("button", name="Add a project")).to_have_count(0)
     easy_to_use(main, "Audit my website")
     if SHOTS:
         page.screenshot(path=str(Path(SHOTS) / f"first-website-{page.viewport_size['width']}.png"))

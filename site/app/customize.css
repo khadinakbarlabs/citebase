@@ -31,21 +31,16 @@
 .card-top h3.has-info,.card-top h2.has-info{display:inline}
 .info-dot{display:inline-grid;place-items:center;width:24px;height:24px;margin-left:.3rem;vertical-align:-3px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
 .info-dot:hover,.info-dot[aria-expanded="true"]{color:var(--brand);background:var(--brand-soft)}
-.card-top .sub.reveal{animation:tip-in .2s ease-out;background:var(--brand-soft);color:var(--ink-2);border-radius:var(--r-sm);padding:.35rem .55rem;margin-top:.45rem}
-@keyframes tip-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+.card-top .sub.reveal{animation:rise var(--t-move) var(--ease);background:var(--brand-soft);color:var(--ink-2);border-radius:var(--r-sm);padding:.35rem .55rem;margin-top:.45rem}
 
 /* hidden overview blocks */
 :root[data-hide~="journey"] [data-first-week], :root[data-hide~="charts"] .home-why {display:none}
 
 /* the Customize panel: a side sheet on desktop, a bottom sheet on phones */
 .cz-panel{margin:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(400px,100vw);padding:0;border:0;border-left:1px solid var(--line);
-  background:var(--card);color:var(--ink);box-shadow:var(--lifted);display:flex;flex-direction:column;animation:sheet-in .26s cubic-bezier(.16,1,.3,1)}
+  background:var(--card);color:var(--ink);box-shadow:var(--lifted);display:flex;flex-direction:column;animation:slide var(--t-move) var(--ease)}
 .cz-panel:not([open]){display:none}
-.cz-panel::backdrop{background:rgb(20 12 40 / .32);backdrop-filter:blur(2px);animation:fade-in .2s ease-out}
-.cz-panel.closing{animation:sheet-out .18s ease-in forwards}
-@keyframes sheet-in{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
-@keyframes sheet-out{to{transform:translateX(40px);opacity:0}}
-@keyframes fade-in{from{opacity:0}}
+.cz-panel::backdrop{background:rgb(20 12 40 / .32);backdrop-filter:blur(2px);animation:fade var(--t-move) var(--ease)}
 .cz-head{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.2rem .6rem}
 .cz-head h2{font-size:var(--fs-2xl)}
 .cz-x{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:var(--r-md);background:transparent;color:var(--ink-2);cursor:pointer}
@@ -66,16 +61,14 @@
 .cz-switch-text b{font-weight:600}
 .cz-switch-text small{color:var(--muted);font-size:var(--fs-sm);line-height:1.4}
 .cz-switch input{position:absolute;opacity:0;width:1px;height:1px}
-.cz-track{flex:none;width:40px;height:24px;border-radius:var(--r-pill);background:var(--line);position:relative;transition:background .18s}
-.cz-track::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0 / .25);transition:transform .2s cubic-bezier(.34,1.4,.64,1)}
+.cz-track{flex:none;width:40px;height:24px;border-radius:var(--r-pill);background:var(--line);position:relative;transition:background var(--t-move) var(--ease)}
+.cz-track::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0 / .25);transition:transform var(--t-move) var(--ease)}
 .cz-switch input:checked+.cz-track{background:var(--solid)}
 .cz-switch input:checked+.cz-track::after{transform:translateX(16px)}
 .cz-switch input:focus-visible+.cz-track{outline:2px solid var(--solid);outline-offset:2px}
 .cz-foot{display:flex;justify-content:space-between;gap:.6rem;padding:.9rem 1.2rem calc(.9rem + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
-@keyframes sheet-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
-@keyframes sheet-down{to{transform:translateY(40px);opacity:0}}
 @media (max-width:600px){
-  .cz-panel{margin:auto 0 0;width:100vw;max-width:100vw;height:auto;max-height:88dvh;border-left:0;border-top:1px solid var(--line);border-radius:var(--r) 20px 0 0;animation-name:sheet-up}
-  .cz-panel.closing{animation-name:sheet-down}
+  .cz-panel{margin:auto 0 0;width:100vw;max-width:100vw;height:auto;max-height:88dvh;border-left:0;border-top:1px solid var(--line);border-radius:var(--r) 20px 0 0;animation-name:rise}
+  .window-leaving.is-sliding{animation-name:leave}
 }
 

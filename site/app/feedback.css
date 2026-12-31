@@ -8,7 +8,7 @@
 .toasts:empty{display:none}
 .toast2{pointer-events:auto;display:flex;align-items:flex-start;gap:8px;background:var(--ink);color:var(--paper);border-radius:var(--r);padding:12px 8px 12px 12px;
   font-size:var(--fs-md);font-weight:500;line-height:1.4;box-shadow:var(--lifted);
-  animation:toast-in .32s cubic-bezier(.16,1,.3,1)}
+  animation:rise var(--t-page) var(--ease)}
 .toast2 .fb-icon{margin-top:1px}
 /* The toast has its own icon: the page-wide ".ok" tick must not be added in front of it. */
 .toast2.ok::before{content:none}
@@ -20,9 +20,7 @@
 .toast-x{background:none;border:0;color:inherit;opacity:.65;cursor:pointer;display:grid;place-items:center;width:26px;height:26px;border-radius:var(--r-sm);padding:0;margin:-3px 0}
 .toast-x:hover{opacity:1;background:color-mix(in srgb,currentColor 12%,transparent)}
 .toast-x .fb-icon{width:15px;height:15px}
-.toast2.out{animation:toast-out .2s ease-in forwards}
-@keyframes toast-in{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
-@keyframes toast-out{to{opacity:0;transform:translateX(16px)}}
+.toast2.out{animation:leave var(--t-move) var(--ease) forwards}
 @media (max-width:600px){.toast-dock{left:16px;right:16px;max-width:none;align-items:stretch}.toasts{align-items:stretch}}
 
 /* busy and done buttons */
@@ -31,10 +29,9 @@ button[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius
   animation:sp .7s linear infinite;flex:none;opacity:.85;display:inline-block;margin-right:2px;vertical-align:-2px}
 .account-menu button[aria-busy="true"]::before{margin-right:8px}
 button[aria-busy="true"]>.ic:first-child{display:none}
-.btn:disabled:not([aria-busy="true"]){opacity:.55;cursor:not-allowed;transform:none}
+.btn:disabled:not([aria-busy="true"]){opacity:.6;cursor:not-allowed;transform:none}
 .btn.is-done{background:var(--good);border-color:var(--good);color:var(--on-status)}
-.btn.is-done .fb-icon{animation:pop-check .35s cubic-bezier(.34,1.56,.64,1)}
-@keyframes pop-check{from{transform:scale(.3);opacity:0}to{transform:none;opacity:1}}
+.btn.is-done .fb-icon{animation:pop var(--t-page) var(--ease)}
 
 /* page loading */
 .loading2{padding:8px 0}
@@ -45,8 +42,7 @@ button[aria-busy="true"]>.ic:first-child{display:none}
 .load-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 2px;color:var(--ink-2);font-weight:500;margin:0 0 16px}
 .load-note{flex-basis:100%;padding-left:32px;color:var(--muted);font-weight:500;font-size:var(--fs-md);min-height:1.3em}
 .bones i{display:block;border-radius:var(--r);border:1px solid var(--line);
-  background:linear-gradient(100deg,var(--card) 30%,color-mix(in srgb,var(--brand-soft) 70%,var(--card)) 50%,var(--card) 70%);background-size:300% 100%;animation:bone 1.6s ease-in-out infinite}
-@keyframes bone{from{background-position:100% 0}to{background-position:0 0}}
+  background:linear-gradient(100deg,var(--card) 30%,color-mix(in srgb,var(--brand-soft) 70%,var(--card)) 50%,var(--card) 70%);background-size:300% 100%}
 
 .loading2.part{padding:0}.loading2.part .load-line{margin-bottom:12px}
 .load-slow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.loading2 .load-slow{margin:0 0 12px;padding-left:32px}
@@ -59,9 +55,8 @@ button[aria-busy="true"]>.ic:first-child{display:none}
 .read-failed-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 
 /* error page */
-.err2{display:flex;gap:16px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--bad);border-radius:var(--r);
-  padding:24px 24px;max-width:660px;margin:16px 0;box-shadow:var(--shadow);animation:pop .3s cubic-bezier(.16,1,.3,1)}
-.err2.is-offline,.err2.is-slow,.err2.is-busy{border-left-color:var(--warn)}
+.err2{display:flex;gap:16px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+  padding:24px 24px;max-width:660px;margin:16px 0;box-shadow:var(--shadow);animation:rise var(--t-move) var(--ease)}
 .err-mark{width:44px;height:44px;border-radius:var(--r);display:grid;place-items:center;background:var(--bad-soft);color:var(--bad);flex:none}
 .err2.is-offline .err-mark,.err2.is-slow .err-mark,.err2.is-busy .err-mark{background:var(--warn-soft);color:var(--warn)}
 .err-body{min-width:0}
@@ -96,8 +91,8 @@ button[aria-busy="true"]>.ic:first-child{display:none}
 /* route progress bar */
 .route-bar{position:fixed;left:0;top:0;height:3px;width:100%;z-index:50;pointer-events:none;transform-origin:0 50%;transform:scaleX(0);opacity:0;
   background:var(--solid)}
-.route-bar.on{opacity:1;transform:scaleX(.72);transition:transform 2.4s cubic-bezier(.08,.6,.2,1),opacity .15s}
-.route-bar.on.done{transform:scaleX(1);opacity:0;transition:transform .25s ease-out,opacity .3s .15s}
+.route-bar.on{opacity:1;transform:scaleX(.72);transition:transform var(--t-page) var(--ease),opacity var(--t-quick) var(--ease)}
+.route-bar.on.done{transform:scaleX(1);opacity:0;transition:transform var(--t-move) var(--ease),opacity var(--t-page) var(--ease)}
 
 @media (prefers-reduced-motion:reduce){.bones i{animation:none}.route-bar{display:none}}
 
@@ -125,7 +120,7 @@ p.empty{margin:0}
 /* summary bar */
 .sumbar{display:grid;gap:8px;margin:16px 0 16px}
 .sumbar-strip{display:flex;gap:3px;height:10px;border-radius:var(--r-pill);overflow:hidden}
-.sumbar-strip i{display:block;min-width:6px;transform-origin:0 50%;animation:grow .5s cubic-bezier(.16,1,.3,1) both}
+.sumbar-strip i{display:block;min-width:6px;transform-origin:0 50%;animation:grow var(--t-page) var(--ease) both}
 @keyframes grow{from{transform:scaleX(0)}}
 .sumbar-chips{display:flex;flex-wrap:wrap;gap:8px}
 .sumbar-chip{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:4px 12px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--card);color:var(--ink-2);font-size:var(--fs-md);font-weight:500;cursor:pointer}

@@ -12,6 +12,32 @@
   // The chart is drawn at the width it is shown at, so its labels keep one size on a wide card and on a phone.
   // A value is read point by point: with the pointer, with a finger dragged along the chart, and with the arrow keys
   // once the chart has focus. What is shown is the value the page gave, in the page's own words.
+  /* A chart draws in the first time it comes into sight, once: not again when its page is drawn again (motion.css has
+     the movement). One that is in sight when it is put on the page starts before it is first painted, so it never
+     shows whole and then blank; one further down waits, whole, for the watcher. A browser that cannot watch and a
+     person who asked for less motion see the chart without any of this. */
+  var seenCharts = {}, watcher = null, sizes = null;
+  function calm() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return true; } }
+  function begin(svg) { seenCharts[svg.getAttribute('data-draw')] = true; svg.classList.add('is-drawing'); }
+  // The browser tells a chart's first size once the page is laid out and before it is painted, also for a chart that
+  // was built first and put on the page later. Every new chart is measured once, all of them before any is changed.
+  function placed(entries) {
+    var tall = window.innerHeight || 0, list = entries.map(function (entry) { return entry.target; });
+    var inSight = list.map(function (svg) { var box = svg.getBoundingClientRect(); return box.bottom > 0 && box.top < tall; });
+    list.forEach(function (svg, i) { sizes.unobserve(svg); if (inSight[i]) begin(svg); else watcher.observe(svg); });
+  }
+  function drawIn(svg, name) {
+    var Watcher = window.IntersectionObserver, Sizes = window.ResizeObserver, key = ((window.location && window.location.hash) || '').split('?')[0] + ' ' + name;
+    if (seenCharts[key] || typeof Watcher !== 'function' || calm()) return svg;
+    if (!watcher) watcher = new Watcher(function (seen) {
+      seen.forEach(function (one) { if (one.isIntersecting) { watcher.unobserve(one.target); begin(one.target); } });
+    });
+    svg.setAttribute('data-draw', key);
+    if (typeof Sizes !== 'function') { watcher.observe(svg); return svg; }
+    if (!sizes) sizes = new Sizes(placed);
+    sizes.observe(svg);
+    return svg;
+  }
   CB.lineChart = function (o) {
     var H = o.height || 230, drawn = o.width || 460, read = !o.still && o.labels.length > 0, at = null;
     var svg = s('svg', { class: 'chart', viewBox: '0 0 ' + drawn + ' ' + H, role: 'img', 'aria-label': o.aria, tabindex: read ? '0' : null,
@@ -28,6 +54,7 @@
       svg.setAttribute('viewBox', '0 0 ' + drawn + ' ' + H);
       reader = paintLineChart(svg, o, drawn, H);
     });
+    drawIn(svg, o.aria);
     if (!read) return svg;
     svg.addEventListener('keydown', function (e) {
       var last = o.labels.length - 1, next = stepTo(e.key, at, last);
@@ -167,7 +194,7 @@
       if (it.onclick) hit.addEventListener('click', it.onclick);
       svg.appendChild(hit);
     });
-    return svg;
+    return drawIn(svg, o.aria);
   };
   // Tiny trend line for stat tiles.
   CB.spark = function (vals, max) {
@@ -200,9 +227,10 @@
   CB.ring = function (score, title) {
     var c = 2 * Math.PI * RING_R, v = score == null ? 0 : score;
     var tone = score == null ? 'none' : v >= RING_GOOD ? 'good' : v >= RING_WARN ? 'warn' : 'bad';
+    var arc = s('circle', { class: 'rv', cx: 28, cy: 28, r: RING_R, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 28 28)' });
+    arc.style.setProperty('--ring-len', String(c * v / 100)); // the ring draws in once from empty to this length (motion.css)
     return h('div', { class: 'ring ' + tone, title: title || null },
-      s('svg', { viewBox: '0 0 56 56', 'aria-hidden': 'true' }, s('circle', { class: 'rt', cx: 28, cy: 28, r: RING_R }),
-        s('circle', { class: 'rv', cx: 28, cy: 28, r: RING_R, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 28 28)' })),
+      s('svg', { viewBox: '0 0 56 56', 'aria-hidden': 'true' }, s('circle', { class: 'rt', cx: 28, cy: 28, r: RING_R }), arc),
       h('span', { text: score == null ? '–' : String(v) }));
   };
   // Sortable table. cols: [{key, label, num, render(row), sortValue(row), sortable, main}]

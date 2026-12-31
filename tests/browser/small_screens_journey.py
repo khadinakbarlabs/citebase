@@ -1,6 +1,6 @@
 """The dashboard on small screens: fields an iPhone does not zoom into, the last button of every window in sight and in
 reach of the keyboard, Close never covered by what scrolls below it, drop-downs of one height, a "No connection" strip only
-while our own server is silent, and no confetti over 0%.
+while our own server is silent, and no confetti.
 
 Run like project_work_journey.py. CITEBASE_BROWSER_CHANNEL=webkit walks through it in Safari's engine."""
 import project_work_journey as dashboard

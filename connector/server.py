@@ -39,7 +39,7 @@ import site_address  # noqa: E402
 import tools  # noqa: E402
 import who  # noqa: E402
 
-VERSION = "0.5.24"
+VERSION = "0.5.25"
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("citebase")
 INSTRUCTIONS = (

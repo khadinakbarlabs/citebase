@@ -141,7 +141,7 @@ def check_report(page, base, ops, ai, shot):
     and only the full read asks for AI."""
     offset = len(ops)
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     dialog = setup_window(page)
     address = dialog.get_by_label("Website address")
     expect(address).to_be_focused()

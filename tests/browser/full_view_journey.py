@@ -8,6 +8,15 @@ from playwright.sync_api import expect
 from public_ui_journey import fits_viewport
 
 
+def spacing(page, name):
+    """Row spacing, chosen in the Customize panel."""
+    page.locator(".customize-open").click()
+    panel = page.get_by_role("dialog", name="Customize")
+    panel.get_by_role("radio", name=name).click()
+    panel.get_by_role("button", name="Done").click()
+    expect(panel).to_have_count(0)
+
+
 def check_full_view(page, base):
     for width in (1280, 375):
         page.set_viewport_size({"width": width, "height": 860})
@@ -44,11 +53,14 @@ def check_full_view(page, base):
             directory.get_by_role("button", name=re.compile("AI recommends you")).click()
             expect(directory.get_by_role("rowheader").first).to_contain_text("Northwind")
             # Compact spacing tightens the rows.
+            # The list has one control (Cards, Table, Full view): spacing is chosen in Customize.
+            expect(directory.get_by_role("group", name="Show projects as").get_by_role("button")).to_have_text(["Cards", "Table", "Full view"])
+            expect(directory.get_by_role("button", name="Compact", exact=True)).to_have_count(0)
             roomy = directory.locator("tbody tr").first.bounding_box()["height"]
-            directory.get_by_role("button", name="Compact", exact=True).click()
+            spacing(page, "Compact")
             expect(page.locator("html")).to_have_attribute("data-density", "compact")
             assert directory.locator("tbody tr").first.bounding_box()["height"] < roomy
-            directory.get_by_role("button", name="Comfortable", exact=True).click()
+            spacing(page, "Comfortable")
         # Inbox: one total in the sidebar, grouped by project, links into the project's own window.
         link = page.get_by_role("link", name=re.compile("^Inbox"))
         expect(link.first).to_be_visible()
@@ -74,7 +86,8 @@ def check_full_view(page, base):
         fits_viewport(page)
         # Back to the Simple view: the cards and no compare picker.
         page.goto(base + "/app/?demo=1#/")
-        page.get_by_role("button", name="Simple view", exact=True).click()
-        expect(page.locator("[data-view=simple][aria-pressed=true]")).to_be_visible()
+        page.get_by_role("button", name="Cards", exact=True).click()
+        expect(page.locator("[data-layout=cards][aria-pressed=true]")).to_be_visible()
+        assert page.evaluate("() => window.CitebasePrefs.get().view") == "simple"
         expect(page.get_by_role("link", name="Inbox")).to_have_count(0)
     page.evaluate("() => window.CitebasePrefs.reset()")

@@ -112,6 +112,7 @@ def check_line(page: Page, base: str) -> None:
         expect(note.get_by_role("link", name="Check it", exact=True)).to_have_attribute("href", "#/p/otter/settings")
         expect(note.get_by_role("button", name="Looks right", exact=True)).to_be_enabled()
         fits_viewport(page)
+        page.wait_for_function("() => !document.querySelector('#main').getAnimations().some(a => a.playState === 'running')")  # the page has come to rest
         if width <= 375:  # a short row on a phone: "Claude set this up." and the two ways on, each a finger high to press
             assert note.bounding_box()["height"] <= 64, (width, note.bounding_box())                          # WATCH: at most 64px on a phone
             low = [b.bounding_box() for b in note.locator("a, button").all() if b.bounding_box()["height"] < 44]
