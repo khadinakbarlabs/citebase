@@ -1,0 +1,91 @@
+/* Rows on phones: only where things stand. Their look is in parts.css.
+   1. A table (charts.js, CB.phoneRows) is drawn as rows under 640px: the name of the row and its main number on the first
+      line, the other cells below it, three beside each other, each under the name of its column. The same cells, not a copy.
+   2. Home on a phone: the AI score first, then what waits for a yes.
+   3. A part that is folded on a phone (parts.js, phoneFold) is open on a wide screen, where its button is not drawn. */
+.t-box > .t-more, .t-sort { display: none; }
+
+@media (max-width: 640px) {
+  :root .t-rows:not(.act-table > *), :root .t-rows:not(.act-table > *) > tbody { display: block; width: 100%; min-width: 0; }
+  :root .t-rows:not(.act-table > *) > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  :root .t-rows:not(.act-table > *) > tbody > tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; align-items: start; }
+  :root .t-rows:not(.act-table > *) > tbody > tr > * { display: block; width: auto; min-width: 0; height: auto; text-align: left; white-space: normal; }
+  :root .t-rows:not(.act-table > *) > tbody > tr > .t-name { grid-column: 1 / 3; }
+  :root .t-rows:not(.act-table > *) > tbody > tr > .t-main { grid-area: 1 / 3; text-align: right; }
+  :root .t-rows:not(.act-table > *) > tbody > tr > .t-wide { grid-column: 1 / -1; text-align: left; }
+  /* A row with a name and one number only: the name may take the room of the number's empty neighbours. */
+  :root .t-rows:not(.act-table > *) > tbody > tr > .t-name:only-child { grid-column: 1 / -1; }
+  /* What a cell holds is never wider than the cell. */
+  :root .t-rows:not(.act-table > *) :is(.qtext, .meter, .cell) { min-width: 0; }
+  :root .t-rows:not(.act-table > *) .meter { justify-content: flex-start; }
+  :root .t-rows:not(.act-table > *) .t-main .meter { justify-content: flex-end; }
+  :root .t-rows:not(.act-table > *) .meter .track { flex: 1 1 0; width: auto; min-width: 0; max-width: 64px; }
+  /* Ten rows, then "Show all". The order is chosen in a box, because the column heads are not drawn. */
+  .t-box:not(.is-all, .act-table, .pq-table > *) > .t-rows > tbody > tr:nth-child(n + 11) { display: none; }
+  .t-box > .t-more:not([hidden]) { display: inline-flex; min-height: 44px; margin-top: 8px; }
+  .t-sort { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: 12px; }
+  .t-box > .t-sort { margin-bottom: 8px; }
+  .t-sort > select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 60%; }
+  /* Two lists own a part of their phone layout, in their own sheets, and the shared rows step aside for them.
+     Activity (page-activity.css) draws every check on two lines of its own: none of the rules above or of parts.css
+     reach it (":not(.act-table > *)"), and its list is whole, with no "Sort by" and no "Show all".
+     The list of questions (page-answers.css) folds itself after ten rows with a button of its own. */
+  .t-box.act-table > :is(.t-sort, .t-more) { display: none; }
+  .pq-table > .t-box > .t-more { display: none; }
+
+  /* The list of brands keeps its columns: they are given their widths (parts.css fixes them), so the list is as wide as its card. */
+  .board :is(th, td):first-child { width: 40px; }
+  .board :is(th, td):nth-child(3) { width: 72px; }
+  .board :is(th, td):nth-child(5) { width: 64px; }
+  /* A brand with its "You" mark is wider than its column: the name may take two lines beside the mark of the brand,
+     and "You" stands under the name, so nothing is cut (parts.css lets a long name break). */
+  .board .c4-name { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
+  .board .c4-name > .you-tag { grid-column: 2; justify-self: start; margin-left: 0; }
+}
+/* The narrowest phones draw no mark of the brand (classic-answers.css): the name has the whole column. */
+@media (max-width: 360px) {
+  .board .c4-name { grid-template-columns: minmax(0, 1fr); }
+  .board .c4-name > .you-tag { grid-column: 1; }
+}
+
+/* Home on a phone: the AI score first, then what waits for a yes, then the other scores. The card is moved in the
+   page itself (home-cards.js, phoneFirst), so sight, the Tab key and a screen reader agree; nothing is reordered here. */
+@media (max-width: 600px) {
+  .home-layout .home-score[data-tile="ai"]:not(.is-empty) .home-spark { height: 40px; }
+}
+/* On all but the narrowest phones the date of the checks and "Ask your assistant" share one line, and the trend line of
+   the AI score stands beside the score, so what waits for a yes starts on the first screen too. */
+@media (min-width: 360px) and (max-width: 600px) {
+  .home-head:has(.home-title.sr-only) { flex-direction: row; align-items: center; }
+  .home-head:has(.home-title.sr-only) > div { flex: 1 1 0; min-width: 0; text-align: left; }
+  .home-head:has(.home-title.sr-only) .home-eyebrow { margin: 0; }
+  /* Only a card with a line (":has(> .home-trend)"): the sentence that stands there before the second check keeps the
+     whole width. The note under the score is as wide as the card, so a long one never squeezes the line off the screen. */
+  .home-layout .home-score[data-tile="ai"].has-engines:has(> .home-trend) { grid-template-columns: minmax(0, auto) minmax(0, 1fr); grid-template-areas: "top top" "help help" "big trend" "note note" "eng eng"; gap: 4px 12px; }
+  .home-layout .home-score[data-tile="ai"].has-engines:has(> .home-trend) > .home-trend { margin: 0; }
+  /* The change in words stands under the score, and the line keeps the newest value and day only. */
+  .home-layout .home-score[data-tile="ai"].has-engines:has(> .home-trend) > .home-big-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .home-layout .home-score[data-tile="ai"].has-engines:has(> .home-trend) .home-trend-ends { justify-content: flex-end; }
+  .home-layout .home-score[data-tile="ai"].has-engines:has(> .home-trend) .home-trend-ends > :first-child { display: none; }
+}
+
+/* A part folded on a phone (parts.js, phoneFold). On a wide screen its row is not drawn and the part stands where it
+   always stood: the boxes around it step aside. */
+.p-pfold-head { display: none; }
+.p-pfolds, .p-pfold, .p-pfold-body { display: contents; }
+.p-pfold-body > :is(.card, .grid2) { margin: 0; }
+@media (max-width: 640px) {
+  .p-pfolds, .p-pfold { display: block; min-width: 0; }
+  .p-pfolds .grid2 { display: block; margin: 0; }
+  .p-pfold-head { display: block; margin: 0; }
+  .p-pfold-btn { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; text-align: left; }
+  .p-pfold.is-open > .p-pfold-body { display: block; margin-bottom: 16px; }
+  .p-pfold:not(.is-open) > .p-pfold-body { display: none; }
+  /* The row carries the name of the part, so the part does not say it twice. */
+  .p-pfold-body > .card > .card-top h3 { display: none; }
+  /* Google Search on a phone: the four numbers and the chart on the first screen, then what changed. The small line in
+     each number steps aside: the chart below draws the same days. */
+  .sr-page > .sr-overview { order: -1; }
+  .sr-page > .sr-head { order: -2; }
+  .sr-overview .sr-kpi .spark { display: none; }
+}

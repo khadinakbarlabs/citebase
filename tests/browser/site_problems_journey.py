@@ -9,6 +9,7 @@ from pathlib import Path
 import project_work_journey as dashboard
 from playwright.sync_api import expect
 from public_ui_journey import fits_viewport
+from setup_journey import section
 
 SITE = "https://oak-and-ember.example"
 WIDTHS = (1440, 375, 320)
@@ -91,7 +92,8 @@ def walk(page, base, call, ops):
     dialog = page.get_by_role("dialog", name="New project")
     dialog.get_by_label("Website address").fill("oak-and-ember.example.")
     dialog.get_by_role("button", name="Audit my website").click()
-    first = dialog.get_by_role("region", name="Fix first", exact=True)
+    expect(dialog.get_by_role("button", name="Save and set up the AI check")).to_be_visible(timeout=15_000)
+    first = section(dialog, "All fixes")  # the verdict shows three; the row holds them all, in the same order
     titles = first.locator(".su-problem h4")
     expect(titles.nth(0)).to_contain_text("Fix now", timeout=15_000)
     before = [t.split("Fix ")[0].strip() for t in titles.all_inner_texts()]

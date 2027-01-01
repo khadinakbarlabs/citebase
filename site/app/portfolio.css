@@ -4,31 +4,21 @@
 }
 .portfolio-head { margin: .5rem 0 clamp(1.1rem, 3vw, 2rem); }
 .portfolio-head h1 { font-size: clamp(2.25rem, 4vw, 3.45rem); font-weight:600; letter-spacing:-.02em; }
-.portfolio-directory, .audit-first, .audit-findings, .audit-summary {
+.audit-first, .audit-findings, .audit-summary {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow);
 }
-.portfolio-directory { overflow: clip; }
-.portfolio-filter-bar {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem;
-  padding: clamp(.8rem, 2vw, 1.35rem); border-bottom: 1px solid var(--line);
-}
-.portfolio-filter-bar button {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
-  gap: .45rem; min-width: 0; min-height: 102px; padding: .85rem 1rem;
-  border: 1px solid var(--line); border-radius:var(--r); text-align: left; cursor: pointer;
-  background: var(--card); color: var(--ink-2); font:500 var(--fs-md)/1.35 var(--sans);
-}
-.portfolio-filter-bar button:hover { border-color: var(--brand); }
-.portfolio-filter-bar button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
-.portfolio-filter-bar .interface-icon { grid-column: 2; grid-row: 1 / span 2; color: var(--brand); }
-.filter-name { grid-column: 1; grid-row: 1; }
-.filter-count { grid-column: 1; grid-row: 2; font:600 2.25rem/1 var(--display); letter-spacing:-.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.portfolio-filter-bar button[aria-pressed="true"] .filter-count { color: var(--brand); }
-/* The cards line up with the tiles above, and an outlined card has room: the panel clips at its edge. */
-.portfolio-cards { padding: 0 clamp(.8rem, 2vw, 1.35rem) clamp(.8rem, 2vw, 1.35rem); }
-.portfolio-toolbar {
-  display: flex; align-items: center; gap: .65rem; padding: 1rem clamp(.85rem, 2vw, 1.4rem);
-}
+/* The counts above zero, as words. Each narrows the list; a second press shows every project again. */
+.portfolio-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: -8px 0 12px; color: var(--muted); font-size: var(--fs-md); }
+.portfolio-line[hidden] { display: none; }
+.portfolio-line button { min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.portfolio-line button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.portfolio-line button[aria-pressed="true"] { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.portfolio-line .portfolio-all { margin-left: 8px; color: var(--brand); }
+/* No box around the list: one hairline under the bar, then the cards, or rows parted by hairlines. */
+.portfolio-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-block: 1px solid var(--line); border-top-color: transparent; }
+.portfolio-line:not([hidden]) + .portfolio-toolbar { border-top-color: var(--line); }
+.portfolio-cards { padding-top: 16px; }
+.portfolio-more .project-tool-list { left: 0; right: auto; }
 .portfolio-search { display: flex; position: relative; min-width: 0; flex: 0 1 19rem; }
 .portfolio-search svg {
   position: absolute; width: 1.08rem; height: 1.08rem; top: 50%; left: .72rem; transform: translateY(-50%);
@@ -45,12 +35,12 @@
 .portfolio-count { margin-left: auto; font-variant-numeric: tabular-nums; }
 .portfolio-table { width: 100%; border-collapse: collapse; }
 .portfolio-table thead th {
-  background: var(--card-2); border-block: 1px solid var(--line); color: var(--muted);
+  border-bottom: 1px solid var(--line); color: var(--muted);
   text-transform: none; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .005em;
 }
 .portfolio-table :is(th, td) { padding: .78rem .65rem; vertical-align: middle; text-align: left; }
-.portfolio-table :is(th, td):first-child { padding-left: clamp(.85rem, 2vw, 1.4rem); }
-.portfolio-table :is(th, td):last-child { padding-right: clamp(.85rem, 2vw, 1.4rem); }
+.portfolio-table :is(th, td):first-child { padding-left: 0; }
+.portfolio-table :is(th, td):last-child { padding-right: 0; }
 .portfolio-table tbody th {
   white-space: normal; text-transform: none; letter-spacing: 0; color: var(--ink);
   font: 600 var(--fs-lg)/1.4 var(--sans); min-width: 9rem; overflow-wrap: anywhere; max-width: 24rem;
@@ -182,7 +172,7 @@
   .portfolio-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .portfolio-table tbody tr {
     display: grid; grid-template-columns: minmax(0,.95fr) minmax(0,1.3fr) minmax(0,.75fr); gap: .6rem 1rem;
-    padding: .95rem clamp(.85rem, 2vw, 1.4rem) .6rem; border-top: 1px solid var(--line);
+    padding: .95rem 0 .6rem; border-bottom: 1px solid var(--line);
   }
   .portfolio-table tbody :is(th,td), .portfolio-table tbody :is(th,td):first-child, .portfolio-table tbody :is(th,td):last-child {
     display: block; padding: 0; min-width: 0; max-width: none; border: 0;
@@ -196,12 +186,8 @@
 @media (max-width: 580px) {
   .portfolio-head { align-items: flex-start; flex-wrap: wrap; gap: .7rem; }
   .portfolio-head h1 { font-size: 2.35rem; }
-  .portfolio-head .btn { min-height: 42px; line-height: 1.2; }
-  .portfolio-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-  .portfolio-filter-bar button { min-height: 79px; padding: .65rem .7rem; font-size: var(--fs-sm); }
-  .filter-count { font-size: var(--fs-display); }
-  .portfolio-toolbar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; padding-block: .7rem; }
-  .portfolio-search { grid-column: 1 / -1; }
+  body :is(.portfolio-head :is(.btn, .project-tool-trigger), .portfolio-line button, .pf-view button) { min-height: 44px !important; line-height: 1.2; } /* full.css says 40px with the same word */
+  .portfolio-search { flex-basis: 100%; }
   .portfolio-sort { gap: .3rem; }
   .portfolio-sort select { min-width: 0; }
   .portfolio-sort > span, .portfolio-count { font-size: var(--fs-xs); }

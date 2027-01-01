@@ -201,7 +201,7 @@
 .hq-toggle { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; margin-left: 4px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--card); color: var(--ink-2); cursor: pointer; }
 .hq-toggle:hover { border-color: var(--muted); color: var(--ink); }
 .hq-toggle:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
-.hq-toggle .ic { width: 16px; height: 16px; transition: transform var(--fast, 150ms); }
+.hq-toggle .ic { width: 16px; height: 16px; transition: transform var(--t-quick) var(--ease); }
 .hq-toggle[aria-expanded="true"] .ic { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   .hq-toggle .ic { transition: none; }
@@ -254,7 +254,7 @@
 .project-meta { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; margin-top: 4px; color: var(--muted); font-size: var(--fs-sm); }
 .project-commands { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
 .start-check, .project-tool-trigger { min-height: 42px; padding: 8px 16px; font-size: var(--fs-md); }
-.btn.start-check:hover { background: var(--solid-hover); color: var(--on-solid); }
+.btn.start-check:hover { background: var(--main-hover); color: var(--on-main); }
 .project-masthead :is(a, button, summary, select):focus-visible { outline:2px solid var(--solid); outline-offset: 2px; }
 @media (max-width: 600px) {
   .project-masthead { align-items: flex-start; flex-direction: column; gap: 8px; padding: 16px 0 12px; }
@@ -262,7 +262,6 @@
   .project-commands .start-check, .project-tool-trigger { min-height: 40px; padding: 8px 12px; }
 }
 .project-masthead { padding-block: clamp(1.25rem, 2.6vw, 2.4rem); }
-.project-commands .start-check { box-shadow: 0 7px 18px -10px var(--solid); }
 @media (max-width: 600px) {
   .project-masthead { padding-block: 24px 16px; }
 }

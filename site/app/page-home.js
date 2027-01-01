@@ -28,7 +28,7 @@
     return P.step({ title: job.title, why: job.why, proof: (job.proof || []).map(fact), action: fixes && fixes[0] || jobButton(job, ctx, 'main'), more: fixes && fixes[1] });
   }
   function stepWaiting() {
-    return h('section', { class: 'p-card home-step-wait', 'aria-label': 'Your next step', 'aria-busy': 'true' }, h('p', { class: 'p-kicker', text: 'Your next step' }), h('p', { class: 'p-text', text: 'Picking what helps you most…' }));
+    return h('section', { class: 'p-card home-step-wait', 'aria-label': 'Your next step', 'aria-busy': 'true' }, h('p', { class: 'p-kicker', text: 'Your next step' }), CB.partWait('Picking what helps you most…'));
   }
 
   /* ---------- "Needs your yes" ---------- */

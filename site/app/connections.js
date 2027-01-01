@@ -65,6 +65,22 @@
   }
 
   /* ---------- page ---------- */
+  // The room each card took when its answer was in, for one project at one screen width. A card that checks again
+  // holds that room, so the cards under it stay where they are. Kept for this tab only.
+  var ROOM = 'cb.cn.room', ROOM_MS = 150;
+  function screenWidth() { return window.innerWidth || 0; }
+  function roomOf(slug) {
+    try {
+      var kept = JSON.parse(sessionStorage.getItem(ROOM) || 'null');
+      return kept && kept.project === slug && kept.width === screenWidth() ? kept.tall || {} : {};
+    } catch (e) { return {}; }
+  }
+  function keepRoom(slug, cards) {
+    var tall = {};
+    cards.forEach(function (c) { if (c.node.isConnected && c.node.offsetHeight > 0) tall[c.key] = c.node.offsetHeight; });
+    if (!Object.keys(tall).length) return;
+    try { sessionStorage.setItem(ROOM, JSON.stringify({ project: slug, width: screenWidth(), tall: tall })); } catch (e) { /* storage is off: the sheet's own room is used */ }
+  }
   var SOON = [
     { key: 'cloudflare', name: 'Cloudflare AI bot stats', icon: 'site', short: 'AI bot stats, no log file', text: 'Which AI bots visit your site, read straight from Cloudflare. No log file needed.' }
   ];
@@ -118,13 +134,19 @@
   function render(body, d, slug, reload) {
     var h = CB.h, icon = CB.journey.icon, live = Boolean(CB.googleUI && CB.hasProjectWork && !CB.demo);
     if (live) CB.connectSteps.here(slug);
-    var cards = [], total = h('p', { class: 'cn-summary', 'aria-live': 'polite' });
+    var cards = [], total = h('p', { class: 'cn-summary', 'aria-live': 'polite' }), room = roomOf(slug), measured = 0;
     // One short line: how many are ready, need action or are not set up.
     var slow = null;
     function refreshSummary() {
       var tones = cards.map(function (c) { return c.tone; });
-      total.textContent = summary(tones);
+      // While nothing is known yet the line is a wait, so it shows as a grey line with its words kept for screen readers.
+      var words = summary(tones), nothingYet = words === 'checking the rest…';
+      if (nothingYet && CB.waitLine) CB.waitLine(total, 'Checking your connections', true);
+      else total.textContent = words;
       if (slow && tones.indexOf('checking') < 0) { slow.stop(); slow = null; }
+      // Every answer is in: a moment later, when the cards have their buttons, their heights are kept for the next look.
+      var turn = ++measured;
+      if (tones.indexOf('checking') < 0) setTimeout(function () { if (turn === measured) keepRoom(slug, cards); }, ROOM_MS);
     }
     function checkAgain() { return reload(); }
     // The page asks again without a press, so it stays where the person is.
@@ -147,6 +169,7 @@
           h('h3', { id: 'cn-' + opts.key, class: 'cn-name', title: opts.short || opts.text, text: opts.name }), badge),
         h('div', { class: 'cn-act' }, toggle), more);
       var entry = { key: opts.key, node: node, tone: 'checking', slot: null, open: false, told: null };
+      if (room[opts.key] && node.style) node.style.minHeight = room[opts.key] + 'px';   // while it checks: the room it took last time
       // What shows: problems and the connect button stay in view; a working connection folds into one Manage button.
       function layout() {
         var calm = entry.tone === 'good' || entry.tone === 'idle';
@@ -190,6 +213,7 @@
         if (entry.told && ((s.tone === 'good' && (entry.tone === 'off' || entry.tone === 'action')) || (entry.oldLink && (s.tone === 'good' || s.signedIn)))) { entry.told.remove(); entry.told = null; cameBack = null; }
         // "Not used yet" is not a gap to fill, so it is left out of the "not set up" count.
         entry.tone = s.label === 'Not used yet' ? 'idle' : s.tone; node.dataset.tone = s.tone;
+        if (s.tone !== 'checking' && node.style) node.style.minHeight = '';
         badge.setAttribute('aria-label', s.label); badge.title = s.label;
         // Colour is never the only signal: the dot changes shape too, and a problem also says so in words.
         // A service that is not switched on has no button, so its tile says so instead of sitting empty.
@@ -200,7 +224,9 @@
         sync.textContent = s.sync || '';
         CB.clear(detail);
         // Long, calm explanations sit behind one tap; problems stay in view.
-        if (s.retry) detail.appendChild(h('div', { class: 'read-failed', role: 'alert' }, h('p', { text: s.detail }),
+        // Still checking: a grey line and a grey button where the words and the button will land; the words stay for screen readers.
+        if (s.tone === 'checking' && s.detail && CB.partWait) detail.appendChild(CB.partWait(s.detail, 'action'));
+        else if (s.retry) detail.appendChild(h('div', { class: 'read-failed', role: 'alert' }, h('p', { text: s.detail }),
           h('button', { type: 'button', class: 'btn tiny', text: 'Try again', onclick: s.retry })));
         else if (s.detail && s.tone !== 'action' && s.detail.split(/\s+/).length > 9) detail.appendChild(h('details', {}, h('summary', { text: 'How it works' }), h('p', { text: s.detail })));
         else if (s.detail) detail.appendChild(h('p', { text: s.detail }));

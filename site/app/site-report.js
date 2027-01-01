@@ -123,7 +123,7 @@
     var keys = Object.keys(sub).filter(function (k) { return finite(sub[k]); }).sort(function (a, b) { return sub[a] - sub[b]; });
     var score = finite(audit.health_score) ? audit.health_score : null, old = before ? 'Previous score ' + before.health_score : CB.compare.sinceText(checks.since);
     return h('section', { class: 'audit-summary', 'aria-label': 'Site health and area scores' },
-      h('div', { class: 'audit-score' }, ui.ring(score), h('div', {}, h('h3', { text: 'Site health' }), h('p', { text: score === null ? 'Score unavailable' : 'Score out of 100' }), old ? h('small', { text: old }) : null)),
+      h('div', { class: 'audit-score' }, CB.ring(score, 'Site health ' + (score == null ? 'not checked' : score + ' of 100')), h('div', {}, h('h3', { text: 'Site health' }), h('p', { text: score === null ? 'Score unavailable' : 'Score out of 100' }), old ? h('small', { text: old }) : null)),
       keys.length ? h('dl', { class: 'audit-areas' }, keys.map(function (k) {
         return h('div', {}, h('dt', { text: areaName(k) }), h('dd', {}, h('meter', { min: 0, max: 100, low: 60, high: 80, optimum: 100, value: String(sub[k]), 'aria-hidden': 'true' }), h('b', { text: String(sub[k]) }),
           finite(was[k]) ? h('span', { class: 'sub-chg' }, ui.arrow(sub[k] - was[k], ''), h('span', { class: 'sr-only', text: ' since the check before' })) : null));

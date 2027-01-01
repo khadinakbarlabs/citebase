@@ -10,6 +10,7 @@ const {El, all, h, clear} = require('./browser/_dom.cjs');
 Object.defineProperty(El.prototype, 'style', {get() { return this._style = this._style || {}; }, configurable: true});
 const cls = (root, name) => all(root).filter(n => String(n.attrs.class || '').split(' ').includes(name));
 const window = {CB: {hasProjectWork: true, h, clear, engine: e => ({chatgpt: 'ChatGPT', gemini: 'Gemini'}[e] || e), icon: () => new El('svg')}};
+require('./browser/_charts.cjs').real(window.CB); // the plain bar of charts.js
 const context = vm.createContext({window, Intl});
 for (const file of ['demo.js', 'nav-map.js', 'days.js', 'parts.js', 'jobs.js', 'compare.js', 'proof.js', 'audit-words.js', 'site-findings.js', 'journey.js', 'setup-card.js', 'home-data.js', 'home-queue.js', 'page-home.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/app', file), 'utf8'), context, {filename: file});

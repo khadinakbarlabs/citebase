@@ -48,19 +48,26 @@
   /* ---------- AI answers: the lead number and one bar per AI tool ---------- */
   // The latest AI check that has a current score, and the change since the check before it (null when not comparable).
   // pct is null when the newest check has answers nobody could judge. note says what was left out, in one or two sentences.
-  function lead(snapshots) {
+  // sinceFirst: with a date filter on, the move the service counted from the first check in the dates (null: none to show).
+  function moveOf(snapshots, sinceFirst) {
+    if (sinceFirst === undefined) return CB.compare.since(snapshots);
+    var rounds = CB.compare.scored(snapshots), now = rounds[rounds.length - 1];
+    var before = sinceFirst && rounds.slice(0, -1).filter(function (x) { return x.snapshot === sinceFirst.previous; })[0];
+    return before ? CB.compare.since([before, Object.assign({}, now, { since_last: sinceFirst })]) : null;
+  }
+  function lead(snapshots, sinceFirst) {
     var C = CB.compare, blank = C.unjudged(snapshots), rounds = C.scored(snapshots), last = blank || rounds[rounds.length - 1];
     if (!last) return null;
-    var moved = blank ? null : C.since(snapshots), base = { saved_on: last.saved_on || '', snapshot: last.snapshot || '' };
+    var moved = blank ? null : moveOf(snapshots, sinceFirst), base = { saved_on: last.saved_on || '', snapshot: last.snapshot || '' };
     if (blank) return Object.assign(base, { value: null, pct: null, change: null, low: null, high: null, note: C.unjudgedText(last) });
-    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null, clear: !!(moved && moved.clear),
+    return Object.assign(base, { value: last.recommendation_share, pct: Math.round(last.recommendation_share * 100), change: moved ? moved.change : null, from: moved ? moved.before.snapshot : null, clear: !!(moved && moved.clear),
       low: rate(last.rs_low) ? last.rs_low : null, high: rate(last.rs_high) ? last.rs_high : null,
       note: [moved && moved.text, C.unjudgedText(last), C.silentText(last), C.askedText(last)].filter(Boolean).join(' ') });
   }
-  function toolBars(snapshots) {
+  function toolBars(snapshots, sinceFirst) {
     var rounds = CB.compare.scored(snapshots), last = rounds[rounds.length - 1];
     if (!last || CB.compare.unjudged(snapshots)) return [];
-    var by = last.by_engine || {}, moved = CB.compare.since(snapshots), changes = moved ? moved.byTool : {};
+    var by = last.by_engine || {}, moved = moveOf(snapshots, sinceFirst), changes = moved ? moved.byTool : {};
     return Object.keys(by).filter(function (k) { return by[k] && by[k].prompts !== 0 && (by[k].judged === 0 || rate(by[k].recommendation_share)); }).map(function (k) {
       var judged = by[k].judged !== 0;
       return { key: k, value: judged ? by[k].recommendation_share : null, pct: judged ? Math.round(by[k].recommendation_share * 100) : null,

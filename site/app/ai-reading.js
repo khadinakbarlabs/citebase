@@ -1,6 +1,7 @@
-/* The optional AI reading of a website: the tick box in the setup and in Settings, and the silent question whether this
-   service can do it. A service from before the AI reading refuses an audit that asks for one, so the box is taken away
-   there and the audit always goes on without it. Used by setup-screens.js, setup-flow.js and about-website.js. */
+/* The optional AI reading of a website: the tick box in Settings, and the silent question whether this service can do
+   it, which the line "Citebase uses AI to read what you sell" of a new website asks too (setup-screens.js). A service
+   from before the AI reading refuses an audit that asks for one, so the choice is taken away there and the audit
+   always goes on without it. Used by setup-screens.js, first-project.js, setup-flow.js and about-website.js. */
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h;
@@ -45,5 +46,6 @@
     return [text].concat(refused ? [' ', h('a', { class: 'bz-quiet bz-ai-account', href: 'https://console.apify.com/billing', target: '_blank', rel: 'noopener noreferrer', text: 'Open Apify' })] : []);
   }
 
-  CB.aiReading = { ready: ready, box: box, note: note };
+  // offered: the plain answer, however late it comes. ready: the same with a limit, for the moment a read is sent.
+  CB.aiReading = { offered: offered, ready: ready, box: box, note: note };
 })();

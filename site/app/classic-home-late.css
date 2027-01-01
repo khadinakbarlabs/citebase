@@ -25,21 +25,21 @@
 
 /* from motion.css: the Home parts only. The bars do not grow in: they stayed empty on some screens. Nothing lifts or
    darkens under the mouse unless it can be clicked. */
-:is(.hq-item, .home-next-item) { transition: background-color var(--fast); }
+:is(.hq-item, .home-next-item) { transition: background-color var(--t-quick) var(--ease); }
 @media (prefers-reduced-motion: no-preference) {
-  main.enter .home-score { animation: mo-rise .55s var(--ease) both; }
-  main.enter .home-score:nth-child(2) { animation-delay: .06s; }
-  main.enter .home-score:nth-child(3) { animation-delay: .12s; }
-  main.enter .home-spark { animation: mo-wipe 1.1s .3s var(--ease) backwards; }
-  main.enter :is(.home-delta-chip, .hq-cnt) { animation: mo-pop .45s .5s var(--ease) both; }
-  main.enter .home-strip-day { animation: mo-pop .35s var(--ease) both; animation-delay: calc(.3s + var(--mo-i, 0) * 30ms); }
+  main.enter .home-score { animation: rise var(--t-page) var(--ease) both; }
+  main.enter .home-score:nth-child(2) { animation-delay: calc(var(--t-quick) / 2); }
+  main.enter .home-score:nth-child(3) { animation-delay: var(--t-quick); }
+  main.enter .home-spark { animation: wipe var(--t-page) var(--t-page) var(--ease) backwards; }
+  main.enter :is(.home-delta-chip, .hq-cnt) { animation: pop var(--t-page) var(--t-page) var(--ease) both; }
+  main.enter .home-strip-day { animation: pop var(--t-page) var(--ease) both; animation-delay: calc(var(--mo-i, 0) * var(--t-quick) / 4); }
   main.enter .home-strip-day:nth-child(2n) { --mo-i: 3; }
   main.enter .home-strip-day:nth-child(3n) { --mo-i: 6; }
   main.enter .home-strip-day:nth-child(5n) { --mo-i: 9; }
-  main.enter :is(.hq-item, .home-next-item) { animation: mo-rise .45s .2s var(--ease) both; }
-  main.enter :is(.hq-item, .home-next-item):nth-child(2) { animation-delay: .26s; }
-  main.enter :is(.hq-item, .home-next-item):nth-child(3) { animation-delay: .32s; }
-  main.enter :is(.hq-item, .home-next-item):nth-child(n+4) { animation-delay: .38s; }
+  main.enter :is(.hq-item, .home-next-item) { animation: rise var(--t-page) var(--t-move) var(--ease) both; }
+  main.enter :is(.hq-item, .home-next-item):nth-child(2) { animation-delay: calc(var(--t-quick) * 2); }
+  main.enter :is(.hq-item, .home-next-item):nth-child(3) { animation-delay: calc(var(--t-quick) * 2.5); }
+  main.enter :is(.hq-item, .home-next-item):nth-child(n+4) { animation-delay: calc(var(--t-quick) * 3); }
 }
 
 /* from consistency.css */

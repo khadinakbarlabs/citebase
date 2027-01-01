@@ -7,7 +7,7 @@
 .bz-link:disabled { opacity: .55; cursor: default; text-decoration: none; }
 .bz-link .ic, .bz-source .ic, .bz-icon .ic { flex: none; width: 16px; height: 16px; }
 .bz-link:focus-visible, .bz-icon:focus-visible, .bz-source:focus-visible, .bz-quiet:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; border-radius: var(--r-xs); }
-.bz-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; transition: background var(--fast), color var(--fast); }
+.bz-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; transition: background var(--t-quick) var(--ease), color var(--t-quick) var(--ease); }
 .bz-icon:hover { background: var(--card-2); color: var(--ink); }
 .bz-source { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--fs-xs); text-decoration: none; white-space: nowrap; }
 .bz-source .ic { width: 12px; height: 12px; }

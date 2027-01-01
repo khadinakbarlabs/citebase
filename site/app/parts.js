@@ -53,11 +53,9 @@
     }));
   }
 
-  // value: 0 to 100, always drawn on a track of 0 to 100. The length goes through the CSSOM (the page's policy blocks style attributes).
+  // value: 0 to 100, always drawn on a track of 0 to 100. The bar itself is the plain bar of the chart set (charts.js).
   function bar(value, you) {
-    var fill = h('span', { class: 'p-bar-fill' + (you ? ' is-you' : '') }), full = Math.max(0, Math.min(100, Number(value) || 0));
-    fill.style.width = full + '%';
-    return h('span', { class: 'p-bar', 'aria-hidden': 'true' }, fill);
+    return CB.bar({ cls: 'p-bar', fillCls: 'p-bar-fill' + (you ? ' is-you' : ''), percent: Number(value) || 0 });
   }
 
   // A few values under each other, each on a bar of 0 to 100: [{name, mark (a logo), value, you, strong, href, label}]. With href the whole line is a link.
@@ -72,6 +70,27 @@
 
   // Something people may open: one line, and the rest below it.
   function fold(title) { return h('details', { class: 'p-fold' }, h('summary', { text: title }), h('div', { class: 'p-fold-body' }, Array.prototype.slice.call(arguments, 1))); }
+  /* A part of a page that is a closed row on a phone and stands open on a wide screen (page-rows.css decides which).
+     One copy of the part: the row is a real button in a heading, drawn only on a phone, where the part's own heading
+     steps aside. title: the name on the row; when not given, the heading of the part. */
+  var folds = 0;
+  function tagName(el) { return String(el.tagName || el.tag || '').toLowerCase(); }
+  function headingOf(el) {
+    if (/^h[1-6]$/.test(tagName(el))) return el;
+    for (var i = 0; i < el.children.length; i++) { var found = headingOf(el.children[i]); if (found) return found; }
+    return null;
+  }
+  function phoneFold(part, title) {
+    var id = 'p-pfold-' + (++folds), heading = title ? null : headingOf(part);
+    var btn = h('button', { type: 'button', class: 'p-pfold-btn', 'aria-expanded': 'false', 'aria-controls': id },
+      h('span', { text: title || (heading ? heading.textContent : '') }), CB.icon('chev'));
+    var box = h('div', { class: 'p-pfold' }, h(heading ? tagName(heading) : 'h3', { class: 'p-pfold-head' }, btn), h('div', { class: 'p-pfold-body', id: id }, part));
+    btn.addEventListener('click', function () {
+      var open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open)); box.classList.toggle('is-open', open);
+    });
+    return box;
+  }
   // A box to type or choose in, with its name above it.
   function field(label, control) { control.classList.add('p-field'); return h('label', { class: 'p-label' }, h('span', { text: label }), control); }
 
@@ -106,5 +125,5 @@
     return h('section', { class: 'p-card p-empty' }, h('h2', { class: 'p-title', text: opts.title }), opts.text ? h('p', { class: 'p-text', text: opts.text }) : null, opts.action || null);
   }
 
-  CB.parts = { button: button, card: card, verdict: verdict, change: change, range: range, strip: strip, bar: bar, tag: tag, rows: rows, bars: bars, fold: fold, field: field, step: step, empty: empty, plural: plural };
+  CB.parts = { button: button, card: card, verdict: verdict, change: change, range: range, strip: strip, bar: bar, tag: tag, rows: rows, bars: bars, fold: fold, phoneFold: phoneFold, field: field, step: step, empty: empty, plural: plural };
 })();

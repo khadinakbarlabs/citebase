@@ -20,7 +20,6 @@ body .btn:not(.tiny):not(.icon):not(.link):not(.big) { font-size: var(--fs-sm); 
 body .btn.tiny { min-height: var(--h-sm); font-size: var(--fs-xs); border-radius: var(--r-sm); }
 body .btn.big { min-height: var(--h-lg); font-size: var(--fs-md); border-radius: var(--r-sm); }
 body .setup-steps .btn { border-radius: var(--r-sm); }
-body .portfolio-view button { font-size: var(--fs-sm); }
 
 /* ---------- pills: filters, tabs and chips share one shape ---------- */
 body :is(.chip-btn, .fv-pill, .sumbar-chip) {
@@ -118,7 +117,7 @@ body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-
 body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-row > .work-details) > summary::-webkit-details-marker { display: none; }
 body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-row > .work-details) > summary::before {
   content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 9px 2px 2px; border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor; opacity: .7; transform: rotate(-45deg); transition: transform .15s; }
+  border-bottom: 1.5px solid currentColor; opacity: .7; transform: rotate(-45deg); transition: transform var(--t-quick) var(--ease); }
 body :is(.audit-passed, .c6-sub, .c6-more, .plan-guidelines, .setup-more, .work-row > .work-details)[open] > summary::before { transform: rotate(45deg); }
 
 /* One help button size, one segmented-control weight, one status-pill corner. */
@@ -145,13 +144,13 @@ body details:not(.audit-finding, .c4-fold-card, .work-details, .project-planning
 body details:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class])::-webkit-details-marker { display: none; }
 body details:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class], [aria-label])::before {
   content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 9px 2px 2px; border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor; opacity: .7; transform: rotate(-45deg); transition: transform .15s; }
+  border-bottom: 1.5px solid currentColor; opacity: .7; transform: rotate(-45deg); transition: transform var(--t-quick) var(--ease); }
 body details[open]:not(.audit-finding, .c4-fold-card, .work-details, .project-planning, .project-tools) > summary:not([class], [aria-label])::before { transform: rotate(45deg); }
 
 /* One help button: the quiet outline "?" used on every other page. */
 
 /* Number tiles: one surface. State is carried by the number, not by a tinted tile. */
-body :is(button.sr-kpi, .c4-stat) { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
+body button.sr-kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); } body .c4-stat { padding: 0; border: 0; background: none; }
 
 /* Phones: a site finding's title gets the wide column (it was landing in the 19px dot column). */
 @media (max-width: 580px) {
@@ -184,7 +183,7 @@ body .cb-setup-next { margin-top: 2px; font-size: var(--fs-xs); color: var(--mut
 /* The fold: our own small arrow, no browser triangle. */
 body .cb-setup-more > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); padding: 0; font: 500 var(--fs-xs)/1.4 var(--sans); color: var(--muted); }
 body .cb-setup-more > summary::-webkit-details-marker { display: none; }
-body .cb-setup-more > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 0 2px 3px; opacity: 1; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+body .cb-setup-more > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 0 2px 3px; opacity: 1; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--t-quick) var(--ease); }
 body .cb-setup-more[open] > summary::before { transform: rotate(45deg); }
 body .cb-setup-more > summary:hover { color: var(--ink); }
 /* The steps: plain lines. A tick says done; the next step is the only strong one. */

@@ -24,10 +24,11 @@
       } };
   }
 
-  // The line at the bottom of the report: what will be saved, and the two ways to save it.
+  // The line at the bottom of the report: what will be saved, and the two ways to save it. One of them is the button;
+  // saving without an AI check stands beside it as words.
   function saveBar(get, save) {
     var tally = h('p', { class: 'su-tally', role: 'status' }), err = h('div', { class: 'su-foot-err' });
-    var both = V.main('Save and set up the AI check', function () { save(true); }), only = V.plain('Save project', function () { save(false); });
+    var both = V.main('Save and set up the AI check', function () { save(true); }), only = V.quiet('Save only', function () { save(false); });
     function count() {
       tally.classList.remove('is-saying');
       tally.textContent = [S.plural(S.picked(get()).length, 'question', 'questions'), S.plural(S.pickedRivals(get()).length, 'competitor', 'competitors')].join(' and ') + ' ticked';
@@ -63,7 +64,7 @@
       guard.release(F.pagePath() === d.el.dataset.page);
       if (changed && account === CB.sessionId() && onDirectoryChange) onDirectoryChange();
     });
-    function active() { return account === CB.sessionId() && d.el.isConnected; }
+    function active() { return account === CB.sessionId() && d.el.isConnected && d.el.open !== false; } // a closed window fades for a moment
     function show(name, node, below) {
       stage = name; if (wait && name !== 'wait') { wait.stop(); wait = null; }
       CB.clear(scroll).appendChild(node); scroll.scrollTop = 0;
@@ -92,9 +93,9 @@
     }
 
     /* ---------- 2. reading the website: the home page at once, the whole site behind it ---------- */
-    // choice: the AI tick when the button was pressed, or null to go by what the draft says. Each press sends one full
-    // read, so AI reads at most once, and nothing is sent again by itself. projects: the saved ones, when the person came
-    // from the address field, or null when they could not be read.
+    // choice: the choice about AI when the button was pressed ("Turn off" on the address screen), or null to go by what
+    // the draft says. Each press sends one full read, so AI reads at most once, and nothing is sent again by itself.
+    // projects: the saved ones, when the person came from the address field, or null when they could not be read.
     function read(address, base, choice, projects) {
       var mine = ++turn, quick = null, full = null, over = { quick: false, full: false }, problem = null;
       var before = S.wantAi(base || (draft && draft.address === address ? draft : S.start(address)), choice);
@@ -135,7 +136,7 @@
     // said: what the person should know about the last read. In the report itself, as this window covers every toast.
     function open(next, said) {
       keep(next); guard.hold();
-      report = CB.setupReport.mount({ said: said || '', draft: function () { return draft; }, scroller: function () { return scroll; }, change: function (n) { keep(n); CB.clear(bar.err); bar.count(); },
+      report = CB.setupReport.mount({ said: said || '', draft: function () { return draft; }, change: function (n) { keep(n); CB.clear(bar.err); bar.count(); },
         again: practice || (draft.scope === 'site' && draft.audit.status === 'ok') ? null : readOnceMore(function () { return draft; }) });
       bar = saveBar(function () { return draft; }, save);
       show('report', report.el, bar.el); report.start();
@@ -187,6 +188,8 @@
       await CB.setupDraft.drop();
       var held = guard.release(false);
       changed = false; d.close();
+      // A project that was just made: its page offers to hand it to an AI assistant (assistant.js). Not for one that was there already.
+      if (CB.assistant && !how.existing) CB.assistant.saved(project);
       done(project, Object.assign({ replace: held }, how));
       if (left && left.length) CB.toast('Your project is saved. Citebase cannot keep this for it yet: ' + left.join(', ') + '.', { tone: 'info', ms: 9000 });
     }

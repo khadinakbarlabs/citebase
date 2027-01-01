@@ -29,7 +29,7 @@ async def verified_run(actor, data):
     tool = data.get("tool")
     if (not isinstance(tool, str) or tool not in PRIVATE_TOOLS or not isinstance(data.get("private_request"), dict)
             or data.get("arguments") not in (None, {})
-            or set(data) - {"tool", "private_request", "arguments", "project_store_id", DATASET_GRANT, *storage.RUN_GRANTS}):
+            or set(data) - {"tool", "private_request", "arguments", "project_store_id", "client", DATASET_GRANT, *storage.RUN_GRANTS}):
         raise ValueError(INPUT_HELP)
     if DATASET_GRANT in data:
         granted_datasets(tool, data)

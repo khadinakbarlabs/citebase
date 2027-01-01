@@ -577,6 +577,7 @@ test('a confirmed check keeps all accepted run IDs across a valid session refres
 const receipt = id => ({project:'coffee', round:'baseline', at:'fixture-'+id, runs:[id]});
 function runFixtures(env) {
   vm.runInContext(source('compare.js'), env.context);
+  vm.runInContext(source('loading.js'), env.context);
   vm.runInContext(source('check-job.js'), env.context);
   vm.runInContext(source('flows.js'), env.context);
   env.values.set('cb.pending', JSON.stringify([receipt('child-1')]));
@@ -652,6 +653,7 @@ test('an interrupted import is finished after a reload by repeating exactly the 
     return kept ? toolReply(kept) : url === runUrl ? toolReply({saved:true}) : finished('dataset-1');
   }, {values:Object.fromEntries(env.values)});
   vm.runInContext(source('compare.js'), reopened.context);
+  vm.runInContext(source('loading.js'), reopened.context);
   vm.runInContext(source('check-job.js'), reopened.context);
   vm.runInContext(source('flows.js'), reopened.context);
   assert.equal((await reopened.cb.flows.watch('coffee')).imported.saved, true);
@@ -698,6 +700,7 @@ function checkDialog(env) {
   env.cb.toast = () => {};
   vm.runInContext(source('usage.js'), env.context);
   vm.runInContext(source('compare.js'), env.context);
+  vm.runInContext(source('loading.js'), env.context);
   vm.runInContext(source('check-job.js'), env.context);
   vm.runInContext(source('flows.js'), env.context);
   env.cb.flows.dialog = () => ({foot:env.cb.h('div'),el:{open:true},close() {}});

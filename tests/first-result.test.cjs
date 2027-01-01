@@ -64,14 +64,16 @@ test('with no rivals the result is a starting point, with no made-up place', () 
   assert.match(m.line, /starting point/);
 });
 
-test('confetti falls for a result above zero, never over 0%', () => {
-  const drawn = [];
-  const piece = (tag, attrs) => { drawn.push((attrs && attrs.class) || tag); return {style: {setProperty() {}}, appendChild() {}, remove() {}}; };
+test('no confetti: the ring is the celebration, and it is told the length it draws in from', () => {
+  const drawn = [], lengths = [];
+  const piece = (tag, attrs) => { drawn.push((attrs && attrs.class) || tag);
+    return {style: {setProperty(name, value) { if (name === '--ring-len') lengths.push(Number(value)); }}, appendChild() {}, remove() {}}; };
   Object.assign(win.CB, {h: piece, s: piece, icon: () => null});
-  const falls = m => { drawn.length = 0; FR.panel(m); return drawn.includes('fr-confetti'); };
   const some = FR.model(sample);
   assert.ok(some.value > 0);
-  assert.deepEqual([falls(some), falls({...some, value: 0})], [true, false]);
+  for (const m of [some, {...some, value: 0}]) { drawn.length = 0; FR.panel(m); assert.ok(!drawn.some(c => /confetti/.test(c)), 'confetti'); assert.ok(drawn.includes('fr-ring-value')); }
+  const round = 2 * Math.PI * 52;
+  assert.deepEqual(lengths.map(l => Math.round(l)), [Math.round(round * some.value / 100), 0]);
   // Home below it has the one strong button: the next step.
   assert.ok(drawn.includes('btn big ghost fr-go'));
 });

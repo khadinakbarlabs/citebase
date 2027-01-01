@@ -193,7 +193,7 @@ module.exports = async function actorHandler(req, res) {
   try {
     const upstream = await fetch(ACTOR, {method:'POST', redirect:'error', cache:'no-store',
       signal:AbortSignal.timeout(UPSTREAM_TIMEOUT), headers:{'Content-Type':'application/json', Accept:'application/json',
-        'X-Apify-Authorization':credential, 'X-Citebase-Authorization':credential}, body:body.raw});
+        'X-Apify-Authorization':credential, 'X-Citebase-Authorization':credential, 'X-Citebase-Client':'dashboard'}, body:body.raw});
     if (upstream.status >= 300 && upstream.status < 400) throw Error('Unexpected redirect');
     if (upstream.status === 204) { res.statusCode = 204; return res.end(); }
     let bytes;

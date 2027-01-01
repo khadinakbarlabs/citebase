@@ -9,9 +9,10 @@ with sync_playwright() as runner, open_browser(runner) as browser:
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.set_content('<main></main>')
     page.add_script_tag(path=str(ROOT / 'site/app/core.js'))
+    page.add_script_tag(path=str(ROOT / 'site/app/charts.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/days.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/icons.js'))
-    for name in ('nav-map', 'usage', 'feedback', 'retry', 'redraw', 'add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
+    for name in ('nav-map', 'usage', 'loading', 'feedback', 'retry', 'redraw', 'add-box', 'questions-editor', 'business-model', 'business-card', 'ai-reading', 'brand-details', 'about-website'):
         page.add_script_tag(path=str(ROOT / f'site/app/{name}.js'))
     page.add_script_tag(path=str(ROOT / 'site/app/onboarding.js'))
     page.evaluate("""() => {
@@ -105,7 +106,7 @@ with sync_playwright() as runner, open_browser(runner) as browser:
 
 # Exercise the production router, creation dialog and connector with in-memory account storage.
 import project_work_journey as dashboard
-from setup_journey import audit_website
+from setup_journey import audit_website, section
 
 class JourneyComplete(Exception):
     pass
@@ -113,12 +114,12 @@ class JourneyComplete(Exception):
 def full_dashboard(page, base, call, ops):
     page.set_viewport_size({"width":390, "height":844})
     page.goto(base + "/app/#/")
-    page.get_by_role("button",name="+ New project",exact=True).click()
+    page.get_by_role("button",name="Add a project",exact=True).click()
     dialog = audit_website(page, "copper.example")
     # Saved without questions: they are picked later, in Project setup.
-    for box in dialog.get_by_role("region", name="Questions buyers ask AI").get_by_role("checkbox").all():
+    for box in section(dialog, "Buying questions").get_by_role("checkbox").all():
         box.uncheck()
-    dialog.get_by_role("button",name="Save project").click()
+    dialog.get_by_role("button",name="Save only").click()
     # A new project lands on Home: the first open step of setup is the one next step. The "Finish setup" card names it and
     # counts the steps, and the same step is the first job under "Suggested next". Both open the same page.
     expect(page).to_have_url(base + "/app/#/p/copper-example/home")

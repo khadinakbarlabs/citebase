@@ -184,7 +184,7 @@
         plan.jobs.forEach(job => box.appendChild(jobCard(project, job, account, active, refresh)));
       } catch (error) { if (active()) fail(box, error); }
       finally { start.disabled = false; }
-    }, 'btn');
+    }, 'btn ghost'); // the page's one strong button is the message that waits for a yes
     return h('div', {}, h('div', {class:'actions'}, start), box);
   }
 

@@ -71,6 +71,10 @@ def walk(page, base, call, ops):
         fits_viewport(page)
         shot("3-home-after")
         page.goto(base + "/app/#/p/desk/answers")
+        # One row per question: opening it shows the answer of each AI tool.
+        question = page.locator(".ag-row").filter(has_text=re.compile("recommends you in 1 of"))
+        expect(question).to_have_count(1)
+        question.click()
         row = page.get_by_role("button", name=re.compile("recommends you: "))
         expect(row).to_contain_text("Recommended")
         shot("4-answers")
@@ -85,7 +89,28 @@ def walk(page, base, call, ops):
         expect(page.locator("main")).to_contain_text("1 page read")
         fits_viewport(page)
         shot("6-projects")
+    filtered(page, base, call)
     raise JourneyComplete
+
+
+def filtered(page, base, call):
+    """The filter row asks the real service, and the page shows what it answers (the slicer walk has sample data only)."""
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(base + "/app/#/p/desk/answers")
+    mine = page.locator(".c4-board tr.is-you")
+    expect(mine).to_contain_text("Mail Otter")
+    row = page.get_by_role("group", name="Filters", exact=True)
+    for tool, name in (("chatgpt", "ChatGPT"), ("perplexity", "Perplexity")):
+        row.get_by_role("button", name="All AI tools", exact=True).click()
+        row.locator(f'.chip-btn[data-engine="{tool}"]').click()
+        expect(row.get_by_role("status")).to_contain_text(f"AI tool: {name}.")
+        seen = call("get_history", {"project": "desk", "view": {"engines": [tool]}})
+        you = next(b for b in seen["rivals"]["brands"] if b["you"])
+        assert seen["view"]["matched"] and seen["rivals"]["answers"] == 1, seen["view"]
+        expect(mine.locator("td.n").first).to_have_text(str(you["answers"]))
+        expect(page.locator(".ag-row .ag-mark")).to_have_count(1)
+        cell = seen["questions"][0]["engines"][tool]
+        expect(page.locator(".ag-row .ag-mark")).to_contain_text("Recommended" if cell["recommended"] else "Named")
 
 
 if __name__ == "__main__":

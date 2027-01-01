@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.25
+- Work says who did it. A saved project, AI check, site check and test carries `by`: an AI assistant (with its name when it says one), the dashboard, or an automatic check. `get_history` and the project list return it.
+- A project that an AI assistant set up or changed carries `review` until its owner has looked. New operation `review_done` (stage `project_setup`) clears it, from the dashboard only. `what_next` says when a project waits for that look.
+- Results link to the dashboard: `dashboard_url` on a project and in `get_history`, so an assistant can send its person to the right page.
+- The website serves `/llms.txt` and `/openapi.json` for assistants that read a site before they use it.
+- Dashboard: setup opens with the verdict. Name, address, what the site sells, the site health score, one sentence and the three fixes that matter most; the five longer parts are closed rows below it.
+- Dashboard: the sign-in page offers a Connect row for each AI assistant. A project can be handed to an assistant with one copied message, and "Copy for AI" copies the page on screen as plain text.
+- Dashboard: a project an assistant set up says so on Home and in Project setup, with "Check it" and "Looks right". Activity says who started each check.
+- Dashboard: a page that loads shows its own shape in grey instead of a sentence, and a running AI check shows its steps. A check that runs while you look elsewhere stays in view in one small card.
+- Dashboard: one set of charts. Line charts can be read day by day with the pointer or the arrow keys, and Questions has a grid of question by AI tool.
+- Dashboard: on a phone, tables read as rows, Home starts with the AI score, and Google Search folds its lower parts.
+- Dashboard: a quieter look and one way of moving. Main buttons are ink, the Projects page lost its outer box and its number tiles, and every movement uses one of three speeds.
+
+## 0.5.24
+- `get_history` takes `view`: a first and last round, one topic, some AI tools. The tables are those of the last round in view, counted as always. Rounds are never blended into a new number. `since_first` says what moved from the first round in view to the last, and `matched` is false when the last round has no answers for the filter.
+- Dashboard: one filter row above AI answers, Questions and Competitors, with dates, topic and AI tool. The choice goes along between the pages and stands in the address, so a copied link opens the same view.
+- Dashboard: Latest answers shows one row per question with a mark for each AI tool. A row opens to the answer of each tool.
+- Dashboard: a change names its check when that is not the one just before.
+
 ## 0.5.23
 - `project_focus` says why. A next step comes with its proof from saved results: the question you lose, the rival that is named most, the page the AI tool quoted and the draft that is ready.
 - One list of work, one count. A job is in the list once, and `open_todos` of a project counts every saved to-do, also those made on the dashboard.

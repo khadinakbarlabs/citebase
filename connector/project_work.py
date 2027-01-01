@@ -9,6 +9,7 @@ import correct_shapes
 import storage
 import tools
 import work_auth
+import work_review
 
 Operation = Literal[
     "project_focus", "business_get", "business_save",
@@ -28,7 +29,7 @@ Operation = Literal[
     "outlook_replies_save",
     "check_job_get", "check_job_save", "check_job_clear",
     "project_rename", "project_delete", "names_preview",
-    "share_get", "share_stop", "project_export", "project_restore",
+    "share_get", "share_stop", "project_export", "project_restore", "review_done",
 ]
 MODULES = {
     "work_onboarding": {"onboarding_get", "onboarding_suggest", "onboarding_save", "questions_update"},
@@ -59,6 +60,7 @@ MODULES = {
     "work_sharing": {"share_get", "share_stop"},
     "work_export": {"project_export"},
     "work_restore": {"project_restore"},
+    "work_review": {"review_done"},
 }
 
 
@@ -104,5 +106,7 @@ async def execute(project, operation, data=None, *, read_only=False):
                     if not correct_shapes.is_fault(err) or not correct_shapes.sender_can_fix(operation, data, err):
                         raise
                     raise ValueError(correct_shapes.explain(operation, data, err)) from err
+                if operation in work_review.SETUP_CHANGES:  # an assistant changed what the project is about
+                    await work_review.mark(project)
             return {"project": project, "operation": operation, "result": result}
     raise ValueError("Unknown project work operation.")

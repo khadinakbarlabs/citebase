@@ -213,7 +213,8 @@ class StateTests(HealthCase):
                 self.assertIn("No more checks are planned", row["health"]["reason"])
 
     async def test_a_month_that_is_used_up_waits_for_the_next_one(self):
-        await self.turn_on(9, monthly_allowance=1)
+        # The last minute of the day: a check of this month is still to come on any day, also the month's last.
+        await self.turn_on(9, monthly_allowance=1, local_time="23:59")
         await ws.reserve(self.be, "acme", self.row["schedule_id"], self.planned(), 1, 1)
         await self.ran(self.planned(), "blocked", reason=ws.MONTH_USED)
         health = await self.health()
@@ -223,7 +224,8 @@ class StateTests(HealthCase):
     async def test_a_monthly_check_that_did_its_one_check_is_simply_on(self):
         """One set a month is what a blank limit means, so after each good check nothing is left, and nothing is wrong."""
         now = dt.datetime.now(UTC)
-        await self.turn_on(frequency="monthly", month_day=1, monthly_allowance=1)
+        # Midnight on the 1st: this month's one check is behind us at any hour, also early on the 1st itself.
+        await self.turn_on(frequency="monthly", month_day=1, monthly_allowance=1, local_time="00:00")
         await ws.reserve(self.be, "acme", self.row["schedule_id"], now, 1, 1)
         row = await self.shown()
         self.assertEqual((row["check_status"], row["health"]["state"], row["health"]["label"]), ("allowance_reached", "waiting", "On"))

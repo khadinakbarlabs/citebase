@@ -209,7 +209,7 @@
     }
     function askMail() {
       mail = null; draw();
-      mailState(project).then(state => { mail = state; if (panel.el.isConnected) draw(); });
+      mailState(project).then(state => { mail = state; if (panel.el.isConnected && panel.el.open !== false) draw(); });
     }
     if (p.draft && p.citationVerified) askMail(); else { draw(); mail = {}; }
     return panel;

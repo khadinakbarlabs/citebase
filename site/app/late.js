@@ -58,7 +58,7 @@
     function arrived() { if (still()) { CB.clear(host); draw(); } }
     function open() {
       CB.clear(host);
-      var view = CB.loadingView(host, 'Opening this page…');
+      var view = CB.loadingView(host, 'Opening this page…', CB.bones.at(location.hash).shape);
       return load(names).then(function () { view.stop(); arrived(); }, function (error) {
         view.stop();
         // The page asks for the part again by itself too. The card stays until it is there.

@@ -77,7 +77,7 @@
       var unassigned = states.filter(function (s) { return s.status === 'unassigned'; }).length;
       if (ready || unassigned) box.appendChild(h('div', { class: 'livebox' }, h('div', {}, h('b', { text: 'Recent AI checks to review' }),
         h('span', { text: ready + ' linked to a project and awaiting import · ' + unassigned + ' without a recorded project match' })),
-        h('a', { class: 'btn small', href: '#/activity', text: 'Review in Activity' })));
+        h('a', { class: 'btn small ghost', href: '#/activity', text: 'Review in Activity' })));
     } });
     return box;
   };
@@ -108,9 +108,11 @@
   P.activity = function (main, projects) {
     var lede = 'The checks Citebase ran in your Apify account.';
     main.appendChild(h('div', { class: 'head' }, h('div', {}, h('h1', { title: lede, 'aria-describedby': 'act-lede', text: 'Activity' }), h('p', { id: 'act-lede', hidden: true, text: lede }))));
-    var body = h('div', {});
+    // Projects an AI assistant set up that nobody has checked yet: said once, on top, with or without checks below.
+    var waiting = CB.assistant.waitingLine(projects), body = h('div', {});
+    if (waiting) main.appendChild(waiting);
     main.appendChild(body);
-    CB.retry.load(body, { what: 'your checks', shape: 'list', ask: function () { return P.citebaseRuns(200); }, draw: function (runs) {
+    CB.retry.load(body, { what: 'your checks', shape: 'activity-body', ask: function () { return P.citebaseRuns(200); }, draw: function (runs) {
       if (!runs.length) { body.appendChild(CB.journey.emptyState({ compact: true, icon: 'clock', title: 'No checks yet',
         actions: [{ label: 'Open a project', run: function () { location.hash = '#/'; } }] })); return; }
       var running = runs.filter(function (r) { return /RUNNING|READY/.test(r.status); }).length;
@@ -143,22 +145,28 @@
           var state = P.importState(r, projects);
           if (state.status === 'imported' || state.status === 'unrelated') return h('span', {});
           var c = h('input', { type: 'checkbox', 'aria-label': 'Select this run for import' });
+          c.checked = !!chosen[r.id]; // the list is drawn again when it is filtered: a tick stays a tick
           c.addEventListener('change', function () { chosen[r.id] = c.checked; refreshBtn(); });
           return c; } },
         { key: 'actorTitle', label: 'Check', render: function (r) {
           var s = P.importState(r, projects), note = s.status === 'imported' ? 'Imported · ' + s.projects.join(', ') : s.status === 'awaiting_import' ? 'Awaiting import · ' + s.projects[0]
             : s.status === 'unassigned' ? 'Unassigned: finished, but not saved to a project yet' : '';
-          return h('span', { class: 'act-what' }, r.actorTitle, note ? h('span', { class: 'act-imp', role: 'img', 'data-state': s.status, 'aria-label': note, title: note },
-            CB.icon(s.status === 'imported' ? 'check' : s.status === 'awaiting_import' ? 'clock' : 'plug', 'ic')) : null);
+          // Who started it, as far as the run's record says. Left out when the name of the check says it already.
+          var by = CB.assistant.starter(r, projects).label;
+          return [h('span', { class: 'act-what' }, r.actorTitle, note ? h('span', { class: 'act-imp', role: 'img', 'data-state': s.status, 'aria-label': note, title: note },
+            CB.icon(s.status === 'imported' ? 'check' : s.status === 'awaiting_import' ? 'clock' : 'plug', 'ic')) : null),
+            by && by !== r.actorTitle ? h('span', { class: 'as-by', text: by }) : null];
         } },
         { key: 'status', label: 'Status', render: function (r) { return P.badge(r.status); } },
         { key: 'startedAt', label: 'Started', render: function (r) { return P.ago(r.startedAt); } },
         { key: 'dur', label: 'Took', num: true, sortValue: function (r) { return r.finishedAt ? new Date(r.finishedAt) - new Date(r.startedAt) : null; }, render: function (r) { return [h('span', { class: 'act-took', text: r.finishedAt ? 'took ' : '' }), dur(r)]; } },
         { key: 'open', label: '', sortable: false, render: function (r) {
           return h('a', { class: 'ext', href: 'https://console.apify.com/view/runs/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open ' + r.actorTitle + ' in Apify', title: 'Open in Apify' }, CB.icon('arrow', 'ic')); } }],
-        runs, { sort: 'startedAt', dir: -1 });
+        runs, { sort: 'startedAt', dir: -1, empty: 'No checks were started this way.' });
       tbl.classList.add('act-table');
-      body.appendChild(card('Recent checks', 'Tick finished AI checks to import them into a project. A plug icon means not saved to a project yet.', tbl, importBtn));
+      var chips = CB.assistant.chips(function (group) { tbl.redraw(CB.assistant.startedBy(runs, projects, group)); });
+      body.appendChild(card('Recent checks', 'Tick finished AI checks to import them into a project. A plug icon means not saved to a project yet.',
+        h('div', { class: 'as-activity' }, chips, tbl), importBtn));
     } });
   };
 

@@ -171,7 +171,7 @@ def main():
                 page.on("request", track_project_call)
                 expect(page.get_by_role("heading", name="Add your first website")).to_be_visible()
                 form = first_website(page, "first-relay.example")
-                form.get_by_role("button", name="Save project").click()
+                form.get_by_role("button", name="Save only").click()
                 expect(page).to_have_url(base + "/app/#/p/first-relay-example/home")
                 page.get_by_role("link", name="Projects", exact=True).first.click()
                 expect(page.get_by_role("region", name="Project directory").get_by_role(

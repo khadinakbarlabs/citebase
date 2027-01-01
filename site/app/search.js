@@ -92,11 +92,8 @@
     if (rest.length) c.append(h('details', { class: 'sr-rest' }, h('summary', { text: 'No change, good to know (' + rest.length + ')' }), says(rest)));
     return c;
   }
-  function meterBar(part) {
-    var fill = h('i', {});
-    fill.style.setProperty('--w', String(Math.max(0, Math.min(1, part || 0))));
-    return h('span', { class: 'sr-bar', 'aria-hidden': 'true' }, fill);
-  }
+  // Both bars of this page are the plain bar of the chart set (charts.js): the sheet reads the share from --w.
+  function meterBar(part) { return CB.bar({ cls: 'sr-bar', fillTag: 'i', share: part, as: '--w' }); }
   function days(model) { return model.daily.length || 28; }
   function positionCard(model) {
     var now = D.bands(model.rows), before = model.previous && model.previous.rows.length ? D.bands(model.previous.rows) : null;
@@ -132,7 +129,7 @@
       '. So the searches here add up to ' + num(gap.listed) + ' clicks.' });
   }
   // A thin bar under a number, sized against the biggest value in the list. Hidden from screen readers: the number is the text.
-  function miniBar(part) { var fill = h('i', {}); fill.style.setProperty('--w', String(Math.max(0, Math.min(1, part || 0)))); return h('span', { class: 'sr-mini', 'aria-hidden': 'true' }, fill); }
+  function miniBar(part) { return CB.bar({ cls: 'sr-mini', fillTag: 'i', share: part, as: '--w' }); }
   function moreButton(left, onclick) { return h('button', { type: 'button', class: 'btn ghost small sr-more', 'aria-label': 'Show ' + left + ' more', text: 'More', onclick: onclick }); }
   function signed(d) {
     if (!isNum(d) || !Math.round(d)) return h('span', { class: 'sr-delta flat', text: '0' });
@@ -235,9 +232,11 @@
     }
     function draw() {
       var list = matches();
+      pick.value = state.sort;
       put(slot, h('small', { class: 'sr-count', text: Math.min(state.shown, list.length) + ' of ' + num(list.length ? list.length : model.rows.length) }),
-        list.length ? h('div', { class: 'scroll' }, h('table', { class: 'gr-table sr-table' }, h('thead', {}, h('tr', {}, cols.map(header))),
-          h('tbody', {}, list.slice(0, state.shown).map(line)))) : h('p', { class: 'note', text: 'No searches match.' }),
+        // On a phone each search is a row with its clicks beside it (charts.js, phoneRows): the same cells, drawn another way.
+        list.length ? h('div', { class: 'scroll' }, CB.phoneRows(h('table', { class: 'gr-table sr-table' }, h('thead', {}, h('tr', {}, cols.map(header))),
+          h('tbody', {}, list.slice(0, state.shown).map(line))))) : h('p', { class: 'note', text: 'No searches match.' }),
         state.shown < list.length ? moreButton(Math.min(QUERY_ROWS, list.length - state.shown), function () { state.shown += QUERY_ROWS; draw(); }) : null);
     }
     var find = h('input', { type: 'search', 'aria-label': 'Filter Google searches', placeholder: 'Find a search' });
@@ -248,7 +247,12 @@
     } });
     var filters = seg(FILTERS.filter(function (f) { return model.terms.length || (f[0] !== 'brand' && f[0] !== 'other'); }), 'all',
       function (f) { state.filter = f; state.shown = QUERY_ROWS; draw(); }, 'Show searches');
-    c.append(h('div', { class: 'sr-tools' }, find, filters, csv), slot);
+    // The column heads are not drawn on a phone, so the order is chosen in a box there.
+    var pick = h('select', { 'aria-label': 'Sort by' }, cols.map(function (col) { return h('option', { value: col[0], text: col[1], selected: col[0] === state.sort }); }));
+    pick.addEventListener('change', function () {
+      state.sort = pick.value; state.dir = pick.value === 'term' || pick.value === 'position' ? 1 : -1; draw();
+    });
+    c.append(h('div', { class: 'sr-tools' }, find, filters, csv, h('label', { class: 't-sort' }, h('span', { text: 'Sort by' }), pick)), slot);
     draw();
     return c;
   }
@@ -293,10 +297,22 @@
     var says = h('div', {});
     function say(days) { says.replaceChildren.apply(says, [insightList(model, days)].filter(Boolean)); }
     say();
-    [says, overviewCard(model, say), long.historyCard ? long.historyCard(report) : null,
+    // On a phone the four numbers and the chart come first, and each part below them is a closed row (parts.js,
+    // phoneFold; page-rows.css): the page is short there, and every part is still one tap away. The list of searches
+    // is what a person came for, so it is never folded: it stands open under the rows, where it always stood.
+    var more = [long.historyCard ? long.historyCard(report) : null,
       model.rows.length ? h('div', { class: 'grid2 even' }, positionCard(model), brandCard(model)) : null,
-      long.hiddenCard ? long.hiddenCard(report) : null, pagesCard(model), placesCard(model), winsCard(model), model.rows.length ? queriesCard(model, slug) : null, connection(slug)]
+      long.hiddenCard ? long.hiddenCard(report) : null, pagesCard(model), placesCard(model), winsCard(model)].map(folded).filter(Boolean);
+    var searches = model.rows.length ? queriesCard(model, slug) : null;
+    [says, overviewCard(model, say), more.length ? h('div', { class: 'p-pfolds' }, more) : null, searches, connection(slug)]
       .forEach(function (node) { if (node) body.append(node); });
+  }
+  // Two cards side by side fold one by one.
+  function folded(node) {
+    if (!node) return null;
+    if (!node.classList.contains('grid2')) return CB.parts.phoneFold(node);
+    put.apply(null, [node].concat(Array.prototype.slice.call(node.children).map(function (c) { return CB.parts.phoneFold(c); })));
+    return node;
   }
   // Not connected: one main card with the single Connect button over a soft chart labelled "Sample",
   // then the other connections as quiet rows. The sample chart is a fixed shape, not anyone's numbers.
@@ -324,7 +340,7 @@
       if (CB.toast) CB.toast(CB.demo ? 'This is the sample. Sign in with Apify to connect your own Search Console.' : 'Search Console is not available here yet.');
     } }, CB.logo && CB.logo('gsc', 16, 'g-logo sm'), h('span', { text: 'Connect Search Console' }));
     var chart = CB.lineChart({ labels: SAMPLE_SHAPE.map(function () { return ''; }), height: 230, width: 820, max: 50,
-      aria: 'Sample chart', series: [{ name: 'Sample', cls: 'cb', vals: SAMPLE_SHAPE }], fmt: function () { return ''; } });
+      aria: 'Sample chart', still: true, series: [{ name: 'Sample', cls: 'cb', vals: SAMPLE_SHAPE }], fmt: function () { return ''; } });
     if (imported) title.removeAttribute('title');
     hero.append(h('div', { class: 'c4-sample', 'aria-hidden': 'true' }, chart), h('span', { class: 'c4-pill sample c4-sample-tag', text: 'Sample' }),
       h('div', { class: 'c4-empty-over' }, (CB.logoTile && CB.logoTile('gsc', 'xl')) || null, title, action));

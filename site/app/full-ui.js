@@ -1,5 +1,5 @@
 /* Full view screens (wave C5), for people who run many projects: the projects table, the cross-project inbox,
-   "compare with a rival" and the Simple / Full switch. Numbers come from CB.fullData (full-data.js).
+   "compare with a rival" and the row spacing of the Inbox. Numbers come from CB.fullData (full-data.js).
    Every button here only links to, or opens, a screen that already exists: nothing is approved, sent or published
    from this file. Uses window.CB and window.CitebasePrefs. Text is always set with textContent. */
 (function () {
@@ -101,19 +101,6 @@
     warming = CB.history().then(function (r) { return readWaiting(r.projects || []); }).then(function () { warming = null; }, function () { warming = null; });
   }
 
-  /* ---------- the Simple / Full switch ---------- */
-  function viewSwitch() {
-    var now = prefs().view;
-    var group = h('div', { class: 'seg fv-switch', role: 'group', 'aria-label': 'Dashboard view' });
-    [['simple', 'Simple view'], ['full', 'Full view']].forEach(function (o) {
-      group.appendChild(h('button', { type: 'button', 'data-view': o[0], 'aria-pressed': String(now === o[0]), text: o[1], onclick: function () {
-        if (prefs().view === o[0]) return;
-        setPrefs({ view: o[0], viewAsked: true });
-        CB.fullUI.changed();
-      } }));
-    });
-    return group;
-  }
   // Shown once on the Projects page, only on the Simple view, when the account has 3 or more projects.
   function suggestion(count) {
     if (!FD.suggest(count, prefs())) return null;
@@ -121,8 +108,8 @@
       h('div', {}, h('h2', { text: 'You have ' + count + ' projects' }),
         h('p', { class: 'muted', text: 'The Full view puts them in one sortable table and gathers everything that needs your yes into one inbox. You can switch back any time.' })),
       h('div', { class: 'fv-suggest-go' },
-        h('button', { type: 'button', class: 'btn small', text: 'Try the Full view', onclick: function () { setPrefs({ view: 'full', viewAsked: true }); CB.fullUI.changed(); } }),
-        h('button', { type: 'button', class: 'btn small ghost', text: 'No thanks', onclick: function () { setPrefs({ viewAsked: true }); box.remove(); } })));
+        h('button', { type: 'button', class: 'btn small ghost', text: 'Try the Full view', onclick: function () { setPrefs({ view: 'full', viewAsked: true }); CB.fullUI.changed(); } }),
+        h('button', { type: 'button', class: 'btn small link', text: 'No thanks', onclick: function () { setPrefs({ viewAsked: true }); box.remove(); } })));
     return box;
   }
   function densitySwitch() {
@@ -143,7 +130,7 @@
 
   function directory(list, ctx) {
     if (view.session !== CB.sessionId()) view = { session: CB.sessionId(), sort: 'name', dir: 1, q: '', filter: 'all' };
-    var body = h('tbody', {}), tiles = h('div', { class: 'fv-tiles' }), status = h('p', { class: 'fv-status muted', role: 'status', 'aria-live': 'polite' });
+    var body = h('tbody', {}), words = h('p', { class: 'fv-words' }), status = h('p', { class: 'fv-status muted', role: 'status', 'aria-live': 'polite' });
     var busy = true, trouble = h('div', { class: 'read-failed fv-trouble', role: 'alert', hidden: true });
     var pills = h('div', { class: 'fv-pills', role: 'group', 'aria-label': 'Filter projects' });
     var count = h('span', { class: 'fv-count muted', role: 'status' });
@@ -206,10 +193,7 @@
         pills.appendChild(h('button', { type: 'button', class: 'fv-pill', 'data-filter': f[0], 'aria-pressed': String(view.filter === f[0]), onclick: function () { view.filter = f[0]; draw(); } },
           f[1], h('span', { class: 'n', text: String(f[2]) })));
       });
-      CB.clear(tiles).append(
-        tile('Projects', String(sum.projects), sum.loaded + unread < sum.projects ? 'Reading details…' : failed ? (sum.projects - failed) + ' of ' + sum.projects + ' read' : 'All read'),
-        tile('Waiting for your yes', sum.queuesKnown ? some(sum.things, sum.queuesKnown < sum.projects) : '–', sum.queuesKnown ? 'in ' + sum.needing + (sum.needing === 1 ? ' project' : ' projects') : waitingLost ? 'Could not read' : 'Reading…'),
-        tile('Dropping since last check', sum.loaded ? some(sum.dropping, unread) : '–', sum.loaded ? 'Clear drop in the AI score' : unread === sum.projects ? 'Could not read' : 'Reading…'));
+      words.textContent = FD.line(sum, unread).join(' · ');
       count.textContent = rows.length === all.length ? '' : rows.length + ' of ' + all.length + ' shown';
       status.textContent = sum.loaded + unread < list.length ? 'Reading details for ' + (sum.loaded + unread) + ' of ' + list.length + ' projects…' : '';
       CB.clear(trouble);
@@ -218,7 +202,6 @@
       if (parts.length && !busy) { trouble.append(h('p', { text: parts.join(' ') }), CB.retry.button(again)); CB.retry.watch(trouble, again); }
       trouble.hidden = !parts.length || busy;
     }
-    function some(n, partly) { return partly ? 'At least ' + n : String(n); }
     function isLost(p) { var hit = cache.rows[p.project]; return !!hit && !hit.ok; }
     function lost() { return list.filter(isLost); }
     function waitingParts() { return list.some(function (p) { return entry(p).failed; }); }
@@ -230,15 +213,13 @@
       });
     }
     function update() { if (node.isConnected) draw(); }
-    function tile(k, v, note) {
-      return h('div', { class: 'fv-tile' }, h('span', { class: 'fv-tile-k', text: k }), h('b', { class: 'fv-tile-v', text: v }), h('span', { class: 'fv-tile-n muted', text: note }));
-    }
     search.addEventListener('input', function () { view.q = search.value; draw(); });
     sortSel.addEventListener('change', function () { view.sort = sortSel.value; view.dir = view.sort === 'name' || view.sort === 'place' ? 1 : -1; draw(); });
     draw();
-    var node = h('section', { class: 'fv-directory', 'aria-label': 'Project directory' }, tiles,
-      h('div', { class: 'card fv-card' },
-        h('div', { class: 'fv-tools' }, pills, h('label', { class: 'fv-search' }, CB.icon('search'), search), sortSel, densitySwitch(), count),
+    // No box around the list and one control for how it is shown. Row spacing is chosen in Customize.
+    var node = h('section', { class: 'fv-directory', 'aria-label': 'Project directory' }, words,
+      h('div', { class: 'fv-card' },
+        h('div', { class: 'fv-tools' }, pills, h('label', { class: 'fv-search' }, CB.icon('search'), search), sortSel, count, CB.projectsPage.viewControl()),
         status, trouble, table, none));
     Promise.all([read(list, update), readWaiting(list).then(function () { update(); if (cache.waiting && cache.waiting.more) cache.waiting.more.then(update); }, update)])
       .then(function () { busy = false; update(); });
@@ -345,6 +326,6 @@
     return h('div', { class: 'fv-compare' }, P.field('Compare with', select), out);
   }
 
-  CB.fullUI = { isFull: isFull, viewSwitch: viewSwitch, suggestion: suggestion, directory: directory, inboxPage: inboxPage, compare: compare, warm: warm,
+  CB.fullUI = { isFull: isFull, suggestion: suggestion, directory: directory, inboxPage: inboxPage, compare: compare, warm: warm,
     changed: function () {}, densitySwitch: densitySwitch };
 })();

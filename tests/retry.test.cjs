@@ -19,7 +19,7 @@ function page() {
   const main = h('main'), timers = new Set(), listeners = {}, typing = new Set();
   const clock = {now: 1000};
   const document = {hidden: false, body: main, addEventListener: (type, run) => { listeners[type] = run; }};
-  const CB = {h, clear, ...words, bones: () => h('div', {class: 'bones'}), usage: {refusal: () => null, openLink: () => h('a')},
+  const CB = {h, clear, ...words, partWait: (text, shape) => h('span', {class: 'part-wait'}, h('span', {class: 'sr-only', text}), h('span', {class: 'bones is-' + shape})), usage: {refusal: () => null, openLink: () => h('a')},
     redraw: {typedIn: el => all(el).some(n => typing.has(n))}};
   runInNewContext(source, {window: {CB, addEventListener: (type, run) => { listeners[type] = run; }}, document, Promise, WeakMap, Map, Array, Error,
     Date: class extends Date { static now() { return clock.now; } },
@@ -169,9 +169,21 @@ test('a page is not drawn again while a window is open on it; it is once the win
   open = false; await p.pass(60_000); assert.equal(asked, 1);
 });
 
-test('a quiet part shows nothing while it loads and a sentence when it fails', async () => {
+test('a quiet part shows one slim line of blocks while it loads, no word about being slow, and a sentence when it fails', async () => {
+  const slow = page(), waiting = part(slow, {quiet: true, ask: () => new Promise(() => {})});
+  assert.equal(waiting.host.textContent, 'Loading your to-dos', 'the sentence, for a screen reader');
+  assert.equal(all(waiting.host).filter(n => n.attrs.class === 'bones is-line').length, 1);
+  await slow.pass(31_000); assert.equal(waiting.host.textContent, 'Loading your to-dos');
   const p = page(), {host} = part(p, {quiet: true, ask: async () => failed()});
-  assert.equal(host.textContent, ''); await settle(); assert.match(host.textContent, /^Could not load your to-dos/);
+  await settle(); assert.match(host.textContent, /^Could not load your to-dos/);
+});
+
+test('a part that loads shows blocks in its own shape and no turning wheel', async () => {
+  const p = page(), {host} = part(p, {shape: 'list', ask: () => new Promise(() => {})});
+  assert.equal(all(host).filter(n => n.attrs.class === 'bones is-list').length, 1);
+  assert.equal(all(host).filter(n => n.attrs.class === 'spin').length, 0);
+  assert.equal(all(host).find(n => n.attrs.role === 'status').textContent, 'Loading your to-dos');
+  assert.equal(host.attrs['aria-busy'], 'true');
 });
 
 test('trouble that comes back a moment later on the same spot goes on with the same clock; another page begins a new one', async () => {

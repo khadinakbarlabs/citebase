@@ -74,19 +74,34 @@
     setTimeout(function () { btn.classList.remove('is-done'); if (btn.isConnected) btn.textContent = was; }, 1600);
   };
 
-  /* ---------- page loading: shaped like the page that is coming ---------- */
-  // 'part': one card inside a page. 'page': the inside of a project page, below its menu and tabs.
-  var bones = CB.bones = function (shape) {
-    if (shape === 'part') return h('div', { class: 'bones part', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
-    if (shape === 'page') return h('div', { class: 'bones inner', 'aria-hidden': 'true' },
-      h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i')), h('i', { class: 'bone-panel' }), h('div', { class: 'bone-rows' }, h('i'), h('i')));
-    var stats = h('div', { class: 'bone-stats' }, h('i'), h('i'), h('i'), h('i'));
-    var rows = h('div', { class: 'bone-rows' }, h('i'), h('i'), h('i'), h('i'));
-    if (shape === 'project') return h('div', { class: 'bones project', 'aria-hidden': 'true' },
-      h('i', { class: 'bone-title' }), h('div', { class: 'bone-split' }, h('i', { class: 'bone-nav' }),
-        h('div', {}, stats, h('i', { class: 'bone-panel' }))));
-    return h('div', { class: 'bones', 'aria-hidden': 'true' }, h('i', { class: 'bone-title' }), stats, rows);
+  /* ---------- when loading.js is not here ---------- */
+  // loading.js draws every wait. Should it be late or missing, a wait is its plain sentence and nothing breaks.
+  // Each part stands in only where the real one is missing, and loading.js takes its place when it comes.
+  function plainSteps(o) {
+    var line = h('p', { class: 'job-title', role: 'status', tabindex: '-1' });
+    var stop = o.onCancel ? h('button', { type: 'button', class: 'btn ghost', text: o.cancel || 'Cancel', onclick: o.onCancel }) : null;
+    function set(next) {
+      var step = (next.steps || []).filter(function (one) { return one.state === 'now' || one.state === 'fail'; })[0];
+      if (next.title != null) o = Object.assign({}, o, { title: next.title });
+      if (next.title != null || step) line.textContent = [o.title, step && step.label].filter(Boolean).join(': ');
+    }
+    set(o);
+    return { el: h('div', { class: 'job' }, line, o.more || null, stop), title: line, set: set };
+  }
+  plainSteps.clock = function (ms) { return Math.floor(ms / 1000) + ' s'; };
+  function noBlocks() { return null; }
+  noBlocks.at = function () { return { shape: 'page', framed: false }; };
+  noBlocks.section = function () { return 'page'; };
+  var STAND_INS = {
+    bones: noBlocks,
+    partWait: function (text) { return h('span', { class: 'part-wait', role: 'status', text: text }); },
+    waitLine: function (el, text) { el.textContent = text; },
+    jobSteps: plainSteps,
+    checkFollow: { look: function () { return Promise.resolve(); }, stop: function () {} }
   };
+  Object.keys(STAND_INS).forEach(function (name) { if (!CB[name]) CB[name] = STAND_INS[name]; });
+
+  /* ---------- page loading: grey blocks in the shape of the page that is coming (CB.bones, loading.js) ---------- */
   // "Apify is still opening your account. Trying again.": a line a screen can hold. It shows itself while requests wait
   // for that (CB.accountWait in core.js).
   function showWait(el, on) { el.classList.toggle('is-on', on); el.textContent = on ? CB.accountWait.text : ''; }
@@ -97,11 +112,13 @@
   };
   var SLOW_MS = 6000, VERY_SLOW_MS = 16000, STUCK_MS = 30000;
   // again: asks once more, for the button that shows when no answer came for a long time. The first one may still come.
+  // text: the sentence a screen reader says; the blocks say it to the eye. shape: the name of a shape, or
+  // { shape, framed } for a project page that loads together with the name and tabs of its project.
   CB.loadingView = function (host, text, shape, again) {
-    var note = h('span', { class: 'load-note' });
+    var look = shape && shape.shape ? shape : { shape: shape };
+    var note = h('span', { class: 'load-note' }), blocks = CB.bones(look.shape, look.framed);   // no blocks: the sentence shows
     var box = h('div', { class: 'loading2', role: 'status', 'aria-live': 'polite' },
-      h('p', { class: 'load-line' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: text }), note), CB.waitNote(),
-      bones(shape));
+      h('p', { class: 'load-line' }, h('span', { class: blocks ? 'sr-only' : null, text: text }), note), CB.waitNote(), blocks);
     host.appendChild(box);
     var t1 = setTimeout(function () {
       if (box.isConnected) note.textContent = 'Still working. Citebase is starting in your Apify account.';
@@ -286,33 +303,6 @@
     front.appendChild(opening);
     opening.hidden = !on || !!front.querySelector('.wait-note');
   });
-  /* ---------- overview numbers count up once when they first appear ---------- */
-  var COUNT_MS = 700;
-  var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function countUp(el) {
-    el.dataset.counted = '1';
-    var node = el.firstChild;
-    if (still || !node || node.nodeType !== 3) return;
-    var m = /^(\d{1,4})(%?)$/.exec(node.nodeValue.trim());
-    if (!m) return;
-    var end = Number(m[1]), suffix = m[2], t0 = performance.now();
-    if (end < 2) return;
-    (function tick(now) {
-      var p = Math.min(1, (now - t0) / COUNT_MS), eased = 1 - Math.pow(1 - p, 3);
-      node.nodeValue = Math.round(end * eased) + suffix;
-      if (p < 1 && node.isConnected) requestAnimationFrame(tick); else node.nodeValue = end + suffix;
-    })(t0);
-  }
-  // Only on arrival at a project, not when a metric is re-selected on the same page.
-  var mainEl = document.getElementById('main'), countedFor = '';
-  if (mainEl) new MutationObserver(function () {
-    var fresh = mainEl.querySelectorAll('.metric-value:not([data-counted])');
-    if (!fresh.length) return;
-    var key = location.hash.split('/').slice(0, 3).join('/');
-    var animate = key !== countedFor; countedFor = key;
-    fresh.forEach(function (el) { if (animate) countUp(el); else el.dataset.counted = '1'; });
-  }).observe(mainEl, { childList: true, subtree: true });
-
   /* ---------- summary bar: counts as one coloured strip with one-tap filter chips ----------
      parts: [{ key, label, count, tone }]; tone is a CSS colour variable name such as 'good'. */
   CB.summaryBar = function (parts, active, onPick, label) {

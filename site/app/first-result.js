@@ -1,13 +1,13 @@
 /* First result: a one-time panel at the top of Home after a project's first AI check is saved. It shows the
-   project's own number, its place next to rivals when the check named any, and one button. Light confetti,
-   never with reduced motion. "Seen" is kept with the other display choices (CitebasePrefs in appearance.js).
+   project's own number, its place next to rivals when the check named any, and one button. The ring draws in
+   once (motion.css), never with reduced motion. "Seen" is kept with the other display choices (CitebasePrefs in appearance.js).
    The practice setup in the sample dashboard ends with the same panel, filled with sample numbers and
    labelled as practice. Numbers come from CB.homeData; nothing here is invented.
    due() and model() have no DOM, so Node tests can run them. Load after home-data.js. */
 (function () {
   'use strict';
   var CB = window.CB = window.CB || {};
-  var CONFETTI = 18, ROWS = 4;
+  var ROWS = 4;
 
   function list(v) { return Array.isArray(v) ? v : []; }
   function ordinal(n) {
@@ -55,26 +55,12 @@
   }
 
   /* ---------- the panel (browser only) ---------- */
-  function calm() {
-    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return true; }
-  }
-  function confetti() {
-    var h = CB.h, box = h('div', { class: 'fr-confetti', 'aria-hidden': 'true' });
-    if (calm()) return box;
-    for (var i = 0; i < CONFETTI; i++) {
-      var piece = h('i', { class: 'fr-c' + (i % 5) });
-      piece.style.setProperty('--fr-x', ((i * 137) % 100) + '%');
-      piece.style.setProperty('--fr-delay', ((i % 9) * 90) + 'ms');
-      piece.style.setProperty('--fr-turn', (i * 40) + 'deg');
-      box.appendChild(piece);
-    }
-    return box;
-  }
   function ring(value) {
     var h = CB.h, s = CB.s, r = 52, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, value));
+    var arc = s('circle', { class: 'fr-ring-value', cx: 60, cy: 60, r: r, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 60 60)' });
+    arc.style.setProperty('--ring-len', String(c * v / 100)); // the length the ring draws in from (motion.css); set through the CSSOM
     return h('div', { class: 'fr-ring', role: 'img', 'aria-label': 'AI tools recommend you in ' + value + '% of their answers to buying questions' },
-      s('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, s('circle', { class: 'fr-ring-track', cx: 60, cy: 60, r: r }),
-        s('circle', { class: 'fr-ring-value', cx: 60, cy: 60, r: r, 'stroke-dasharray': (c * v / 100) + ' ' + c, transform: 'rotate(-90 60 60)' })),
+      s('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, s('circle', { class: 'fr-ring-track', cx: 60, cy: 60, r: r }), arc),
       h('span', { class: 'fr-ring-text' }, h('strong', { text: value + '%' }), h('small', { text: 'recommended' })));
   }
   function rank(m, name) {
@@ -96,7 +82,7 @@
     function done() { el.remove(); if (opts.onDone) opts.onDone(); }
     var go = h('button', { type: 'button', class: 'btn big ghost fr-go', onclick: done }, h('span', { text: 'Go to my dashboard' }), CB.icon('arrow'));
     var close = h('button', { type: 'button', class: 'fr-x', 'aria-label': 'Dismiss your first result', onclick: done }, CB.icon('x'));
-    var el = h('section', { class: 'fr' + (opts.practice ? ' is-practice' : ''), 'aria-labelledby': 'fr-title' }, m.value > 0 ? confetti() : null,
+    var el = h('section', { class: 'fr' + (opts.practice ? ' is-practice' : ''), 'aria-labelledby': 'fr-title' },
       opts.actions ? null : close,
       h('div', { class: 'fr-in' },
         h('p', { class: 'fr-eyebrow' }, h('span', { text: 'Your first result' }),
