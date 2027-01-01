@@ -227,9 +227,10 @@ def soft(rule, instead):
 
 
 def by(value):
-    """Who did it, as who.py keeps it. Anything else is no note at all."""
-    need(who.shown(value) is not None)
-    return who.shown(value)
+    """Who did it, as who.py keeps it and as the loader of the file may say it. Anything else is no note at all."""
+    said = who.from_a_file(value)
+    need(said is not None)
+    return said
 
 
 def some(rule):
@@ -315,7 +316,7 @@ def site_check(value, match, into):
     clean = checked(history.clean_audit)(value)
     if "passed" not in value:  # an older check did not keep that list, and the comparison says so
         clean.pop("passed")
-    done_by = who.shown(value.get("by"))
+    done_by = who.from_a_file(value.get("by"))
     return {"date": match[1], **clean, **({"by": done_by} if done_by else {})}
 
 
@@ -333,7 +334,8 @@ SIGNALS = {  # the parts the pages read without asking first
 
 
 def measured(value, match, into):
-    return {**SIGNALS[match[1]](value), "date": match[2]}
+    clean, done_by = SIGNALS[match[1]](value), who.from_a_file(value.get("by"))
+    return {**{name: part for name, part in clean.items() if name != "by"}, "date": match[2], **({"by": done_by} if done_by else {})}
 
 
 SERVICE = shape({"website": text(1000)}, {"rows": many(facts)}, plain)

@@ -398,7 +398,8 @@ class BackupTests(unittest.TestCase):
         meta = {"project": "acme", "brand": {"name": "Acme"}, "snapshots": {"baseline": "2026-12-01"},
                 "by": {**CLAUDE, "asked": "private"}, "snapshot_by": {"baseline": DASHBOARD, "other": "x"},
                 "review": {"by": CLAUDE, "at": "2026-12-30", "more": 1}}
-        back = backup_records.main_record(meta)
+        with who.acting(who.dashboard()):  # the person's own load: see FileMarksTests for an assistant's
+            back = backup_records.main_record(meta)
         self.assertEqual(back["by"], CLAUDE)
         self.assertEqual(back["snapshot_by"], {"baseline": DASHBOARD})
         self.assertEqual(back["review"], {"by": CLAUDE, "at": "2026-12-30"})
@@ -407,7 +408,8 @@ class BackupTests(unittest.TestCase):
         self.assertNotIn("review", plain)
 
     def test_a_site_check_and_a_logged_change_keep_who_did_them(self):
-        check = backup_records.site_check({**AUDIT, "by": DASHBOARD}, (None, "2026-12-30"), None)
+        with who.acting(who.dashboard()):
+            check = backup_records.site_check({**AUDIT, "by": DASHBOARD}, (None, "2026-12-30"), None)
         self.assertEqual(check["by"], DASHBOARD)
         self.assertNotIn("by", backup_records.site_check(dict(AUDIT), (None, "2026-12-30"), None))
         self.assertEqual(backup_records.CHANGE({"action": "x", "date": "2026-12-30", "by": CLAUDE})["by"], CLAUDE)
@@ -420,7 +422,10 @@ class BackupTests(unittest.TestCase):
 class EntryTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_run_is_an_assistant_or_an_automatic_check(self):
         import main
-        self.assertEqual(main.acting_as("scheduled_check", {}), {"kind": "schedule"})
+        with mock.patch.dict("os.environ", {"APIFY_META_ORIGIN": "SCHEDULER"}):
+            self.assertEqual(main.acting_as("scheduled_check", {}), {"kind": "schedule"})
+        with mock.patch.dict("os.environ", {"APIFY_META_ORIGIN": "API"}):
+            self.assertEqual(main.acting_as("scheduled_check", {"client": "Claude"}), CLAUDE, "the tool's name is not enough")
         self.assertEqual(main.acting_as("save_results", {"client": "Claude"}), CLAUDE)
         self.assertEqual(main.acting_as("save_results", {}), UNKNOWN)
         self.assertEqual(main.acting_as("save_results", {"client": {"name": "x"}}), UNKNOWN)
@@ -488,6 +493,104 @@ class EntryTests(unittest.IsolatedAsyncioTestCase):
         for sent, name in (("claude-ai/1.0", "claude-ai"), ("Cursor/1.2 (darwin)", "Cursor"), ("node", "node"),
                            ("  ChatGPT-User 2  ", "ChatGPT-User"), ("", None), (None, None), ("/1.0", None)):
             self.assertEqual(who.product(sent), name, sent)
+
+
+class RunOriginTests(Saved):
+    """Any run can name the tool scheduled_check. Only Apify's own schedule makes it an automatic check."""
+
+    async def run_once(self, sent, origin):
+        import main
+        actor = mock.MagicMock()
+        actor.get_input = AsyncMock(return_value=sent)
+        for name in ("set_status_message", "push_data", "set_value", "fail"):
+            setattr(actor, name, AsyncMock())
+        with mock.patch.object(main, "Actor", actor), \
+                mock.patch.dict("os.environ", {"APIFY_IS_AT_HOME": "", "APIFY_META_ORIGIN": origin}):
+            await main.run_once()
+        return (await self.meta("new-name"), await self.backend.get(storage.key("new-name", "audit", history.today())))
+
+    async def test_a_run_that_only_names_the_automatic_check_is_saved_as_an_assistants_work(self):
+        # Arrange: a run started over the API, for a project nobody made and no schedule anybody confirmed
+        sent = {"tool": "scheduled_check", "arguments": {"project": "new-name", "url": "https://acme.example"},
+                "client": "Claude"}
+
+        # Act
+        meta, check = await self.run_once(sent, "API")
+
+        # Assert
+        self.assertEqual((meta["by"], check["by"]), (CLAUDE, CLAUDE))
+        self.assertEqual(meta["review"], {"by": CLAUDE, "at": history.today()}, "a person is asked to check it")
+
+    async def test_a_check_that_apifys_schedule_started_is_still_an_automatic_check(self):
+        # Arrange: the input a person pastes into Apify Console from schedule_checks
+        sent = {"tool": "scheduled_check", "arguments": {"project": "new-name", "url": "https://acme.example"}}
+
+        # Act
+        meta, check = await self.run_once(sent, "SCHEDULER")
+
+        # Assert
+        self.assertEqual((meta["by"], check["by"]), ({"kind": "schedule"}, {"kind": "schedule"}))
+        self.assertNotIn("review", meta)
+
+
+CURSOR = {"kind": "assistant", "name": "Cursor"}
+AUTOMATIC = {"kind": "schedule"}
+
+
+class FileMarksTests(Saved):
+    """A backup file says who did what. Only the dashboard's own load can say the dashboard or an automatic check did it."""
+    ABOUT = {"project": "acme", "brand": {"name": "Acme", "domain": "acme.example"}, "created": "2026-12-01",
+             "snapshots": {"baseline": "2026-12-01"}, "by": DASHBOARD, "snapshot_by": {"baseline": DASHBOARD}}
+    RECORDS = {
+        "panel": PANEL,
+        "runs.baseline": [{"snapshot": "baseline", "prompt_id": q["prompt_id"], "platform": "chatgpt", "repeat": 1,
+                           "date": "2026-12-01", "mentioned": 0, "recommended": 0, "cited": 0} for q in PANEL],
+        "audit.2026-12-10": {**AUDIT, "by": DASHBOARD}, "audit.2026-12-11": {**AUDIT, "by": AUTOMATIC},
+        "audit.2026-12-12": {**AUDIT, "by": CURSOR},
+        "experiments": [{"action": "Added a pricing page", "date": "2026-12-05", "by": DASHBOARD},
+                        {"action": "Rewrote the home page", "date": "2026-12-06", "by": AUTOMATIC},
+                        {"action": "Added answers to common questions", "date": "2026-12-07", "by": CURSOR}],
+        "signal.ranks.2026-12-09": {"rows": [], "keywords": 0, "top_3": 0, "top_10": 0, "not_found": 0, "by": DASHBOARD}}
+
+    async def load(self, by):
+        with who.acting(by):
+            for step in ({"step": "begin", "parts": 1, "name": "Acme", "about": self.ABOUT},
+                         {"step": "part", "number": 1, "records": self.RECORDS}, {"step": "finish"}):
+                done = (await project_work.execute("acme", "project_restore", {**step, "id": "a" * 32}))["result"]
+        return done
+
+    async def marks(self):
+        shown = await runner.run_tool("get_history", {"project": "acme"})
+        ranks = await self.backend.get(storage.key("acme", "signal", "ranks", "2026-12-09"))
+        return {"checks": [s["by"] for s in shown["snapshots"]], "site checks": [a["by"] for a in shown["audits"]],
+                "changes": [e.get("by") for e in shown["experiments"]], "ranks": ranks.get("by")}
+
+    async def test_a_file_an_assistant_loads_cannot_say_the_dashboard_or_an_automatic_check_did_it(self):
+        # Arrange: every record of the file names the dashboard or an automatic check, and one of each kind names Cursor
+        loader = who.assistant("Claude")
+
+        # Act
+        done = await self.load(loader)
+
+        # Assert: nothing is lost but the marks nobody can vouch for, and the project still waits for a person
+        self.assertEqual(done["left_out"], {})
+        self.assertEqual(await self.marks(), {"checks": [None], "site checks": [None, None, CURSOR],
+                                              "changes": [None, None, CURSOR], "ranks": None})
+        meta = await self.meta()
+        self.assertEqual((meta["by"], meta["review"]), (CLAUDE, {"by": CLAUDE, "at": history.today()}))
+
+    async def test_a_file_the_person_loads_in_the_dashboard_keeps_every_mark(self):
+        # Arrange
+        loader = who.dashboard()
+
+        # Act
+        done = await self.load(loader)
+
+        # Assert
+        self.assertEqual(done["left_out"], {})
+        self.assertEqual(await self.marks(), {"checks": [DASHBOARD], "site checks": [DASHBOARD, AUTOMATIC, CURSOR],
+                                              "changes": [DASHBOARD, AUTOMATIC, CURSOR], "ranks": DASHBOARD})
+        self.assertEqual(((await self.meta())["by"], (await self.meta()).get("review")), (DASHBOARD, None))
 
 
 class _Open:

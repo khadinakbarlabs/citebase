@@ -7,6 +7,7 @@ are kept. Never what was asked.
 """
 from __future__ import annotations
 
+import os
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -84,7 +85,9 @@ def client_name(context: Any) -> str | None:
 
 def on_run_route(data: Mapping[str, Any], headers: Mapping[str, str]) -> dict:
     """Who sent a request to /run. It is the dashboard when it names no `client` and either the website's relay marked
-    it or the page itself sent it (its Origin). Any other call is an assistant, also one that says nothing."""
+    it or the page itself sent it (its Origin). Any other call is an assistant, also one that says nothing.
+    Known limit: both marks are plain headers. Whoever holds the owner's token can write them by hand, and could change
+    the saved record in the owner's store anyway, so `by` and `review` are labels for the owner, never a lock."""
     if "client" in data:
         return assistant(data["client"])
     relayed = str(headers.get(DASHBOARD_HEADER) or "").strip().lower() == DASHBOARD
@@ -93,8 +96,10 @@ def on_run_route(data: Mapping[str, Any], headers: Mapping[str, str]) -> dict:
 
 
 def on_actor_run(tool: str, data: dict) -> dict:
-    """Who started an Actor run: an automatic check, or else an assistant, which may give its name as `client`."""
-    return schedule() if tool == "scheduled_check" else assistant(data.get("client"))
+    """Who started an Actor run: an automatic check when Apify's own schedule started it, or else an assistant, which may
+    give its name as `client`. The tool's name alone proves nothing: any run can ask for scheduled_check."""
+    by_schedule = tool == "scheduled_check" and os.environ.get("APIFY_META_ORIGIN") == "SCHEDULER"
+    return schedule() if by_schedule else assistant(data.get("client"))
 
 
 def shown(value: Any) -> dict | None:
@@ -102,6 +107,16 @@ def shown(value: Any) -> dict | None:
     if not isinstance(value, dict) or value.get("kind") not in KINDS:
         return None
     return assistant(value.get("name")) if value["kind"] == ASSISTANT else {"kind": value["kind"]}
+
+
+def from_a_file(value: Any) -> dict | None:
+    """A `by` that a backup file holds, as far as whoever loads the file can say it. The dashboard loads the person's own
+    file, so every mark stays. From anybody else only an assistant's mark is kept: that the dashboard or an automatic
+    check did something is never taken on a caller's own word, so such a record comes back without a mark."""
+    said = shown(value)
+    if said and said["kind"] != ASSISTANT and current()["kind"] != DASHBOARD:
+        return None
+    return said
 
 
 def review_note(by: dict, at: str) -> dict | None:
