@@ -23,8 +23,7 @@
     function close() {
       if (closed) return;
       closed = true;
-      if (dlg.open) dlg.close();
-      dlg.remove();
+      CB.flows.leaveWindow(dlg); // fades as it goes
       if (current === api) current = null;
       if (opts.onClose) opts.onClose();
       if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus({ preventScroll: true });

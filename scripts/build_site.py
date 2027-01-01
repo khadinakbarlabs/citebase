@@ -35,6 +35,7 @@ GITHUB_FILES = ("api/github.js", "api/_lib/github-auth.js", "api/_lib/github-cha
 SHOPIFY_API = ("api/shopify.js", "api/_lib/shopify-auth.js", "api/_lib/shopify-admin.js")
 # Pages open at an address that ends in a slash, because their own links are relative. Vercel's `trailingSlash` would
 # also turn /mcp into /mcp/, which AI assistants treat as another address, so the same two rules are written here.
+LLMS_SITE = "https://citebase.dev"  # the address site/llms.txt is written with; build() puts the site's own in
 SLASHES = [{"source": r"/((?!mcp$|\.well-known/)(?:[^/]+/)*[^/.]+)", "destination": "/$1/", "permanent": True},
            {"source": r"/((?!\.well-known/)(?:[^/]+/)*[^/]+\.\w+)/", "destination": "/$1", "permanent": True}]
 HEADERS = {"headers": [{"source": "/(.*)", "headers": [
@@ -264,6 +265,9 @@ def build(site: str, out: Path, client_id: str | None = None, api: str = API, *,
     for key_file in sorted(SRC.glob("*.txt")):
         if re.fullmatch(r"[0-9a-f]{32}\.txt", key_file.name):
             copy(key_file.name)
+    # For AI assistants: what Citebase is and how to connect, and the description of the server's routes it links to.
+    write("llms.txt", (SRC / "llms.txt").read_text().replace(LLMS_SITE, site))
+    write("openapi.json", (ROOT / ".actor" / "web_server_openapi.json").read_text())
     (out / "assets").mkdir(exist_ok=True)
     for name in ("geist-latin.woff2", "manrope-latin.woff2", "icons.svg",
                  "geist-license.txt", "manrope-license.txt", "lucide-license.txt"):

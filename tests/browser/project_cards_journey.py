@@ -15,7 +15,7 @@ ARROW = "e => getComputedStyle(e, '::before').content"
 
 
 def check_directory_layout(page, name):
-    """Cards line up with the tiles above them, with room for a card's outline; the table fits too."""
+    """Cards line up with the bar above them and stand on the page itself, not in a box; the table fits too."""
     directory = page.get_by_role("region", name="Project directory")
     cards = directory.get_by_role("list", name="Saved projects")
     for size in (WIDE, PHONE, SMALL):
@@ -23,13 +23,13 @@ def check_directory_layout(page, name):
         directory.get_by_role("button", name="Cards", exact=True).click()
         expect(cards).to_be_visible()
         fits_viewport(page)
-        panel, grid = directory.bounding_box(), cards.bounding_box()
-        tiles = directory.locator(".portfolio-filter-bar button")
-        first, last = tiles.first.bounding_box(), tiles.last.bounding_box()
-        assert abs(grid["x"] - first["x"]) < 1.5, (name, size, grid, first)
-        assert abs(grid["x"] + grid["width"] - last["x"] - last["width"]) < 1.5, (name, size, grid, last)
-        below = panel["y"] + panel["height"] - grid["y"] - grid["height"]
-        assert below >= 8, (name, size, f"only {below}px under the cards")
+        panel, grid, bar = directory.bounding_box(), cards.bounding_box(), directory.locator(".portfolio-toolbar").bounding_box()
+        expect(directory.locator(".portfolio-filter-bar")).to_have_count(0)  # the number tiles became one line of words
+        assert abs(grid["x"] - bar["x"]) < 1.5, (name, size, grid, bar)
+        assert abs(grid["x"] + grid["width"] - bar["x"] - bar["width"]) < 1.5, (name, size, grid, bar)
+        assert abs(grid["x"] - panel["x"]) < 1.5, (name, size, "the list has no box, so nothing stands between it and the page")
+        look = directory.evaluate("e => { const s = getComputedStyle(e); return [s.borderTopWidth, s.backgroundColor] }")
+        assert look == ["0px", "rgba(0, 0, 0, 0)"], (name, size, look)
         directory.get_by_role("button", name="Table", exact=True).click()
         expect(directory.get_by_role("table", name="Saved projects")).to_be_visible()
         expect(cards).to_be_hidden()

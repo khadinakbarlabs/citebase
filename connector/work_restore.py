@@ -16,6 +16,7 @@ import backup_records as records
 import brand_scope
 import history
 import storage
+import who
 import work_actions
 import work_export
 import work_offpage
@@ -282,7 +283,8 @@ async def finish(load, data):
             for counts in marker["left_out"].values():
                 for kind, count in counts.items():
                     left_out[kind] = left_out.get(kind, 0) + count
-            meta = await whole(load, about)
+            by = who.current()  # the project is made here and now, by whoever loads the file
+            meta = who.to_check({**await whole(load, about), "by": by}, by, history.today())
             meta["restored"]["left_out"] = left_out
             await load.marker()  # cancelled meanwhile, in another window?
             await load.be.set(load.own + "meta", meta)

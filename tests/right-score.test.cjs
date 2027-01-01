@@ -22,6 +22,7 @@ function load(files, more = {}) {
   const window = {CB: {h, s: h, pct, num: String, day: String, short: String, hasProjectWork: true, engine: k => k, ecls: k => k, icon: () => h('i', {}),
     nav: {href: (slug, page) => '#/p/' + slug + '/' + page}, journey: {badge: () => h('i', {}), icon: () => h('i', {}), emptyState: o => h('p', {text: o.title})}, ...more}};
   require('./browser/_retry.cjs').real(window.CB);
+  require('./browser/_charts.cjs').real(window.CB); // the plain bar of charts.js
   const context = vm.createContext({window, document: {activeElement: null, addEventListener() {}}, Event: class {}, Intl, URL, console});
   for (const file of files) vm.runInContext(read(file), context, {filename: file});
   return window.CB;

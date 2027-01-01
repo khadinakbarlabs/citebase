@@ -147,7 +147,7 @@
 .qe-note { margin: 0; min-height: 1.2em; color: var(--good); font-size: var(--fs-sm); font-weight: 500; }
 .qe-note.bad { color: var(--bad); }
 .qe-note:empty { display: none; }
-.qe-list { list-style: none; margin: 0; padding: 0; max-height: 23rem; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.qe-list { list-style: none; margin: 0; padding: 0; max-height: 23rem; overflow-y: auto; border-block: 1px solid var(--line); }
 .qe-row { display: flex; align-items: center; gap: .5rem .75rem; flex-wrap: wrap; padding: .35rem .5rem .35rem .8rem; border-top: 1px solid var(--line); }
 .qe-row:first-child { border-top: 0; }
 .qe-row.is-open { background: var(--card-2); padding-block: .55rem; }

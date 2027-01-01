@@ -16,7 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from business_sites import PIGEON, serve  # noqa: E402
 
 READ_MS = 15_000
-AI_BOX = "Let AI read what you sell"
+AI_BOX = "Let AI read what you sell"  # the tick box under Settings, for a later read
+AI_LINE = "Citebase uses AI to read what you sell."  # the line under the button of both first screens, with "Turn off"
+PHONE = {"width": 375, "height": 812}
+TAP = 44  # the least room a finger gets on a phone, in CSS pixels
+ROWS = ("What you sell", "Your business", "All fixes", "Competitors", "Buying questions")
 # What a check costs is told on the glossary page only. Prices a website shows for its own goods stay.
 MONEY = re.compile(r"\b(charg\w*|costs?|fees?|usage|cents?|paid|billing|credits?|spend\w*|budget)\b|on your Apify account", re.I)
 AI_WHY = "Suggested by AI (tapeturtle.example). Your site does not mention it."
@@ -81,27 +85,83 @@ def first_website(page, address):
     return dialog
 
 
+def row_button(dialog, title):
+    """The button of one row of the report. Its name is the title and the count, such as "Competitors: 0 of 2 ticked"."""
+    return dialog.get_by_role("button", name=re.compile("^" + re.escape(title) + ": "))
+
+
 def section(dialog, title):
+    """One row of the report, opened when it is closed: only an open row shows its parts."""
+    button = row_button(dialog, title)
+    if button.get_attribute("aria-expanded") != "true":
+        button.click()
     return dialog.get_by_role("region", name=title, exact=True)
 
 
+def small_taps(dialog):
+    """Every link, button, tick box and field that is drawn in the setup window and gives a finger less than 44px.
+
+    Counts what a tap really hits: a tick box with its label, and a link with the wider area drawn around it."""
+    return dialog.locator(".su").evaluate("""(root, least) => {
+      const small = [];
+      for (const el of root.querySelectorAll('a[href], button, input, select, textarea, summary')) {
+        let box = el.getBoundingClientRect();
+        if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') continue;
+        if (el.matches('input[type="checkbox"]') && el.closest('label')) box = el.closest('label').getBoundingClientRect();
+        let width = box.width, height = box.height;
+        const around = getComputedStyle(el, '::after');
+        if (around.content !== 'none' && around.position === 'absolute') {
+          width = Math.max(width, parseFloat(around.width) || 0);
+          height = Math.max(height, parseFloat(around.height) || 0);
+        }
+        if (width < least - 0.5 || height < least - 0.5)
+          small.push(el.tagName.toLowerCase() + ' "' + (el.getAttribute('aria-label') || el.textContent || el.placeholder || '').trim().slice(0, 40) + '" ' + Math.round(width) + 'x' + Math.round(height));
+      }
+      return small;
+    }""", TAP)
+
+
+def check_phone(page, dialog, shot):
+    """On a phone every control of the report is big enough for a finger, with every row open and with every row closed."""
+    page.set_viewport_size(PHONE)
+    for title in ROWS:
+        section(dialog, title)
+    assert not small_taps(dialog), small_taps(dialog)
+    shot("report-open")
+    for title in ROWS:
+        row_button(dialog, title).click()
+        expect(row_button(dialog, title)).to_have_attribute("aria-expanded", "false")
+    assert not small_taps(dialog), small_taps(dialog)
+    page.set_viewport_size({"width": 1366, "height": 900})
+
+
 def check_report(page, base, ops, ai, shot):
-    """One address, two reads, no form: the report lists what the site sells and nothing is saved yet. The AI box is
-    there at once, ticked and without a price, and only the full read asks for AI."""
+    """One address, two reads, no form and no tick box: the report opens with the verdict, its rows are closed, and
+    nothing is saved yet. One line under the button says that AI reads along, with "Turn off" beside it and no price,
+    and only the full read asks for AI."""
     offset = len(ops)
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     dialog = setup_window(page)
     address = dialog.get_by_label("Website address")
     expect(address).to_be_focused()
-    box = dialog.get_by_role("checkbox", name=AI_BOX, exact=True)
-    expect(box).to_be_checked()
+    expect(dialog.get_by_role("checkbox")).to_have_count(0)
+    expect(dialog.locator("form.su-start").get_by_role("button")).to_have_text(["Audit my website", "Turn off"])
+    line = dialog.locator(".su-ai")
+    expect(line).to_have_text(AI_LINE + " Turn off")
+    # Off and on again, in words: the read below goes out with AI.
+    line.get_by_role("button", name="Turn off AI reading", exact=True).click()
+    expect(line).to_have_text("AI reading is off for this website. Turn on")
+    line.get_by_role("button", name="Turn on AI reading", exact=True).click()
+    expect(line).to_have_text(AI_LINE + " Turn off")
+    address.focus()
     expect(dialog.get_by_text("Competitors to compare yourself with", exact=True)).to_be_visible()
     expect(dialog.get_by_text("Reads up to 15 public pages.", exact=True)).to_be_visible()
     no_money(dialog)
     for width in (1366, 768, 375, 320):
         page.set_viewport_size({"width": width, "height": 860})
         fits_viewport(page)
+        assert width > 640 or not small_taps(dialog), small_taps(dialog)
         shot("address")
     page.set_viewport_size({"width": 1366, "height": 900})
     address.fill("https://name:password@parcelpigeon.example")
@@ -115,37 +175,61 @@ def check_report(page, base, ops, ai, shot):
     assert not [r for r in ops[offset:] if r["tool"] in {"save_results", "project_work"}], "Nothing is saved before the person says so"
     expect(dialog.get_by_text("The AI reading did not work this time", exact=False)).to_have_count(0)
     expect(dialog.get_by_role("heading", name="Parcel Pigeon", exact=True)).to_be_focused()
+    # The verdict comes first: the score, one sentence made of the check's own counts, and at most three fixes.
+    expect(dialog.locator(".su-big")).to_have_text(re.compile(r"^\d+/100$"))
+    expect(dialog.locator(".su-stand")).to_have_text(re.compile(r"^Citebase read \d+ pages and found .+\.$"))
+    first = dialog.get_by_role("region", name=re.compile("^Fix (this|these) first$")).get_by_role("listitem")
+    assert 1 <= first.count() <= 3, first.count()
+    expect(first.first).to_contain_text("How to fix it:")
+    expect(dialog.get_by_role("navigation")).to_have_count(0)
+    # Everything else waits in rows. The site gave something for each, so each one is closed and says how much it holds.
+    expect(dialog.locator(".su-row-btn .su-row-title")).to_have_text(list(ROWS))
+    for title in ROWS:
+        expect(row_button(dialog, title)).to_have_attribute("aria-expanded", "false")
+        expect(dialog.get_by_role("region", name=title, exact=True)).to_have_count(0)
+    expect(row_button(dialog, "Competitors")).to_have_text(re.compile(r"0 of \d+ ticked"))
+    no_money(dialog.locator(".su-head"))
+    for width in (1366, 375):
+        page.set_viewport_size({"width": width, "height": 860})
+        shot("verdict")
+    page.set_viewport_size({"width": 1366, "height": 900})
     sells = section(dialog, "What you sell")
     starter = sells.get_by_role("listitem").filter(has_text="Starter")
     expect(starter).to_contain_text("$19 / month")
     expect(starter.get_by_role("link", name="See Starter on your site")).to_have_attribute("href", "https://parcelpigeon.example/pricing")
     expect(section(dialog, "Your business")).to_contain_text("United States")
-    expect(section(dialog, "Fix first").get_by_text("How to fix it:").first).to_be_visible()
+    expect(section(dialog, "All fixes").get_by_text("How to fix it:").first).to_be_visible()
     rivals = section(dialog, "Competitors")
     expect(rivals.get_by_role("checkbox", name=re.compile("Boxferry"))).not_to_be_checked()
     expect(rivals.get_by_role("checkbox", name="Tape Turtle " + AI_WHY)).not_to_be_checked()
-    for part in ("Your business", "Fix first", "Competitors"):
+    for part in ("Your business", "All fixes", "Competitors"):
         no_money(section(dialog, part))
     no_money(dialog.locator(".su-foot"))
-    asked = section(dialog, "Questions buyers ask AI").get_by_role("checkbox")
+    expect(dialog.locator(".su-foot").get_by_role("button")).to_have_text(["Save only", "Save and set up the AI check"])
+    asked = section(dialog, "Buying questions").get_by_role("checkbox")
     assert asked.count() >= 5 and all(asked.nth(i).is_checked() for i in range(asked.count()))
     for width in (1366, 768, 375, 320):
         page.set_viewport_size({"width": width, "height": 860})
         fits_viewport(page)
         assert dialog.locator(".su-scroll").evaluate("el => el.scrollWidth <= el.clientWidth"), f"The report slides sideways at {width}"
         shot("report")
-    page.set_viewport_size({"width": 1366, "height": 900})
+    check_phone(page, dialog, shot)
     return dialog
 
 
 def correct_report(page, dialog):
-    """Every fact is corrected where it stands. Enter saves, Esc goes back to the row and never closes the window."""
+    """Every fact is corrected where it stands, in a row that started closed. Enter saves, Esc goes back to the row and
+    never closes the window. check_saved() proves that these corrections reach the saved project."""
+    for title in ROWS:  # check_phone() left every row closed
+        expect(row_button(dialog, title)).to_have_attribute("aria-expanded", "false")
+    section(dialog, "Your business")
     dialog.get_by_role("button", name="Edit in one line").click()
     line = dialog.get_by_role("textbox", name="In one line")
     expect(line).to_be_focused()
     line.fill("Labels and tracking for small shops.")
     line.press("Enter")
     expect(dialog.locator(".su-summary")).to_have_text("Labels and tracking for small shops.")
+    section(dialog, "What you sell")
     dialog.get_by_role("button", name="Edit Growth").click()
     page.keyboard.press("Escape")
     expect(dialog.get_by_role("button", name="Edit Growth")).to_be_focused()
@@ -159,7 +243,8 @@ def correct_report(page, dialog):
     rivals.get_by_role("textbox", name="Add a competitor").fill("Mail Otter")
     rivals.get_by_role("textbox", name="Add a competitor").press("Enter")
     expect(rivals.get_by_role("checkbox", name=re.compile("Mail Otter"))).to_be_checked()
-    questions = section(dialog, "Questions buyers ask AI")
+    expect(row_button(dialog, "Competitors")).to_have_text(re.compile(r"2 of \d+ ticked"))
+    questions = section(dialog, "Buying questions")
     questions.get_by_role("checkbox").first.uncheck()
     questions.get_by_role("textbox", name="Add a question").fill("Who prints shipping labels for tiny shops?")
     questions.get_by_role("textbox", name="Add a question").press("Enter")
@@ -290,7 +375,7 @@ def check_setup(page, base, call, ops, shots=None, errors=None):
         dialog.get_by_label("Country").select_option(label="United Kingdom")
         dialog.get_by_role("button", name="Continue").click()
         expect(section(dialog, "Your business")).to_contain_text("House sitting in Leeds.")
-        dialog.get_by_role("button", name="Save project").click()
+        dialog.get_by_role("button", name="Save only").click()
         expect(page).to_have_url(base + "/app/#/p/nobody-home-example/home")
         expect(page.get_by_role("heading", name="Nobody Home", exact=True)).to_be_visible()
         saved = call("get_history", {"project": "nobody-home-example"})
@@ -298,9 +383,11 @@ def check_setup(page, base, call, ops, shots=None, errors=None):
     page.unroute(base + "/run", ai.handle)
     if errors is not None:
         assert not errors, errors  # a website that does not exist is an answer too, no failed request
-    print("PASS one address becomes a report of what the site sells, corrected in place, kept as a draft, saved with its "
-          "questions and facts, and corrected again under Settings; the AI reading runs once for each press "
-          "and no screen names a price; an unreadable site can still be set up")
+    print("PASS one address and one button become a report that opens with the verdict; its closed rows are corrected in "
+          "place, kept as a draft, saved with their questions and facts, and corrected again under Settings; every control "
+          "of the first screen and the report gives a finger 44px on a phone; a line under the button says that AI reads "
+          "along and turns it off, it runs once for each read, and no screen names a price; an unreadable site can still "
+          "be set up")
 
 
 if __name__ == "__main__":

@@ -249,7 +249,8 @@ class Account:
         async def given():
             return copy.deepcopy(data)
         pickers = [data.get(field) for field in PICKERS]
-        with patch.dict(os.environ, {"ACTOR_RUN_ID": name}), self.run([i for i in pickers if isinstance(i, str)]):
+        started = {"ACTOR_RUN_ID": name, "APIFY_META_ORIGIN": self.runs[name].meta.origin}  # what Apify tells the run
+        with patch.dict(os.environ, started), self.run([i for i in pickers if isinstance(i, str)]):
             import apify
 
             for field, value in {"get_input": given, "push_data": push, "fail": nothing, "set_value": nothing,

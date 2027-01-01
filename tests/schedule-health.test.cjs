@@ -42,7 +42,7 @@ function load(work, more) {
   require('./browser/_retry.cjs').real(CB);
   const document = {body: new El('body'), createElement: tag => new El(tag), createTextNode: text};
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, Event: class { constructor(type) { this.type = type; } }, location: {hash: ''}, requestAnimationFrame() {}, setTimeout};
-  for (const file of ['settings-models.js', 'record-save.js', 'work.js', 'page-models.js', 'schedule-health.js', 'settings-ui.js', 'pages.js', 'journey.js'])
+  for (const file of ['loading.js', 'settings-models.js', 'record-save.js', 'work.js', 'page-models.js', 'schedule-health.js', 'settings-ui.js', 'pages.js', 'journey.js'])
     runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), context);
   // Home says it in its next step: home-data.js makes the job and page-home.js draws it with the buttons of schedule-health.js.
   function home(entries) {

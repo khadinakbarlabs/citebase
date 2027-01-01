@@ -34,7 +34,7 @@ from connections_journey import check_connections
 from manage_project_journey import check_manage_project, check_rivals_keywords
 from file_upload_journey import check_files
 from saved_check_journey import check_saved_check, check_stopped_check
-from setup_journey import asks_ai_price, audit_website, check_setup, setup_window
+from setup_journey import asks_ai_price, audit_website, check_setup, section, setup_window
 from setup_trouble_journey import check_setup_trouble
 from project_cards_journey import check_follow_up_retry, check_project_cards, check_replies_retry
 from walk_browser import open_browser, unanswered
@@ -591,10 +591,12 @@ def main():
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path == "/run":  # a page that closes lets go of a sign-in check the browser was holding back
                 ops.append(req)
-            response = api.post(self.path, json=req, headers={
+            # Like the website's own relay (site/api/actor.js), this one says that the call is the dashboard's. Without
+            # it every save of the page would count as an AI assistant's work and ask the person to check it.
+            response = api.post(self.path, json=req, headers={"X-Citebase-Client": "dashboard", **{
                 k: v for k, v in self.headers.items()
                 if k.lower() in {"authorization", "x-apify-authorization", "x-citebase-authorization"}
-            })
+            }})
             self.send_response(response.status_code)
             self.send_header("Content-type", "application/json")
             self.end_headers()
@@ -605,8 +607,10 @@ def main():
         engine = api
 
         def call(tool, args):
+            # What a walk saves beforehand stands for the person's own work in the dashboard. A walk about an AI
+            # assistant posts to `engine` itself and gives the assistant's name as "client".
             response = api.post("/run", json={"tool": tool, "arguments": args},
-                                headers={"Authorization": "Bearer fixture"})
+                                headers={"Authorization": "Bearer fixture", "X-Citebase-Client": "dashboard"})
             assert response.is_success, response.text
             return response.json()["result"]
 
@@ -695,7 +699,7 @@ def main():
                 expect(page.get_by_text("Next check", exact=True).first).to_be_visible()
 
             page.goto(base + "/app/#/")
-            btn("+ New project").click()
+            btn("Add a project").click()
             new_project_op = len(ops)
             new_project = setup_window(page)
             new_project.get_by_label("Website address").fill("https://name:password@weblog.example")
@@ -704,12 +708,13 @@ def main():
             assert not any(req["tool"] in {"save_results", "audit_site"} for req in ops[new_project_op:])
             audit_website(page, "weblog.example")
             # This made-up site says little: the name is corrected, a country and language picked and questions drafted from a topic.
+            section(new_project, "Your business")  # open by itself here, as the site names no country
             new_project.get_by_role("button", name="Edit name").click()
             new_project.get_by_role("textbox", name="Name", exact=True).fill("Weblog")
             page.keyboard.press("Enter")
             new_project.get_by_role("combobox", name="Country").select_option(label="Pakistan")
             new_project.get_by_role("combobox", name="Language").select_option(label="English")
-            for box in new_project.get_by_role("region", name="Questions buyers ask AI").get_by_role("checkbox").all():
+            for box in section(new_project, "Buying questions").get_by_role("checkbox").all():
                 box.uncheck()
             btn("Draft from a topic").click()
             new_project.get_by_label("What do people search for when they need you?").fill("blog hosting")
@@ -717,7 +722,7 @@ def main():
             expect(new_project.get_by_role("checkbox", name="What is the best blog hosting in Pakistan?")).to_be_checked()
             new_project.get_by_role("checkbox", name="Which blog hosting has the best reviews?").uncheck()
             expect(new_project.get_by_text("4 questions and 0 competitors ticked", exact=True)).to_be_visible()
-            btn("Save project").click()
+            btn("Save only").click()
             expect(page).to_have_url(base + "/app/#/p/weblog-example/home")
             expect(
                 page.get_by_role("heading", name="Weblog", exact=True)

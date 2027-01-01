@@ -35,7 +35,8 @@ test('the rule about emails is one sentence, the same on every page that names i
   const RULE = 'Every email waits for your yes, unless you turn on autopilot.';
   for (const file of ['outreach-page.js', 'settings-ui.js', 'waiting.js', 'connections.js', 'outlook.js', 'home-data.js', 'page-home.js', 'home.js'])
     assert.ok(read('site/app/' + file).includes(RULE), file);
-  assert.ok(read('site/app/app.js').includes(RULE.slice(0, -1)), 'the sign-in page');
+  // The sign-in page is short now: its three ticked lines went, and with them its copy of this rule.
+  assert.doesNotMatch(read('site/app/app.js'), /signin-points|waits for your yes/, 'the sign-in page');
   assert.equal(landing.split(RULE).length - 1, 2, 'the outreach card and the answer about Google');
   assert.ok(privacy.includes(RULE));
   assert.match(read('connector/work_offpage.py'), /"mode": "approval"/);

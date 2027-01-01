@@ -14,6 +14,7 @@ const {STORE_PROBLEM} = require('../../site/api/actor.js');
 Object.defineProperty(El.prototype, 'isConnected', {value: true});
 El.prototype.showModal = El.prototype.close = function () {};
 Object.defineProperty(El.prototype, 'firstElementChild', {get() { return this.children[0] || null; }});
+Object.defineProperty(El.prototype, 'style', {get() { return this._style || (this._style = {}); }});
 
 const CARDS = {gsc: 'Connect Search Console', ga4: 'Connect Google Analytics 4', gbp: 'Connect Google Business Profile', gmail: 'Connect Gmail', docs: 'Connect Google Docs',
   sheets: 'Connect Google Sheets', outlook: 'Connect Outlook', bing: 'Connect Bing', github: 'Connect GitHub', slack: 'Add to Slack', webflow: 'Connect Webflow'};
@@ -38,7 +39,7 @@ function page(answers, before) {
       const [status, reply] = Array.isArray(answer) ? answer : [200, answer];
       return {ok: status < 400, status, json: async () => reply};
     }};
-  for (const file of ['parts', 'connect-steps', 'live-page', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'shopify', 'webflow', 'wordpress', 'replies', 'connections']) {
+  for (const file of ['loading', 'parts', 'connect-steps', 'live-page', 'google', 'google-docs', 'sheets', 'outlook', 'bing', 'github', 'slack', 'shopify', 'webflow', 'wordpress', 'replies', 'connections']) {
     runInNewContext(readFileSync(join(__dirname, '../../site/app', file + '.js'), 'utf8'), context, {filename: file + '.js'});
   }
   CB.connectSteps.confirmDisconnect = (app, run) => disconnects.push(run);
@@ -57,7 +58,7 @@ function page(answers, before) {
     await button.fire('click');
     await settle();
   };
-  return {CB, body, card, words, buttons, press, asked, toasts, went, disconnects, windows, context};
+  return {CB, body, card, words, buttons, press, asked, toasts, went, disconnects, windows, context, redraw: () => { clear(body); draw(); }};
 }
 
 test('a press on Connect that Apify does not answer is answered on that card, with a way to try again', async () => {
@@ -585,3 +586,40 @@ test('a log and an export are chosen on their own cards: nothing is pasted in a 
   assert.deepEqual(chosen, [['shop', 'bots', 'function'], ['shop', 'traffic', 'function']]);
   assert.doesNotMatch(it.body.textContent, /into a chat|in a chat/);
 });
+
+/* ---------- a card that is still checking holds the room its answer will take ---------- */
+const hasClass = (node, name) => (node.attrs.class || '').split(' ').includes(name);
+const tick = ms => new Promise(done => setTimeout(done, ms));
+
+test('a card that is still checking shows a grey line and a grey button where its words and its button will be', async () => {
+  const ui = page(() => null), bing = ui.card('bing');
+  const blocks = all(bing).find(n => hasClass(n, 'bones'));
+  assert.equal(blocks.attrs.class, 'bones is-action');
+  assert.deepEqual(blocks.children.map(n => n.attrs.class), ['b-line', 'b-btn']);
+  assert.equal(blocks.attrs['aria-hidden'], 'true');
+  assert.equal(all(bing).find(n => hasClass(n, 'sr-only')).textContent, 'Checking this connection.', 'the words stay for a screen reader');
+  assert.equal(all(bing).find(n => hasClass(n, 'cn-badge')).attrs['aria-label'], 'Checking…');
+  assert.equal(bing.dataset.tone, 'checking');
+  await settle();
+  assert.equal(all(ui.card('bing')).filter(n => hasClass(n, 'bones')).length, 0, 'the answer takes their place');
+  assert.match(ui.words('bing'), /Connect to import/);
+});
+
+test('a card that checks again holds the room it took last time, and lets go when its answer is in', async () => {
+  const ui = page(() => null), tall = {gsc: 252, bing: 252, slack: 119};
+  for (const [key, px] of Object.entries(tall)) ui.card(key).offsetHeight = px;
+  assert.equal(ui.card('bing').style.minHeight, undefined, 'a first look has only the room of the style sheet');
+  await settle(); await tick(250);
+  ui.redraw();
+  for (const [key, px] of Object.entries(tall)) assert.equal(ui.card(key).style.minHeight, px + 'px', key);
+  assert.equal(ui.card('bots').style.minHeight || '', '', 'a card that never checks holds nothing');
+  await settle();
+  for (const key of Object.keys(tall)) assert.equal(ui.card(key).style.minHeight, '', key + ' is as tall as its answer again');
+});
+
+test('on a phone the style sheet gives a checking card the room of a finished one', () => {
+  const sheet = readFileSync(join(__dirname, '../../site/app/page-loading.css'), 'utf8');
+  assert.match(sheet, /@media \(max-width: 639px\) \{ \.cn-page \.cn-card\[data-tone="checking"\] \{ min-height: \d+px; \} \}/);
+  assert.match(sheet, /\.is-action > \.b-btn \{[^}]*height: 36px/);
+});
+

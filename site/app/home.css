@@ -34,7 +34,7 @@
 /* ---------- Home: "Ask your assistant" sheet ---------- */
 .home-ask-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
 .home-ask-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 10px 12px; border: 1px solid var(--line);
-  border-radius: var(--r-md); background: var(--card); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--fast), background var(--fast); }
+  border-radius: var(--r-md); background: var(--card); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--t-quick) var(--ease), background var(--t-quick) var(--ease); }
 .home-ask-row:hover { border-color: var(--brand-soft-2); background: var(--brand-soft); }
 .home-ask-row:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
 .home-ask-body { display: grid; min-width: 0; }

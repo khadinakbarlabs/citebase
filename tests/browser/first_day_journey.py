@@ -55,8 +55,10 @@ def citebase(account):
         def answer(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if self.path == "/run":
+                # Apify passes on what the website's relay says about itself, so the engine knows the dashboard's saves.
+                said = {name: self.headers[name] for name in ("X-Citebase-Client",) if self.headers.get(name)}
                 reply = engine.post("/run", content=body, headers={"Authorization": self.headers["X-Citebase-Authorization"],
-                                                                   "Content-Type": "application/json"})
+                                                                   "Content-Type": "application/json", **said})
                 status, data = reply.status_code, reply.content
             else:
                 status, found = account.rest(self.command, self.path.removeprefix("/v2/"), json.loads(body) if body else None)
@@ -153,13 +155,15 @@ def sign_in(page, base):
 def new_project(page, base):
     main = page.locator("#main")
     expect(main.get_by_role("textbox")).to_have_count(1)  # one card, one field, one button
-    expect(main.get_by_role("button", name="+ New project")).to_have_count(0)
+    expect(main.get_by_role("checkbox")).to_have_count(0)
+    expect(main.locator(".su-ai")).to_have_count(1)  # the line about AI, shown or taken away by a service that cannot
+    expect(main.get_by_role("button", name="Add a project")).to_have_count(0)
     easy_to_use(main, "Audit my website")
     if SHOTS:
         page.screenshot(path=str(Path(SHOTS) / f"first-website-{page.viewport_size['width']}.png"))
     dialog = first_website(page, SITE)
-    easy_to_use(dialog, "Save project")
-    button(dialog, "Save project").click()
+    easy_to_use(dialog, "Save only")
+    button(dialog, "Save only").click()
     expect(page).to_have_url(f"{base}/app/#/p/{SLUG}/home")
     expect(page.get_by_role("heading", name=NAME, exact=True)).to_be_visible()
 
@@ -281,7 +285,8 @@ def still_there(page, base):
     open_project(page, base, "settings/connections")
     expect(search_console(page)).to_have_attribute("data-tone", "good")
     open_project(page, base, "google")
-    expect(page.get_by_text("shipping labels").first).to_be_visible()
+    # In the list of searches: on a phone the parts above it are closed rows, and the list itself is never folded.
+    expect(page.locator(".sr-queries").get_by_text("shipping labels").first).to_be_visible()
     fits_viewport(page)
 
 

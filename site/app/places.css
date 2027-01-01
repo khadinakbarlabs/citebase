@@ -14,7 +14,7 @@ html.opens-project .side-project:empty { display: block; min-height: 50px; }
 .bz-page:has(> .bz-note:first-child) { min-height: 620px; align-content: start; }
 
 /* Outreach: the sites to contact */
-.c4-pipe-host + .work-card:has(> [aria-busy="true"]) { min-height: 232px; }
+.c4-pipe-host + .work-card:has(> [aria-busy="true"]) { min-height: 280px; }
 
 /* Google, Traffic: the reports or the way to connect them */
 .google-slot + .setup-work:has(> .loading2) { min-height: 440px; }
@@ -27,7 +27,7 @@ html.opens-project .side-project:empty { display: block; min-height: 50px; }
 }
 @media (max-width: 600px) {
   html.opens-project .side-project:empty { min-height: 36px; min-width: 64px; }
-  .c4-pipe-host + .work-card:has(> [aria-busy="true"]) { min-height: 300px; }
+  .c4-pipe-host + .work-card:has(> [aria-busy="true"]) { min-height: 460px; }
   .google-slot + .setup-work:has(> .loading2) { min-height: 520px; }
   .c6-auto:has(> .loading2) { min-height: 760px; }
 }

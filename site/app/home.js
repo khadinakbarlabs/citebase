@@ -8,6 +8,7 @@
 (function () {
   'use strict';
   var CB = window.CB, h = CB.h, HD = CB.homeData, HQ = CB.homeQueue, HC = CB.homeCards;
+  var PHONE = '(max-width: 600px)'; // the width under which Home is one column (classic-home.css)
 
   // An AI check of this project runs now.
   function checking(slug) {
@@ -150,11 +151,14 @@
     var queueEl = HC.queueCard(), story = h('div', { class: 'home-story' }), next = HC.nextCard(ctx), weekSlot = h('div', { class: 'home-week-slot' });
     // "Your first week" on phones: after the queue, never above it.
     var firstWeek = h('div', { class: 'home-firstweek' });
-    // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: queue, numbers, rivals, then the lists.
-    var layout = body.appendChild(h('div', { class: 'home-layout' },
-      h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story),
-      h('div', { class: 'home-side' }, h('div', { class: 'home-scores' }, scores.map(function (sc) { return HC.scoreCard(sc, slug, d); })), HC.rivalsCard(d, slug), weekSlot),
+    // Wide: queue and lists on the left, the numbers and rivals on the right. Phones: the AI score, the queue, the other
+    // numbers, rivals, then the lists (home-cards.js, phoneFirst, moves the AI score in the page itself).
+    var cards = scores.map(function (sc) { return HC.scoreCard(sc, slug, d); });
+    var firstEl = h('div', { class: 'home-main home-first' }, queueEl, firstWeek, story), scoresEl = h('div', { class: 'home-scores' }, cards);
+    var layout = body.appendChild(h('div', { class: 'home-layout' }, firstEl,
+      h('div', { class: 'home-side' }, scoresEl, HC.rivalsCard(d, slug), weekSlot),
       h('div', { class: 'home-main home-rest' }, next)));
+    HC.phoneFirst(cards[scores.map(function (sc) { return sc.key; }).indexOf('ai')], firstEl, scoresEl, window.matchMedia ? window.matchMedia(PHONE) : null);
     var fallsEl = null, checksEl = null;
     // Above everything else. The falls in the project's own numbers show at once; Google clicks join when the saved report is read.
     function showFalls(falls) {

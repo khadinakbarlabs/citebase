@@ -9,6 +9,13 @@
 
   /* ---------- dialog and small helpers ---------- */
   var SLOW_MS = 6000, HOLD_MS = 60000; // when a save is called slow, and how long a window waits for it
+  // The one way a window, the side panel and the Customize panel go: with the motion layer it fades as it goes
+  // (CB.leave in motion.js); without it, it is gone at once.
+  function leaveWindow(dlg) { if (CB.leave) CB.leave(dlg); else { if (dlg.open) dlg.close(); dlg.remove(); } }
+  F.leaveWindow = leaveWindow;
+  // Still open: on the page and not closed. A closed window stays on the page for a moment while it fades.
+  function isOpen(el) { return !!el.isConnected && el.open !== false; }
+  F.isOpen = isOpen;
   F.dialog = function (title, body, buttons, opts) {
     opts = opts || {};
     var account = CB.sessionId();
@@ -18,7 +25,7 @@
     var foot = h('div', { class: 'dlg-foot' });
     var api = { close: close, el: dlg, foot: foot, typed: null, busy: busy, hold: hold, leave: leave, watch: watch };
     var asking = null, was = null, shut = false, saving = false, given = false, still = '', timers = [], waiting = h('p', { class: 'dlg-wait', role: 'alert' });
-    function close() { shut = true; busy(); document.removeEventListener('keydown', escape); if (api.typed) api.typed.stop(); if (dlg.open) dlg.close(); dlg.remove(); }
+    function close() { shut = true; busy(); document.removeEventListener('keydown', escape); if (api.typed) api.typed.stop(); leaveWindow(dlg); }
     // opts.leave(close): a window with its own question for unsaved work. opts.typed: the name under which typed.js keeps
     // what is typed here; such a window asks before X, Esc or Cancel, and fills the words in again when it is opened later.
     // then: what to do instead of closing the window, for a form inside it that is left.
@@ -90,11 +97,11 @@
       btn.disabled = true; btn.textContent = word; busy(word);
       try { return await answer; }
       catch (e) {
-        if (!dlg.isConnected && account === CB.sessionId()) CB.toast('“' + title + '”: ' + e.message + (api.typed ? ' Your text is kept.' : ''), true);
+        if (!isOpen(dlg) && account === CB.sessionId()) CB.toast('“' + title + '”: ' + e.message + (api.typed ? ' Your text is kept.' : ''), true);
         throw e;
       } finally {
         busy(); btn.disabled = false; btn.textContent = was;
-        if (dlg.isConnected && at && dlg.contains(at)) at.focus({ preventScroll: true });
+        if (isOpen(dlg) && at && dlg.contains(at)) at.focus({ preventScroll: true });
       }
     }
     dlg.addEventListener('click', function (event) {
@@ -167,11 +174,6 @@
   function busy(btn, on, text) { if (!btn) return; btn.disabled = on; if (text) btn.textContent = text; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function lines(t) { return String(t || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean); }
-  function progress(list) {
-    var ol = h('ol', { class: 'progress-steps' });
-    var items = list.map(function (t) { var li = h('li', { text: t }); ol.appendChild(li); return li; });
-    return { el: ol, set: function (i, state, text) { items[i].className = state; if (text) items[i].textContent = text; } };
-  }
   function actorPath(name) { return 'acts/' + String(name).replace('/', '~'); }
   F.copy = function (text, btn, said) {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
@@ -277,17 +279,24 @@
       if (!Number.isInteger(cap) || cap < 1 || cap > 30) { err.textContent = 'Choose a whole number from 1 to 30.'; pages.focus(); return; }
       fields.disabled = true; fields.hidden = true; busy(btn, true, 'Auditing site…');
       if (dialog.typed) dialog.typed.stop(); // nothing to ask about from here; the address stays kept until the audit is saved
-      var pr = progress(['Reading up to ' + cap + (cap === 1 ? ' page' : ' pages') + ' on ' + CB.host(url)]);
-      pr.el.setAttribute('aria-live', 'polite'); pr.set(0, 'doing'); status.appendChild(pr.el);
+      // Named steps with the time so far, as every long wait shows them (CB.jobSteps). One answer brings the whole audit.
+      var reading = 'Reading up to ' + cap + (cap === 1 ? ' page' : ' pages') + ' on ' + CB.host(url), began = Date.now();
+      var auditSteps = function (state, note) {
+        return [{ label: reading, state: state, note: note }, { label: 'Saving the audit to this project', state: state === 'fail' ? 'skip' : 'todo' }];
+      };
+      var job = CB.jobSteps({ steps: auditSteps('now'), elapsed: 0, small: true });
+      var clock = setInterval(function () { if (job.el.isConnected) job.set({ elapsed: Date.now() - began }); else clearInterval(clock); }, 1000);
+      status.appendChild(job.el);
       try {
         var result = await runSiteAudit(project, url, cap);
         if (account !== CB.sessionId()) return;
         if (dialog.typed) dialog.typed.saved();
-        if (dialog.el.isConnected) CB.clear(status).appendChild(auditReceipt(result));
+        if (isOpen(dialog.el)) CB.clear(status).appendChild(auditReceipt(result));
       } catch (error) {
         if (account !== CB.sessionId()) return;
-        pr.set(0, 'fail', 'Audit result unavailable'); errorIn(err, error);
+        job.set({ steps: auditSteps('fail', 'Audit result unavailable') }); errorIn(err, error);
       }
+      clearInterval(clock);
       completed = true; busy(btn, false, 'View site audit');
       if (done) done();
     } }], { typed: project + '/site-audit' });
@@ -388,7 +397,7 @@
       return h('label', { class: 'ai-tool' }, h('input', { type: 'radio', name: 'ask-often', value: String(o[0]), checked: o[0] === 1, onchange: function () { if (this.checked) { times = o[0]; planAgain(); } } }), h('span', { text: o[1] }));
     }));
     var oftenNote = h('p', { class: 'muted', hidden: true, text: 'AI tools do not answer the same way each time. Asking ' + MORE_TIMES + ' times gives a steadier number and makes the check up to ' + MORE_TIMES + ' times as big.' });
-    var body = h('div', {}), plan = h('div', {}, h('p', { class: 'muted', text: 'Getting your questions…' }));
+    var body = h('div', {}), plan = h('div', {}, CB.partWait('Getting your questions…'));
     [tools, toolNote, often, oftenNote, plan].forEach(function (part) { body.appendChild(part); });
     var dlg = F.dialog('AI check', body, [{ label: 'Cancel', ghost: true }], { wide: true });
     var boxes = null, asked = 0, pause = null, placeSaved = false, times = 1;
@@ -428,7 +437,7 @@
       toolNote.textContent = '';
       if (!keys.length) { withdraw('Pick at least one AI tool.', true); return; }
       withdraw('Updating the check…');
-      pause = setTimeout(function () { if (dlg.el.isConnected) ask(keys); }, QUOTE_PAUSE_MS);
+      pause = setTimeout(function () { if (isOpen(dlg.el)) ask(keys); }, QUOTE_PAUSE_MS);
     }
     function choices(on) { tools.disabled = often.disabled = !on; }
     function show(q, turn, chosen) {

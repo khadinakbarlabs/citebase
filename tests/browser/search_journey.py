@@ -32,9 +32,10 @@ ENDED = """() => { window.asked = []; CB.token = 't'; window.fetch = async (url,
 def mount(page, report, failing=False, google=False):
     page.set_content('<html><body><div id="tip" hidden></div><header id="side"></header><div class="app-main"><main class="tabbody"></main></div></body></html>')
     page.add_style_tag(path=str(ROOT / "site/appearance.css"))
-    for css in ("app.css", "journey.css", "search.css"):
+    # parts.js, parts.css and page-rows.css: the parts under the chart are closed rows on a phone (phoneFold), and the page asks for them.
+    for css in ("app.css", "journey.css", "search.css", "parts.css", "page-rows.css"):
         page.add_style_tag(path=str(ROOT / "site/app" / css))
-    for script in ("core.js", "icons.js", "usage.js", "feedback.js", "loading.js", "redraw.js", "retry.js", "days.js", "journey.js", "search-data.js", "search.js",
+    for script in ("core.js", "charts.js", "icons.js", "parts.js", "usage.js", "loading.js", "feedback.js", "redraw.js", "retry.js", "days.js", "journey.js", "search-data.js", "search.js",
                    *(("connect-steps.js", "google.js") if google else ())):
         page.add_script_tag(path=str(ROOT / "site/app" / script))
     if google:

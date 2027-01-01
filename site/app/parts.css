@@ -21,10 +21,10 @@
 .p-card-words { display: grid; gap: 4px; min-width: 0; }
 
 .p-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--r-sm);
-  font: 500 var(--fs-md)/20px var(--sans); text-align: center; text-decoration: none; cursor: pointer; transition: background-color 120ms, border-color 120ms, color 120ms; }
+  font: 500 var(--fs-md)/20px var(--sans); text-align: center; text-decoration: none; cursor: pointer; transition: background-color var(--t-quick) var(--ease), border-color var(--t-quick) var(--ease), color var(--t-quick) var(--ease); }
 .p-btn.is-small { min-height: 32px; padding: 4px 12px; }
-.p-btn.is-main { background: var(--solid); color: var(--on-solid); }
-.p-btn.is-main:hover { background: var(--solid-hover); color: var(--on-solid); }
+.p-btn.is-main { background: var(--main); color: var(--on-main); }
+.p-btn.is-main:hover { background: var(--main-hover); color: var(--on-main); }
 .p-btn.is-quiet { background: var(--card); border-color: var(--line-2); color: var(--ink); }
 .p-btn.is-quiet:hover { background: var(--card-2); }
 .p-btn.is-text { padding-inline: 0; background: none; color: var(--brand); }
@@ -159,3 +159,166 @@ a.p-bars-row:focus-visible { outline: 2px solid var(--solid); outline-offset: 2p
 }
 @media (prefers-reduced-motion: reduce) { .p-btn { transition: none; } }
 @media (forced-colors: active) { .p-bar { border: 1px solid; } .p-bar-fill { background: Highlight; } }
+
+/* ---------- Loading (loading.js): grey blocks in the shape of the page, named steps for long work, the card of an AI check
+   that runs while the person is elsewhere. page-loading.css gives the blocks their places and sizes. ---------- */
+.bones { animation: bone-pulse 1.6s linear infinite; }
+@keyframes bone-pulse { 50% { opacity: .55; } }
+.bones > i { border: 0; border-radius: var(--r-sm); background: var(--line-2); animation: none; }
+.bones > :is(.b-tile, .b-card) { padding: 24px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card); }
+.bones > .b-tile { padding: 16px 24px; }
+.bones > .b-row { background: none; }
+.bones b { border-radius: var(--r-sm); background: var(--line-2); }
+/* The big block of a card (a chart, a table) is one step lighter than a line of text, so a page is not a grey wall. */
+.bones > .b-card > b:nth-child(3) { background: var(--fill-2); }
+/* The sentence of a loading page is for screen readers; a word about a slow page shows above the blocks. */
+.loading2 { padding: 0; }
+.loading2 > .load-line { margin: 0; }
+.loading2 > .load-line > .load-note { min-height: 0; padding: 0 0 16px; }
+.loading2 > .load-line > .load-note:empty { display: none; }
+.loading2 .wait-note { margin: 0 0 16px; padding: 0; }
+.loading2 .load-slow { padding-left: 0; }
+
+.job-title { margin: 0; font: 600 var(--fs-body)/24px var(--sans); letter-spacing: 0; color: var(--ink); overflow-wrap: anywhere; }
+.job-title:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; border-radius: var(--r-sm); }
+.job-steps { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.job-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.job .job-step { color: var(--muted); font: 400 var(--fs-body)/24px var(--sans); overflow-wrap: anywhere; }
+.job :is(.is-now, .is-done) > .job-step { color: var(--ink); }
+.job .is-now > .job-step { font-weight: 500; }
+.job .is-fail > .job-step, .job .is-fail > .job-note { color: var(--bad); }
+.job .is-skip > .job-step { color: var(--faint); }
+.job .job-note { color: var(--ink-2); font: 400 var(--fs-md)/20px var(--sans); font-variant-numeric: tabular-nums; text-align: right; }
+.job-mark { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--line-2); border-radius: var(--r-pill); }
+.job-mark svg { width: 12px; height: 12px; stroke-width: 3; }
+.job .is-done > .job-mark { border-color: var(--good-dot); background: var(--good-dot); color: var(--card); }
+.job .is-now > .job-mark { border-color: var(--brand-soft-2); border-top-color: var(--solid); animation: sp .8s linear infinite; }
+.job .is-fail > .job-mark { border-color: var(--bad); }
+.job .job-time { min-height: 24px; margin: 0; color: var(--muted); font: 400 var(--fs-md)/24px var(--sans); font-variant-numeric: tabular-nums; }
+.job.is-small .job-steps li { min-height: 40px; padding: 4px 0; }
+.job.is-small .job-step { font-size: var(--fs-md); }
+.job.is-small .job-title { font-size: var(--fs-md); line-height: 20px; }
+
+.job-card { display: flex; align-items: stretch; max-width: 320px; overflow: hidden; pointer-events: auto; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--lifted); }
+.job-card-go { display: grid; align-content: center; min-width: 0; min-height: 44px; padding: 12px 16px; color: var(--ink); font: 400 var(--fs-md)/20px var(--sans); text-decoration: none; }
+.job-card-go b { font-weight: 600; overflow-wrap: anywhere; }
+.job-card-go span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.job-card-go:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.job-card-x { display: grid; flex: none; place-items: center; width: 44px; padding: 0; border: 0; border-left: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+.job-card-x:hover { background: var(--card-2); color: var(--ink); }
+.job-card-x .ic { width: 16px; height: 16px; }
+.job-card :is(a, button):focus-visible { outline: 2px solid var(--solid); outline-offset: -2px; }
+@media (pointer: coarse), (max-width: 768px) { .job .job-cancel { min-height: 44px; } }
+@media (max-width: 600px) { .job-card { max-width: none; } .job-card-go { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { .bones, .job .is-now > .job-mark { animation: none; } }
+
+/* ---------- The setup report: the verdict and the rows under it (setup-report.js). Placed in page-setup.css. ---------- */
+.su-verdict { padding: 24px 0; border-block: 1px solid var(--line); }
+.su-stand { color: var(--ink); font: 500 var(--fs-2xl)/28px var(--sans); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.su-top { padding-top: 8px; }
+.su-top h3 { color: var(--ink); font: 600 var(--fs-body)/24px var(--sans); }
+.su-top ol { padding: 0; list-style: none; }
+.su-top li { padding: 12px 0; border-top: 1px solid var(--line); }
+.su-top p { color: var(--ink-2); font: 400 var(--fs-md)/20px var(--sans); overflow-wrap: anywhere; }
+.su-top-what b { color: var(--ink); font: 600 var(--fs-body)/24px var(--sans); }
+.su-top .su-when { white-space: nowrap; }
+.su-rows { border-top: 1px solid var(--line); }
+.su-row { border-bottom: 1px solid var(--line); }
+.su-row-btn { padding: 12px 4px 12px 0; border: 0; background: none; color: var(--ink); font: 600 var(--fs-body)/24px var(--sans); cursor: pointer; }
+.su-row-btn:hover .su-row-title { text-decoration: underline; text-underline-offset: 4px; }
+.su-row-btn:active { color: var(--ink-2); }
+.su-row-btn:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; border-radius: var(--r-sm); }
+.su-row-count { color: var(--muted); font: 400 var(--fs-md)/24px var(--sans); font-variant-numeric: tabular-nums; }
+/* The arrow that says a row opens: it points down, and up when the row is open. */
+.su-row-btn::after { flex: none; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; content: ""; transform: translateY(-2px) rotate(45deg); transition: transform var(--t-quick) var(--ease); }
+.su-row-btn[aria-expanded="true"]::after { transform: translateY(2px) rotate(-135deg); }
+.su-row-body { padding: 4px 0 24px; animation: rise var(--t-move) var(--ease) both; }
+.su-foot-go .btn.link { padding: 0 8px; color: var(--ink-2); }
+.su-ai { color: var(--muted); font: 400 var(--fs-md)/20px var(--sans); }
+.su-foot-go .btn.link:hover { color: var(--ink); }
+@media (max-width: 640px) {
+  .su-verdict { padding: 16px 0; }
+  .su-stand { font: 500 var(--fs-body)/24px var(--sans); letter-spacing: 0; }
+  .su-top { padding-top: 0; }
+  .su-top li { padding: 8px 0; }
+  /* 20px of words with 12px above and below for a finger. The margin takes the 12px back, so the words do not move. */
+  .su-report a.su-host { margin: -8px 0 -12px; padding: 12px 0; line-height: 20px; }
+  /* An older rule holds every fold at 40px on phones; more room above and below makes this one tall enough for a finger. */
+  .su-report .su-pages > summary { padding: 12px 0; }
+  .su-row-body { padding: 0 0 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .su-row-btn::after { transition: none; } .su-row-body { animation: none; } }
+
+/* ---------- Rows on phones and the chart set (core.js: CB.phoneRows, heatGrid, ring, chartShape; parts.js: phoneFold).
+   page-rows.css and page-charts.css place them. ---------- */
+.chart:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; border-radius: var(--r-sm); }
+/* A finger dragged along a chart reads it; up and down still scrolls the page. */
+.chart .hit { touch-action: pan-y; }
+/* A cell of a grid (core.js, heatCell): one colour, stronger for a higher share. The number is always written in it. */
+.heat { display: inline-block; min-width: 48px; padding: 4px 8px; border-radius: var(--r-sm); background: var(--card-2); color: var(--ink); font: 600 var(--fs-xs)/16px var(--sans); font-variant-numeric: tabular-nums; text-align: center; }
+.heat.is-none { background: none; color: var(--muted); }
+.heat.is-0 { color: var(--muted); }
+.heat.is-1 { background: color-mix(in srgb, var(--solid) 18%, var(--card)); }
+.heat.is-2 { background: color-mix(in srgb, var(--solid) 40%, var(--card)); }
+.heat.is-3 { background: color-mix(in srgb, var(--solid) 65%, var(--card)); }
+.heat.is-4 { background: var(--solid); color: var(--on-solid); }
+@media (forced-colors: active) { .heat { border: 1px solid; } }
+/* The shape of a chart to come (core.js, chartShape): grey, quiet, under the words of an empty page. */
+.chart-shape { display: block; width: 100%; max-width: 480px; height: 96px; margin-top: 16px; color: var(--line-2); }
+.chart-shape rect, .chart-shape-area { fill: var(--card-2); }
+.chart-shape-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.t-sort { color: var(--muted); font: 500 var(--fs-xs)/16px var(--sans); }
+@media (max-width: 640px) {
+  :root .t-rows:not(.act-table > *) > thead { clip-path: inset(50%); }
+  :root .t-rows:not(.act-table > *) > tbody > tr { padding: 12px 0; border-top: 1px solid var(--line); background: none; }
+  :root .t-rows:not(.act-table > *) > tbody > tr:first-child { border-top: 0; padding-top: 4px; }
+  :root .t-rows:not(.act-table > *) > tbody > tr > * { padding: 0; border: 0; background: none; font: 400 var(--fs-md)/20px var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+  :root .t-rows:not(.act-table > *) > tbody > tr > .t-name { font-weight: 500; }
+  :root .t-rows:not(.act-table > *) > tbody > tr > .t-wide { padding: 12px 0; color: var(--muted); }
+  /* The name of the column above the cell. The second line keeps it out of what a screen reader says twice: the column head says it. */
+  .t-rows:not(.act-table > *) > tbody > tr > [data-label]:not(.t-name)::before { display: block; content: attr(data-label); color: var(--muted); font: 400 var(--fs-xs)/16px var(--sans); }
+  @supports (content: "a" / "") { .t-rows:not(.act-table > *) > tbody > tr > [data-label]:not(.t-name)::before { content: attr(data-label) / ""; } }
+  .board { table-layout: fixed; }
+  .board .board-name { overflow-wrap: anywhere; }
+  /* A part folded on a phone: one line with a hairline above it, not a box. */
+  .p-pfold-btn { padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 600 var(--fs-body)/24px var(--sans); cursor: pointer; }
+  .p-pfold-btn:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; border-radius: var(--r-sm); }
+  .p-pfold-btn svg { flex: none; width: 20px; height: 20px; color: var(--muted); transform: rotate(90deg); transition: transform var(--t-quick) var(--ease); }
+  .p-pfold.is-open > .p-pfold-head svg { transform: rotate(-90deg); }
+  @media (prefers-reduced-motion: reduce) { .p-pfold-btn svg { transition: none; } }
+  /* A link in the name of a row is as tall as a finger; the margin takes the room back, so the words do not move. */
+  .t-rows:not(.act-table > *) > tbody > tr > .t-name a { display: inline-block; margin: -12px 0; padding: 12px 0; }
+}
+
+/* ---------- With an AI assistant (assistant.js, copy-for-ai.js). Placed in page-assistant.css. ---------- */
+.as-ways h2, .as-hand h2 { color: var(--ink); font: 600 var(--fs-body)/24px var(--sans); letter-spacing: 0; }
+.as-rows { padding: 0; list-style: none; }
+.as-row { border-top: 1px solid var(--line); color: var(--ink); font: 500 var(--fs-md)/20px var(--sans); }
+.as-row-name { overflow-wrap: anywhere; }
+.as-connect > p, .as-copy > p { color: var(--ink-2); font: 400 var(--fs-md)/20px var(--sans); }
+.as-steps .copybox code { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.as-copy-box { resize: vertical; }
+/* The line on a project an assistant set up: words and two text buttons between two hairlines, no box. */
+.as-note { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.as-note-text { color: var(--ink-2); font: 400 var(--fs-md)/20px var(--sans); overflow-wrap: anywhere; }
+.as-note-err { color: var(--bad); font: 400 var(--fs-md)/20px var(--sans); overflow-wrap: anywhere; }
+.as-note[aria-busy="true"] .as-note-text { color: var(--muted); }
+/* A phone shows "Claude set this up." and the two ways on. The day and "Check what it found" are out of sight there,
+   and still read by a screen reader. */
+@media (max-width: 700px) {
+  .as-note:not(.is-card) { padding: 12px 0; }
+  .as-note:not(.is-card) .as-note-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* On a card a press beside the two buttons still opens the project. */
+.as-note.is-card { padding: 8px 0 0; border-top: 1px solid var(--line); border-bottom: 0; pointer-events: none; }
+.as-note.is-card :is(a, button) { pointer-events: auto; }
+.as-hand { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.as-hand-q { max-width: 72ch; color: var(--ink-2); font: 400 var(--fs-md)/20px var(--sans); overflow-wrap: anywhere; }
+.as-hand-by { color: var(--muted); font: 400 var(--fs-xs)/16px var(--sans); }
+.as-hand-x { padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.as-hand-x:hover { background: var(--card-2); color: var(--ink); }
+.as-hand-x .ic { width: 16px; height: 16px; }
+:is(.as-hand-x, .as-note a, .as-note button, .as-hand a, .as-wait a):focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
+.as-wait { color: var(--ink-2); font: 400 var(--fs-md)/20px var(--sans); overflow-wrap: anywhere; }
+.as-wait a { color: var(--brand); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.as-by { color: var(--muted); font: 400 var(--fs-xs)/16px var(--sans); }

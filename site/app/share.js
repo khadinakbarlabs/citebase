@@ -163,14 +163,14 @@
       }).then(function (next) {
         if (d.typed) d.typed.saved();
         after(next, had ? 'The page is updated. The link stays the same.' : 'Your public link is ready.');
-        if (!d.el.isConnected) return;
+        if (!d.el.isConnected || d.el.open === false) return; // a closed window fades for a moment
         live.scrollIntoView({ block: 'nearest' }); live.querySelector('button').focus();
       }, function (e) {
         // The page may have been made although the answer got lost, so ask again what is public before saying anything.
         return CB.work(project, 'share_get', {}).then(function (next) { return next; }, function () { return null; }).then(function (next) {
           after(next);
           status.appendChild(problem({ message: next ? (e && e.message) : 'The answer got lost, so this page may be public now. Check Live links on the Reports page.' }));
-          if (d.el.isConnected) btn.focus();
+          if (d.el.isConnected && d.el.open !== false) btn.focus();
         });
       });
     }

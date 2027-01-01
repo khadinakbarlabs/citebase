@@ -28,7 +28,7 @@ function load(work) {
   };
   require('./browser/_retry.cjs').real(CB);
   const context = {window: {CB}, document, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
-  for (const file of ['settings-models.js', 'record-save.js', 'days.js', 'parts.js', 'alerts.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
+  for (const file of ['loading.js', 'settings-models.js', 'record-save.js', 'days.js', 'parts.js', 'alerts.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app/' + file), 'utf8'), context);
   // The Outreach page is drawn by outreach-page.js from the forms work.js shares; its side panel is a small stand-in here.
   const panels = [];
   CB.sidePanel = {open(opts) {

@@ -23,7 +23,7 @@
 .tour-guide.step-done { background: var(--good-soft); }
 /* The control the current tour step is asking the visitor to use. */
 .tour-target { position: relative; z-index: 2; outline:2px solid var(--solid) !important; outline-offset: 4px; border-radius: var(--r-md);
-  animation: tour-pulse 1.6s ease-out infinite; }
+  animation: tour-pulse 1.6s linear infinite; }
 @keyframes tour-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 45%, transparent); }
   100% { box-shadow: 0 0 0 14px transparent; }

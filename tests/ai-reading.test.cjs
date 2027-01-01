@@ -91,6 +91,19 @@ test('an answer in time is used, and one that takes longer than four seconds mea
   assert.equal(slow.calls.length, 1);
 });
 
+// The line "Citebase uses AI to read what you sell" waits for this answer: a slow one must never read as a no.
+test('the plain question has no time limit: it answers when the service does, however late', async () => {
+  const r = rig({held: true}), asking = r.A.offered();
+  let said = 'nothing yet';
+  asking.then(yes => { said = yes; });
+  await settle();
+  assert.deepEqual([r.timers.length, said], [0, 'nothing yet']);
+  await r.answer();
+  assert.equal(said, true);
+  assert.equal(await rig({reply: {}}).A.offered(), false);
+  assert.equal(await rig({demo: true}).A.offered(), false);
+});
+
 /* ---------- the tick box ---------- */
 test('the box is there at once, ticked, with one plain line and no price', async () => {
   const r = rig({held: true, reply: {total_usd: 0.0451, suggested_cap_usd: 0.06}}), box = r.A.box(true);

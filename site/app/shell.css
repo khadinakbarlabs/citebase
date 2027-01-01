@@ -22,7 +22,7 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
 /* small round-cornered icon buttons in the shell: reload, Customize, light or dark */
 .customize-open, .side [data-theme-toggle] {
   display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm);
-  background: transparent; color: var(--muted); cursor: pointer; transition: background var(--fast), color var(--fast);
+  background: transparent; color: var(--muted); cursor: pointer; transition: background var(--t-quick) var(--ease), color var(--t-quick) var(--ease);
 }
 .customize-open:hover, .side [data-theme-toggle]:hover { background: var(--card-2); color: var(--ink); border: 0; }
 .customize-open svg, .side [data-theme-toggle] svg { display: block; width: 16px; height: 16px; }
@@ -33,8 +33,8 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
 .side-nav { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .nav-sec { margin: 0; padding: 12px 10px 4px; color: var(--muted); font: 500 var(--fs-micro)/1.4 var(--sans); letter-spacing: .02em; }
 .nav-btn { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--r-sm); color: var(--ink-2);
-  font-size: var(--fs-sm); font-weight: 500; text-decoration: none; transition: background var(--fast), color var(--fast); }
-.nav-btn .ic { color: var(--muted); transition: color var(--fast); }
+  font-size: var(--fs-sm); font-weight: 500; text-decoration: none; transition: background var(--t-quick) var(--ease), color var(--t-quick) var(--ease); }
+.nav-btn .ic { color: var(--muted); transition: color var(--t-quick) var(--ease); }
 .nav-btn .nav-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-btn:hover { background: var(--card-2); color: var(--ink); }
 .nav-btn[aria-current="page"] { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
@@ -58,7 +58,7 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
 
 /* ---------- project switcher: the card shows the project, the picker sits invisibly on top of it ---------- */
 .proj-sw { position: relative; display: flex; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card);
-  transition: border-color var(--fast); }
+  transition: border-color var(--t-quick) var(--ease); }
 .proj-sw:hover { border-color: var(--line-2); }
 .proj-sw-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 7px 9px; border-radius: var(--r-md); color: inherit; text-decoration: none; }
 .proj-sw-main > .ic { color: var(--faint); }
@@ -71,7 +71,7 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
 .who .btn.link { font-size: var(--fs-sm); white-space: nowrap; }
 .account-menu { position: relative; flex: 1; min-width: 0; }
 .account-trigger { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 5px 6px; border-radius: var(--r-sm); cursor: pointer; list-style: none;
-  transition: background var(--fast); }
+  transition: background var(--t-quick) var(--ease); }
 .account-trigger::-webkit-details-marker { display: none; }
 .account-trigger:hover, .account-menu[open] .account-trigger { background: var(--card-2); }
 .account-list { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); display: grid; gap: 2px; min-width: 230px; padding: 6px;
@@ -177,7 +177,7 @@ body:not(.shell-ready) .side-foot { visibility: hidden; }
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--card); }
   .bb-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 46px; padding: 5px 2px;
     border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-micro); font-weight: 500; line-height: 1.2; text-decoration: none; cursor: pointer; list-style: none;
-    transition: color var(--fast); }
+    transition: color var(--t-quick) var(--ease); }
   .bb-btn::-webkit-details-marker { display: none; }
   .bb-btn .ic { width: 20px; height: 20px; }
   .bb-btn .bb-l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -53,10 +53,8 @@
     }
     function panel() {
       var dlg = h('dialog', { class: 'cz-panel', 'aria-labelledby': 'cz-title' });
-      function close() {
-        dlg.classList.add('closing');
-        setTimeout(function () { if (dlg.open) dlg.close(); dlg.remove(); if (opener) opener.focus(); }, 180);
-      }
+      // Closed at once, so the keyboard is back on the button that opened it; the panel slides away after (motion.js).
+      function close() { CB.flows.leaveWindow(dlg); if (opener) opener.focus(); }
       var body = h('div', { class: 'cz-body' },
         choice('Accent colour', ACCENTS, prefs.accent, function (v) { save({ accent: v }); }),
         choice('View', [['simple', 'Simple'], ['full', 'Full']], prefs.view || 'simple', function (v) {

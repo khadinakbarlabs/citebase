@@ -14,6 +14,7 @@ import big_work  # noqa: E402
 import runner  # noqa: E402
 import storage  # noqa: E402
 import managed_project  # noqa: E402
+import who  # noqa: E402
 from server import build_app, setup_logging  # noqa: E402
 
 
@@ -118,10 +119,20 @@ def protect_run_summary(result: dict, tool: str = "scheduled_check") -> dict:
     return protected
 
 
+def acting_as(tool: str, data: dict) -> dict:
+    """Who a run works for. The dashboard never starts one: it talks to the server that is always on."""
+    return who.on_actor_run(tool, data)
+
+
 async def run_once() -> None:
     """Normal run: execute one Citebase tool and return its result (this is what mcp.apify.com calls)."""
     data = await Actor.get_input() or {}
     tool = str(data.get("tool") or "get_playbook")
+    with who.acting(acting_as(tool, data)):
+        await run_as_said(tool, data)
+
+
+async def run_as_said(tool: str, data: dict) -> None:
     if tool == "project_work" or "private_request" in data:
         await managed_project.run_once(Actor, data)
         return

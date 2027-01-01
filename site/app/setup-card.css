@@ -16,7 +16,7 @@
 .cb-setup-count b { font:600 var(--fs-xl)/1 var(--display); color: var(--brand); }
 .cb-setup-bar { display: block; height: 6px; border-radius: var(--r-md); background: var(--grid); overflow: hidden; }
 .cb-setup-bar i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(var(--cb-setup-done, 0)); background: var(--solid);
-  transition: transform var(--duration-normal, .3s) ease; }
+  transition: transform var(--t-move) var(--ease); }
 .cb-setup-next { margin: 0; font-size: var(--fs-md); line-height: 1.35; color: var(--ink-2); }
 .cb-setup-next b { display: block; color: var(--ink); font-size: var(--fs-lg); }
 .cb-setup-go { justify-content: center; width: 100%; }

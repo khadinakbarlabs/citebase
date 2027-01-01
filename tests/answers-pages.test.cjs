@@ -33,9 +33,10 @@ function load(hash = '#/p/shop/answers', more = {}) {
     lineChart: o => { charts.push(o); return h('div', {class: 'chart', 'aria-label': o.aria}); }, ...more};
   const window = {CB, innerWidth: 1400, location};
   require('./browser/_retry.cjs').real(CB);
+  require('./browser/_charts.cjs').real(CB); // the plain bar of charts.js; the line chart stays the stand-in above
   const context = vm.createContext({window, location, history: {state: null, replaceState(a, b, url) { location.hash = url.slice(url.indexOf('#')); }}, document: {activeElement: null, addEventListener() {}},
     URLSearchParams, URL, Intl, console, setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref(); return t; }, clearTimeout, Event: class {}});
-  for (const file of ['days.js', 'compare.js', 'jobs.js', 'proof.js', 'page-models.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'parts.js', 'answers-models.js', 'cited-sources.js', 'competitors.js', 'answers-page.js',
+  for (const file of ['loading.js', 'days.js', 'compare.js', 'jobs.js', 'proof.js', 'page-models.js', 'audit-words.js', 'site-findings.js', 'home-data.js', 'home-queue.js', 'parts.js', 'answers-models.js', 'cited-sources.js', 'competitors.js', 'answers-page.js',
     'answers-trend.js', 'answers-compare.js', 'page-answers.js', 'page-competitors.js', 'questions-editor.js', 'page-questions.js']) vm.runInContext(read(file), context, {filename: file});
   if (!more.questionsEditor) window.CB.questionsEditor.mount = () => h('section', {'aria-label': 'Tracked questions'});
   return {CB: window.CB, location, calls, charts};

@@ -262,7 +262,7 @@
       if (opts && opts.onLoad) opts.onLoad(state);
       host.appendChild(card(Object.assign({}, opts, { slug: slug, state: state })));
     }
-    function load() { CB.retry.load(host, { what: 'your questions', shape: 'rows', ask: function () { return CB.work(slug, 'onboarding_get', {}); }, draw: open }); }
+    function load() { CB.retry.load(host, { what: 'your questions', ask: function () { return CB.work(slug, 'onboarding_get', {}); }, draw: open }); }
     // The host is attached by the caller right after this returns, so the first read starts on the next tick.
     Promise.resolve().then(load);
     return host;

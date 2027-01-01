@@ -1,5 +1,6 @@
-/* Words for a running AI check: a live counter ("Checking AI tools… 3 of 7") and a plain-word tip that changes every
-   few seconds. Never an empty chart that says "wait". running() and ended() are the notice of an AI check (app.js places it).
+/* Words for a running AI check: a live counter ("Checking AI tools… 3 of 7"), its named steps (CB.jobSteps, loading.js)
+   and a plain-word tip that changes every few seconds. Never an empty chart that says "wait". running() and ended() are
+   the notice of an AI check (app.js places it).
    counter() and tipAt() have no DOM, so Node tests can load this file. */
 (function () {
   'use strict';
@@ -49,16 +50,25 @@
         dialog.hold(btn, 'Stopping…', function () { return CB.checkJob.stop(job); }).then(function () { close(); again(); }, function (e) { says.textContent = CB.plainMessage(e.message); again(); });
       } }]);
   }
-  // Real progress: runs finished out of runs started. again(): look at the check now.
+  // The three steps of a check. Real progress: runs finished out of runs started.
+  function steps(st) {
+    var started = (st.runs || []).length > 0 || st.done > 0, asked = started && st.done >= st.total;
+    return [{ label: 'Start the check', state: started ? 'done' : 'now' },
+      { label: 'Ask the AI tools', state: asked ? 'done' : started ? 'now' : 'todo', note: started ? st.done + ' of ' + st.total : '' },
+      { label: 'Save the answers', state: asked ? 'now' : 'todo' }];
+  }
+  // again(): look at the check now.
   function running(live, st, d, again) {
-    var h = CB.h, bar = h('span', { class: 'fill' }), held = live.contains(document.activeElement) ? document.activeElement.textContent : null;
-    bar.style.width = Math.round(st.done / st.total * 100) + '%';
-    var stop = CB.checkJob.canStop(st) ? CB.parts.button('Stop this check', function () { askStop(st.job, again); }, { small: true }) : null;
-    CB.clear(live).appendChild(h('div', { class: 'livebox' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
-      h('div', {}, h('b', { text: st.stopping ? 'Stopping the AI check…' : counter('Checking AI tools', st.done, st.total) }),
+    var h = CB.h, held = live.contains(document.activeElement) ? document.activeElement.textContent : null, began = Date.parse(st.job.at);
+    function soFar() { return began ? Math.max(0, Date.now() - began) : null; }
+    var job = CB.jobSteps({ title: st.stopping ? 'Stopping the AI check…' : counter('Checking AI tools', st.done, st.total), level: 0, small: true,
+      steps: steps(st), elapsed: soFar(), cancel: 'Stop this check', onCancel: CB.checkJob.canStop(st) ? function () { askStop(st.job, again); } : null,
+      more: h('div', { class: 'job-more' },
         h('span', { text: st.stopping ? 'The answers that came back are saved in a moment.' : 'You can leave this page. When the runs finish, the results are saved while this project is open, on any device.' }),
-        st.stopping ? null : meanwhile(st.job.project, d), st.stopping ? null : tip().el),
-      h('span', { class: 'track' }, bar), stop));
+        st.stopping ? null : meanwhile(st.job.project, d), st.stopping ? null : tip().el) });
+    CB.clear(live).appendChild(h('div', { class: 'livebox' }, job.el));
+    // The time moves by itself between two looks at the check, and stops once the notice is drawn again.
+    var clock = setInterval(function () { if (job.el.isConnected) job.set({ elapsed: soFar() }); else clearInterval(clock); }, 1000);
     // The notice is drawn again every few seconds. The keyboard stays where it was.
     if (held) Array.prototype.forEach.call(live.querySelectorAll('a, button'), function (el) { if (el.textContent === held) el.focus({ preventScroll: true }); });
   }

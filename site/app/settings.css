@@ -69,7 +69,7 @@
   .c6-head-card .btn,.c6-empty .btn{width:100%;justify-content:center}
 }
 @media (prefers-reduced-motion:no-preference){
-  .c6-row{transition:background var(--fast) var(--ease)}
+  .c6-row{transition:background var(--t-quick) var(--ease)}
 }
 
 .c6-head-card .c6-facts{margin:12px 0 8px}

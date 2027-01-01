@@ -70,12 +70,12 @@
       main.disabled = true; main.textContent = 'Looking…';
       try {
         var next = await o.look();
-        if (win.el.isConnected === false) return;
+        if (win.el.isConnected === false || win.el.open === false) return; // a closed window fades for a moment
         main.disabled = false; show(next);
         if (lost && !next.already) error.textContent = 'It did not arrive. You can send it again.';
         lost = false;
       } catch (e) { main.disabled = false; if (!view) body.replaceChildren(); again(e, 'Try again'); }
-      if (focused && win.el.isConnected !== false) main.focus();
+      if (focused && win.el.isConnected !== false && win.el.open !== false) main.focus();
     }
     async function send() {
       var extra = { seen: view.seen, confirm: true };

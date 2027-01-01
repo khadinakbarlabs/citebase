@@ -4,6 +4,7 @@ the AI reading when the service cannot do it, answers late or says no.
 Saving goes to the real service code with an in-memory account. What a website says is answered here, so this journey
 does not depend on how the site reader words things. All brands are made up. Run by project_work_journey.py, or alone."""
 
+import os
 import re
 
 from playwright.sync_api import expect
@@ -65,7 +66,7 @@ def lose(route, _):
 
 def new_project(page, base, address):
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     return audit_website(page, address)
 
 
@@ -85,23 +86,24 @@ def check_lost_reply(page, base, call, replies):
         route.abort()
 
     replies.rules["save_results"] = arrives_unheard
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(dialog.get_by_role("alert").filter(has_text="your project is not saved yet")).to_be_visible()
     for name in ("save_results", "get_history"):
         del replies.rules[name]
-    asked, rivals = section(dialog, "Questions buyers ask AI"), section(dialog, "Competitors")
+    asked, rivals = section(dialog, "Buying questions"), section(dialog, "Competitors")
     asked.get_by_role("checkbox", name="How do I choose a loft hatch?").uncheck()
     # Typed and left there: a question that is too short stops the save and is pointed to.
     asked.get_by_role("textbox", name="Add a question").fill("Loft?")
     rivals.get_by_role("textbox", name="Add a competitor").fill("Roomy Roofs")
+    section(dialog, "Your business")
     dialog.get_by_role("button", name="Edit in one line").click()
     dialog.get_by_role("textbox", name="In one line").fill("Ladders and hatches for every loft.")
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(asked.get_by_role("textbox", name="Add a question")).to_be_focused()
     expect(asked.get_by_role("alert").filter(has_text="Write a full question")).to_be_visible()
     expect(rivals.get_by_role("checkbox", name=re.compile("Roomy Roofs"))).to_be_checked()
     asked.get_by_role("textbox", name="Add a question").fill("Who fits loft ladders near me?")
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(page).to_have_url(base + "/app/#/p/loft-and-ladder-example/home")
     assert questions_of(call, "loft-and-ladder-example") == ["What is the best loft ladder?", "Who fits loft ladders near me?"]
     facts = call("project_work", {"project": "loft-and-ladder-example", "operation": "business_get", "data": {}})["result"]["business"]
@@ -141,7 +143,7 @@ def check_open_after_cancel(page, base, replies):
     """Cancel goes back to the address. A saved website then opens, and stays open."""
     replies.rules["audit_site"] = lambda route, _: replies.held.append(route)
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     dialog = setup_window(page)
     # Every read can be asked whether it is still wanted, so a cancelled one is not sent again after a refusal.
     page.evaluate("""() => { window.stillWanted = []; const tool = CB.tool;
@@ -177,9 +179,9 @@ def check_two_tabs(page, base, call, other, replies, second):
     other.get_by_role("region", name="Unfinished setup").get_by_role("button", name="Continue").click()
     late = setup_window(other)
     section(late, "Competitors").get_by_role("checkbox", name=re.compile("Attic Ark")).check()
-    first.get_by_role("button", name="Save project").click()
+    first.get_by_role("button", name="Save only").click()
     expect(page).to_have_url(base + "/app/#/p/attic-corner-example/home")
-    late.get_by_role("button", name="Save project").click()
+    late.get_by_role("button", name="Save only").click()
     expect(late.get_by_role("alert").filter(has_text="This website was saved in another tab.")).to_be_visible()
     saved = [p["project"] for p in call("get_history", {})["projects"] if "attic-corner" in p["project"]]
     assert saved == ["attic-corner-example"], saved
@@ -193,13 +195,13 @@ def check_shorter_read(page, base, replies):
     replies.rules["audit_site"] = lambda route, args: ok(route, report(args["url"], business("Rafter Room"),
         1 if args["max_pages"] == 1 else 9, "ok" if args["max_pages"] == 1 else "partial"))
     dialog = new_project(page, base, "rafter-room.example")
-    expect(dialog).to_contain_text("9 pages read")
+    expect(dialog.locator(".su-stand")).to_contain_text("Citebase read 9 pages")
     replies.rules["audit_site"] = lambda route, args: ok(route, report(args["url"], business("Rafter Room"), 1)
         if args["max_pages"] == 1 else {**report(args["url"], None, 0, "unreadable"), "health_score": None})
     dialog.get_by_role("button", name="Read it again").click()
     # Inside the window: it covers the whole page, so a toast would be hidden behind it.
     expect(dialog.get_by_text("Fewer pages could be read this time, so your report stays as it was.")).to_be_visible()
-    expect(dialog).to_contain_text("9 pages read")
+    expect(dialog.locator(".su-stand")).to_contain_text("Citebase read 9 pages")
 
 
 def check_full_browser(page):
@@ -243,12 +245,12 @@ def check_forwarded_address(page, base, call, replies):
     expect(dialog.get_by_text("Your project stays with rungs-uk.example.")).to_be_visible()
     expect(dialog.get_by_role("button", name="Keep rungs-uk.example")).to_have_count(0)
     expect(about).not_to_contain_text("rungs-uk.example")
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(page).to_have_url(base + "/app/#/p/rungs-uk-example/home")
     assert brand("rungs-uk-example") == ("https://rungs-uk.example/", "rungs-uk.example", ["Rungs"]), brand("rungs-uk-example")
 
     dialog = new_project(page, base, "old-rungs.example")
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(page).to_have_url(base + "/app/#/p/rung-supply-example/home")
     assert brand("rung-supply-example") == ("https://www.rung-supply.example/", "rung-supply.example", ["Rungs", "old-rungs.example"]), brand("rung-supply-example")
 
@@ -259,7 +261,7 @@ def check_older_service(page, base, call, replies):
     for name in ("business_get", "business_save"):
         replies.rules[name] = refuse
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     dialog = setup_window(page)
     dialog.get_by_label("Website address").fill("gable-goods.example")
     dialog.get_by_role("button", name="Audit my website").click()
@@ -267,12 +269,12 @@ def check_older_service(page, base, call, replies):
     expect(about).to_contain_text("Citebase checked your site but could not list what you sell. Fill in these three yourself.")
     expect(dialog.get_by_role("heading", name="What you sell")).to_have_count(0)
     about.get_by_label("Business name").fill("")
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(about.get_by_label("Business name")).to_be_focused()
     about.get_by_label("Business name").fill("Gable Goods")
     about.get_by_label("Country").select_option(label="Ireland")
     about.get_by_label("Language").select_option(label="English")
-    dialog.get_by_role("button", name="Save project").click()
+    dialog.get_by_role("button", name="Save only").click()
     expect(page).to_have_url(base + "/app/#/p/gable-goods-example/home")
     saved = call("get_history", {"project": "gable-goods-example"})
     assert (saved["brand"]["name"], saved["settings"]["country"], saved["settings"]["language"]) == ("Gable Goods", "ie", "en"), saved
@@ -298,12 +300,12 @@ def address_screen(page, base):
     page.goto(base + "/privacy.html")  # Leaving altogether: a setup window that closes still steps back in the history for a moment.
     page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('cb.setup.')).forEach(k => localStorage.removeItem(k))")
     page.goto(base + "/app/#/")
-    page.get_by_role("button", name="+ New project", exact=True).click()
+    page.get_by_role("button", name="Add a project", exact=True).click()
     return setup_window(page), setup_window(page).get_by_role("button", name="Audit my website")
 
 
 def check_ai_offer(page, base, replies):
-    """One press always gives an audit: with AI when the box is ticked and the service can, else without."""
+    """One press always gives an audit: with AI when the line under the button says so and the service can, else without."""
     asked = []
 
     def audit(route, args):
@@ -319,18 +321,22 @@ def check_ai_offer(page, base, replies):
 
     replies.rules.clear()
     replies.rules["audit_site"] = audit
-    # A service from before the AI reading: the box goes away and the audit works as it always did.
+    # A service from before the AI reading: the line about AI goes away and the audit works as it always did.
     dialog, go = address_screen(page, base)
-    box, doing = dialog.get_by_role("checkbox", name=AI_BOX, exact=True), dialog.get_by_text("Let AI read those pages")
-    expect(box).to_have_count(0)
+    line, doing = dialog.locator(".su-ai"), dialog.get_by_text("Let AI read those pages")
+    turn_off, turn_on = (line.get_by_role("button", name=name, exact=True) for name in ("Turn off AI reading", "Turn on AI reading"))
+    expect(dialog.get_by_role("checkbox")).to_have_count(0)
+    expect(line).to_be_hidden()
     audit_website(page, "dormer-den.example")
     assert wanted_ai() is None
     expect(dialog.get_by_text(AI_FAILED)).to_have_count(0)
 
-    # The service has not said yet whether it can: the box is there, the press goes on at once, and AI still reads along.
+    # The service has not said yet whether it can: the line and "Turn off" are there from the start, the press goes on
+    # at once, and AI still reads along. A slow answer is never a no.
     replies.rules["quote_cost"] = lambda route, _: replies.held.append(route)
     dialog, go = address_screen(page, base)
-    expect(box).to_be_checked()
+    expect(line).to_have_text("Citebase uses AI to read what you sell. Turn off")
+    expect(turn_off).to_be_visible()
     dialog.get_by_label("Website address").fill("dormer-den.example")
     go.click()
     expect(dialog.get_by_role("heading", name="Reading dormer-den.example")).to_be_visible()
@@ -346,32 +352,41 @@ def check_ai_offer(page, base, replies):
     dialog.get_by_label("Website address").fill("dormer-den.example")
     go.click()
     dialog.get_by_role("button", name="Cancel").click()
-    expect(box).to_be_checked()
+    expect(turn_off).to_be_visible()
     can_ai(replies.held.pop(), None)
     page.wait_for_timeout(300)
+    expect(turn_off).to_be_visible()
     assert [args["max_pages"] for args in asked] == [1], asked
     asked.clear()
 
-    # No answer at all: after four seconds the audit goes on without AI, and the report says so in one line.
+    # No answer at all: after four seconds the audit goes on without AI, and the report says so in one line. That line
+    # stands only where AI was asked for: the slow answer did not turn AI off for this website.
     dialog, go = address_screen(page, base)
     audit_website(page, "dormer-den.example")
     assert wanted_ai() is None
     expect(dialog.get_by_text(AI_FAILED)).to_have_count(1)
     replies.held.pop().abort()
 
-    # Unticked is unticked: nothing is waited for, also after going back to the address.
+    # Turned off before the service answers is off: the line says so, nothing is waited for, AI is not asked for, and it
+    # is still off after going back to the address and after a late yes.
     replies.rules["audit_site"] = lambda route, args: (asked.append(args), replies.held.append(route))
     dialog, go = address_screen(page, base)
-    box.uncheck()
+    # Safari does not move focus to a button that is clicked with the mouse, so there the press is by keyboard.
+    turn_off.press("Enter") if os.environ.get("CITEBASE_BROWSER_CHANNEL") == "webkit" else turn_off.click()
+    expect(line).to_have_text("AI reading is off for this website. Turn on")
+    expect(turn_on).to_be_focused()
     unanswered = replies.held.pop()
     dialog.get_by_label("Website address").fill("dormer-den.example")
     go.click()
     expect(dialog.get_by_role("heading", name="Reading dormer-den.example")).to_be_visible()
     expect(doing).to_have_count(0)
     dialog.get_by_role("button", name="Cancel").click()
-    expect(box).not_to_be_checked()
+    expect(turn_on).to_be_visible()
     assert wanted_ai() is None
-    for route in [unanswered, *replies.held]:
+    can_ai(unanswered, None)
+    page.wait_for_timeout(300)
+    expect(line).to_have_text("AI reading is off for this website. Turn on")
+    for route in replies.held:
         route.abort()
     replies.held.clear()
 
@@ -412,7 +427,7 @@ def check_ai_failed(page, base, replies):
     expect(refused).to_have_count(1)
     audit(12, "ok", {"used": False, "note": "The AI service is busy right now, so this report uses Citebase's own reading.", "cost_usd": None})
     dialog.get_by_role("button", name="Read it again").click()
-    expect(dialog).to_contain_text("12 pages read")
+    expect(dialog.locator(".su-stand")).to_contain_text("Citebase read 12 pages")
     expect(dialog.get_by_text("The AI service is busy right now, so this report uses Citebase's own reading.")).to_have_count(1)
     expect(dialog.get_by_role("button", name="Read it again")).to_have_count(0)  # The report is complete: only its AI part failed.
     assert len(with_ai()) == 2, "One press, one AI reading"
@@ -428,7 +443,7 @@ def check_ai_failed(page, base, replies):
     # Reading more after a short look uses AI again, as the first press did.
     audit(12, "ok", {"used": True, "note": "", "cost_usd": 0.0021})
     dialog.get_by_role("button", name="Read it again").click()
-    expect(dialog).to_contain_text("12 pages read")
+    expect(dialog.locator(".su-stand")).to_contain_text("Citebase read 12 pages")
     assert len(with_ai()) == 2 and len(asked) == 4, asked
 
 
@@ -480,8 +495,8 @@ def check_setup_trouble(open_page, base, call):
     print("PASS a new project through lost replies, two tabs, quick clicks, a full browser, a shorter second read and an "
           "older service: one project, nothing typed is lost")
     print("PASS an address that forwards: the report says so, both count, and the typed one can stay")
-    print("PASS one press always gives an audit: AI reads along when the box is ticked and the service can, never twice, "
-          "and one quiet line without a word about money when it did not work")
+    print("PASS one press always gives an audit: AI reads along when the line under the button says so and the service can, "
+          "never twice, \"Turn off\" is kept, and one quiet line without a word about money when it did not work")
 
 
 if __name__ == "__main__":

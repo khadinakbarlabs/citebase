@@ -3,7 +3,7 @@
    Tokens come from theme.css. */
 
 /* ---------- numbers ---------- */
-table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd, .num { font-variant-numeric: tabular-nums; }
+table, .stat .v, .kpi .v, .home-big, .metric-value, .bignum b, dd, .num { font-variant-numeric: tabular-nums; }
 
 /* ---------- page heads ---------- */
 .project-page { max-width: 1180px; padding: 24px 32px 72px; }
@@ -15,10 +15,10 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .project-commands .start-check { box-shadow: none; }
 .start-check, .project-tool-trigger { min-height: 34px; padding: 6px 12px; font-size: var(--fs-sm); }
 .project-tool-trigger { border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--ink); font-weight: 500; gap: 8px;
-  transition: background var(--fast), border-color var(--fast); }
+  transition: background var(--t-quick) var(--ease), border-color var(--t-quick) var(--ease); }
 .project-tools[open] .project-tool-trigger, .project-tool-trigger:hover { background: var(--card-2); border-color: var(--line-2); color: var(--ink); }
 .project-tool-list { top: calc(100% + 6px); min-width: 12.5rem; padding: 6px; border-radius: var(--r-md); box-shadow: var(--lifted); }
-.project-tool-list button { border-radius: var(--r-sm); padding: 7px 8px; font-size: var(--fs-sm); font-weight: 500; transition: background var(--fast), color var(--fast); }
+.project-tool-list button { border-radius: var(--r-sm); padding: 7px 8px; font-size: var(--fs-sm); font-weight: 500; transition: background var(--t-quick) var(--ease), color var(--t-quick) var(--ease); }
 .project-tool-list button:hover, .project-tool-list button:focus-visible { color: var(--ink); background: var(--card-2); }
 /* Delete sits last in the menu, apart from the everyday tools. */
 .project-tool-list button.tool-danger { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); color: var(--bad); }
@@ -36,10 +36,7 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .load-preview strong { font-size: var(--fs-lg); font-weight: 600; }
 .load-preview p { color: var(--ink-2); font-size: var(--fs-md); }
 .load-other { justify-self: start; }
-.load-bar { height: 8px; border-radius: var(--r-md); background: var(--grid); overflow: hidden; }
-.load-bar i { display: block; height: 100%; background: var(--solid); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s ease; }
 .load-error:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .load-bar i { transition: none; } }
 @media (pointer: coarse) { body :is(.del-backup .btn, .load-window .dlg-foot .btn, .btn.load-other, .btn.load-entry) { min-height: 44px !important; } } /* full.css says 40px with the same word */
 .btn.danger:disabled { opacity: .45; cursor: not-allowed; }
 .project-layout { display: block; }
@@ -54,7 +51,7 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 .section-tabs, .tabs { display: flex; flex-wrap: nowrap; gap: 4px; width: auto; max-width: 100%; margin: 0 0 20px; padding: 0; overflow-x: auto; scrollbar-width: none;
   background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .section-tabs a, .tabs a { position: relative; flex: none; padding: 8px 12px 10px; border-radius: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: 500; text-decoration: none; white-space: nowrap;
-  transition: color var(--fast); }
+  transition: color var(--t-quick) var(--ease); }
 .section-tabs a:hover, .tabs a:hover { color: var(--ink); background: none; }
 .section-tabs a[aria-current="page"], .tabs a[aria-current="page"] { background: none; color: var(--ink); font-weight: 600; box-shadow: none; }
 .section-tabs a[aria-current="page"]::after, .tabs a[aria-current="page"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--solid); }
@@ -77,17 +74,17 @@ table, .stat .v, .kpi .v, .home-big, .filter-count, .metric-value, .bignum b, dd
 table { font-size: var(--fs-sm); }
 th { padding: 8px 12px; font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
 td { padding: 10px 12px; }
-tbody tr { transition: background var(--fast); }
+tbody tr { transition: background var(--t-quick) var(--ease); }
 .portfolio-table thead th { background: transparent; border-top: 0; font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0; }
 .tag, .chip { border: 0; background: var(--card-2); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 500; }
 .tag { border-radius: var(--r-xs); }
 
 /* ---------- pills, chips, segmented controls ---------- */
 .seg { padding: 2px; border-radius: var(--r-sm); background: var(--card-2); border-color: var(--line); }
-.seg button { padding: 4px 11px; border-radius: var(--r-xs); font-size: var(--fs-sm); font-weight: 500; color: var(--muted); transition: background var(--fast), color var(--fast); }
+.seg button { padding: 4px 11px; border-radius: var(--r-xs); font-size: var(--fs-sm); font-weight: 500; color: var(--muted); transition: background var(--t-quick) var(--ease), color var(--t-quick) var(--ease); }
 .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line-2); }
 .chip-btn { min-height: 30px; padding: 0 12px; border-color: var(--line); font-size: var(--fs-sm); font-weight: 500; color: var(--ink-2); gap: 6px;
-  transition: background var(--fast), border-color var(--fast), color var(--fast); }
+  transition: background var(--t-quick) var(--ease), border-color var(--t-quick) var(--ease), color var(--t-quick) var(--ease); }
 .chip-btn:hover { border-color: var(--line-2); background: var(--card-2); }
 .chip-btn[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
 .chip-btn .lt { margin-left: -5px; }
@@ -96,7 +93,7 @@ tbody tr { transition: background var(--fast); }
 
 /* ---------- inputs ---------- */
 input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="number"], input[type="date"], input[type="time"], input:not([type]), textarea, select {
-  border-color: var(--line-2); border-radius: var(--r-sm); transition: border-color var(--fast), box-shadow var(--fast);
+  border-color: var(--line-2); border-radius: var(--r-sm); transition: border-color var(--t-quick) var(--ease), box-shadow var(--t-quick) var(--ease);
 }
 .search { max-width: 320px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); font-size: var(--fs-sm); }
 .search:focus, .addtodo input:focus, input:focus-visible, textarea:focus-visible, select:focus-visible {
@@ -117,7 +114,7 @@ dialog.dlg { max-height: calc(100dvh - 48px); border: 1px solid var(--line); bor
 dialog.dlg::backdrop, .cz-panel::backdrop { background: rgb(17 17 24 / .45); backdrop-filter: none; }
 .dlg-head { padding: 18px 20px 6px; }
 .dlg-head h2 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.02em; }
-.dlg-head .x { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: var(--r-sm); font-size: var(--fs-2xl); transition: background var(--fast), color var(--fast); }
+.dlg-head .x { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: var(--r-sm); font-size: var(--fs-2xl); transition: background var(--t-quick) var(--ease), color var(--t-quick) var(--ease); }
 .dlg-body { padding: 6px 20px 16px; }
 .dlg-foot { padding: 12px 20px 16px; gap: 8px; }
 @media (max-width: 600px) {

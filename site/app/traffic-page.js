@@ -87,7 +87,7 @@
     }
     var googleAction = CB.hasProjectWork && !CB.demo ? [{ label: 'Use Google’s numbers', icon: 'logo-google', run: toGoogle }] : [];
     // Each empty block gets one way forward: the matching card in Settings › Connections.
-    function connectLink(item, label) { return [{ label: label, run: function () { location.hash = projectUrl(slug, 'connections') + '?item=' + item; } }]; }
+    function connectLink(item, label) { return [{ label: label, quiet: true, run: function () { location.hash = projectUrl(slug, 'connections') + '?item=' + item; } }]; }
     // The two things only the person has: a log and an export. Chosen here, checked, then saved (file-upload.js).
     function pick(kind) { return function () { CB.fileUpload.open(slug, kind, tools.reload); }; }
     function fromFile(kind) { return [{ label: 'Choose a file', run: pick(kind) }]; }

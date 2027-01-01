@@ -1,7 +1,7 @@
 /* Proof of results: change markers on trend charts (proof.js). */
 .chart .mark-ln{stroke:var(--spark);stroke-width:1.5;stroke-dasharray:4 3;opacity:.9}
 .chart .mark{cursor:help;outline:none}
-.chart .mark-dot{fill:var(--card);stroke:color-mix(in srgb,var(--spark) 70%,var(--ink));stroke-width:2;transition:transform var(--duration-fast,150ms) ease;transform-box:fill-box;transform-origin:center}
+.chart .mark-dot{fill:var(--card);stroke:color-mix(in srgb,var(--spark) 70%,var(--ink));stroke-width:2;transition:transform var(--t-quick) var(--ease);transform-box:fill-box;transform-origin:center}
 .chart .mark-num{fill:var(--ink);font:600 var(--fs-micro) var(--sans);pointer-events:none}
 .chart .mark:hover .mark-dot,.chart .mark:focus-visible .mark-dot{fill:var(--spark);transform:scale(1.15)}
 .legend i.mark{width:0;height:12px;border-left:2px dashed var(--spark);border-radius:0;background:none}

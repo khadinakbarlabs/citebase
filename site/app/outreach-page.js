@@ -209,7 +209,7 @@
     }
     function askMail() {
       mail = null; draw();
-      mailState(project).then(state => { mail = state; if (panel.el.isConnected) draw(); });
+      mailState(project).then(state => { mail = state; if (panel.el.isConnected && panel.el.open !== false) draw(); });
     }
     if (p.draft && p.citationVerified) askMail(); else { draw(); mail = {}; }
     return panel;
@@ -266,7 +266,7 @@
 
   /* ---------- the page ---------- */
   UI.outreach = function (body, d, project) {
-    const strip = h('div', {class:'c4-pipe-host'}, CB.bones('steps')), box = K.card('Sites to contact'), extras = h('div', {class:'c4-pair c4-out-extras'});
+    const strip = h('div', {class:'c4-pipe-host'}), box = K.card('Sites to contact'), extras = h('div', {class:'c4-pair c4-out-extras'});
     let wanted = openRequest(project), adding = addRequest(project), filter = null, news = null, most = PAGE;
     body.append(strip, box, extras, ...(CB.linkedinPeople ? [tuckNote(CB.linkedinPeople.card(project), 'How it works')] : []),
       ...(CB.outlookUI ? [CB.outlookUI.repliesCard(project, () => reload && reload())] : []),

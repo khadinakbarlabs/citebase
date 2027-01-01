@@ -80,7 +80,9 @@ CALL_ROUTES = (
     "empty for these. For import_ai_results also list the finished runs' dataset ids in \"source_dataset_ids\". "
     "(3) Any other tool given a project name (audit_site, next_steps, measure_recommendation_share, quote_cost, "
     "schedule_checks): call-actor with input {\"tool\": \"<name>\", \"arguments\": {...}}, then get-dataset-items. "
-    "If a run is still going after the wait, check the same run with get-actor-run; never start it twice."
+    "If a run is still going after the wait, check the same run with get-actor-run; never start it twice. "
+    "In every body and input, add \"client\": \"<your app's name>\" beside \"tool\" (for example \"Claude\"), "
+    "so the dashboard can show the user who did the work."
 )
 RUN_ROUTE = (  # first 200 characters hold the whole instruction, like SIGN_IN_ROUTE
     "Project tool run. Use call-actor on khadinakbar/citebase with {\"tool\": \"<this tool>\", "

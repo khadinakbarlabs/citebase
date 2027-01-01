@@ -76,7 +76,7 @@
         button('Preview', function () { previewSummary(slug); }, true)));
       // One line: On or Off, and how many people get it.
       CB.retry.load(weekly, { what: 'the weekly summary', ask: function () { return CB.work(slug, 'digest_get', {}); },
-        look: function () { return h('div', {}, h('p', { class: 'report-line' }, CB.icon('calendar', 'ic'), h('span', { text: 'Checking…' }))); },
+        look: function () { return h('div', {}, h('p', { class: 'report-line' }, CB.icon('calendar', 'ic'), CB.partWait('Checking…', 'line'))); },
         draw: function (r) {
           var n = ((r && r.recipients) || []).length;
           weekly.appendChild(h('p', { class: 'report-line' }, CB.icon('calendar', 'ic'), h('span', { text: (r && r.enabled ? 'Weekly · ' : 'Off · ') + (n === 1 ? '1 person' : n + ' people') })));

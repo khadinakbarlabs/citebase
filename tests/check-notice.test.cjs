@@ -16,11 +16,11 @@ const choose = (win, label) => { const b = win.buttons.find(x => x.label === lab
 const press = (root, label) => dom.all(root).find(n => ['button', 'a'].includes(n.tag) && n.textContent === label);
 function open({hash = '#/p/acme/home', canStop = true, stop = async () => {}} = {}) {
   const windows = [], stopped = [];
-  const CB = {h: dom.h, clear: dom.clear, plainMessage: String, roundName: r => r.snapshot,
+  const CB = {h: dom.h, clear: dom.clear, icon: () => dom.h('svg'), plainMessage: String, roundName: r => r.snapshot,
     checkJob: {canStop: () => canStop, stop: job => { stopped.push(job); return stop(job); }},
     flows: {dialog: (...a) => { const d = dom.standInWindow(...a); windows.push(d); return d; }}};
   const context = {window: {CB}, location: {hash}, document: {activeElement: null}, setInterval: () => 1, clearInterval() {}, decodeURIComponent, encodeURIComponent};
-  for (const name of ['parts.js', 'waiting.js']) vm.runInNewContext(file(name), context);
+  for (const name of ['parts.js', 'loading.js', 'waiting.js']) vm.runInNewContext(file(name), context);
   const live = dom.h('div', {}); let looks = 0;
   live.contains = () => false;
   const job = {project: 'acme', round: '2026-12-27', runs: ['one']};
@@ -59,6 +59,20 @@ test('no stop button while the check starts, is saved or is stopping already', (
   page.draw();
   assert.equal(press(page.live, 'Stop this check'), undefined);
   assert.match(page.draw({stopping: true}), /Stopping the AI check….*The answers that came back are saved in a moment\./);
+});
+
+test('the notice names the three steps of a check, marks the one that runs, and says the time so far', () => {
+  const page = open(), rows = () => dom.all(page.live).filter(n => n.tag === 'li').map(n => n.attrs.class + ' ' + n.textContent);
+  page.draw({done: 0, total: 3, runs: []});
+  assert.deepEqual(rows(), ['is-now Start the check. Working on it', 'is-todo Ask the AI tools. Next', 'is-todo Save the answers. Next']);
+  assert.doesNotMatch(page.live.textContent, /so far/, 'no clock without a start time');
+  page.draw();
+  assert.deepEqual(rows(), ['is-done Start the check. Done', 'is-now Ask the AI tools. Working on it1 of 3', 'is-todo Save the answers. Next']);
+  page.draw({done: 3});
+  assert.deepEqual(rows(), ['is-done Start the check. Done', 'is-done Ask the AI tools. Done3 of 3', 'is-now Save the answers. Working on it']);
+  assert.match(page.draw({job: {...page.job, at: new Date(Date.now() - 65_000).toISOString()}}), /1 min \d+ s so far\./);
+  assert.equal(dom.all(page.live).filter(n => /\b(spin|track)\b/.test(n.attrs.class || '')).length, 0, 'the steps say that it runs');
+  assert.equal(dom.all(page.live).filter(n => n.attrs.class === 'livebox').length, 1);
 });
 
 test('one useful thing to do meanwhile: what is missing first, never the page that is open', () => {

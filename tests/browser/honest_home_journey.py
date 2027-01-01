@@ -337,7 +337,7 @@ def check_falls(page, service, home, queue, falls, shot):
     fallen()
     # The step stands above everything that waits, above the other falls and above the numbers.
     assert rows.first.bounding_box()["y"] < rows.nth(1).bounding_box()["y"] < queue.bounding_box()["y"]
-    assert falls.bounding_box()["y"] < page.locator(".home-scores").bounding_box()["y"]
+    assert falls.bounding_box()["y"] < page.locator(".home-score").first.bounding_box()["y"]  # on a phone the numbers have no box of their own
     expect(page.get_by_text("All done")).to_have_count(0)
     expect(queue).to_contain_text("Nothing is waiting for your yes.")
     expect(page.get_by_text("No alerts.", exact=True)).to_have_count(0)

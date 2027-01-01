@@ -1,0 +1,33 @@
+/* The filter row above AI answers, Questions and Competitors (slice.js): where things stand. The look comes from the
+   chips and fields the pages have already and from parts.css. */
+.slice { margin-bottom: 16px; }
+.slice-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.slice-field { flex: 0 1 auto; max-width: 100%; }
+.slice-field[hidden] { display: none; }
+.slice-field select { width: 100%; max-width: 240px; height: 40px; }
+.slice-field input { width: 100%; height: 40px; margin: 0; }
+.slice .chips { min-height: 40px; min-width: 0; }
+/* The topic and the AI tools stand in the row itself. Only a phone puts them behind the button. */
+.slice-more { display: contents; }
+.slice .slice-toggle { display: none; }
+.slice-status { margin: 8px 0 0; }
+.slice-status:empty { margin: 0; }
+/* You vs rivals loads on its own beside the latest answers, so it stands in a box of its own there. */
+.c4-pair > .slice-part { min-width: 0; }
+.c4-pair > .slice-part > .card { margin-bottom: 0; }
+@media (max-width: 768px), (pointer: coarse) {
+  .slice .chip-btn, .slice-field select, .slice-field input { height: 44px; }
+  .slice .chips { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .slice-field { flex: 1 1 calc(50% - 8px); }
+  .slice-field select { max-width: 100%; }
+  .slice .slice-toggle { display: inline-flex; flex: 1 1 calc(50% - 8px); height: 44px; justify-content: center; }
+  .slice-more { display: none; }
+  .slice.is-open .slice-more { display: flex; flex-direction: column; gap: 12px; flex-basis: 100%; min-width: 0; }
+  .slice-more .slice-field { flex: none; }
+  .slice-fields > .slice-field:first-child > span { display: none; } /* the box says what it is, and has its name for screen readers */
+}
+@media (max-width: 360px) {
+  .slice-field ~ .slice-field { flex-basis: 100%; } /* half a row would cut the year of a date off */
+}

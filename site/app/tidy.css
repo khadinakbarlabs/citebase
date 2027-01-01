@@ -25,7 +25,7 @@ body .project-masthead :is(.btn.start-check:not(.tiny):not(.icon):not(.link):not
 .cl-tidy :is(.stat, .cx-stat, .cx-tile) { border-radius: var(--r); }
 .cl-tidy .stat { padding: 16px; }
 .cl-tidy .stats { gap: 12px; }
-.cl-tidy .verdict { padding: 8px 16px; margin-bottom: 12px; }
+.cl-tidy .verdict { margin-bottom: 12px; }
 .cl-tidy .record-meta { margin-bottom: 8px; }
 .cl-tidy .card > p:not([class]) { margin: 0; }
 .cl-tidy .alert-more p { margin: 8px 0 0; }

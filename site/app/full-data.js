@@ -101,6 +101,15 @@
       needing: filter(rows, 'needs').length, things: known.reduce(function (n, r) { return n + r.waiting; }, 0),
       dropping: filter(rows, 'drop').length, queuesKnown: known.length };
   }
+  // The summary as plain words: only what is above zero. unread: projects whose details could not be read, so a number
+  // may be too low and says "At least".
+  function line(sum, unread) {
+    function some(n, partly) { return partly ? 'At least ' + n : String(n); }
+    var parts = [];
+    if (sum.queuesKnown && sum.things) parts.push(some(sum.things, sum.queuesKnown < sum.projects) + ' waiting for your yes in ' + sum.needing + (sum.needing === 1 ? ' project' : ' projects'));
+    if (sum.loaded && sum.dropping) parts.push(some(sum.dropping, unread) + ' dropping since the last check');
+    return parts;
+  }
 
   /* ---------- the cross-project inbox ---------- */
   // entries: [{slug, name, site, queue, failed}]. queue is home-queue.js's {groups, total}. null while it is not read.
@@ -189,6 +198,6 @@
     });
   }
 
-  CB.fullData = { RULES: RULES, SORTS: SORTS, place: place, row: row, sort: sort, search: search, filter: filter, summary: summary,
+  CB.fullData = { RULES: RULES, SORTS: SORTS, place: place, row: row, sort: sort, search: search, filter: filter, summary: summary, line: line,
     inbox: inbox, inboxFilter: inboxFilter, rivalNames: rivalNames, compare: compare, suggest: suggest, pool: pool, ordinal: ordinal };
 })();

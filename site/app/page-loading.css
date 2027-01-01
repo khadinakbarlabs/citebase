@@ -1,0 +1,114 @@
+/* Loading: where the grey blocks of each page stand and how big they are. loading.js draws the same blocks for every
+   page; this sheet shows the ones a page has. A block sits where the heading, the numbers, the chart or the rows of
+   that page land, so nothing jumps when they arrive. The look of a block is in parts.css. */
+.bones { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.bones > i { display: none; grid-column: 1 / -1; min-width: 0; }
+span.bones { width: 100%; }
+
+/* A project: its name at the top, then its tabs. A page with one section has no tabs. */
+.bones.in-project > .b-head { display: grid; width: min(280px, 70%); height: 48px; margin-bottom: 24px; }
+.bones.in-project > .b-tabs { display: grid; width: min(240px, 60%); height: 32px; margin-bottom: 8px; }
+.bones.in-project:is(.is-site, .is-outreach, .is-reports) > .b-tabs { display: none; }
+
+/* A title and the line under it. Inside a tile: its name and its number. Inside a card: also the chart or the rows. */
+.bones > .b-title { width: min(240px, 70%); height: 32px; }
+.bones > .b-sub { width: min(280px, 80%); height: 16px; }
+.bones > .b-tile { grid-column: span 6; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; height: 88px; overflow: hidden; }
+.bones > .b-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: 12px 24px minmax(0, 1fr); gap: 12px; height: 240px; overflow: hidden; }
+.bones b { display: block; width: min(160px, 60%); height: 12px; }
+.bones b:nth-child(2) { width: 72px; height: 24px; }
+.bones b:nth-child(3) { width: 100%; height: 100%; }
+
+/* ---------- which blocks a page has, and how tall ---------- */
+.is-home > :is(.b-sub, .c1, .c2, .c3, .c4, .c5), .is-todo > :is(.b-title, .b-sub, .t1, .t2, .t3, .c1, .c2), .is-answers > :is(.b-sub, .c1, .c2, .c3),
+.is-questions > :is(.b-tile, .c1), .is-competitors > :is(.c1, .c2), .is-search > :is(.b-title, .b-sub, .c1, .c2), .is-traffic > :is(.b-title, .b-sub, .b-tile, .c1),
+.is-keywords > :is(.b-title, .c1, .c2), .is-site > :is(.b-title, .b-sub, .c1, .c2, .c3), .is-outreach > :is(.b-tile, .c1, .c2), .is-reports > :is(.b-title, .b-card),
+.is-settings > :is(.b-title, .c1, .c2, .c3), .is-projects > :is(.b-title, .b-sub, .c1, .c2, .c3), .is-activity > :is(.b-title, .b-tile, .c1, .c2),
+.is-schedules > :is(.b-title, .b-sub, .c1), .is-account > :is(.b-title, .c1, .c2), .is-page > :is(.b-tile, .c1, .c2) { display: grid; }
+
+.is-home > .b-sub { width: 160px; }
+.is-home > :is(.c1, .c2, .c3) { height: 192px; }
+.is-home > :is(.c4, .c5) { height: 320px; }
+.is-todo > .b-title { width: min(560px, 90%); height: 24px; }
+.is-todo > .c1 { height: 176px; }
+.is-todo > .c2 { height: 320px; }
+.is-answers > .b-sub { width: min(640px, 100%); height: 44px; }
+.is-answers > .c1 { height: 232px; }
+.is-answers > :is(.c2, .c3), .is-questions > .c1, .is-competitors > .c2 { height: 400px; }
+.is-competitors > .c1, .is-keywords > .c1, .is-schedules > .c1 { height: 120px; }
+/* Automatic checks: the heading, the word above the project box, then the box with the checks of that project. */
+.is-schedules > .b-sub { width: 64px; }
+.is-search > .b-title, .is-traffic > .b-title, .is-keywords > .b-title, .is-site > .b-title, .is-reports > .b-title, .is-settings > .b-title { width: min(200px, 60%); height: 24px; }
+.is-search > .c1 { height: 152px; }
+.is-search > .c2 { height: 480px; }
+.is-traffic > .c1, .is-todo > .c2 { height: 320px; }
+.is-keywords > .c2 { height: 360px; }
+.is-site > .c1 { height: 128px; }
+.is-site > .c2 { height: 352px; }
+.is-site > .c3 { height: 136px; }
+.is-outreach > .b-tile { height: 68px; }
+.is-outreach > .b-tile > b:nth-child(2) { display: none; }
+.is-outreach > .c1 { height: 472px; }
+.is-outreach > .c2, .is-reports > :is(.c4, .c5, .c6) { height: 200px; }
+.is-reports > .c1 { height: 184px; }
+.is-reports > :is(.c2, .c3), .is-page > .c2 { height: 160px; }
+.is-settings > .c1 { height: 96px; }
+.is-projects > .b-card { height: 272px; }
+.is-activity > .b-tile { height: 80px; }
+.is-activity > .c1 { height: 168px; }
+.is-activity > .c2 { height: 280px; }
+.is-account > .b-card { height: 308px; }
+
+/* ---------- a part of a page: a few lines, rows under the bar of a first line, one word of a line, one big number.
+   Rows take the room the part took while it loaded before, so the pages that keep room for it stay right. ---------- */
+.part-wait { display: block; flex: 1 1 96px; min-width: 96px; }
+.is-lines, .is-rows { gap: 8px; }
+.is-lines > .b-line, .is-line > .b-line { display: grid; height: 12px; }
+.is-lines > .b-line:nth-child(2) { width: 80%; }
+.is-lines > .b-line:nth-child(3) { width: 56%; }
+.is-line { align-items: center; min-height: 20px; }
+.is-line > .b-line { width: min(160px, 100%); }
+.is-number > .b-num { display: grid; width: 96px; height: 24px; }
+.is-rows > .b-title { display: grid; width: min(200px, 50%); height: 20px; margin-bottom: 4px; }
+.is-rows > .b-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; }
+.is-rows > .b-row > b:nth-child(2) { width: 48px; height: 12px; }
+
+/* A card that waits for its answer: a line of words, then a button. On a phone a connection that is still checking
+   (connections.js) is as tall as a finished card, so the cards under it are not pushed down when the answer comes.
+   A card that checks again holds the room it took last time (connections.js sets it). */
+.is-action { gap: 8px; }
+.is-action > .b-line { display: grid; width: 80%; height: 12px; }
+.is-action > .b-btn { display: grid; width: min(96px, 100%); height: 36px; }
+@media (max-width: 639px) { .cn-page .cn-card[data-tone="checking"] { min-height: 248px; } }
+
+/* a page whose own title stands already */
+.bones.is-body > :is(.b-title, .b-sub) { display: none; }
+
+/* ---------- side by side on a wide screen ---------- */
+@media (min-width: 761px) {
+  .bones > .b-tile { grid-column: span 3; }
+  .is-todo > .b-tile, .is-projects > .b-card, .is-reports > :is(.c3, .c4, .c5, .c6) { grid-column: span 4; }
+  .is-home > :is(.c2, .c3), .is-account > .b-card { grid-column: span 6; }
+  .is-home > .c4, .is-answers > .c2 { grid-column: span 7; }
+  .is-home > .c5, .is-answers > .c3 { grid-column: span 5; }
+  .is-reports > .c2 { grid-column: span 8; }
+}
+
+/* ---------- a phone: the AI score of Home, and the numbers and chart of Google Search, come first (page-rows.css) ---------- */
+@media (max-width: 640px) {
+  .is-search > .c1 { order: 1; height: 240px; }
+  .is-search > .c2 { height: 624px; }
+}
+@media (max-width: 600px) {
+  .is-home > :is(.c2, .c3, .c5) { order: 1; }
+  .is-home > .c1 { height: 304px; }
+  .is-home > .c4 { height: 376px; }
+}
+
+/* ---------- long work as named steps ---------- */
+.job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: start; min-width: 0; }
+.job > .job-steps { width: 100%; }
+.job-more { display: grid; gap: 4px; }
+.livebox > .job { gap: 12px; }
+.su-wait-main > .job { width: 100%; }
+.su-wait-main .job-steps { margin-top: 16px; }

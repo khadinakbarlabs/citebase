@@ -1,0 +1,42 @@
+# Citebase
+
+> Citebase checks whether AI assistants such as ChatGPT, Claude, Gemini and Perplexity recommend and cite a brand, and says what to fix.
+> It works inside the user's own AI assistant and in a dashboard, and keeps every result in the user's own Apify account.
+
+## Connect
+
+- MCP server address: https://citebase.dev/mcp
+- Sign-in: the user signs in with Apify when the assistant asks. Never ask the user for a token or key in chat.
+- Dashboard, where the user sees and checks what an assistant saved: https://citebase.dev/app/
+- [OpenAPI description of the server's routes](https://citebase.dev/openapi.json)
+
+## Start
+
+1. Call `what_next` first in every chat, and again after each finished step. It lists the user's saved projects and returns `next_action`: the one best next step, with the exact tool, its arguments and whether it is paid.
+2. Read the start playbook: `get_playbook` with `{"name": "start"}`. It holds the guided first run. With a new user, run `audit_site` on their website and show the result before asking anything.
+3. Before any paid run, call `quote_cost` and show its `cost_line` word for word. Run only after a clear yes.
+4. Never send, post or publish for the user without their yes.
+5. When an answer has `dashboard_url`, end your message with that link. What an assistant saves is marked for the user to check in the dashboard.
+
+## Tools
+
+- `what_next`: Lists the saved projects and picks the single best next step. Call it first.
+- `get_playbook`: Reads the step-by-step guidelines and checklists, starting with the one named start.
+- `audit_site`: Checks one public website for search and AI-readiness problems and reads what the business sells.
+- `next_steps`: Turns a site check and measured results into a short to-do list in plain words.
+- `quote_cost`: Gives the spending cap and the cost line to show the user before a paid data run.
+- `measure_recommendation_share`: Counts how often AI assistants recommend the brand in buying questions.
+- `import_ai_results`: Brings the results of a finished AI-answer check into a project by dataset id.
+- `save_results`: Saves a project's brand, question list, settings, results and logged changes.
+- `get_history`: Lists the saved projects, or shows one project's results over time.
+- `make_report`: Builds a one-page report from a saved project and returns a link to share.
+- `schedule_checks`: Gives the steps to run a project's checks every day, week or month.
+- `get_account_usage`: Reads the account's monthly Apify usage and the room left under its limit.
+- `project_setup`: Sets up a saved project: what it sells, competitors, questions and its focus.
+- `project_research`: Reads and adds evidence for a saved project, such as research results and opportunities.
+- `project_tracking`: Keeps a saved project moving with alerts, schedules and a list of past runs.
+- `project_content`: Works on a saved project's pages, briefs, drafts and to-dos.
+- `project_outreach`: Handles links, mentions and outreach drafts for a saved project. It never sends.
+- `project_work`: Runs any saved-project operation by name. The five stage tools above group the same operations.
+- `check_outreach_draft`: Checks one outreach email before the user sends it.
+- `check_ai_content`: Checks a draft for known AI-writing patterns before it is published.
