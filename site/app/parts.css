@@ -169,10 +169,23 @@ a.p-bars-row:focus-visible { outline: 2px solid var(--solid); outline-offset: 2p
 .bones > .b-tile { padding: 16px 24px; }
 .bones > .b-row { background: none; }
 .bones b { border-radius: var(--r-sm); background: var(--line-2); }
-/* The big block of a card (a chart, a table) is one step lighter than a line of text, so a page is not a grey wall. */
-.bones > .b-card > b:nth-child(3) { background: var(--fill-2); }
-/* The sentence of a loading page is for screen readers; a word about a slow page shows above the blocks. */
-.loading2 { padding: 0; }
+/* The inside of a card is drawn, not filled, so a page is not a grey wall: the rows of a list (a line of words, and one
+   step lighter the short value at its end) or the rising line of a chart. page-loading.css says which card has which. */
+.bones > .b-card > b:nth-child(3) { background: none; }
+.bones > .b-card > b:nth-child(3)::before { content: ""; }
+.bones u { text-decoration: none; }
+.bones u::before, .bones u::after { content: ""; border-radius: var(--r-sm); background: var(--line-2); }
+.bones u::after { background: var(--fill-2); }
+.bones .b-chart { fill: none; stroke: var(--brand-soft-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bones .b-chart path { vector-effect: non-scaling-stroke; }
+/* The sentence of a whole loading page stands small at the top right, beside the name or the title, and takes no room:
+   nothing moves when the page arrives. Inside a project it is for screen readers. A word about a slow page, or about
+   an account that is still opening, shows above the blocks, and then the sentence stands with it. Without scripts
+   nothing loads: the page says so itself, and the sentence is not shown. */
+.loading2 { position: relative; padding: 0; }
+.load-say { position: absolute; top: 8px; right: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: max(calc(30% - 16px), calc(100% - 296px)); overflow: hidden; font: 500 var(--fs-xs)/16px var(--sans); text-align: right; overflow-wrap: anywhere; }
+.load-line:has(> .load-note:not(:empty)) > .load-say, .loading2:has(> .wait-note.is-on) .load-say { position: static; display: block; max-width: none; text-align: left; }
+@media (scripting: none) { .loading2 .load-say { display: none; } }
 .loading2 > .load-line { margin: 0; }
 .loading2 > .load-line > .load-note { min-height: 0; padding: 0 0 16px; }
 .loading2 > .load-line > .load-note:empty { display: none; }
