@@ -1,7 +1,8 @@
 'use strict';
 // Loading that looks like the page (site/app/loading.js): grey blocks in the shape of each page, the same shape before any
-// script runs, a sentence for screen readers instead of a sentence on screen, one part for long work with named steps,
-// and a small card for an AI check that goes on while the person is somewhere else.
+// script runs, cards drawn as rows or a chart line, one small sentence beside the blocks of a whole page (for screen
+// readers only inside a project), one part for long work with named steps, and a small card for an AI check that goes on
+// while the person is somewhere else.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -22,7 +23,7 @@ const html = el => el.tag === '#text' ? el._text : '<' + el.tag + Object.entries
 function lab({hash = '#/', jobs = [], watch = async () => null, names = {}, demo = false} = {}) {
   const heard = {}, timers = [], dock = h('div', {class: 'toast-dock'});
   const location = {hash};
-  const CB = {h, clear: dom.clear, icon: name => h('svg', {'data-icon': name}), demo, sessionId: () => 'me',
+  const CB = {h, s: h, clear: dom.clear, icon: name => h('svg', {'data-icon': name}), demo, sessionId: () => 'me',
     checkJob: {pending: () => jobs.slice()}, flows: {watch: project => watch(project)},
     history: async () => ({projects: Object.entries(names).map(([project, label]) => ({project, label}))})};
   const window = {CB, addEventListener: (kind, run) => { (heard[kind] ||= []).push(run); }};
@@ -118,7 +119,7 @@ test('the first screen has the shape of the page in the address, before the dash
 test('the blocks in the page itself are the ones the dashboard draws, so nothing moves when it takes over', () => {
   const {CB} = lab(), main = /<main id="main"[^>]*>([\s\S]*?)<\/main>/.exec(read('index.html'))[1];
   assert.ok(main.includes(html(CB.bones('projects'))), html(CB.bones('projects')));
-  assert.match(main, /<div class="loading2" role="status"><p class="load-line"><span class="sr-only">Loading Citebase<\/span><span class="load-note"><\/span><\/p>/);
+  assert.match(main, /<div class="loading2" role="status"><p class="load-line"><span class="load-say">Loading Citebase<\/span><span class="load-note"><\/span><\/p>/);
   assert.doesNotMatch(main, /class="spin"/);
 });
 
@@ -130,11 +131,46 @@ test('the old blocks that nobody used are gone', () => {
   }
 });
 
-test('a big block is one step lighter than a line of text, in light and in dark', () => {
-  const look = bare(read('parts.css')), theme = read('theme.css');
+test('the inside of a card is drawn, not filled: rows of a list, or the rising line of a chart', () => {
+  const {CB} = lab(), look = bare(read('parts.css')), place = bare(read('page-loading.css')), theme = read('theme.css');
+  for (const card of cls(CB.bones('home', true), 'b-card')) {
+    assert.deepEqual(card.children.map(kid => kid.tag), ['b', 'b', 'b'], 'its name, its number, its inside');
+    const inside = card.children[2];
+    assert.deepEqual(inside.children.map(kid => kid.tag), ['svg', 'u', 'u', 'u', 'u', 'u', 'u', 'u', 'u'], 'a chart line and eight rows: the sheet shows one of the two');
+    assert.equal(inside.children[0].attrs.class, 'b-chart');
+    assert.match(inside.children[0].children[0].attrs.d, /^M0 \d+C/, 'one stroke, no numbers of anybody');
+  }
+  for (const tile of cls(CB.bones('questions'), 'b-tile')) assert.deepEqual(tile.children.map(kid => kid.tag), ['b', 'b'], 'a number tile stays a name and a number');
+  // No grey wall: the inside has no fill of its own, a row is a line of words and a lighter value at its end.
   assert.match(look, /\.bones b \{[^}]*background: var\(--line-2\)/, 'a line of text keeps its tone');
-  assert.match(look, /\.bones > \.b-card > b:nth-child\(3\) \{ background: var\(--fill-2\); \}/, 'the big block of a card');
-  assert.equal((theme.match(/--fill-2:/g) || []).length, 2, 'the lighter tone has a light and a dark value');
+  assert.match(look, /\.bones > \.b-card > b:nth-child\(3\) \{[^}]*background: none/);
+  assert.match(look, /\.bones u::before, \.bones u::after \{[^}]*background: var\(--line-2\)/);
+  assert.match(look, /\.bones u::after \{ background: var\(--fill-2\); \}/, 'the value at the end of a row is one step lighter');
+  assert.match(look, /\.bones \.b-chart \{[^}]*fill: none;[^}]*stroke: var\(--brand-soft-2\)/);
+  assert.match(look, /\.b-chart path \{ vector-effect: non-scaling-stroke; \}/, 'the line keeps its width in a card of any size');
+  for (const tone of ['fill-2', 'brand-soft-2']) assert.equal((theme.match(new RegExp('--' + tone + ':', 'g')) || []).length, 2, tone + ' has a light and a dark value');
+  // Rows show unless the page has a chart in that card: the three score cards of Home and the chart of Google Search.
+  assert.match(place, /\.bones \.b-chart \{ display: none;/);
+  assert.match(place, /\.bones u \{ display: flex;/);
+  const charts = /([^{}]+)\{ display: none; \}\s*([^{}]+)\{ display: block; \}/.exec(place.slice(place.indexOf('.bones .b-chart')));
+  assert.deepEqual(charts[1].split(/,(?![^(]*\))/).map(one => one.trim()), ['.is-home > :is(.c1, .c2, .c3) u', '.is-search > .c2 u']);
+  assert.deepEqual(charts[2].split(/,(?![^(]*\))/).map(one => one.trim()), ['.is-home > :is(.c1, .c2, .c3) .b-chart', '.is-search > .c2 .b-chart']);
+});
+
+test('a whole page says its sentence small beside the blocks; inside a project it is for screen readers', () => {
+  const {CB} = lab(), look = bare(read('parts.css'));
+  standIns(CB);
+  const said = (shape) => { const host = h('div'); CB.loadingView(host, 'Opening Acme…', shape); return cls(host, 'load-line')[0].children[0].attrs.class; };
+  assert.equal(said({shape: 'home', framed: true}), 'load-say', 'a project that opens: beside its name');
+  for (const page of ['projects', 'activity', 'schedules', 'account']) assert.equal(said(page), 'load-say', page + ' has a title to stand beside');
+  for (const part of ['home', 'answers', 'search', 'settings', 'activity-body', 'page', 'nothing']) assert.equal(said(part), 'sr-only', part + ': the tab says what loads');
+  assert.equal(CB.bones.says('constructor'), false);
+  // It takes no room, so the blocks stay where the page will be. With a word about a slow page it stands in the line.
+  assert.match(look, /\.loading2 \{ position: relative;/);
+  assert.match(look, /\.load-say \{ position: absolute; top: 8px; right: 0;[^}]*-webkit-line-clamp: 2;[^}]*max-width: max\(calc\(30% - 16px\), calc\(100% - 296px\)\)/);
+  assert.match(look, /\.load-line:has\(> \.load-note:not\(:empty\)\) > \.load-say, \.loading2:has\(> \.wait-note\.is-on\) \.load-say \{ position: static;/, 'a slow page, or an account that is still opening: the sentence stands in the line, under nothing');
+  assert.match(look, /@media \(scripting: none\) \{ \.loading2 \.load-say \{ display: none; \} \}/, 'without scripts nothing loads, and the page says so itself');
+  assert.match(read('app.js'), /h\('span', \{ class: 'load-say', text: text \}\), note\), CB\.bones\(look\.shape, look\.framed\)/, 'while the sign-in is checked');
 });
 
 /* ---------- a wait inside a page ---------- */
@@ -442,7 +478,7 @@ test('the stand-ins step aside for loading.js: its parts are kept, and the loadi
   for (const [name, part] of Object.entries(parts)) assert.equal(CB[name], part, name);
   const host = h('div');
   CB.loadingView(host, 'Loading your projects…', 'projects');
-  assert.equal(cls(host, 'sr-only')[0].textContent, 'Loading your projects…');
+  assert.equal(cls(host, 'load-say')[0].textContent, 'Loading your projects…');
   assert.equal(cls(host, 'bones')[0].attrs.class, 'bones is-projects');
 });
 
