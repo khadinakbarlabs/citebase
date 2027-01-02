@@ -38,7 +38,7 @@
 .cn-title{font:600 var(--fs-3xl)/1.2 var(--display);margin:0}
 
 .cn-act{display:flex}
-.cn-act .btn,.cn-manage .btn{min-height:36px;width:100%;justify-content:center}.cn-page .cn-card:not(.is-open) :is(.cn-act,.cn-manage)>.btn.ghost.small{width:auto;justify-self:start;justify-content:flex-start;padding:0;border-color:transparent;background:none;color:var(--brand);font-weight:500}.cn-page .cn-card:not(.is-open) :is(.cn-act,.cn-manage)>.btn.ghost.small:hover{text-decoration:underline}
+.cn-act .btn,.cn-manage .btn{min-height:36px;width:100%;justify-content:center}.cn-page .cn-card:not(.is-open) .cn-act>.btn.ghost.small{width:auto;justify-self:start;justify-content:flex-start;padding:0;border-color:transparent;background:none;color:var(--brand);font-weight:500}.cn-page .cn-card:not(.is-open) .cn-act>.btn.ghost.small:hover{text-decoration:underline}
 .cn-more{display:grid;gap:8px;padding-top:8px;border-top:1px solid var(--grid)}
 .cn-more[hidden],.cn-manage[hidden],.cn-act[hidden],.cn-toggle[hidden]{display:none}
 .cn-act:has(.cn-toggle[hidden]){display:none}
@@ -149,6 +149,6 @@
 .cs-step{white-space:nowrap}
 @media (max-width:480px){.cs-step:not(.is-now) .cs-t{display:none}}
 /* On a phone a tile that needs a choice takes the full row, so its words and button are not cut off. */
-@media (max-width:639px){.cn-page .cn-card[data-tone="action"]{grid-column:1/-1}}
+@media (max-width:639px){.cn-page .cn-card[data-tone="action"]{grid-column:1/-1}.cn-page .cn-manage{grid-template-columns:minmax(0,1fr)}.cn-page .cn-manage>.p-btn{min-width:0;padding-inline:4px}.cn-page .cn-manage>.p-btn>span{white-space:nowrap}}
 /* An open tile is as wide as the page, so its buttons sit side by side instead of stretching. */
 .cn-page .cn-card.is-open .cn-manage .btn{width:auto}

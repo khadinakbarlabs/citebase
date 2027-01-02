@@ -4,10 +4,11 @@
 
 /* All settings: one quiet list */
 .c6-list{list-style:none;margin:0 0 16px;padding:4px}
-.c6-list li+li{border-top:1px solid var(--line)}
-.c6-row{display:flex;align-items:center;gap:12px;padding:12px 12px;border-radius:var(--r-md);color:inherit;text-decoration:none;min-width:0}
-.c6-row:hover{background:var(--card-2)}
-.c6-row:focus-visible{outline:none;box-shadow:var(--ring)}
+.c6-list>li+li{border-top:1px solid var(--line)}
+.c6-row,.c6-as-line{display:flex;align-items:center;gap:12px;padding:12px 12px;border-radius:var(--r-md);color:inherit;text-decoration:none;min-width:0}
+a.c6-row:hover,.c6-as-line:hover{background:var(--card-2)}
+a.c6-row:active,.c6-as-line:active{background:var(--fill-2)}
+.c6-row:focus-visible,.c6-as-line:focus-visible{outline:none;box-shadow:var(--ring)}
 .c6-row-t{flex:1;min-width:0;display:grid;gap:2px}
 .c6-row-t b{font-weight:600;font-size:var(--fs-lg)}
 .c6-row-t small{color:var(--muted);font-size:var(--fs-md);line-height:1.4}
@@ -20,7 +21,6 @@
 .c6-card[data-state="off"] .c6-ic{color:var(--faint)}
 .c6-card-top{display:flex;align-items:center;gap:8px;min-width:0}
 .c6-card-top h3{flex:1;min-width:0;margin:0;font:600 var(--fs-lg)/1.3 var(--display);overflow-wrap:anywhere}
-.c6-card-top .lt{flex:none}
 .c6-state{flex:none;display:inline-flex;align-items:center;gap:8px;color:var(--ink-2);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
 .c6-state::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--faint)}
 [data-state="on"]>.c6-card-top .c6-state::before,.c6-head-card[data-state="on"] .c6-state::before{background:var(--good-dot)}
@@ -31,7 +31,7 @@
 .c6-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px 16px;margin:3px 0}
 .c6-facts dt{font-size:var(--fs-xs);color:var(--muted)}
 .c6-facts dd{margin:2px 0 0;font-weight:600;font-size:var(--fs-md);font-variant-numeric:tabular-nums}
-.c6-card-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:3px}
+.c6-card-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
 .c6-head-card{margin-bottom:16px}
 .c6-head-card .btn{justify-self:start;margin-top:4px}
 .c6-problem{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;padding:12px 16px;border-radius:var(--r-sm);background:var(--warn-soft);font-size:var(--fs-md);line-height:1.5}
@@ -43,17 +43,22 @@
 .c6-more>summary{cursor:pointer;font-weight:600}
 .c6-more[open]>summary{margin-bottom:12px}
 
-/* Assistants */
-.c6-assist .copybox{margin:3px 0 4px;flex-wrap:wrap}
-.c6-assist .copybox code{flex:1 1 12rem;white-space:pre-wrap;overflow-wrap:anywhere}
+/* Assistants: a 64px row each (the line that opens the steps, the copy button beside it, the steps under both), then the things to ask, once. */
+.head .c6-lede{max-width:64ch;margin:4px 0 0;color:var(--ink-2);font-size:var(--fs-md);line-height:1.5}
+.c6-as{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.c6-as-line{width:100%;min-height:64px;padding-block:8px;border:0;background:none;text-align:left;cursor:pointer}
+.c6-as-line[aria-expanded="true"] .c6-chev{transform:rotate(90deg)}
+.c6-as-more{margin-right:-8px;color:var(--muted);font-size:var(--fs-sm)}
+.c6-as-act{display:flex;justify-content:flex-end;min-width:128px;padding:0 12px 0 8px}
+.c6-as-body{grid-column:1/-1;max-width:64ch;padding:4px 12px 16px 56px;font-size:var(--fs-md);line-height:1.5;overflow-wrap:anywhere}
+.c6-as-body ol{margin:0 0 12px;padding-left:16px}
+.c6-as-body .copybox{margin:0 0 12px}
+.c6-asks{display:grid;gap:12px;margin-top:32px}
+.c6-asks .c6-ic{width:32px;height:32px}
+@media (max-width:600px){.c6-as{grid-template-columns:minmax(0,1fr)}.c6-as-more{display:none}.c6-as-act{justify-content:flex-start;padding:0 12px 12px 56px}.c6-as-body{padding-left:12px}}
 .c6-sub{border-top:1px solid var(--line);padding-top:8px}
 .c6-sub>summary{cursor:pointer;font-size:var(--fs-md);font-weight:500;color:var(--ink-2)}
-.c6-sub ol{margin:8px 0;padding-left:16px;font-size:var(--fs-md);line-height:1.5}
 .c6-sub p{font-size:var(--fs-md)}
-.c6-asks{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
-.c6-asks li{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.c6-ask-t{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-md)}
-.c6-ask-t .ic{flex:none;width:16px;height:16px;color:var(--muted)}
 
 /* Account */
 .c6-who,.c6-card-plain{display:grid;gap:12px;align-content:start;justify-items:start}
@@ -61,7 +66,6 @@
 .c6-pair{display:grid;gap:16px;align-content:start}
 .c6-pair>.card{margin:0}
 .c6-foot{margin:16px 0 0}
-.c6-same{margin:0 0 16px}
 
 @media (max-width:600px){
   .c6-card{padding:16px}
@@ -69,15 +73,11 @@
   .c6-head-card .btn,.c6-empty .btn{width:100%;justify-content:center}
 }
 @media (prefers-reduced-motion:no-preference){
-  .c6-row{transition:background var(--t-quick) var(--ease)}
+  .c6-row,.c6-as-line,.c6-as-line .c6-chev{transition:background var(--t-quick) var(--ease),transform var(--t-quick) var(--ease)}
 }
 
 .c6-head-card .c6-facts{margin:12px 0 8px}
 .card>h3+.facts{margin-top:8px}
-.c6-grid.c6-assist{align-items:start}
-
-/* D-15: the button sits at the foot of every card, so cards in a row line up. */
-.c6-card-foot{margin-top:auto}
 
 /* Reports tiles: icon beside the title */
 .report-tile h3{display:inline-flex;align-items:center;gap:8px}

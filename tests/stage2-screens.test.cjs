@@ -305,11 +305,173 @@ test('schedule form leaves tracking and limits out when unused', async () => {
   assert.deepEqual(sent, {frequency: 'monthly', local_time: '08:00', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', month_day: 1, max_pages: 15, include_ai: false});
 });
 
+// Every choice of the window, by the name a screen reader says.
+const EVERY = {frequency: 'How often', weekday: 'Day of the week', time: 'Time', zone: 'Time zone', page: 'Starting page (defaults to the project website)',
+  pages: 'Maximum pages per site check', ai: 'AI answers', google: 'Google positions', bing: 'Bing positions', links: 'Backlinks',
+  rivals: 'Rivals once a month', most: 'Most checks a month (optional)', last: 'Last date for site and AI checks (optional)'};
+test('schedule form with every choice made sends the same as before', async () => {
+  const {sent} = await planCheck(async body => {
+    const set = (label, value) => { byLabel(body, label).value = value; };
+    set(EVERY.frequency, 'weekly'); await byLabel(body, EVERY.frequency).fire('change');
+    set(EVERY.weekday, '4'); set(EVERY.time, '15:45'); set(EVERY.zone, 'Asia/Karachi');
+    set(EVERY.page, 'https://acme.example/pricing'); set(EVERY.pages, '7');
+    for (const name of ['ai', 'google', 'bing', 'links', 'rivals']) await tick(body, EVERY[name], true);
+    set('AI tools', 'custom'); set('Questions', 'custom');
+    all(body).filter(n => ['AI tools/chatgpt', 'Questions/q1'].includes(n.attrs['data-typed'])).forEach(box => { box.checked = true; });
+    set('Repeats per assistant question', '3');
+    set('Search terms to track (optional, up to 30, comma or one per line)', 'payroll, hr software');
+    set('Number of linking sites to track (10–100)', '40');
+    set('Rival websites (optional, up to 3, comma or one per line)', 'rival.com\nother.com');
+    set('Top searches to keep per rival (5–25)', '15');
+    set(EVERY.most, '12'); set(EVERY.last, '2099-12-31');
+  }, null, {}, loaded => loaded.UI.scheduleTools.editor('acme', () => {}, null, [{prompt_id: 'q1', question: 'Who?'}, {prompt_id: 'q2', question: 'Why?'}]));
+  assert.deepEqual(sent, {frequency: 'weekly', weekday: 4, local_time: '15:45', timezone: 'Asia/Karachi', url: 'https://acme.example/pricing', max_pages: 7,
+    include_ai: true, monthly_allowance: 12, stop_date: '2099-12-31', track_ranks: true, track_bing: true, rank_terms: ['payroll', 'hr software'],
+    track_backlinks: true, backlink_rows: 40, track_rivals: true, rival_rows: 15, rival_domains: ['rival.com', 'other.com'], repeats: 3,
+    platforms: ['chatgpt'], prompt_ids: ['q1']});
+});
+
+// The window as it opens: editor(current, page, turnOn, website) without a save.
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const SAVED = {plan_id: 'p0', scope: 'site_only', frequency: 'monthly', timezone: HERE, max_pages: 15, site: 'https://acme.example/', checks_per_occurrence: 1, monthly_allowance: 1};
+function opened(current, page, turnOn, website) {
+  const loaded = load(() => ({schedules: []}));
+  loaded.UI.scheduleTools.editor('acme', () => {}, current && {...SAVED, ...current}, [{prompt_id: 'q1', question: 'Who?'}], page, turnOn, website);
+  const body = loaded.dialogs[0].body, more = all(body).find(n => n.tag === 'details');
+  const within = (label, host) => { let at = byLabel(body, label); while (at && at !== host) at = at.parentNode; return at === host; };
+  return {body, more, within, title: loaded.dialogs[0].title};
+}
+test('"Plan a check" opens with when and what only, the rest waits under "More options"', () => {
+  const {body, more, within} = opened();
+  assert.equal(more.children[0].textContent, 'More options');
+  assert.ok(!more.open, 'closed until somebody needs it');
+  for (const name of ['zone', 'page', 'pages', 'most', 'last']) assert.ok(within(EVERY[name], more), EVERY[name]);
+  for (const name of ['frequency', 'weekday', 'time', 'ai', 'google', 'bing', 'links', 'rivals']) assert.ok(!within(EVERY[name], more), EVERY[name]);
+  assert.ok(!within('Day of the month', more));
+  assert.ok(byText(body, 'Your website is checked every time. Tick anything else you want checked.'));
+  for (const old of ['When to run', 'Track over time', 'Limits']) assert.ok(!byText(body, old), old);
+  // The checks are one named group, so "Backlinks" alone is clear to a screen reader.
+  const group = all(body).find(n => n.attrs.role === 'group');
+  assert.equal(all(body).find(n => n.attrs.id === group.attrs['aria-labelledby']).textContent, 'What to check');
+  assert.ok(within(EVERY.links, group));
+});
+
+test('the line under the time names the time zone, also after it is changed', async () => {
+  const {body} = opened();
+  const line = () => all(body).find(n => n.tag === 'p' && n.textContent.startsWith('Times are in '));
+  assert.equal(line().textContent, 'Times are in ' + HERE.replace(/_/g, ' ') + '.');
+  const zone = byLabel(body, EVERY.zone);
+  zone.value = 'America/New_York';
+  await zone.fire('change');
+  assert.equal(line().textContent, 'Times are in America/New York.');
+  // A screen reader hears the zone with the time.
+  assert.ok(line().attrs.id);
+  assert.equal(byLabel(body, EVERY.time).attrs['aria-describedby'], line().attrs.id);
+});
+
+test('"More options" opens by itself when something in it matters', () => {
+  const kept = {monthly_budget_usd: 5, scope: 'site_and_ai', engines: ['chatgpt']};
+  for (const [why, current, page, open] of [
+    ['a saved schedule with nothing special', {}, null, false],
+    ['the same with a check turned on', {}, null, false, 'links'],
+    ['a page to check again', null, 'https://acme.example/pricing', true],
+    ['a last date', {stop_date: '2099-12-31'}, null, true],
+    ['a last date that has passed is gone', {stop_date: '2001-01-01'}, null, false],
+    ['a starting page of its own', {site: 'https://acme.example/shop/'}, null, true],
+    ['a number of checks a month', {checks_per_occurrence: 2, monthly_allowance: 20}, null, true],
+    ['another number of pages', {max_pages: 30}, null, true],
+    ['another time zone', {timezone: HERE === 'Pacific/Kiritimati' ? 'UTC' : 'Pacific/Kiritimati'}, null, true],
+    ['a saved monthly limit that stays', kept, null, false],
+    ['a saved monthly limit that would be lost', {monthly_budget_usd: 5}, null, true]
+  ]) assert.equal(!!opened(current, page, why.endsWith('turned on') ? 'links' : undefined).more.open, open, why);
+});
+
+test('a saved monthly limit that would be lost is said outside "More options"', () => {
+  const {body, more} = opened({monthly_budget_usd: 5});
+  const lost = all(body).find(n => n.attrs.class === 'banner');
+  assert.equal(lost.hidden, false);
+  assert.ok(!all(more).includes(lost), 'never folded away');
+  assert.ok(!all(more).includes(byText(body, 'This schedule keeps the monthly limit you saved before.')));
+});
+
+test('a starting page on another address than the project website opens "More options"', () => {
+  const site = 'https://acme.example';
+  for (const [why, saved, website, open] of [
+    ['the website itself', 'https://acme.example/', site, false],
+    ['the same with capitals, http and no slash', 'http://ACME.example', site, false],
+    ['a website saved as a bare name', 'https://acme.example/', 'acme.example', false],
+    ['a website with a path of its own', 'https://acme.example/en/', 'https://acme.example/en', false],
+    ['a shop on a subdomain', 'https://shop.acme.example/', site, true],
+    ['another brand', 'https://other-brand.example', site, true],
+    ['a page of the same website', 'https://acme.example/pricing', site, true],
+    ['the home page, when the website has a path', 'https://acme.example/', 'https://acme.example/en', true],
+    // The website is not known here: only a page that is no home page counts as picked by hand.
+    ['website not known, another home page', 'https://shop.acme.example/', undefined, false],
+    ['website not known, a page', 'https://acme.example/pricing', '', true]
+  ]) assert.equal(!!opened({site: saved}, null, undefined, website).more.open, open, why);
+});
+
+test('"Revise schedule" tells the window the project website it read with the project', async () => {
+  const entry = {...SAVED, project: 'acme', schedule_id: 's0', enabled: true, check_status: 'active', site: 'https://shop.acme.example/'};
+  const fold = loaded => all(loaded.dialogs[loaded.dialogs.length - 1].body).find(n => n.tag === 'details');
+  // The window with every schedule of the project.
+  const list = load(op => op === 'schedule_list' ? {schedules: [entry]} : {});
+  list.CB.history = async () => ({questions: [], brand: {site: 'https://acme.example'}});
+  list.UI.schedule('acme');
+  await settle();
+  await byText(list.dialogs[0].body, 'Revise schedule').fire('click');
+  assert.equal(fold(list).open, true, 'another host than the website');
+  // The schedule details of a project page.
+  for (const [website, open] of [['https://acme.example', true], ['https://shop.acme.example', false]]) {
+    const page = load(op => op === 'schedule_list' ? {schedules: [entry]} : {}), host = new El('div');
+    page.UI.overview(host, 'acme', [], () => {}, page.UI.scheduleTools.website({brand: {domain: website.slice(8)}}));
+    await settle();
+    await byText(host, 'Revise schedule').fire('click');
+    assert.equal(!!fold(page).open, open, website);
+  }
+});
+
+// Only the wiring can be seen here: this page has no capture phase and no browser check. That a refused box really opens
+// the fold is walked through in Chrome, in tests/browser/project_work_journey.py.
+test('"More options" listens for a refused box in the capture phase, where the event of a box inside passes', async () => {
+  const listen = El.prototype.addEventListener, heard = [];
+  El.prototype.addEventListener = function (type, fn, capture) { if (type === 'invalid') heard.push([this, capture]); return listen.call(this, type, fn, capture); };
+  let more;
+  try { ({more} = opened()); } finally { El.prototype.addEventListener = listen; }
+  assert.equal(heard.length, 1);
+  assert.ok(heard[0][0] === more && heard[0][1] === true, 'on the fold, capturing: "invalid" does not bubble');
+  assert.ok(!more.open);
+  await more.fire('invalid');
+  assert.equal(more.open, true);
+});
+
+// typed.js keeps an unsaved plan under these names (data-typed). They are the labels the window had first.
+const KEPT_AS = {'How often': 'Frequency', 'Day of the week': 'Day of the week', 'Day of the month': 'Day of the month (1–28)', Time: 'Local start time',
+  'Time zone': 'Time zone', 'Starting page (defaults to the project website)': 'Starting page (defaults to the project website)',
+  'Maximum pages per site check': 'Maximum pages per site check', 'AI answers': 'Ask the AI tools each time',
+  'Most checks a month (optional)': 'Most checks a month (optional)', 'Last date for site and AI checks (optional)': 'Last date for site and AI checks (optional)',
+  'Repeats per assistant question': 'Repeats per assistant question', 'AI tools': 'AI tools', Questions: 'Questions',
+  'Google positions': 'Track Google positions', 'Bing positions': 'Track Bing positions',
+  'Search terms to track (optional, up to 30, comma or one per line)': 'Search terms to track (optional, up to 30, comma or one per line)',
+  Backlinks: 'Track backlinks', 'Number of linking sites to track (10–100)': 'Number of linking sites to track (10–100)',
+  'Rivals once a month': 'Monthly rival snapshot (up to 3 rivals)',
+  'Rival websites (optional, up to 3, comma or one per line)': 'Rival websites (optional, up to 3, comma or one per line)',
+  'Top searches to keep per rival (5–25)': 'Top searches to keep per rival (5–25)'};
+test('an unsaved schedule is kept under names that do not follow the wording', () => {
+  const {body} = opened();
+  const boxes = all(body).filter(n => ['input', 'select', 'textarea'].includes(n.tag));
+  const named = Object.fromEntries(boxes.filter(n => n.attrs['aria-label']).map(n => [n.attrs['aria-label'], n.attrs['data-typed']]));
+  assert.deepEqual(named, KEPT_AS);
+  // The boxes of a list have no label of their own and were always named by hand. No box is left to the wording.
+  assert.deepEqual(boxes.filter(n => !n.attrs['aria-label']).map(n => n.attrs['data-typed']), ['AI tools/chatgpt', 'Questions/q1']);
+  assert.equal(new Set(boxes.map(n => n.attrs['data-typed'])).size, boxes.length, 'no two boxes share a name');
+});
+
 test('schedule form sends tracking choices, and the confirmation says what runs without a word about charges', async () => {
   const {sent, dialogs, form, CB, calls} = await planCheck(body => {
-    byLabel(body, 'Track Google positions').checked = true;
+    byLabel(body, 'Google positions').checked = true;
     byLabel(body, 'Search terms to track (optional, up to 30, comma or one per line)').value = 'payroll, hr software\nleave tracker';
-    byLabel(body, 'Track backlinks').checked = true;
+    byLabel(body, 'Backlinks').checked = true;
     byLabel(body, 'Number of linking sites to track (10–100)').value = '40';
   });
   assert.equal(sent.track_ranks, true);
@@ -332,7 +494,7 @@ test('schedule form sends tracking choices, and the confirmation says what runs 
 });
 
 test('a schedule whose cap does not fit in the account is not turned on', async () => {
-  const {dialogs, CB, calls} = await planCheck(body => { byLabel(body, 'Track backlinks').checked = true; });
+  const {dialogs, CB, calls} = await planCheck(body => { byLabel(body, 'Backlinks').checked = true; });
   CB.usage.verify = async () => { throw new Error('Apify did not start this check.'); };
   await save(dialogs[dialogs.length - 1]);
   assert(!calls.some(([op]) => op === 'schedule_apply'));
@@ -341,7 +503,7 @@ test('a schedule whose cap does not fit in the account is not turned on', async 
 
 test('schedule form keeps the number of checks and omits blank search terms', async () => {
   const {sent} = await planCheck(body => {
-    byLabel(body, 'Track Google positions').checked = true;
+    byLabel(body, 'Google positions').checked = true;
     byLabel(body, 'Most checks a month (optional)').value = '12';
   });
   assert.equal(sent.track_ranks, true);
@@ -358,9 +520,9 @@ test('saving a schedule again keeps the monthly limit that was saved before', as
   assert(byText(kept.form.body, 'This schedule keeps the monthly limit you saved before.').hidden === false);
   assert.doesNotMatch(said(kept.form.body), MONEY);
   // Also when the checks change. Only a schedule that reads nothing but the website has no use for it: the service refuses it there.
-  const more = await planCheck(body => { byLabel(body, 'Track Google positions').checked = true; }, saved);
+  const more = await planCheck(body => { byLabel(body, 'Google positions').checked = true; }, saved);
   assert.equal(more.sent.monthly_budget_usd, 5);
-  const siteOnly = await planCheck(async body => { const box = byLabel(body, 'Track backlinks'); box.checked = false; await box.fire('change'); }, saved);
+  const siteOnly = await planCheck(async body => { const box = byLabel(body, 'Backlinks'); box.checked = false; await box.fire('change'); }, saved);
   assert(!('monthly_budget_usd' in siteOnly.sent));
   assert.equal(byLabel(siteOnly.form.body, 'Most checks a month (optional)').parentNode.parentNode.hidden, false);
 });
@@ -403,9 +565,9 @@ test('a saved monthly limit that cannot be kept is said in the editor and in the
   const gone = await planCheck(async body => {
     lostNote = lostLine(body);
     assert(lostNote && lostNote.hidden === true, 'nothing is lost yet');
-    await tick(body, 'Ask the AI tools each time', false);
+    await tick(body, 'AI answers', false);
     assert.equal(lostNote.hidden, true, 'the tracking check still keeps the limit');
-    await tick(body, 'Track backlinks', false);
+    await tick(body, 'Backlinks', false);
     assert.equal(lostNote.hidden, false);
     assert(byText(body, 'This schedule keeps the monthly limit you saved before.').hidden === true);
   }, saved, siteOnly);
@@ -416,10 +578,10 @@ test('a saved monthly limit that cannot be kept is said in the editor and in the
   for (const dialog of [gone.form, confirm]) assert.doesNotMatch(said(dialog.body), MONEY);
   // Ticked again before saving: the saved limit is back.
   const back = await planCheck(async body => {
-    await tick(body, 'Track backlinks', false);
-    await tick(body, 'Ask the AI tools each time', false);
+    await tick(body, 'Backlinks', false);
+    await tick(body, 'AI answers', false);
     byLabel(body, 'Most checks a month (optional)').value = '3';
-    await tick(body, 'Ask the AI tools each time', true);
+    await tick(body, 'AI answers', true);
   }, saved, {monthly_budget_usd: 5});
   assert.equal(back.sent.monthly_budget_usd, 5);
   assert(!('monthly_allowance' in back.sent));
@@ -478,9 +640,9 @@ test('a number of checks saved before is sent again', async () => {
 
 test('schedule form sends Bing and the monthly rival snapshot only when ticked', async () => {
   const {sent} = await planCheck(body => {
-    byLabel(body, 'Track Bing positions').checked = true;
+    byLabel(body, 'Bing positions').checked = true;
     byLabel(body, 'Search terms to track (optional, up to 30, comma or one per line)').value = 'payroll';
-    byLabel(body, 'Monthly rival snapshot (up to 3 rivals)').checked = true;
+    byLabel(body, 'Rivals once a month').checked = true;
     byLabel(body, 'Rival websites (optional, up to 3, comma or one per line)').value = 'rival.com\nother.com';
     byLabel(body, 'Top searches to keep per rival (5–25)').value = '15';
   });
@@ -501,8 +663,8 @@ test('schedule form refuses more than 3 rivals or 30 search terms', async () => 
     await settle();
     await byText(loaded.dialogs[0].body, 'Plan a check').fire('click');
     const form = loaded.dialogs[1];
-    byLabel(form.body, 'Track Google positions').checked = true;
-    byLabel(form.body, 'Monthly rival snapshot (up to 3 rivals)').checked = true;
+    byLabel(form.body, 'Google positions').checked = true;
+    byLabel(form.body, 'Rivals once a month').checked = true;
     byLabel(form.body, label).value = value;
     await save(form).catch(() => {});
     await settle();
@@ -627,6 +789,31 @@ test('Connections: replies that cannot be read say so with a retry, never "not u
   assert.equal(failed(), undefined);
   assert.equal(badge(), 'Working');
   assert.deepEqual(calls.map(c => c[0]), ['prospects_list', 'prospects_list']);
+});
+
+test('Connections sample: each app offers one outlined practice button, like the other card buttons', async () => {
+  const {CB} = load(() => ({prospects: []}));
+  const practised = [];
+  Object.assign(CB, {demo: true, hasProjectWork: true, journey: {icon: () => new El('svg')}, connectSteps: {practice: opts => practised.push(opts)}});
+  ['parts.js', 'replies.js', 'connections.js'].forEach(file => runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'),
+    {window: {CB}, location: {hash: ''}, URLSearchParams, setTimeout}));
+  const body = new El('div');
+  CB.connectionsUI.render(body, {brand: {site: 'https://northwindcafe.example'}}, 'acme');
+  await settle();
+  const card = all(body).find(n => n.attrs['data-connection'] === 'bing');
+  const buttons = all(card).filter(n => n.tag === 'button' && !n.hidden);
+  assert.equal(buttons.length, 1, 'one button on the card');
+  const [button] = buttons;
+  // The same quiet outline as "Choose a file" two groups down, not a coloured text link.
+  assert.equal(button.attrs.class, 'p-btn is-quiet is-small');
+  assert.equal(button.textContent, 'Try connecting', 'the words say what the press does');
+  assert.equal(button.attrs['aria-label'], 'Try connecting Bing Webmaster Tools. Practice only.');
+  assert.equal(button.attrs.title, 'Practice only. Sign in to connect.');
+  await button.fire('click');
+  assert.equal(practised.length, 1);
+  assert.equal(practised[0].name, 'Bing Webmaster Tools');
+  const labels = all(body).filter(n => n.tag === 'button' && n.textContent === 'Try it');
+  assert.equal(labels.length, 0, 'no vague "Try it" left');
 });
 
 test('Connections: a project store that cannot be opened is said once at the top, and no card guesses "Reconnect"', async () => {

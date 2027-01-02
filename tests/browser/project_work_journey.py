@@ -690,6 +690,12 @@ def main():
                 if more.get_attribute("open") is None:
                     more.locator("> summary").click()
 
+            def more_options():
+                # "Plan a check" keeps the time zone, starting page, page count and limits under one fold.
+                fold = page.locator("dialog[open] details.sched-options").last
+                if fold.get_attribute("open") is None:
+                    fold.locator("> summary").click()
+
             def planning():
                 # Brief, schedules and reminders moved from Overview › Project planning to Settings › Schedules.
                 expect(page).to_have_url(base + "/app/#/p/clinic/settings/schedules")
@@ -841,14 +847,35 @@ def main():
             go("schedules")
             planning()
             btn("Plan a check").click()
-            expect(label("Ask the AI tools each time")).not_to_be_checked()
+            expect(label("AI answers")).not_to_be_checked()
             expect(label("Day of the week")).to_be_hidden()
-            label("Frequency").select_option("weekly")
+            label("How often").select_option("weekly")
             label("Day of the week").select_option("4")
-            expect(label("Day of the month (1–28)")).to_be_hidden()
-            label("Local start time").fill("15:45")
+            expect(label("Day of the month")).to_be_hidden()
+            label("Time").fill("15:45")
+            # A new plan opens short: the rest waits under "More options".
+            expect(label("Time zone")).to_be_hidden()
+            more_options()
+            # A box the browser refuses inside the closed fold opens it. First as a person meets it, on "Preview schedule".
+            fold = page.locator("dialog[open] details.sched-options").last
+            pages_box = label("Maximum pages per site check")
+            pages_box.fill("")
+            fold.locator("> summary").click()
+            expect(pages_box).to_be_hidden()
+            btn("Preview schedule").click()
+            expect(fold).to_have_attribute("open", "")
+            expect(pages_box).to_be_visible()
+            expect(page.get_by_role("dialog", name="Confirm schedule")).to_have_count(0)
+            # Then the fold's own listener: the browser checks the box while nothing else opens the fold for it.
+            fold.locator("> summary").click()
+            expect(pages_box).to_be_hidden()
+            pages_box.evaluate("box => box.reportValidity()")
+            expect(fold).to_have_attribute("open", "")
+            expect(pages_box).to_be_visible()
+            pages_box.fill("15")
             label("Time zone").select_option("Asia/Karachi")  # D-20: a list, not free text
-            label("Ask the AI tools each time").check()
+            expect(page.get_by_text("Times are in Asia/Karachi.", exact=True)).to_be_visible()
+            label("AI answers").check()
             label("AI tools").select_option("custom")
             label("ChatGPT").check()
             label("Questions").select_option("custom")
@@ -881,9 +908,10 @@ def main():
             # The choices of the plan that was cancelled above are still there. This one starts from new.
             expect(page.get_by_text("Your unsaved text is back.")).to_be_visible()
             btn("Throw it away").click()
-            label("Frequency").select_option("weekly")
+            label("How often").select_option("weekly")
             label("Day of the week").select_option("4")
-            label("Local start time").fill("15:45")
+            label("Time").fill("15:45")
+            more_options()
             label("Time zone").select_option("Asia/Karachi")  # D-20: a list, not free text
             btn("Preview schedule").click()
             wait("Confirm schedule")
