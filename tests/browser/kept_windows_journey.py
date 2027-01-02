@@ -149,7 +149,7 @@ WINDOWS = {
     "site to contact": ("outreach", contact, "Why this fits their readers", "They run small shops."),
     "content draft": ("todo", content_draft, "Draft text", "First line\nSecond line"),
     "schedule": ("todo", flow("CB.workUI.scheduleTools.editor(project, null, null, [])", "Plan a check"),
-                 "Day of the month (1–28)", "12"),
+                 "Day of the month", "12"),
     "reminder": ("home", reminder, "Review date", "2027-03-01"),
     "rename": ("home", flow("CB.flows.renameProject(project, 'Parcel Pigeon')", "Rename project"), "Project name", "Parcel Pigeon and sons"),
     "questions": ("home", flow("CB.flows.addQuestions(project)", "Add test questions"),

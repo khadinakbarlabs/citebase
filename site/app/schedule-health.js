@@ -24,13 +24,13 @@
   function act(fix, slug, entry, opts) {
     var session = CB.sessionId();
     if (fix === 'retry') { if (opts.reload) opts.reload(); return Promise.resolve(); }
-    // The window lists the questions by name. Pages that did not load the project ask for them first.
-    return Promise.all([opts.questions || CB.history(slug).then(function (d) { return d.questions || []; }), CB.late.load(['tools'])]).then(function (r) {
+    // The window lists the questions by name. Pages that did not load the project ask for them first; that answer also names its website.
+    return Promise.all([opts.questions ? null : CB.history(slug), CB.late.load(['tools'])]).then(function (r) {
       if (session !== CB.sessionId()) return;
-      var questions = r[0], T = CB.workUI.scheduleTools; // the windows are in a part that comes later
+      var d = r[0], questions = opts.questions || d.questions || [], T = CB.workUI.scheduleTools; // the windows are in a part that comes later
       if (fix === 'restore') restore(slug, entry, opts.reload, questions);
       else if (fix === 'off') T.pause(slug, entry, opts.reload, questions, true);
-      else T.editor(slug, opts.reload, entry, questions);
+      else T.editor(slug, opts.reload, entry, questions, null, null, d ? T.website(d) : opts.website);
     });
   }
   function button(fix, label, slug, entry, opts, ghost) {

@@ -5,9 +5,8 @@
   'use strict';
   var CB = window.CB, h = CB.h, M = CB.settingsModels;
 
-  // The long help line stays for screen readers; sighted readers get the title (and an optional few words).
-  function head(title, text, gist) { return h('div', { class: 'head' }, h('h2', { text: title }),
-    text ? h('p', { class: 'muted' + (gist ? '' : ' sr-only'), text: gist || text, title: gist ? text : null }) : null); }
+  // The long help line stays for screen readers; sighted readers get the title.
+  function head(title, text) { return h('div', { class: 'head' }, h('h2', { text: title }), text ? h('p', { class: 'muted sr-only', text: text }) : null); }
   function tile(icon) { return h('span', { class: 'c6-ic', 'aria-hidden': 'true' }, CB.icon(icon, 'ic')); }
   // In the schedule's own time zone, beside "Every Monday at 09:00", which is said in that zone too.
   function stamp(iso, zone) { return iso ? CB.day(iso, zone) : ''; }
@@ -76,7 +75,7 @@
       host.appendChild(h('div', { class: 'c6-grid' }, cards.map(function (c) {
         var act = null;
         if (c.action === 'turn_on') act = h('button', { type: 'button', class: 'btn tiny ghost', text: 'Turn on',
-          'aria-label': 'Turn on ' + c.title.toLowerCase(), onclick: function () { T.editor(slug, reload, entry, questions, undefined, c.key); } });
+          'aria-label': 'Turn on ' + c.title.toLowerCase(), onclick: function () { T.editor(slug, reload, entry, questions, undefined, c.key, T.website(d)); } });
         if (c.action === 'summary' && CB.hasProjectWork) act = h('a', { class: 'btn tiny ghost', href: CB.nav.href(slug, 'outreach'),
           text: c.included ? 'Change in Outreach' : 'Set up in Outreach' });
         return checkCard(c, act);
@@ -85,7 +84,7 @@
       // The full schedule details, limits, reminders and the follow-on offer stay available, tucked away.
       var more = h('details', { class: 'card c6-more' }, h('summary', { text: 'Schedule details, limits and reminders' }));
       var inner = h('div', {}); more.appendChild(inner);
-      CB.workUI.overview(inner, slug, questions, reload);
+      CB.workUI.overview(inner, slug, questions, reload, T.website(d));
       host.appendChild(more);
     } });
   }
@@ -94,27 +93,51 @@
   function mark(c) {
     return (c.logo && CB.logoTile(c.logo)) || h('span', { class: 'lt lt-letter', 'aria-hidden': 'true', text: c.letter });
   }
+  // Every button on this page is a quiet one. said: the words of the toast, when "Copied" alone is not enough.
+  function copyButton(label, name, text, said) {
+    return h('button', { type: 'button', class: 'btn tiny ghost', text: label, 'aria-label': name,
+      onclick: function (e) { CB.flows.copy(text, e.currentTarget, said); } });
+  }
+  function guideLink(c) {
+    return c.docs ? h('a', { class: 'ext', href: c.docs, target: '_blank', rel: 'noopener noreferrer' },
+      (/docs\.apify\.com/.test(c.docs) ? 'Apify' : c.name) + ' guide', h('span', { 'aria-hidden': 'true', text: ' ↗' })) : null;
+  }
+  // The steps of one assistant. as-steps: the fold of the assistant's door (page-assistant.css), so a long command wraps the same way.
+  function stepsOf(c, id) {
+    var steps = h('div', { class: 'c6-as-body as-steps', id: id }, h('ol', {}, c.steps.map(function (s) { return h('li', { text: s }); })),
+      h('div', { class: 'copybox' }, h('code', { text: c.copy })), guideLink(c));
+    steps.hidden = true;
+    return steps;
+  }
+  /* One assistant, one row of three parts, in the order they are seen: the line that opens the steps, the copy button,
+     the steps. So the Tab key and a screen reader meet the copy button before the steps, on a wide screen and on a phone.
+     The line has no aria-label: its name is the words on it. */
+  function assistantRow(c, i) {
+    var id = 'c6-as-steps-' + i, steps = stepsOf(c, id);
+    var line = h('button', { type: 'button', class: 'c6-as-line', 'aria-expanded': 'false', 'aria-controls': id },
+      mark(c), h('span', { class: 'c6-row-t' }, h('b', { text: c.name }), h('small', { text: c.kind })),
+      h('span', { class: 'c6-as-more', text: 'Steps' }), CB.icon('chev', 'ic c6-chev'));
+    line.addEventListener('click', function () {
+      var open = line.getAttribute('aria-expanded') !== 'true';
+      line.setAttribute('aria-expanded', String(open));
+      steps.hidden = !open;
+    });
+    return h('li', { class: 'c6-as', 'data-assistant': c.name }, line,
+      h('span', { class: 'c6-as-act' }, copyButton(c.copyLabel, c.copyLabel + ' for ' + c.name, c.copy)), steps);
+  }
+  function askRow(a) {
+    return h('li', {}, h('div', { class: 'c6-row' }, tile(a.icon), h('span', { class: 'c6-row-t', title: a.text }, h('b', { text: a.title })),
+      copyButton('Copy', 'Copy: ' + a.title, a.text, 'Copied. Paste it into your assistant.')));
+  }
   function assistants(body, d, slug) {
     var site = d && d.brand && (d.brand.domain || d.brand.name);
-    var asks = M.asks(slug, site);
-    body.appendChild(head('AI assistants', 'Use Citebase from the assistant you already use. It reads your saved results and prepares drafts. Every email waits for your yes, unless you turn on autopilot.', 'Every email waits for your yes, unless you turn on autopilot.'));
-    body.appendChild(h('p', { class: 'muted c6-same', text: 'Every assistant signs in with the same Apify account as this dashboard.' }));
-    body.appendChild(h('div', { class: 'c6-grid c6-assist' }, M.assistantCards(CB.guide.clients, CB.guide.address).map(function (c) {
-      return h('article', { class: 'c6-card', 'data-assistant': c.name, 'aria-label': c.name },
-        h('div', { class: 'c6-card-top' }, mark(c), h('h3', { text: c.name })),
-        h('div', { class: 'c6-card-foot' }, h('button', { type: 'button', class: 'btn tiny ghost', text: c.copyLabel,
-          'aria-label': c.copyLabel + ' for ' + c.name, onclick: function (e) { CB.flows.copy(c.copy, e.currentTarget); } })),
-        h('details', { class: 'c6-sub' }, h('summary', { text: 'Connect steps' }),
-          h('ol', {}, c.steps.map(function (s) { return h('li', { text: s }); })),
-          h('p', { class: 'c6-detail', text: c.kind }), h('div', { class: 'copybox' }, h('code', { text: c.copy })),
-          c.docs ? h('a', { class: 'ext', href: c.docs, target: '_blank', rel: 'noopener noreferrer', text: (/docs\.apify\.com/.test(c.docs) ? 'Apify' : c.name) + ' guide ↗' }) : null),
-        h('details', { class: 'c6-sub' }, h('summary', { text: 'Things to ask' }),
-          h('ul', { class: 'c6-asks' }, asks.map(function (a) {
-            return h('li', {}, h('span', { class: 'c6-ask-t' }, CB.icon(a.icon, 'ic'), h('b', { text: a.title })),
-              h('button', { type: 'button', class: 'btn tiny ghost', text: 'Copy', 'aria-label': 'Copy: ' + a.title,
-                onclick: function (e) { CB.flows.copy(a.text, e.currentTarget, 'Copied. Paste it into ' + c.name + '.'); } }));
-          }))));
-    })));
+    var cards = M.assistantCards(CB.guide.clients, CB.guide.address), asks = M.asks(slug, site);
+    body.appendChild(h('div', { class: 'head' }, h('div', {}, h('h2', { text: 'AI assistants' }),
+      h('p', { class: 'c6-lede', text: 'Sign in to your assistant with the same Apify account as this dashboard. Every email waits for your yes, unless you turn on autopilot.' }))));
+    body.appendChild(cards.length ? h('ul', { class: 'c6-list card', 'aria-label': 'Assistants' }, cards.map(assistantRow))
+      : h('p', { class: 'note', text: 'The list of assistants did not load. Reload the page to try again.' }));
+    if (asks.length) body.appendChild(h('section', { class: 'c6-asks', 'aria-labelledby': 'c6-asks-title' }, h('h3', { id: 'c6-asks-title', text: 'Things to ask' }),
+      h('ul', { class: 'c6-list card' }, asks.map(askRow))));
   }
 
   /* ---------- Account ---------- */

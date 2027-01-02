@@ -343,6 +343,17 @@ dialog.dlg[open]{animation:rise var(--t-move) var(--ease)}.window-leaving{positi
 .field input:focus,.field select:focus,.field textarea:focus,.form>textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 22%,transparent)}
 .check{display:flex;gap:8px;align-items:flex-start;font-size:var(--fs-md)}
 .check input{margin-top:.2rem;accent-color:var(--brand)}
+/* "Plan a check": how often, the day and the time share one row, and wrap on a phone. The rest waits under "More options". */
+.sched-when{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.sched-when>.field{flex:1 1 128px;min-width:0}
+.sched-when input{height:var(--h-lg)}
+.sched-when+.muted{margin:8px 0 0}
+.sched-what{margin-top:8px}
+.sched-what>.form{padding-left:28px}
+.sched-what .muted,.sched-options .muted{margin:0}
+.sched-what h4+.muted{margin-top:4px}
+.sched-options>summary{width:fit-content;font-size:var(--fs-md);font-weight:600;color:var(--ink-2)}
+.sched-options[open]>summary{margin-bottom:12px}
 .dlg-about{align-self:center;margin-right:auto;color:var(--muted);font-size:var(--fs-md);text-underline-offset:3px}
 .dlg-about:hover{color:var(--ink)}
 @media (max-width:600px){.dlg-about{flex-basis:100%}}

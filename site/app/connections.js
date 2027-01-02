@@ -168,7 +168,7 @@
         h('header', { class: 'cn-head' }, h('span', { class: 'cn-mark' + (mark ? ' has-logo' : ''), 'aria-hidden': 'true' }, mark || icon(opts.icon, 'jr-icon')),
           h('h3', { id: 'cn-' + opts.key, class: 'cn-name', title: opts.short || opts.text, text: opts.name }), badge),
         h('div', { class: 'cn-act' }, toggle), more);
-      var entry = { key: opts.key, node: node, tone: 'checking', slot: null, open: false, told: null };
+      var entry = { key: opts.key, name: opts.name, node: node, tone: 'checking', slot: null, open: false, told: null };
       if (room[opts.key] && node.style) node.style.minHeight = room[opts.key] + 'px';   // while it checks: the room it took last time
       // What shows: problems and the connect button stay in view; a working connection folds into one Manage button.
       function layout() {
@@ -248,11 +248,11 @@
       c.set(CB.demo ? { tone: 'off', label: 'Not set up', detail: '' }
         : { tone: 'off', label: 'Not available', detail: 'Connect ' + what + ' from the signed-in Citebase website.' });
       // The sample lets a visitor walk the steps with stand-in data. The card never changes: nothing is connected.
+      // The same quiet outline as every other card button, and words that say what the press does.
       if (CB.demo) {
-        var name = c.node.querySelector('.cn-name').textContent, key = c.node.dataset.connection;
-        c.slot = h('div', { class: 'cn-manage' }, h('button', { type: 'button', class: 'btn ghost small', title: 'Practice only. Sign in to connect.',
-          'aria-label': 'Try connecting ' + name + '. Practice only.', text: 'Try it',
-          onclick: function () { CB.connectSteps.practice({ app: LOGO_FOR[key] || key, name: name, website: sampleSite }); } }));
+        c.slot = h('div', { class: 'cn-manage' }, CB.parts.button('Try connecting',
+          function () { CB.connectSteps.practice({ app: LOGO_FOR[c.key] || c.key, name: c.name, website: sampleSite }); },
+          { small: true, attrs: { title: 'Practice only. Sign in to connect.', 'aria-label': 'Try connecting ' + c.name + '. Practice only.' } }));
         c.node.appendChild(c.slot); c.layout();
       }
     }

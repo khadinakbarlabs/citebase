@@ -109,7 +109,7 @@
         button('Plan checks', function () { CB.flows.schedule(slug, reload); })));
       return;
     }
-    CB.workUI.overview(body, slug, d.questions || []);
+    CB.workUI.overview(body, slug, d.questions || [], undefined, CB.workUI.scheduleTools.website(d));
     body.appendChild(CB.workUI.brief(slug));
   }
 

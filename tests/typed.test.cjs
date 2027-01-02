@@ -186,3 +186,49 @@ test('a deleted project takes its words with it, and only its own', async () => 
   const again = t.open('ann'); await again.typed.ready();
   assert.deepEqual(['shop/brief', 'shop/business/fact/summary', 'shop-2/brief', 'import/1'].map(key => !!again.typed.kept(key)), [false, false, true, true]);
 });
+
+// The real "Plan a check" window of work.js, with the guard that a window of flows.js puts on what is typed in it.
+function planWindow(CB) {
+  const {standInWindow, clear} = require('./browser/_dom.cjs');
+  const made = [];
+  Object.assign(CB, {clear, ENGINES: [['chatgpt', 'ChatGPT', 'e1']], num: String, day: String, engine: e => e, safeUrl: u => u, nav: {href: () => '#'}, toast() {},
+    work: async () => ({}), usage: {errorDetails: () => null}, flows: {aboutLink: () => h('a', {}), dialog(title, body, buttons, opts) {
+      const win = standInWindow(title, body, buttons);
+      made.push(Object.assign(win, {key: opts.typed, typed: CB.typed.guard(body, opts.typed)}));
+      return win;
+    }}});
+  require('./browser/_retry.cjs').real(CB);
+  const context = {window: {CB}, document: {body: new El('body'), createElement: tag => new El(tag)}, Intl, URL, URLSearchParams, location: {hash: ''}, requestAnimationFrame() {}};
+  for (const file of ['loading.js', 'settings-models.js', 'record-save.js', 'days.js', 'parts.js', 'alerts.js', 'work.js']) runInNewContext(readFileSync(join(__dirname, '../site/app', file), 'utf8'), context);
+  CB.workUI.scheduleTools.editor('shop', () => {}, null, []);
+  return made[0];
+}
+// The same window as it was before its labels got shorter: typed.js knew each box by its label then.
+const OLD_BOXES = {Frequency: 'monthly', 'Day of the month (1–28)': '1', 'Local start time': '08:00', 'Maximum pages per site check': '15', 'Most checks a month (optional)': ''};
+const OLD_TICKS = ['Ask the AI tools each time', 'Track Google positions', 'Track Bing positions', 'Track backlinks', 'Monthly rival snapshot (up to 3 rivals)'];
+const oldPlanWindow = () => h('div', {}, Object.entries(OLD_BOXES).map(([label, value]) => h('input', {'aria-label': label, value})),
+  OLD_TICKS.map(label => h('input', {type: 'checkbox', 'aria-label': label})));
+const labelled = (root, label) => all(root).find(n => n.attrs['aria-label'] === label);
+
+test('a schedule somebody was writing before its labels changed comes back whole', async () => {
+  const t = tab(); let CB = t.open('ann');
+  const old = oldPlanWindow();
+  CB.typed.guard(old, 'shop/schedule/plan'); await settle();
+  const write = (label, value) => { const box = labelled(old, label); if (value === true) box.checked = true; else box.value = value; box.dispatchEvent({type: 'input'}); };
+  for (const [label, value] of [['Frequency', 'weekly'], ['Day of the month (1–28)', '12'], ['Local start time', '15:45'], ['Maximum pages per site check', '7'],
+    ['Most checks a month (optional)', '9']]) write(label, value);
+  OLD_TICKS.forEach(label => write(label, true));
+  // The page is loaded again, with the window of today.
+  CB = t.open('ann');
+  const win = planWindow(CB); await settle();
+  assert.equal(win.key, 'shop/schedule/plan', 'kept under the same name as before');
+  const now = label => labelled(win.body, label);
+  assert.deepEqual(['How often', 'Day of the month', 'Time', 'Maximum pages per site check', 'Most checks a month (optional)'].map(label => now(label).value),
+    ['weekly', '12', '15:45', '7', '9']);
+  assert.deepEqual(['AI answers', 'Google positions', 'Bing positions', 'Backlinks', 'Rivals once a month'].map(label => now(label).checked), [true, true, true, true, true]);
+  assert.ok(win.body.textContent.includes('Your unsaved text is back.'));
+  // What is typed from now on is kept under the old names too, so the tab that is still open on the older page loses nothing either.
+  now('Time').value = '16:00'; now('Time').dispatchEvent({type: 'input'});
+  assert.equal(CB.typed.kept('shop/schedule/plan')['Local start time'].now, '16:00');
+  assert.ok(!('Time' in CB.typed.kept('shop/schedule/plan')));
+});

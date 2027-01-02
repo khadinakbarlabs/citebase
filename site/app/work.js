@@ -402,6 +402,15 @@
     addAbout(dialog);
     return dialog;
   }
+  // The names under which typed.js keeps an unsaved schedule. They are the first labels of this window and never change, so
+  // a plan somebody was writing before a label got new words still comes back whole.
+  const KEPT_AS = {frequency:'Frequency',weekday:'Day of the week',month_day:'Day of the month (1–28)',local_time:'Local start time',timezone:'Time zone',
+    url:'Starting page (defaults to the project website)',max_pages:'Maximum pages per site check',include_ai:'Ask the AI tools each time',
+    monthly_allowance:'Most checks a month (optional)',stop_date:'Last date for site and AI checks (optional)',repeats:'Repeats per assistant question',
+    track_ranks:'Track Google positions',track_bing:'Track Bing positions',rank_terms:'Search terms to track (optional, up to 30, comma or one per line)',
+    track_backlinks:'Track backlinks',backlink_rows:'Number of linking sites to track (10–100)',track_rivals:'Monthly rival snapshot (up to 3 rivals)',
+    rival_domains:'Rival websites (optional, up to 3, comma or one per line)',rival_rows:'Top searches to keep per rival (5–25)'};
+  const keptAs = controls => Object.keys(controls).forEach(key => controls[key].setAttribute('data-typed',KEPT_AS[key]));
   function scheduleSelection(title, defaultLabel, options, initial) {
     const fixed = new Set(initial || []);
     const picked = options.map(([id,label]) => {
@@ -409,7 +418,7 @@
       return {id,input,node:h('label',{class:'check'},input,label)};
     });
     const mode = select([['default',defaultLabel],['custom','Choose '+title.toLowerCase()]],fixed.size ? 'custom' : 'default');
-    mode.setAttribute('aria-label',title);
+    mode.setAttribute('aria-label',title); mode.setAttribute('data-typed',title);
     const list = h('div',{class:'form'},picked.map(item=>item.node));
     const toggle = () => { list.hidden = mode.value !== 'custom'; };
     mode.onchange = toggle; toggle();
@@ -429,12 +438,12 @@
     const engines = was.search_engines || ((was.search_terms || []).length ? ['google'] : []);
     // Every tracking part starts off; an existing schedule shows what it already tracks.
     const track = fields([
-      ['track_ranks','Track Google positions','checkbox'],
-      ['track_bing','Track Bing positions','checkbox'],
+      ['track_ranks','Google positions','checkbox'],
+      ['track_bing','Bing positions','checkbox'],
       ['rank_terms','Search terms to track (optional, up to 30, comma or one per line)','textarea'],
-      ['track_backlinks','Track backlinks','checkbox'],
+      ['track_backlinks','Backlinks','checkbox'],
       ['backlink_rows','Number of linking sites to track (10–100)','number'],
-      ['track_rivals','Monthly rival snapshot (up to 3 rivals)','checkbox'],
+      ['track_rivals','Rivals once a month','checkbox'],
       ['rival_domains','Rival websites (optional, up to 3, comma or one per line)','textarea'],
       ['rival_rows','Top searches to keep per rival (5–25)','number']
     ], {track_ranks:engines.includes('google'), track_bing:engines.includes('bing'), track_backlinks:!!was.linking_sites,
@@ -442,6 +451,7 @@
       backlink_rows:was.linking_sites || 25, track_rivals:(was.rivals || []).length > 0,
       rival_domains:(picked.rival_domains || []).join('\n'), rival_rows:was.rival_searches || 10});
     const c = track.controls, savedTerms = c.rank_terms.value;
+    keptAs(c);
     c.rank_terms.placeholder = 'Leave blank to use the project’s saved search terms';
     c.rival_domains.placeholder = 'Leave blank to use the project’s saved rivals';
     c.backlink_rows.min = 10; c.backlink_rows.max = 100; c.backlink_rows.step = 1;
@@ -492,23 +502,41 @@
   }
   // Which check "Turn on" was pressed for: the window opens with that check ticked and says what is being turned on.
   const TURN_ON_TITLES = {ai:'Turn on AI check',positions:'Turn on search positions',links:'Turn on backlinks',rivals:'Turn on rival snapshot'};
-  function scheduleEditor(project, done, current, questions, targetPage, turnOn) {
+  const DEFAULT_PAGES = 15;
+  // An address as one line to compare: the host in small letters, no "https://" and no slash at the end. '' when it is none.
+  function addressKey(url) {
+    if (!url) return '';
+    try { const at = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : 'https://'+url); return at.host+at.pathname.replace(/\/+$/,'')+at.search; } catch (e) { return ''; }
+  }
+  // A starting page picked by hand: another address than the project's website. When the website is not known here, a page
+  // that is not a home page.
+  function ownPage(url, website) {
+    if (!url) return false;
+    const page = addressKey(url), home = addressKey(website);
+    return home ? page !== home : !page || /[/?]/.test(page);
+  }
+  // The project's website as its saved history names it, for the schedule window.
+  const websiteOf = d => { const brand = d && d.brand || {}; return brand.site || brand.domain || ''; };
+  // website: the project's own website, where the page that opens this window knows it.
+  function scheduleEditor(project, done, current, questions, targetPage, turnOn, website) {
     const initial = {...(current || {})}, told = CB.settingsModels.health(current), gone = !!told && told.state === 'gone';
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     // A last day that has passed would stop the new plan before it starts.
     if (initial.stop_date && initial.stop_date < new Date().toISOString().slice(0,10)) initial.stop_date = '';
     const form = fields([
-      ['frequency','Frequency','select',[['monthly','Monthly'],['weekly','Weekly'],['daily','Daily']]],
+      ['frequency','How often','select',[['monthly','Monthly'],['weekly','Weekly'],['daily','Daily']]],
       ['weekday','Day of the week','select',weekdays.map((day,i)=>[String(i),day])],
-      ['month_day','Day of the month (1–28)','number'], ['local_time','Local start time','time'], ['timezone','Time zone','select',zoneList(initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')],
+      ['month_day','Day of the month','number'], ['local_time','Time','time'], ['timezone','Time zone','select',zoneList(initial.timezone || zone)],
       ['url','Starting page (defaults to the project website)','url'], ['max_pages','Maximum pages per site check','number'],
-      ['include_ai','Ask the AI tools each time','checkbox'],
+      ['include_ai','AI answers','checkbox'],
       ['monthly_allowance','Most checks a month (optional)','number'], ['stop_date','Last date for site and AI checks (optional)','date']
-    ], {frequency:'monthly',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',month_day:1,local_time:'08:00',
+    ], {frequency:'monthly',timezone:zone,month_day:1,local_time:'08:00',
       ...initial,url:targetPage || initial.site || '',weekday:String(initial.weekday || 0),
-      max_pages:targetPage ? 1 : initial.max_pages || 15,include_ai:!targetPage && initial.scope === 'site_and_ai',
+      max_pages:targetPage ? 1 : initial.max_pages || DEFAULT_PAGES,include_ai:!targetPage && initial.scope === 'site_and_ai',
       // Exactly one set is what a blank box means, so it comes back blank and grows with what is ticked.
       monthly_allowance:initial.monthly_budget_usd != null || initial.monthly_allowance === initial.checks_per_occurrence ? '' : initial.monthly_allowance});
     const controls = form.controls, tracking = trackingForm(initial);
+    keptAs(controls);
     controls.month_day.min = 1; controls.month_day.max = 28; controls.month_day.required = true;
     controls.local_time.required = true; controls.timezone.required = true;
     controls.max_pages.min = 1; controls.max_pages.max = 30; controls.max_pages.required = true;
@@ -521,9 +549,14 @@
     const prompts = scheduleSelection('Questions','All saved questions',[...qOptions],pickedQuestions);
     const repeat = fields([['repeats','Repeats per assistant question','number']],{repeats:initial.repeats || 1});
     repeat.controls.repeats.min = 1; repeat.controls.repeats.max = 5; repeat.controls.repeats.required = true;
+    keptAs(repeat.controls);
     const aiFields = h('div',{class:'form'},engines.node,prompts.node,...repeat.nodes,
       note('Google AI Overviews and AI Mode check each eligible buying question once.'));
-    const dayFields = {weekday:h('div',{class:'form'},form.nodes[1]),month_day:h('div',{class:'form'},form.nodes[2])};
+    const dayFields = {weekday:form.nodes[1],month_day:form.nodes[2]};
+    const zoneLine = h('p',{class:'muted',id:'sched-zone'});
+    controls.local_time.setAttribute('aria-describedby','sched-zone');
+    const sayZone = () => { zoneLine.textContent = 'Times are in '+controls.timezone.value.replace(/_/g,' ')+'.'; };
+    controls.timezone.addEventListener('change',sayZone); sayZone();
     function toggle() {
       aiFields.hidden = !controls.include_ai.checked;
       for (const [name,freq] of [['weekday','weekly'],['month_day','monthly']]) {
@@ -541,15 +574,23 @@
     const counts = h('div',{class:'form'},form.nodes[8],
       note('Leave this blank for one full set of checks a month (UTC). A set is one site check plus the AI and tracking checks you ticked.'));
     const kept = note('This schedule keeps the monthly limit you saved before.');
-    const lost = limitLost(LIMIT_LOST+' Tick the AI tools or a tracking check to keep it.');
+    const lost = limitLost(LIMIT_LOST+' Tick AI answers or another check to keep it.');
     const showLimit = () => { counts.hidden = keepsLimit(); kept.hidden = !counts.hidden; lost.hidden = !hadLimit || counts.hidden; };
     [controls.include_ai,...tracking.boxes].forEach(box => { box.addEventListener('change',showLimit); }); showLimit();
+    // What most people never change waits under "More options". It opens by itself when something in it matters here.
+    const more = h('details',{class:'sched-options'},h('summary',{text:'More options'}),
+      h('div',{class:'form'},form.nodes[4],form.nodes[5],form.nodes[6],counts,form.nodes[9]));
+    more.open = !!targetPage || !lost.hidden || !!controls.stop_date.value || !!controls.monthly_allowance.value ||
+      Number(controls.max_pages.value) !== DEFAULT_PAGES || controls.timezone.value !== zone || ownPage(controls.url.value,website);
+    // The browser cannot point at a box inside a closed fold, and then says nothing at all.
+    more.addEventListener('invalid',() => { more.open = true; },true);
     const parts = [current && targetPage ? note('This project already has a schedule. Confirming the revision changes its starting page and coverage.') : null,
       gone ? note('It was deleted in Apify. Check your old choices, then turn it on again. The deleted one is forgotten.') : null,
-      heading('When to run'),form.nodes[0],dayFields.weekday,dayFields.month_day,
-      h('div',{class:'record-form-pair'},form.nodes[3],form.nodes[4]),heading('What to check'),...form.nodes.slice(5,8),
-      aiFields,heading('Track over time'),...tracking.track,
-      heading('Limits'),lost,counts,kept,form.nodes[9]];
+      h('div',{},h('div',{class:'sched-when'},form.nodes[0],dayFields.weekday,dayFields.month_day,form.nodes[3]),zoneLine),
+      h('div',{class:'form sched-what',role:'group','aria-labelledby':'sched-what'},
+        h('div',{},h('h4',{id:'sched-what',text:'What to check'}),note('Your website is checked every time. Tick anything else you want checked.')),
+        form.nodes[7],aiFields,...tracking.track),
+      lost,kept,more];
     const typed = project + '/schedule/' + (turnOn || targetPage || 'plan');
     const editor = formDialog(TURN_ON_TITLES[turnOn] || (gone ? 'Turn on again' : current ? 'Revise schedule' : 'Plan a check'), parts, 'Preview schedule', async () => {
       const data = form.data();
@@ -589,7 +630,7 @@
     return confirmSchedule('Resume schedule?', 'Resume schedule',entry, () =>
       write(project,'schedule_resume',{plan_id:entry.plan_id,schedule_id:entry.schedule_id,confirmed:true}), refresh,questions);
   }
-  function scheduleRow(project, entry, refresh, questions) {
+  function scheduleRow(project, entry, refresh, questions, website) {
     const label = entry.enabled ? 'Pause' : 'Resume', told = CB.settingsModels.health(entry);
     // Nothing to pause or resume here: these three have their own button.
     const own = ['gone','changed','unknown'].includes(told.state);
@@ -622,10 +663,10 @@
       group('What runs, and how often',planFacts(entry,questions)),actions(runHistory,
         last && last.run_id ? source('https://console.apify.com/view/runs/'+encodeURIComponent(last.run_id),'View last run in Apify') : null),
       CB.demo ? note('This is a sample schedule. Sign in to manage checks for your website.') :
-      own ? actions(...CB.scheduleHealth.buttons(project,entry,{questions,reload:refresh,ghost:true}),told.state === 'changed' ? button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions)) : null) :
+      own ? actions(...CB.scheduleHealth.buttons(project,entry,{questions,reload:refresh,ghost:true,website}),told.state === 'changed' ? button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions, null, null, website)) : null) :
       actions((entry.enabled || checkStatus !== 'ended') ? button(label+' schedule', () =>
       entry.enabled ? pauseSchedule(project,entry,refresh,questions) : resumeSchedule(project,entry,refresh,questions)) : null,
-      button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions))));
+      button('Revise schedule', () => scheduleEditor(project, refresh, entry, questions, null, null, website))));
   }
   function reminder(project) {
     const when = h('input',{type:'date',required:true});
@@ -653,13 +694,13 @@
       actions(proof,sectionLink(project,'questions','Open saved questions')));
   }
   UI.alerts = CB.projectAlerts;   // alerts.js: Home shows them before this file is here
-  function schedulesBox(project, questions, done, listLegacy, alert) {
+  function schedulesBox(project, questions, done, listLegacy, alert, website) {
     const box = card('Next check');
     const change = changeAlert(project,alert); if (change) box.appendChild(change);
     reader(box, () => get(project,'schedule_list'), (content,result,refresh) => {
       const rows = result.schedules || [];
       const reloaded = () => { refresh(); if (done) done(); };
-      if (rows.length) rows.forEach(entry => content.appendChild(scheduleRow(project,entry,reloaded,questions)));
+      if (rows.length) rows.forEach(entry => content.appendChild(scheduleRow(project,entry,reloaded,questions,website)));
       // "None" is only said after Apify was also asked for older schedules (below).
       const none = note('No shared schedule for this project yet.'); none.hidden = !!listLegacy;
       if (!rows.length) content.appendChild(h('div', {}, none, note('Choose a time for site checks, and add your AI questions if you want.'), actions(button('Plan a check', () => scheduleEditor(project,reloaded,null,questions)),button('One-time reminder',()=>reminder(project)))));
@@ -682,12 +723,12 @@
   }
   // For Settings › Automatic checks: the existing schedule list, editor and confirmation windows. Nothing new is scheduled here.
   UI.scheduleTools = {list: project => get(project,'schedule_list'), digest: project => get(project,'digest_get'),
-    editor: scheduleEditor, pause: pauseSchedule, resume: resumeSchedule, confirm: confirmSchedule, write};
+    editor: scheduleEditor, website: websiteOf, pause: pauseSchedule, resume: resumeSchedule, confirm: confirmSchedule, write};
   UI.schedule = function (project, done) {
     const session = CB.sessionId();
     CB.history(project).then(d => {
       if (session !== CB.sessionId()) return;
-      F.dialog('Project schedule', schedulesBox(project, d.questions || [], done, true,d.scheduled_alert), [{label:'Close',ghost:true}]);
+      F.dialog('Project schedule', schedulesBox(project, d.questions || [], done, true,d.scheduled_alert,websiteOf(d)), [{label:'Close',ghost:true}]);
     }, e => { if (session === CB.sessionId()) CB.toast(e.message,true); });
   };
   UI.schedules = function (main, projects) {
@@ -721,7 +762,7 @@
     function show() {
       const project = selector.value;
       CB.clear(results);
-      reader(results,()=>CB.history(project),(target,d) => target.appendChild(schedulesBox(project,d.questions || [],null,true,d.scheduled_alert)), 'this project');
+      reader(results,()=>CB.history(project),(target,d) => target.appendChild(schedulesBox(project,d.questions || [],null,true,d.scheduled_alert,websiteOf(d))), 'this project');
     }
     selector.onchange = show; show();
   };
@@ -1026,8 +1067,8 @@
   };
   // Shared with outreach-page.js, which draws the Outreach page (UI.outreach) from these same forms and saved operations.
   share({group, source, words, shortText, outcomeLabel, typeLabel, prospectEditor, draftEditor, approveDraft, digestBox});
-  UI.overview = function (body,project,questions,done) {
-    const projectChecks = schedulesBox(project,questions,done,false);
+  UI.overview = function (body,project,questions,done,website) {
+    const projectChecks = schedulesBox(project,questions,done,false,null,website);
     const next = card('Suggested follow-on');
     body.appendChild(projectChecks); body.appendChild(next);
     reader(next,()=>get(project,'offers_list'),(el,data,refresh)=>{
@@ -1040,7 +1081,7 @@
           b.disabled = true;
           try {
             const result = await get(project,'schedule_list');
-            if (session === CB.sessionId()) scheduleEditor(project,refresh,(result.schedules || [])[0],questions,offer.page);
+            if (session === CB.sessionId()) scheduleEditor(project,refresh,(result.schedules || [])[0],questions,offer.page,null,website);
           } catch (err) { if (session === CB.sessionId()) CB.toast(err.message,true); }
           finally { b.disabled = false; }
         }),sectionLink(project,'todo','Review saved action'),
