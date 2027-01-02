@@ -19,6 +19,21 @@ span.bones { width: 100%; }
 .bones b:nth-child(2) { width: 72px; height: 24px; }
 .bones b:nth-child(3) { width: 100%; height: 100%; }
 
+/* The inside of a card (loading.js gives every card both): rows where the page has a list, a rising line where it has a
+   chart. A row: a line of words, and a short value at its end. Rows show unless the page has a chart there. A row
+   that does not fit goes to a next column, which is out of sight, so no row is cut in half. The empty first item
+   (parts.css) makes that true for the first row too: a short card shows its name and its number only. */
+.bones > .b-card > b:nth-child(3) { display: flex; flex-flow: column wrap; align-content: flex-start; gap: 24px 0; height: auto; overflow: hidden; }
+.bones > .b-card > b:nth-child(3)::before { width: 100%; }
+.bones u { display: flex; flex: none; align-items: center; justify-content: space-between; width: 100%; height: 12px; }
+.bones u::before { width: 56%; height: 12px; }
+.bones u:nth-child(odd)::before { width: 40%; }
+.bones u::after { width: 32px; height: 12px; }
+.bones .b-chart { display: none; width: 100%; height: 100%; max-height: 160px; }
+.is-home > :is(.c1, .c2, .c3) > b:nth-child(3), .is-search > .c2 > b:nth-child(3) { display: block; }
+.is-home > :is(.c1, .c2, .c3) u, .is-search > .c2 u { display: none; }
+.is-home > :is(.c1, .c2, .c3) .b-chart, .is-search > .c2 .b-chart { display: block; }
+
 /* ---------- which blocks a page has, and how tall ---------- */
 .is-home > :is(.b-sub, .c1, .c2, .c3, .c4, .c5), .is-todo > :is(.b-title, .b-sub, .t1, .t2, .t3, .c1, .c2), .is-answers > :is(.b-sub, .c1, .c2, .c3),
 .is-questions > :is(.b-tile, .c1), .is-competitors > :is(.c1, .c2), .is-search > :is(.b-title, .b-sub, .c1, .c2), .is-traffic > :is(.b-title, .b-sub, .b-tile, .c1),

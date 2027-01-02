@@ -92,6 +92,7 @@
   function noBlocks() { return null; }
   noBlocks.at = function () { return { shape: 'page', framed: false }; };
   noBlocks.section = function () { return 'page'; };
+  noBlocks.says = function () { return false; };
   var STAND_INS = {
     bones: noBlocks,
     partWait: function (text) { return h('span', { class: 'part-wait', role: 'status', text: text }); },
@@ -112,13 +113,14 @@
   };
   var SLOW_MS = 6000, VERY_SLOW_MS = 16000, STUCK_MS = 30000;
   // again: asks once more, for the button that shows when no answer came for a long time. The first one may still come.
-  // text: the sentence a screen reader says; the blocks say it to the eye. shape: the name of a shape, or
+  // text: the sentence of the wait. A whole page shows it small beside the blocks (CB.bones.says); inside a project
+  // the blocks say it to the eye and the sentence is for a screen reader. shape: the name of a shape, or
   // { shape, framed } for a project page that loads together with the name and tabs of its project.
   CB.loadingView = function (host, text, shape, again) {
     var look = shape && shape.shape ? shape : { shape: shape };
     var note = h('span', { class: 'load-note' }), blocks = CB.bones(look.shape, look.framed);   // no blocks: the sentence shows
     var box = h('div', { class: 'loading2', role: 'status', 'aria-live': 'polite' },
-      h('p', { class: 'load-line' }, h('span', { class: blocks ? 'sr-only' : null, text: text }), note), CB.waitNote(), blocks);
+      h('p', { class: 'load-line' }, h('span', { class: !blocks ? null : CB.bones.says(look.shape, look.framed) ? 'load-say' : 'sr-only', text: text }), note), CB.waitNote(), blocks);
     host.appendChild(box);
     var t1 = setTimeout(function () {
       if (box.isConnected) note.textContent = 'Still working. Citebase is starting in your Apify account.';

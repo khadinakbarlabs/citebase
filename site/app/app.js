@@ -186,7 +186,7 @@
     var current = currentRequest();
     topbar('projects'); document.title = 'Projects · Citebase';
     var read = CB.retry.first(savedProjects);
-    loading('Opening Citebase in your Apify account… the first look can take a few seconds.', 'projects', read.again);
+    loading('Opening your projects…', 'projects', read.again);
     return read.answer.then(function (r) {
       if (!current()) return;
       page();
@@ -699,7 +699,7 @@
   function waitingFor(text) {
     page(); document.body.classList.add('shell-ready');
     var note = h('span', { class: 'load-note' }), look = CB.bones.at(location.hash);   // the blocks index.html showed before any script: nothing moves
-    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'sr-only', text: text }), note), CB.bones(look.shape, look.framed)));
+    main.appendChild(h('div', { class: 'loading2', role: 'status' }, h('p', { class: 'load-line' }, h('span', { class: 'load-say', text: text }), note), CB.bones(look.shape, look.framed)));
     setTimeout(function () { note.textContent = 'This is taking longer than usual. The page goes on by itself.'; }, SLOW_CHECK_MS);
   }
   // After a sign-in that ended by itself: back to the page the person was on, once the account is known to be theirs.

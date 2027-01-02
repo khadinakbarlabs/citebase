@@ -4,6 +4,8 @@
                                 'activity-body': the page without its title, for a page whose title stands already.
      CB.bones.at(address)       { shape, framed }: the shape of the page at an address. boot.js follows the same rule.
      CB.bones.section(key)      the shape of one section of a project.
+     CB.bones.says(shape, framed) whether the sentence of a loading page shows beside the blocks: where the page has a
+                                name or a title at its top, there is room to the right of it.
      CB.partWait(text, shape)   a part that is being read: blocks for the eye, the sentence for a screen reader.
      CB.waitLine(el, text, busy) a status line: plain words, or blocks while it reads.
      CB.jobSteps(o)             long work as named steps: the finished ones ticked, the running one marked, time so far.
@@ -13,6 +15,7 @@
   'use strict';
   var CB = window.CB = window.CB || {};
   function h() { return CB.h.apply(null, arguments); }
+  function s() { return CB.s.apply(null, arguments); }
 
   /* ---------- grey blocks in the shape of the page ---------- */
   var PAGES = ['home', 'todo', 'answers', 'questions', 'competitors', 'search', 'traffic', 'keywords', 'site', 'outreach', 'reports', 'settings',
@@ -22,19 +25,31 @@
   // A part of a page, or a list: the bar of its first line, then rows. One word of a line (a name, a date) and one big
   // number have a block each.
   var PARTS = { part: 3, rows: 3, list: 6, table: 6 }, ONE = { line: 'b-line', number: 'b-num' }, BODY = /-body$/;
-  var TILES = 4, CARDS = 6, LINES = 3;
+  var TILES = 4, CARDS = 6, LINES = 3, ROWS = 8;
+  // A whole page with a title of its own. The sentence of such a page, and of a project page that loads with the name
+  // of its project, shows at the top right. A section inside a project has no room there: its tab says what loads.
+  var TITLED = ['projects', 'activity', 'schedules', 'account'];
+  // A plain rising stroke, the same on every page. It is not somebody's number: it has no scale and no words.
+  var RISE = 'M0 25C20 25 24 19 42 20S70 15 84 13 108 7 120 5';
 
   function times(count, make) { var all = []; for (var i = 1; i <= count; i++) all.push(make(i)); return all; }
   function bars(count) { return times(count, function () { return h('b'); }); }
+  // The inside of a card: a rising line for a card that holds a chart, rows for one that holds a list. Every card has
+  // both, and the style sheet shows the one its page has.
+  function inside() {
+    return h('b', null, s('svg', { class: 'b-chart', viewBox: '0 0 120 32', preserveAspectRatio: 'none' }, s('path', { d: RISE })),
+      times(ROWS, function () { return h('u'); }));
+  }
   function box(tag, shape, framed, kids) {
     return h(tag, { class: 'bones is-' + shape + (framed ? ' in-project' : ''), 'aria-hidden': 'true' }, kids);
   }
   // Every page gets the same blocks: the head and tabs of a project, a title, a line, number tiles and cards.
+  // A card: its name, its number, then its inside.
   // The style sheet shows the ones this page has and gives them their place and size.
   function pageBlocks() {
     return [h('i', { class: 'b-head' }), h('i', { class: 'b-tabs' }), h('i', { class: 'b-title' }), h('i', { class: 'b-sub' })]
       .concat(times(TILES, function (n) { return h('i', { class: 'b-tile t' + n }, bars(2)); }),
-        times(CARDS, function (n) { return h('i', { class: 'b-card c' + n }, bars(3)); }));
+        times(CARDS, function (n) { return h('i', { class: 'b-card c' + n }, bars(2), inside()); }));
   }
   // tag: 'span' where the blocks stand inside a line of text.
   var bones = CB.bones = function (shape, framed, tag) {
@@ -50,6 +65,7 @@
     var shape = Object.prototype.hasOwnProperty.call(SECTIONS, key) ? SECTIONS[key] : key;
     return PAGES.indexOf(shape) >= 0 ? shape : 'page';
   };
+  bones.says = function (shape, framed) { return !!framed || TITLED.indexOf(shape) >= 0; };
   var PROJECT = /^#\/p\/[^/?]+(?:\/(\w+))?(?:\/(\w+))?/, WORKSPACE = /^#\/(activity|schedules|account)\b/;
   bones.at = function (address) {
     var hash = String(address || ''), project = PROJECT.exec(hash), other = WORKSPACE.exec(hash);

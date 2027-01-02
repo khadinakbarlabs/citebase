@@ -27,12 +27,13 @@ SLOW = """(() => { const real = window.fetch, wait = text => 700 + [...text].red
     await new Promise(done => setTimeout(done, wait(asked)));
     return real(url, init); }; })()"""
 # Watches the page while it loads: which page shapes stood there, whether a turning wheel did, and every line that ends
-# in "…" and can be seen (a sentence that says "wait"). Buttons may say "Saving…"; words for screen readers may too.
+# in "…" and can be seen (a sentence that says "wait"). Buttons may say "Saving…"; words for screen readers may too,
+# and so may the small sentence beside the blocks of a whole page (.load-say): it never stands alone.
 # It looks when a frame is drawn, so it sees what a person sees. It does not look in the middle of a change: index.html
 # carries the blocks of the project list, and boot.js gives them the shape of the address in the same turn of the browser,
 # before a frame. An observer made before boot.js would read the list's blocks there, though they are never painted.
 WATCH = """(() => { const seen = window.seen = {shapes: [], wheels: 0, waits: []};
-  const quiet = '.sr-only, .bones, button, .btn, a, input, textarea, select, option, dialog, .toast2';
+  const quiet = '.sr-only, .bones, .load-say, button, .btn, a, input, textarea, select, option, dialog, .toast2';
   const waits = () => [...document.querySelectorAll('#main *')].filter(e => !e.children.length && /…$/.test((e.textContent || '').trim())
     && !e.closest(quiet) && e.checkVisibility()).map(e => e.textContent.trim());
   window.waitsNow = waits;
@@ -50,6 +51,12 @@ SHOWN = """() => { const main = document.querySelector('#main'), name = e => e.t
     main_busy: main ? main.getAttribute('aria-busy') : 'no #main', text: ((main || document.body).innerText || '').trim().slice(0, 200)}; }"""
 SEEN_WORDS = """() => [...document.querySelectorAll('#main *')].filter(e => !e.children.length && (e.textContent || '').trim()
   && !e.closest('.sr-only, noscript') && e.checkVisibility()).map(e => e.textContent.trim())"""
+
+
+# The sentence and the blocks that can be seen do not cover each other.
+SAY_CLEAR = """() => { const say = document.querySelector('#main .load-say').getBoundingClientRect();
+  return [...document.querySelectorAll('#main .bones > i')].filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect())
+    .every(b => b.right <= say.left || b.left >= say.right || b.bottom <= say.top || b.top >= say.bottom); }"""
 
 
 def classes(shape, framed):
@@ -78,7 +85,7 @@ def hold_script(page):
 
 
 def check_shapes_first(browser, base):
-    """Before the script is here: the blocks of the page in the address, no words to read, no turning wheel."""
+    """Before the script is here: the blocks of the page in the address, one small sentence, no turning wheel."""
     for size in SIZES:
         for address, shape, framed in ADDRESSES:
             with first.visitor(browser, base, **size) as page:
@@ -91,9 +98,10 @@ def check_shapes_first(browser, base):
                 waited(page, "a block that can be seen", where,
                        lambda: expect(blocks.locator(":scope > i").filter(visible=True).first).to_be_visible())  # WATCH: the sheet shows blocks for it
                 assert blocks.locator(":scope > i").filter(visible=True).count() >= 3, where
-                waited(page, "the sentence for a screen reader", where,
-                       lambda: expect(page.locator("#main [role=status] .sr-only")).to_have_text("Loading Citebase"))
-                assert page.evaluate(SEEN_WORDS) == [], (where, page.evaluate(SEEN_WORDS))                     # WATCH: nothing to read, only blocks
+                waited(page, "the small sentence beside the blocks", where,
+                       lambda: expect(page.locator("#main [role=status] .load-say")).to_have_text("Loading Citebase"))
+                assert page.evaluate(SEEN_WORDS) == ["Loading Citebase"], (where, page.evaluate(SEEN_WORDS))   # WATCH: one small sentence, the rest is blocks
+                assert page.evaluate(SAY_CLEAR), (where, "the sentence stands on a block")                    # WATCH: the sentence covers no block
                 expect(page.locator("#main .spin")).to_have_count(0)
                 box = blocks.bounding_box()
                 assert box["height"] >= 120 and box["width"] <= size["width"], (where, box)  # a short page has a short shape                    # WATCH: fits the screen
